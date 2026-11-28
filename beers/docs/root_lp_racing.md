@@ -53,7 +53,16 @@ first solve also arrives through `resolveLp` with that flag armed.
    the solver, so it cannot be copied from another thread -- and each lane
    loads it on its own thread after the grace.
 4. **Finish**: first lane at Optimal with a valid basis wins (CAS); dual
-   wins if it terminates first.  Losers stop through the request's
+   wins if it terminates first.  With the Beers LP engine as the simplex
+   solver (`bilevel_simplex_solver=beers-lp`) a barrier lane runs no simplex clean-up of
+   its own (`LpSolveRequest::crossover_cleanup` off,
+   `Highs::setIpmBasisCleanup`): when the KKT check after postsolve does
+   not confirm its crossover basis optimal, an engine instance on the
+   lane's thread finishes the solve from that basis under the hints of the
+   root LP's re-solves, so the lane wins only once the engine has an
+   optimal basis (`+ <n> engine iterations` in the lane's `-V` line).
+   Without the engine the lane's own simplex clean-up finishes it.
+   Losers stop through the request's
    interrupt flag, which the launcher thread also raises when the MIP's own
    deadline passes.  A lane stops only where it polls, though: HiGHS LP
    presolve and HiPO's analyse / factorisation steps never do, so the
@@ -149,8 +158,8 @@ re-measured rather than compared against pre-branch runs.
   plain-LP probe ran in a default `Highs`.  The relaxation's option block is
   now shared with the probe: `HighsLpRelaxation::relaxationSettings` (log,
   seed, tolerances; any backend) plus `applyRelaxationTuning` (HiGHS
-  simplex tuning), on the LP interface since stage 4a of
-  [lp_solver_interface.md](lp_solver_interface.md).
+  simplex tuning), on the probe's own solver object
+  ([simplex_interface.md](simplex_interface.md#lps-on-their-solver-objects)).
 * **Seed the root LP on vacuous gates.**  On a VACUOUS verdict the plain
   optimum already satisfies the appended corner rows, so the probe's basis,
   extended with those rows basic, seeds the first root LP

@@ -911,8 +911,9 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
         ::beers::util::hgs_update(hpr);
         const Real time_cap =
           std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
-        return strategy_cuts::add_root_cuts(model_, hpr, data_, time_cap,
-                                            IntValue(threads), wall_cap);
+        return strategy_cuts::add_root_cuts(model_, hpr, data_, features_,
+                                            time_cap, IntValue(threads),
+                                            wall_cap);
       }
 
 

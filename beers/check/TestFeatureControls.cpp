@@ -4,7 +4,9 @@
 //            field: setOptionValue reaches the field, a copy (the form the
 //            sub-MIP solver uses, HighsPrimalHeuristics) carries the value,
 //            and a record of the copy writes the copy only; bad values are
-//            refused; every dependency names another control.
+//            refused (any value outside the list of a closed string
+//            control too); every dependency names another control, and a
+//            `name=value` dependency one of its values.
 //   retired  a retired environment variable produces the error that names
 //            its replacement option; a removed one says it was removed.
 //   highs    a model with complementarity pairs solved directly through
@@ -36,7 +38,11 @@ static void check(bool ok, const std::string& message) {
 static std::string other_value(const core::FeatureControl& c) {
   const std::string d = core::feature_control_default(c);
   if (c.type == core::FeatureControlType::kBool) return d == "on" ? "off" : "on";
-  if (c.type == core::FeatureControlType::kString) return d + "-other";
+  if (c.type == core::FeatureControlType::kString) {
+    if (!c.closed) return d + "-other";
+    for (const std::string& v : c.known_values())
+      if (v != d) return v;
+  }
   return d == "0" ? "1" : "0";
 }
 
@@ -50,9 +56,20 @@ static void test_options() {
     {
       std::istringstream reqs(c.requires);
       std::string req;
-      while (reqs >> req)
-        check(core::find_feature_control(req) != nullptr && req != name,
+      while (reqs >> req) {
+        const std::size_t eq = req.find('=');
+        const core::FeatureControl* dep =
+            core::find_feature_control(req.substr(0, eq));
+        check(dep != nullptr && dep != &c,
               name + ": requires '" + req + "', which is no other control");
+        if (eq != std::string::npos)
+          check(dep->type == core::FeatureControlType::kString &&
+                    dep->closed &&
+                    core::feature_control_value_allowed(*dep,
+                                                        req.substr(eq + 1)),
+                name + ": requires '" + req + "', which is no value of " +
+                    dep->name);
+      }
     }
     check(core::feature_control_value(defaults, c) ==
               core::feature_control_default(c),
@@ -99,12 +116,16 @@ static void test_options() {
       check(highs.setOptionValue(name, "maybe") != HighsStatus::kOk,
             name + ": accepted the value 'maybe'");
     } else if (c.type == core::FeatureControlType::kString) {
-      // Any name is accepted here; an unregistered one falls back to the
-      // built-in at the solve.
+      // Any name is accepted by an open control; an unregistered one falls
+      // back to the built-in at the solve.  A closed one refuses a value
+      // outside its list.
       std::string read;
       check(highs.getOptionValue(name, read) == HighsStatus::kOk &&
                 read == value,
             name + ": getOptionValue disagrees");
+      if (c.closed)
+        check(highs.setOptionValue(name, "maybe") != HighsStatus::kOk,
+              name + ": accepted the value 'maybe'");
     } else {
       check(highs.setOptionValue(name, HighsInt(-1)) != HighsStatus::kOk,
             name + ": accepted -1");
@@ -176,6 +197,7 @@ static void test_retired() {
   // rename-to-beers: off
   const char* const kRenamed[][2] = {
       {"HBS_DETERMINISTIC", "BEERS_DETERMINISTIC"},
+      {"HBS_PIN_TIMERS", "BEERS_LP_TIMERS"},
       {"HIGHS_COMPL_CUT_CHECK_SOL", "BEERS_COMPL_CUT_CHECK_SOL"},
       {"HIGHS_USERSOL_NODE_FREQ", "BEERS_USERSOL_NODE_FREQ"},
       {"PADM_DUAL_RESOLVE", "BEERS_PADM_DUAL_RESOLVE"},
@@ -196,7 +218,7 @@ static void test_retired() {
   }
   // The new spellings, and names of other families, are accepted.
   for (const char* ok : {"BEERS_DETERMINISTIC", "HIGHS_DEBUGSOL", "PADM_X",
-                         "BEERS_PADM_SOLVER_LOG"}) {
+                         "BEERS_PADM_SOLVER_LOG", "BEERS_LP_TIMERS"}) {
     setenv(ok, "0", 1);
     const std::string m = core::retired_environment_error();
     unsetenv(ok);

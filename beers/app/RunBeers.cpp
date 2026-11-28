@@ -32,7 +32,7 @@
 #include <beers/data/file_handling.hpp>
 #include <beers/data/default_exception.hpp>
 
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpRequestDump.h"
 #include "presets.h"
 
 // Process exit status.  Every non-throwing path used to return 0, so a
@@ -80,7 +80,8 @@ enum BeersLongOpt : int {
   kOptMemoryLimit  = 1011,  // --memory-limit <GB>
   kOptOptionsFile  = 1012,  // --options-file <path>
   kOptVersion      = 1013,  // --version
-  kOptParallelTree = 1014   // --parallel-tree (parallel tree on every model)
+  kOptSimplex      = 1014,  // --simplex <beers-lp|highs>
+  kOptParallelTree = 1015   // --parallel-tree (parallel tree on every model)
 };
 
 static int
@@ -128,6 +129,15 @@ main(int argc, char** argv)
         return kExitError;
       }
   }
+  // A malformed LP request dump selection (BEERS_LP_DUMP) is a usage error.
+  {
+    const std::string dump_error = lpRequestDumpConfigError();
+    if (!dump_error.empty())
+      {
+        std::cerr << "Error: " << dump_error << "\n";
+        return kExitError;
+      }
+  }
 
   using Real            = double;
   using Problem         = beers::core::KktReformulation;
@@ -152,6 +162,7 @@ main(int argc, char** argv)
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "option",               required_argument, nullptr, 'o' },
     { "highs-option",         required_argument, nullptr, kOptHighsOption },
+    { "simplex",              required_argument, nullptr, kOptSimplex },
     { "options-file",         required_argument, nullptr, kOptOptionsFile },
     { "preset",               required_argument, nullptr, kOptPreset },
     { "no-builtin-root-heur", no_argument,       nullptr, kOptNoBuiltinRootHeur },
@@ -183,7 +194,8 @@ main(int argc, char** argv)
   int         threads = 1;         // >1 enables parallel heuristics + probing
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
   // --preset <name>: a list of option settings from beers/app/presets.cpp.  An
-  // explicit setting of the same option (-o, -C, ...) beats the preset's.
+  // explicit setting of the same option (-o, -C, --simplex, ...)
+  // beats the preset's.
   std::string preset_name;
   // -o / --option / --highs-option name=value and --options-file, in command
   // line order; applied to the KKT model last, after the preset's settings.
@@ -232,6 +244,11 @@ main(int argc, char** argv)
       "      --parallel-tree       the parallel tree at -j >= 2, the default\n"
       "                            (-o bilevel_parallel_tree=on)\n"
       "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
+      "      --simplex <s>         beers-lp (default) | highs: the simplex solver;\n"
+      "                            beers-lp is the Beers LP engine beside the\n"
+      "                            HiGHS LP solver, highs leaves every LP to the\n"
+      "                            built-in HiGHS simplex\n"
+      "                            (-o bilevel_simplex_solver=beers-lp | highs)\n"
       "  -o, --option k=v          solver option for the KKT model: a feature\n"
       "                            control (bilevel_*, solver_options.md) or any\n"
       "                            HiGHS option; repeatable, the last setting of\n"
@@ -355,6 +372,22 @@ main(int argc, char** argv)
           if (memory_limit_gb < 0.0) { std::cerr << "--memory-limit must be >= 0\n" << usage_string << std::endl; return kExitError; }
           break;
         case kOptSeed: random_seed = parse_int(optarg, "random seed (--seed)"); break;
+        case kOptSimplex:
+          {
+            // Shorthand for the option bilevel_simplex_solver, appended to
+            // the option list in place.
+            const beers::core::FeatureControl* control =
+                beers::core::find_feature_control("bilevel_simplex_solver");
+            if (!beers::core::feature_control_value_allowed(*control, optarg))
+              {
+                std::cerr << "Invalid --simplex '" << optarg
+                          << "': expected beers-lp or highs\n" << usage_string
+                          << std::endl;
+                return kExitError;
+              }
+            highs_options.emplace_back("bilevel_simplex_solver", optarg);
+          }
+          break;
         case 'o':
         case kOptHighsOption:
           {

@@ -53,7 +53,9 @@ policy rate so low that the budget is smaller than the first block solve
 (progress probe disarmed): the clamp must stop a run on its ticks.  A run
 over its limit must be over by exactly its interrupted last block solve's
 overshoot of that solve's clamp, and by at most that solve's own step (not
-the largest step of any solve).
+the largest step of any solve): its mean iteration, or its largest reading
+(the interrupt callback's, or on an engine-answered solve the engine's
+largest one-iteration charge, engine_max_step).
 (docs/heuristics.md, "PADM penalty stall")
 
 Mode `wall`: wall mode (BEERS_DETERMINISTIC=0) node PADM with and without an
@@ -71,10 +73,10 @@ import sys
 
 SAFETY_FACTOR = 5.0
 SLACK = 1.05
-# policy ticks per scan entry (kPolicyTicksPerScanEntry, HighsLpBackend.h)
+# policy ticks per scan entry (kPolicyTicksPerScanEntry, BeersObjectLp.h)
 SCAN_WEIGHT = 0.25
 # policy ticks per LP presolve / postsolve unit (kPolicyTicksPerPresolveWork,
-# kPolicyTicksPerPostsolveWork, HighsLpBackend.h)
+# kPolicyTicksPerPostsolveWork, BeersObjectLp.h)
 PRESOLVE_WEIGHT = 26.0
 POSTSOLVE_WEIGHT = 0.73
 
@@ -109,7 +111,7 @@ def solve(extra_env, extra_args, nodes, time_limit=120, inst=None, need_runs=Tru
     # 0 optimal, 3 time limit, 8 the node limit.
     assert run.returncode in (0, 3, 8), run.stdout
     if env['BEERS_DETERMINISTIC'] == '1':
-        assert 'backend work budgets, serial scheduling' in run.stdout, run.stdout
+        assert 'LP work budgets, serial scheduling' in run.stdout, run.stdout
     runs = [dict(run=int(n), inc=inc == '1', factor=float(c), hits=int(h),
                  budget=float(b), used=float(u), iters=int(it), limit=lim)
             for n, inc, c, h, b, u, it, lim in RUN_RE.findall(run.stdout)]
@@ -134,16 +136,23 @@ def clamp_step(s):
     # larger of the solve's mean and the largest step the interrupt
     # callback saw: the untuned simplex's per-iteration work is lumpier
     # than the former tuned kernels', so the last step before the
-    # interrupt can exceed the mean.
-    step = (s['update'] + SCAN_WEIGHT * s['scan']) / s['it']
-    step = max(step, s.get('cb_max_step', 0.0))
+    # interrupt can exceed the mean.  An engine-answered solve stops at the
+    # first iteration that starts with its limit spent (Request::workLimit),
+    # so its last iteration can pass the clamp by its own charge: the
+    # largest one-iteration charge the engine measured (engine_max_step).
+    step = (s['update'] + SCAN_WEIGHT * s['scan'] + s.get('engine', 0.0)) / s['it']
+    step = max(step, s.get('cb_max_step', 0.0), s.get('engine_max_step', 0.0))
     return (s['build'] + step
             + SCAN_WEIGHT * 2 * (s['nz'] + s['m'] + s['n']))
 
 
 def presolve_step(subs):
     # the largest LP presolve + postsolve charge of one block solve
+    # (on a routed block the reduction in front of a cold solve is the
+    # engine's charge of a solve stopped before its first iteration: the
+    # reduction is not interrupted by the clamp and is booked whole)
     return max([PRESOLVE_WEIGHT * s['presolve'] + POSTSOLVE_WEIGHT * s['postsolve']
+                + (s.get('engine', 0.0) if s['it'] == 0 else 0.0)
                 for s in subs] + [0.0])
 
 
@@ -151,17 +160,34 @@ def close(a, b, rel=1e-9, abs_=1e-6):
     return abs(a - b) <= max(abs_, rel * max(abs(a), abs(b)))
 
 
-def check_measure(subs, label, per_solve_iterations=False):
+# The cases that read the built-in simplex's own counters (INVERT- and
+# pricing-dominated solves, its run clock) pin the block LPs to the
+# standard backend over the built-in simplex (with beers-lp the standard
+# backend's solver object answers by the engine, whose work enters the
+# update term alone); the budget, root and load cases run with the default
+# options, the block LPs on the node-LP engine.
+STANDARD_CLOCK = ['-o', 'bilevel_simplex_solver=highs']
+
+
+def check_measure(subs, label, per_solve_iterations=False, standard_clock=False):
     """The one-measure contract on every traced block solve."""
     assert subs, (label, 'no traced PADM block solve')
     last_total = {}
     per_inst_its = {}
     for s in subs:
         factor = s['update'] + s['build']
+        # `engine`: the node-LP engine's charge on a routed block (the
+        # trace derives it as the work the standard solver's counters do
+        # not account for, so the sum is exact; it must not be negative,
+        # and it is 0 on a block the standard backend solves alone)
+        engine = s.get('engine', 0.0)
         charged = (factor + SCAN_WEIGHT * s['scan']
                    + PRESOLVE_WEIGHT * s['presolve']
-                   + POSTSOLVE_WEIGHT * s['postsolve'])
-        assert close(s['work'], charged), (label, 'work is not factor + scan + presolve + postsolve work', s)
+                   + POSTSOLVE_WEIGHT * s['postsolve'] + engine)
+        assert close(s['work'], charged), (label, 'work is not factor + scan + presolve + postsolve work + engine charge', s)
+        assert engine >= -1e-6 * max(1.0, s['work']), (label, 'negative engine charge', s)
+        assert not standard_clock or close(engine, 0.0, abs_=1e-6 * max(1.0, s['work'])), \
+            (label, 'engine charge on a block of the standard backend', s)
         if s['cb_it'] >= 0:
             # the callback's last reading is this solve's measure, at most
             # one iteration (or the final refactorization) short
@@ -205,9 +231,9 @@ EVERY_NODE_ENV = {'BEERS_TEST_PADM_NODE_FREQ': '1', 'BEERS_NODE_HEUR_START': '0'
 
 
 def measure_mode():
-    _, log = solve(EVERY_NODE_ENV, [], 300, 60)
+    _, log = solve(EVERY_NODE_ENV, STANDARD_CLOCK, 300, 60)
     subs = subsolves(log)
-    check_measure(subs, 'default', per_solve_iterations=True)
+    check_measure(subs, 'default', per_solve_iterations=True, standard_clock=True)
     inv = [s for s in subs if s['build'] > s['update']]
     assert inv, ('no INVERT-dominated block solve', subs)
     print('PADM measure: %d solves, %d INVERT-dominated' % (len(subs), len(inv)))
@@ -224,9 +250,9 @@ def scan_mode():
     wide = instance.parent / 'mod010-0.500000'
     rate = 1e8
     trace = dict(EVERY_NODE_ENV, BEERS_TICKS_PER_SEC=str(int(rate)))
-    _, log = solve(trace, [], 300, 60, inst=wide)
+    _, log = solve(trace, STANDARD_CLOCK, 300, 60, inst=wide)
     subs = subsolves(log)
-    check_measure(subs, 'scan')
+    check_measure(subs, 'scan', standard_clock=True)
     priced = [s for s in subs if s['it'] > 0 and SCAN_WEIGHT * s['scan'] > factor(s)]
     assert priced, ('no pricing-dominated block solve', subs)
     # Root PADM: the 2nd block first, then the 1st block under the probe
@@ -240,10 +266,10 @@ def scan_mode():
     # its full work.  Everything before that solve is rate-independent.
     target = r2['work'] + 0.5 * (factor(r1) + r1['work'])
     ctl_rate = rate * target / probe
-    _, log = solve(dict(trace, BEERS_TICKS_PER_SEC=str(int(ctl_rate))), [], 1, 60,
-                   inst=wide, need_runs=False)
+    _, log = solve(dict(trace, BEERS_TICKS_PER_SEC=str(int(ctl_rate))),
+                   STANDARD_CLOCK, 1, 60, inst=wide, need_runs=False)
     ctl = subsolves(log)
-    check_measure(ctl, 'scan control')
+    check_measure(ctl, 'scan control', standard_clock=True)
     c2, c1 = ctl[0], ctl[1]
     assert c2['block'] == '2nd' and c1['block'] == '1st', ctl[:2]
     assert close(c2['work'], r2['work']) and c2['it'] == r2['it'], (c2, r2)
@@ -263,9 +289,9 @@ def wall_mode():
     env = {'BEERS_DETERMINISTIC': '0', 'BEERS_PADM_SUBSOLVE_TRACE': '1'}
     for label, extra_env, args in (('incumbent', {}, []),
                                    ('no incumbent', NO_INC_ENV, NO_INC_ARGS)):
-        runs, log = solve(dict(env, **extra_env), args, 200, 60)
+        runs, log = solve(dict(env, **extra_env), args + STANDARD_CLOCK, 200, 60)
         subs = subsolves(log)
-        check_measure(subs, 'wall ' + label)
+        check_measure(subs, 'wall ' + label, standard_clock=True)
         for r in runs:
             assert r['factor'] == 0.0 and r['budget'] == 0.0, (label, r)
         for s in subs:
@@ -283,10 +309,11 @@ ALT_WARM_RE = re.compile(r'^\[padm-alt-warm\] installed=(\d)$', re.M)
 ALT_ROW_RE = re.compile(r'^\s+\*?\s*PADM \(alt\)\s+(-?[0-9][0-9.e+-]*)\s', re.M)
 
 
-def root_runs(env):
-    _, log = solve(env, ['--seed', '1'], 1, 120, need_runs=False)
+def root_runs(env, args=(), standard_clock=None):
+    _, log = solve(env, ['--seed', '1'] + list(args), 1, 120, need_runs=False)
     subs = subsolves(log)
-    check_measure(subs, 'root')
+    check_measure(subs, 'root',
+                  standard_clock=bool(args) if standard_clock is None else standard_clock)
     runs = [dict(iters=int(i), exit=ex, limit=lim, used=float(u), budget=float(b),
                  factor=float(c)) for i, ex, lim, u, b, c in ROOT_RE.findall(log)]
     assert runs, ('no root PADM run', log)
@@ -305,8 +332,11 @@ def own_step(s):
     # column) whole
     base = (clamp_step(s) if s['it'] > 0 else
             s['build'] + SCAN_WEIGHT * 2 * (s['nz'] + s['m'] + s['n']))
+    # (routed block: the reduction's charge of a solve stopped before its
+    # first iteration, see presolve_step)
     return (base + PRESOLVE_WEIGHT * s['presolve']
-            + POSTSOLVE_WEIGHT * s['postsolve'])
+            + POSTSOLVE_WEIGHT * s['postsolve']
+            + (s.get('engine', 0.0) if s['it'] == 0 else 0.0))
 
 
 def root_overshoot_ok(r, subs):
@@ -327,11 +357,20 @@ def root_overshoot_ok(r, subs):
 
 def root_mode():
     trace = {'BEERS_PADM_SUBSOLVE_TRACE': '1'}
-    runs, log = root_runs(trace)
+    # The stall that ends the main run early is a property of the
+    # alternation's trajectory on this instance with the standard backend's
+    # vertices (with the engine's the same run stalls after 37 alternations
+    # instead of 8): that case pins the block LPs to the standard backend.
+    runs, log = root_runs(trace, STANDARD_CLOCK)
     stalled = [r for r in runs if r['exit'] == 'Max penalty param reached']
     assert stalled, ('no stalled root PADM run on seed 1', runs)
     for r in stalled:
         assert r['used'] < 0.2 * r['budget'], ('stall did not stop the run early', r)
+    assert ALT_ROW_RE.search(log), ('alternate-seed PADM found no point', log)
+    assert ALT_WARM_RE.findall(log) == ['1'], log
+    # Default options (the block LPs on the node-LP engine): within budget,
+    # the alternate seed finds a point from the recorded warm state.
+    runs, log = root_runs(trace)
     assert ALT_ROW_RE.search(log), ('alternate-seed PADM found no point', log)
     # the alternate seed starts from the main run's record after its first
     # ADM iteration, not from the main run's end state
@@ -340,17 +379,26 @@ def root_mode():
                            warm, log)
     print('root PADM within budget, stall stops early:', runs)
     # the progress probe (0.4 x the budget) would stop the first
-    # alternation before the budget does: disarm it
+    # alternation before the budget does: disarm it.  The completion runs
+    # off: where its cold solve finds a point, the polish that follows spends
+    # the tiny pool and the chain stops before PADM, so the case would test
+    # nothing (the completion's vertex decides it).
     clamped, _ = root_runs(dict(trace, BEERS_TICKS_PER_SEC='1000000',
-                                BEERS_PADM_PROBE='0'))
+                                BEERS_PADM_PROBE='0'),
+                           ['-o', 'bilevel_greedy=off'], standard_clock=False)
     assert any(r['limit'] == 'ticks' for r in clamped), ('clamp never bound', clamped)
     print('root PADM clamp at a tiny budget:', clamped)
 
 
 def budget_mode():
     # With an incumbent (the default root heuristics find one): 1x the budget.
+    # The completion runs off: where its cold solve finds the point, the
+    # polish after it spends the tiny pool and no node PADM run follows (the
+    # completion's vertex decides it); the incumbent then comes from the
+    # rest of the chain.
     trace = {'BEERS_PADM_SUBSOLVE_TRACE': '1'}
-    with_inc, log = solve(dict(trace, BEERS_TICKS_PER_SEC='1000000'), [], 200)
+    with_inc, log = solve(dict(trace, BEERS_TICKS_PER_SEC='1000000'),
+                          ['-o', 'bilevel_greedy=off'], 200)
     subs = subsolves(log)
     check_measure(subs, 'budget, incumbent')
     # a block's LP presolve is booked whole past the clamp up to its next

@@ -149,8 +149,10 @@ BilevelRounding::build_polish()
           // thread, keep it off the shared work-stealing pool.  A failed load
           // was ignored before (the restore originals below then read past
           // an empty model); now it leaves no polish LP, and run() fails.
-          polish_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1, /*presolve_off=*/true,
-                                                    /*output=*/debug_));
+          polish_ = ::beers::util::make_aux_lp(
+            ::beers::util::aux_lp_settings(1, /*presolve_off=*/true,
+                                           /*output=*/debug_),
+            src_, ::beers::util::AuxLpOwner::kPolish);
           polish_secs_ = 0.0;
           if (polish_ &&
               ::beers::util::aux_lp_load(*polish_, std::move(lp))
@@ -168,10 +170,11 @@ BilevelRounding::build_polish()
 
           // originals for restore_bounds(): only pair columns / pair rows
           // are ever touched
-          const double* col_lo = polish_->colLowerData();
-          const double* col_hi = polish_->colUpperData();
-          const double* row_lo = polish_->rowLowerData();
-          const double* row_hi = polish_->rowUpperData();
+          const HighsLp& polish_lp = polish_->highs().getLp();
+          const double* col_lo = polish_lp.col_lower_.data();
+          const double* col_hi = polish_lp.col_upper_.data();
+          const double* row_lo = polish_lp.row_lower_.data();
+          const double* row_hi = polish_lp.row_upper_.data();
           for (const auto& p : col_pairs_)
             {
               col_orig_.push_back({p.first,  col_lo[p.first],
@@ -196,11 +199,11 @@ BilevelRounding::restore_bounds()
         {
           bool ok = true;
           for (const auto& c : col_orig_)
-            ok = (polish_->changeColBounds(1, &c.idx, &c.lo, &c.hi)
-                    == LpReturn::kOk) && ok;
+            ok = (polish_->highs().changeColsBounds(1, &c.idx, &c.lo, &c.hi)
+                    == HighsStatus::kOk) && ok;
           for (const auto& r : row_orig_)
-            ok = (polish_->changeRowBounds(1, &r.idx, &r.lo, &r.hi)
-                    == LpReturn::kOk) && ok;
+            ok = (polish_->highs().changeRowsBounds(1, &r.idx, &r.lo, &r.hi)
+                    == HighsStatus::kOk) && ok;
           if (!ok)
             {
               polish_stale_ = true;
@@ -254,7 +257,7 @@ BilevelRounding::decode(const std::vector<Real>& point, bool apply)
                   else
                     {
                       const Real zero = Real(0);
-                      polish_->changeColBounds(1, &fix, &zero, &zero);
+                      polish_->highs().changeColsBounds(1, &fix, &zero, &zero);
                     }
                 }
               ++n_col_fix;
@@ -307,17 +310,17 @@ BilevelRounding::decode(const std::vector<Real>& point, bool apply)
               if (fix_lam)
                 {
                   const Real zero = Real(0);
-                  polish_->changeColBounds(1, &p.second, &zero, &zero);
+                  polish_->highs().changeColsBounds(1, &p.second, &zero, &zero);
                   ++n_lam_fix;
                 }
               else if (hi < kHighsInf)
                 {
-                  polish_->changeRowBounds(1, &p.first, &hi, &hi);
+                  polish_->highs().changeRowsBounds(1, &p.first, &hi, &hi);
                   ++n_row_active;
                 }
               else
                 {
-                  polish_->changeRowBounds(1, &p.first, &lo, &lo);
+                  polish_->highs().changeRowsBounds(1, &p.first, &lo, &lo);
                   ++n_row_active;
                 }
             }
@@ -337,7 +340,7 @@ BilevelRounding::decode(const std::vector<Real>& point, bool apply)
                   last_key_.push_back(',');
                   if (!apply)
                     continue;
-                  polish_->changeColBounds(1, &c.idx, &v, &v);
+                  polish_->highs().changeColsBounds(1, &c.idx, &v, &v);
                   ++n_int_fix;
                 }
             }
@@ -366,6 +369,8 @@ BilevelRounding::polish_solve(Real effort_left, Real wall_left)
           request.time_limit = det_effort() ? double(wall_left)
                                            : double(std::min(wall_left, effort_left));
           if (det_effort()) request.work_deadline = polish_stop_tick_;
+          // the engine answers the LP where the instance routes it
+          request.hints = ::beers::util::aux_lp_hints(*polish_);
           LpSolveResult result;
           try
             {

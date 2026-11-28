@@ -646,7 +646,11 @@ retry:
     return;
   }
 
+  // The aging re-solve on the search's LP copy takes the dive route of the
+  // search's node LPs (bilevel_node_lp_dives).
+  heurlp.setBeersLpDiveContext(true);
   heurlp.removeObsoleteRows(false);
+  heurlp.setBeersLpDiveContext(false);
   HighsInt node_reduction_factor =
       mipsolver.mipdata_->parallelLockActive()
           ? std::max(
@@ -963,7 +967,11 @@ retry:
     return;
   }
 
+  // The aging re-solve on the search's LP copy takes the dive route of the
+  // search's node LPs (bilevel_node_lp_dives).
+  heurlp.setBeersLpDiveContext(true);
   heurlp.removeObsoleteRows(false);
+  heurlp.setBeersLpDiveContext(false);
   HighsInt node_reduction_factor =
       mipsolver.mipdata_->parallelLockActive()
           ? std::max(
@@ -1051,6 +1059,7 @@ bool HighsPrimalHeuristics::tryRoundedPoint(HighsMipWorker& worker,
     HighsLpRelaxation lprelax(mipsolver);
     lprelax.setMipWorker(worker);
     lprelax.setProfiling(mipsolver.profiling_);
+    lprelax.setBeersLpHeuristicLp();
     lprelax.loadModel();
     lprelax.setIterationLimit(
         std::max(int64_t{10000}, 2 * mipsolver.mipdata_->firstrootlpiters));
@@ -1196,6 +1205,7 @@ void HighsPrimalHeuristics::randomizedRounding(
     HighsLpRelaxation lprelax(mipsolver);
     lprelax.setMipWorker(worker);
     lprelax.setProfiling(mipsolver.profiling_);
+    lprelax.setBeersLpHeuristicLp();
     lprelax.loadModel();
     lprelax.setIterationLimit(
         std::max(int64_t{10000}, 2 * mipsolver.mipdata_->firstrootlpiters));

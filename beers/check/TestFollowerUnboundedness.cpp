@@ -4,7 +4,8 @@
 #include "beers/core/solver.h"
 #include "Highs.h"
 #include "TestUtil.hpp"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverTypes.h"
+#include "beers/lp_iface/LpRouteTally.h"
 
 #include <cfenv>
 #include <chrono>
@@ -50,9 +51,26 @@ void entry(Data& d, int row, int col, double value) {
                 row + d.ul_num_primal_constraints, value);
 }
 
+// Every check runs twice: with the run's default controls (the node-LP
+// engine answers the direction LP) and with bilevel_node_lp_follower_check
+// off (the object's own solve); both must reach the same verdict.
 Result run(const Data& d) {
-  return beers::core::check_follower_unboundedness(
+  beers::core::FeatureControlFields standard;
+  standard.bilevel_node_lp_follower_check = false;
+  const Result plain = beers::core::check_follower_unboundedness(
+      d, 1, Clock::now() + std::chrono::seconds(5), kLpInf, standard);
+  const Result routed = beers::core::check_follower_unboundedness(
       d, 1, Clock::now() + std::chrono::seconds(5));
+  check(routed.outcome == plain.outcome && routed.lp_solved == plain.lp_solved,
+        "engine and object's own solve reach the same verdict (" +
+            routed.reason + " / " + plain.reason + ")");
+  return routed;
+}
+
+LpRouteClassCounts follower_row() {
+  LpRouteCounts counts;
+  lpRouteTallyRead(counts);
+  return counts.cls[int(LpRouteClass::kFollowerCheck)];
 }
 
 void expect(const Data& d, Outcome outcome, bool solved, const char* message) {
@@ -108,6 +126,7 @@ void unlimited_api_budget() {
 
 int main() {
   const double inf = kHighsInf;
+  const LpRouteClassCounts routed_before = follower_row();
   expect(instance({-5}, {7}, {1}), Outcome::kBoxed, false,
          "two finite original bounds force a zero direction");
   expect(instance({0}, {inf}, {1}), Outcome::kImprovingDirection, true,
@@ -256,6 +275,16 @@ int main() {
     check(generous.outcome == Outcome::kImprovingDirection && generous.lp_solved,
           "generous deterministic budget preserves exact recession certificate");
   }
+  // Every direction LP of the routed runs above was offered to the engine
+  // and answered by it.
+  const LpRouteClassCounts routed_after = follower_row();
+  check(routed_after.offered > routed_before.offered &&
+            routed_after.answered - routed_before.answered ==
+                routed_after.offered - routed_before.offered,
+        "the engine answers every direction LP (" +
+            std::to_string(routed_after.answered - routed_before.answered) +
+            " of " +
+            std::to_string(routed_after.offered - routed_before.offered) + ")");
   unlimited_api_budget();
   return beers_test::failures ? 1 : 0;
 }

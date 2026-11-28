@@ -3,7 +3,7 @@
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/LpSolverTypes.h"
 
 const bool dev_run = false;
 

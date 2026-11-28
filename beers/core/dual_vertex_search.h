@@ -40,7 +40,7 @@
 
 #include <Highs.h>
 
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 namespace beers
 {
@@ -164,7 +164,7 @@ namespace beers
       // work.  Returns the solve's result (status kError if it threw).
       double wall() const;
       double effort() const;
-      LpSolveResult run_lp(LpSolverInterface& m, double* t_acc,
+      LpSolveResult run_lp(BeersObjectLp& m, double* t_acc,
                            bool presolved = false,
                            LpSolveRequest request = LpSolveRequest());
       bool det_ = false;
@@ -195,14 +195,17 @@ namespace beers
       std::vector<double> col_lo_, col_hi_, row_lo_, row_hi_;  // plp_ orig
       std::vector<double> dlo_, dhi_;       // dual col orig bounds (local)
       std::vector<char> applied_;           // current membership in plp_
-      // The walk's LPs, auxiliary LPs on the LP interface (aux_lp).
-      std::unique_ptr<LpSolverInterface> plp_;  // full KKT LP (pairs cleared)
-      std::unique_ptr<LpSolverInterface> elp_;  // elastic gap LP (lazy)
+      // The walk's LPs, auxiliary LPs on their solver objects (aux_lp).
+      std::unique_ptr<BeersObjectLp> plp_;  // full KKT LP (pairs cleared)
+      std::unique_ptr<BeersObjectLp> elp_;  // elastic gap LP (lazy)
       bool dstart_presolve_ = false;
       bool dstart_ipm_ = false;
       std::vector<char> e_applied_;
       std::vector<std::vector<std::pair<int, double>>> side_row_;  // kind 2
-      std::unique_ptr<LpSolverInterface> dlp_;  // D: dual cols x dual-only rows
+      std::unique_ptr<BeersObjectLp> dlp_;  // D: dual cols x dual-only rows
+      // The KKT model the search was built from: its options decide which
+      // solver the walk's LPs get (aux_lp: make_aux_lp with a host).
+      const Highs* host_ = nullptr;
       std::vector<int> drow_src_;           // D row -> src row
       // dual state (local indices)
       std::vector<double> lam_;

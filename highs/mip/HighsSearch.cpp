@@ -7,9 +7,11 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsSearch.h"
 
+#include <chrono>
 #include <cstring>
 #include <numeric>
 
+#include "beers/core/feature_controls.h"
 #include "beers/node/default_node_relaxation.h"
 #include "lp_data/HConst.h"
 #include "mip/HighsCutGeneration.h"
@@ -228,7 +230,17 @@ void HighsSearch::addBoundExceedingConflict() {
 }
 
 void HighsSearch::addInfeasibleConflict() {
+  // The aging re-solve inside the conflict (a node LP at the cutoff) runs
+  // under the engine's tree route, as the node's other re-solves do.
+  const bool route =
+      lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_;
+  // ... and under the dive route on a heuristic search's LP copy.
+  const bool dive = lp && inheuristic;
+  if (route) lp->setBeersLpSepaContext(true);
+  if (dive) lp->setBeersLpDiveContext(true);
   relaxation_->infeasibilityConflict(conflictContext());
+  if (dive) lp->setBeersLpDiveContext(false);
+  if (route) lp->setBeersLpSepaContext(false);
 }
 
 beers::ConflictContext HighsSearch::conflictContext() {
@@ -380,6 +392,20 @@ HighsInt HighsSearch::selectBranchingCandidate(int64_t maxSbIters,
     return best;
   };
 
+  // The trials and the session's closing re-solve of a tree node (any MIP
+  // level) may take the integer-tree route; the scope ends after the
+  // session (declared first, destroyed last).
+  struct TrialScope {
+    HighsLpRelaxation* lp;
+    explicit TrialScope(HighsLpRelaxation* l) : lp(l) {
+      if (lp) lp->setBeersLpTrialContext(true);
+    }
+    ~TrialScope() {
+      if (lp) lp->setBeersLpTrialContext(false);
+    }
+  } trial_scope(lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_
+                    ? lp
+                    : nullptr);
   std::unique_ptr<beers::TrialSession> trials = relaxation_->openTrials();
 
   while (true) {
@@ -732,11 +758,14 @@ void HighsSearch::currentNodeToQueue(HighsNodeQueue& nodequeue) {
                                 pseudocost);
   }
   if (!prune) {
+    const LpStartTag start = queuedStart(
+        beers::DefaultNodeRelaxation::startBasis(nodestack.back().nodeStart),
+        nodestack.size() >= 2 ? &nodestack[nodestack.size() - 2] : nullptr);
     double tmpTreeWeight = queueLocalNode(
         nodequeue,
         std::max(nodestack.back().lower_bound,
                  localdom.getObjectiveLowerBound()),
-        nodestack.back().estimate, getCurrentDepth());
+        nodestack.back().estimate, getCurrentDepth(), start);
     if (countTreeWeight) treeweight += tmpTreeWeight;
   } else {
     mipsolver.mipdata_->debugSolution.nodePruned(localdom);
@@ -747,10 +776,10 @@ void HighsSearch::currentNodeToQueue(HighsNodeQueue& nodequeue) {
 
 double HighsSearch::queueLocalNode(HighsNodeQueue& nodequeue,
                                    double lower_bound, double estimate,
-                                   HighsInt depth) {
+                                   HighsInt depth, const LpStartTag& start) {
   return nodequeue.emplaceLocalNode(localdom, queuePathCache_,
                                     queueFrozenBranchings_, lower_bound,
-                                    estimate, depth);
+                                    estimate, depth, start);
 }
 
 double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
@@ -788,11 +817,17 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
                                   mipworker.getGlobalDomain(), pseudocost);
     }
     if (!prune) {
+      // The node's basis is its parent's (the stack bottom's was taken
+      // above: it is the start the loop below reinstalls).
+      const LpStartTag tag = queuedStart(
+          beers::DefaultNodeRelaxation::startBasis(
+              nodestack.back().nodeStart ? nodestack.back().nodeStart : start),
+          nodestack.size() >= 2 ? &nodestack[nodestack.size() - 2] : nullptr);
       double tmpTreeWeight = queueLocalNode(
           nodequeue,
           std::max(nodestack.back().lower_bound,
                    localdom.getObjectiveLowerBound()),
-          nodestack.back().estimate, getCurrentDepth());
+          nodestack.back().estimate, getCurrentDepth(), tag);
       if (countTreeWeight) treeweight += tmpTreeWeight;
     } else {
       mipsolver.mipdata_->debugSolution.nodePruned(localdom);
@@ -830,6 +865,7 @@ double HighsSearch::abandonOpenNodes(int64_t& num_open) {
     ++num_open;  // one queued node per entry, as openNodesToQueue makes
   }
   if (nodestack.empty()) return lb;
+  for (NodeData& nodeData : nodestack) releaseKept(nodeData);
   nodestack.clear();
   localdom.backtrackToGlobal();
   syncRelaxation();
@@ -908,6 +944,32 @@ void HighsSearch::installNode(HighsNodeQueue::OpenNode&& node) {
       globalSymmetriesValid ? mipsolver.mipdata_->globalOrbits : nullptr);
   subrootsol.clear();
   depthoffset = node.depth - 1;
+  // Offer the parent's state as the start of the node's first
+  // solve (the Beers solver object takes it when the start the tree reinstalled
+  // would leave a dual phase 1).  The node is taken up: its start tag goes
+  // with this call (the queue slot `node` refers to outlives it), so a
+  // state kept for the node is held by no copy once the solve takes it.
+  const LpStartTag start = std::move(node.start);
+  if (lp) lp->preferStart(start);
+}
+
+LpStartTag HighsSearch::queuedStart(const LpBasis* basis, NodeData* parent) {
+  if (parent && parent->opensubtrees == 0 &&
+      parent->kept.source != BeersLpSource::kNone) {
+    LpStartTag start = parent->kept;
+    parent->kept = LpStartTag();
+    return start;
+  }
+  if (!basis || !lp) return LpStartTag();
+  LpStartTag start(*basis);
+  lp->keepStart(start);
+  return start;
+}
+
+void HighsSearch::releaseKept(NodeData& node) {
+  if (node.kept.source == BeersLpSource::kNone) return;
+  if (lp) lp->releaseStart(node.kept);
+  node.kept = LpStartTag();
 }
 
 HighsSearch::NodeResult HighsSearch::evaluateNode() {
@@ -1052,8 +1114,12 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           mipsolver.timer_.read() - _flush_t0;
     }
 
+    if (!lprobe_reeval && lp) nodeEvalIters0_ = lp->getNumLpIterations();
     const double _lp_t0 =
         node_profile && !inheuristic ? mipsolver.timer_.read() : 0.0;
+    const bool _lpp_stats = lprobe && lambdaProbeStatsOn();
+    const auto _lpp_c0 = _lpp_stats ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point();
     // Rejected-leaf retry: the node LP's primal feasibility tolerance is the
     // absolute mip_feasibility_tolerance in presolved (scaleMIP) units,
     // which can be far looser in original units (issue #36).  Re-solve once
@@ -1066,7 +1132,18 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                     : 0.0,
         !inheuristic && !mipsolver.submip &&
             !mipsolver.mipdata_->root_eval_active_};
+    // A tree node of any MIP level (main or sub-MIP tree): the LP may take
+    // the integer-tree route (HighsLpRelaxation::solveLpWith).
+    const bool tree_node =
+        lp && !inheuristic && !mipsolver.mipdata_->root_eval_active_;
+    // A node of a heuristic search (a dive on the search's own LP copy,
+    // also during the root evaluation): the LP may take the dive route.
+    const bool dive_node = lp && inheuristic;
+    if (tree_node) lp->setBeersLpMipTreeContext(true);
+    if (dive_node) lp->setBeersLpDiveContext(true);
     const beers::NodeSolveOutcome& outcome = relaxation_->evaluate(request);
+    if (dive_node) lp->setBeersLpDiveContext(false);
+    if (tree_node) lp->setBeersLpMipTreeContext(false);
     // The relaxation has seen every bound on the changed lists; from here
     // on a non-empty list means "changed since the solve, evaluate again".
     localdom.clearChangedCols();
@@ -1077,6 +1154,18 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     // re-solves after a pin round.
     if (lprobe) {
       lambdaProbeWorker_.lp_ticks_all += outcome.work;
+      if (_lpp_stats) {
+        const LpSolveRoute r =
+            lp ? lp->lastSolveRoute() : LpSolveRoute::kObject;
+        lambdaProbeStatsLp(
+            r == LpSolveRoute::kSpecialised            ? 1
+            : r == LpSolveRoute::kUnanswered ? 2
+                                                       : 0,
+            !lprobe_reeval, outcome.work,
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          _lpp_c0)
+                .count());
+      }
       if (!lprobe_reeval) {
         lambdaProbeWorker_.lp_ticks += outcome.work;
         ++lambdaProbeWorker_.lp_calls;
@@ -1718,6 +1807,22 @@ HighsSearch::NodeResult HighsSearch::branch() {
     pseudocost.setDegeneracyFactor(1);
   }
 
+  // A node LP the engine left unanswered (bilevel_simplex_solver=beers-lp)
+  // has no point to select a pair from: every branchable pair is offered
+  // as a rejected-leaf pair, so the node is branched on one of them, which
+  // loses no solution, instead of being closed.
+  const bool engine_lp =
+      ::beers::core::beers_lp_selected(*mipsolver.options_mip_);
+  if (engine_lp && currnode.branchingdecision.column == -1 &&
+      relaxation_->lastOutcome().status == beers::NodeSolveStatus::kNotSolved &&
+      relaxation_->lastOutcome().point) {
+    const HighsInt numpairs =
+        mipsolver.mipdata_->numComplementarityPairs();
+    rejectedLeafPairs_.resize(size_t(numpairs));
+    std::iota(rejectedLeafPairs_.begin(), rejectedLeafPairs_.end(), 0);
+    filterBranchableRejectedPairs(*relaxation_->lastOutcome().point);
+  }
+
   // Complementarity branching: if no integer column was selected but
   // complementarity pairs are present, branch on the pair the configured
   // policy picks (beers/mip/HighsComplementarityBranching.h).
@@ -1802,11 +1907,24 @@ HighsSearch::NodeResult HighsSearch::branch() {
         result = evaluateNode();
 
         if (result == NodeResult::kOpen) {
-          highsLogUser(mipsolver.options_mip_->log_options,
-                       HighsLogType::kWarning,
-                       "Failed to solve node with all integer columns "
-                       "fixed. Declaring node infeasible.\n");
-          // LP still not solved, give up and declare as infeasible
+          // LP still not solved.  With bilevel_simplex_solver=beers-lp the
+          // node is closed without a proof, so its bound stays in the
+          // global lower bound (noteUnsolvedNode): the tree cannot end
+          // Optimal above it.  The built-in simplex keeps the stock rule.
+          if (engine_lp && !inheuristic) {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kWarning,
+                         "Failed to solve node with all integer columns "
+                         "fixed. Closing it with its bound %g kept.\n",
+                         currnode.lower_bound);
+            mipsolver.mipdata_->noteUnsolvedNode(currnode.lower_bound);
+          } else {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kWarning,
+                         "Failed to solve node with all integer columns "
+                         "fixed. Declaring node infeasible.\n");
+          }
+          // give up and close the node
           currnode.opensubtrees = 0;
           result = NodeResult::kLpInfeasible;
         }
@@ -1830,6 +1948,13 @@ HighsSearch::NodeResult HighsSearch::branch() {
       orbitsValidInChildNode(currnode.branchingdecision);
   localdom.changeBound(currnode.branchingdecision);
   currnode.opensubtrees = 1;
+  const LpBasis* node_basis =
+      beers::DefaultNodeRelaxation::startBasis(currnode.nodeStart);
+  if (!inheuristic && node_basis && lp) {
+    releaseKept(currnode);
+    currnode.kept = LpStartTag(*node_basis);
+    lp->keepStart(currnode.kept);
+  }
   nodestack.emplace_back(
       std::max(childLb, currnode.lower_bound), currnode.estimate,
       currnode.nodeStart,
@@ -1925,6 +2050,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
       if (nodestack.size() == 1) {
         if (recoverBasis && nodestack.back().nodeStart)
           relaxation_->setStart(nodestack.back().nodeStart, false);
+        releaseKept(nodestack.back());
         nodestack.pop_back();
         localdom.backtrackToGlobal();
         syncRelaxation();
@@ -1932,6 +2058,7 @@ bool HighsSearch::backtrack(bool recoverBasis) {
         return false;
       }
 
+      releaseKept(nodestack.back());
       nodestack.pop_back();
 #ifndef NDEBUG
       HighsDomainChange branchchg =
@@ -2065,6 +2192,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
       if (nodestack.size() == 1) {
         if (nodestack.back().nodeStart)
           relaxation_->setStart(nodestack.back().nodeStart, false);
+        releaseKept(nodestack.back());
         nodestack.pop_back();
         localdom.backtrackToGlobal();
         syncRelaxation();
@@ -2072,6 +2200,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
         return false;
       }
 
+      releaseKept(nodestack.back());
       nodestack.pop_back();
 #ifndef NDEBUG
       HighsDomainChange branchchg =
@@ -2223,8 +2352,12 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
 
     if (nodeToQueue) {
       // if (!mipsolver.submip) printf("node goes to queue\n");
-      double tmpTreeWeight = queueLocalNode(
-          nodequeue, nodelb, nodestack.back().estimate, getCurrentDepth() + 1);
+      const LpStartTag start = queuedStart(
+          beers::DefaultNodeRelaxation::startBasis(currnode.nodeStart),
+          &currnode);
+      double tmpTreeWeight =
+          queueLocalNode(nodequeue, nodelb, nodestack.back().estimate,
+                         getCurrentDepth() + 1, start);
       if (countTreeWeight) treeweight += tmpTreeWeight;
       localdom.backtrack();
       localdom.clearChangedCols(numChangedCols);
@@ -2254,6 +2387,7 @@ bool HighsSearch::backtrackUntilDepth(HighsInt targetDepth) {
 
   while (nodestack.back().opensubtrees == 0) {
     depthoffset += nodestack.back().skipDepthCount;
+    releaseKept(nodestack.back());
     nodestack.pop_back();
 
 #ifndef NDEBUG
@@ -2342,11 +2476,12 @@ HighsSearch::NodeResult HighsSearch::dive(int64_t nodeLim) {
 
     // Possibly publish this node's LP point to the user-solution callback
     // (external heuristic re-seeding, BEERS_USERSOL_NODE_FREQ cadence)
-    if (!mipsolver.submip)
+    if (!mipsolver.submip) {
       mipsolver.mipdata_->possiblyQueryExternalSolutionAtNode(
           getCurrentDepth(),
           inheuristic ? nullptr : relaxation_->lastOutcome().point,
           lp ? &lp->colValues() : nullptr);
+    }
 
     result = branch();
     if (result != NodeResult::kBranched) return result;

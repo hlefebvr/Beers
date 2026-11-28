@@ -45,9 +45,10 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
   // Now actually solve LPs!
   //
   // lambda for solving LP by simplex
-  auto simplexSolve = [&]() -> HighsStatus {
+  auto simplexSolve = [&](const BeersSimplexSolveKind kind) -> HighsStatus {
     return_status = HighsStatus::kOk;
-    call_status = solveLpSimplex(solver_object);
+    // The one entry into the object's simplex solver
+    call_status = solver_object.simplex_.solve(solver_object, kind);
     return_status = interpretCallStatus(options.log_options, call_status,
                                         return_status, "solveLpSimplex");
     if (return_status == HighsStatus::kError) return return_status;
@@ -143,7 +144,8 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
             options.run_centring ? kHighsOffString.c_str()
                                  : options.run_crossover.c_str());
         const bool allow_simplex_cleanup =
-            options.run_crossover != kHighsOffString && !options.run_centring;
+            options.run_crossover != kHighsOffString &&
+            !options.run_centring && solver_object.ipm_basis_cleanup_;
         if (allow_simplex_cleanup) {
           // IPX has returned a model status that HiGHS would rather
           // avoid, so perform simplex clean-up if crossover was allowed.
@@ -156,7 +158,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
           // returned by HiPO/IPX
           highsLogUser(options.log_options, HighsLogType::kWarning,
                        "IPM solution is imprecise, so clean up with simplex\n");
-          return_status = simplexSolve();
+          return_status = simplexSolve(BeersSimplexSolveKind::kIpmCleanup);
           if (return_status == HighsStatus::kError) return return_status;
         }  // options.run_crossover == kHighsOnString
            // clang-format off
@@ -165,7 +167,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
     }
   } else {
     // Use Simplex
-    return_status = simplexSolve();
+    return_status = simplexSolve(solver_object.simplex_solve_kind_);
     if (return_status == HighsStatus::kError) return return_status;
   }
   // Analyse the HiGHS (basic) solution

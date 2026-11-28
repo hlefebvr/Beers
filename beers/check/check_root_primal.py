@@ -80,10 +80,12 @@ def main():
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--expect-exit", type=int, default=0,
                    help="required exit status (2 = infeasible)")
+    p.add_argument("--solver-arg", action="append", default=[],
+                   help="extra solver argument (repeatable)")
     a = p.parse_args()
 
     cmd = [a.kkt_solver, "-i", a.instance, "-r", "lp-lp", "-j", "1",
-           "-t", str(a.time_limit)]
+           "-t", str(a.time_limit)] + a.solver_arg
     logs = []
     for _ in range(max(1, a.repeat)):
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

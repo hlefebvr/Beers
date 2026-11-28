@@ -11,6 +11,7 @@
 #ifndef HIGHS_H_
 #define HIGHS_H_
 
+#include <memory>
 #include <sstream>
 
 #include "lp_data/HighsCallback.h"
@@ -18,6 +19,7 @@
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
+#include "lp_data/BeersSimplexSolver.h"
 #include "lp_data/HighsSolutionDebug.h"
 #include "model/HighsModel.h"
 #include "presolve/ICrash.h"
@@ -43,6 +45,12 @@ const char* highsGithash();
 class Highs {
  public:
   Highs();
+  // The simplex solver refers to this object's own members, so an
+  // object is neither copied nor moved
+  Highs(const Highs&) = delete;
+  Highs& operator=(const Highs&) = delete;
+  Highs(Highs&&) = delete;
+  Highs& operator=(Highs&&) = delete;
   virtual ~Highs() { this->closeLogFile(); }
 
   /**
@@ -241,6 +249,176 @@ class Highs {
    * scaling before optimization
    */
   HighsStatus run();
+
+  /**
+   * @brief Re-solve the incumbent LP from the object's retained state:
+   * the per-solve wrapper of the simplex implementation, with the
+   * request travelling along. Under the built-in simplex it is exactly
+   * run() or optimizeLp(), as request.entry says
+   */
+  HighsStatus resolve(const BeersSimplexRequest& request);
+
+  /**
+   * @brief The object's simplex solver, for inspection
+   */
+  const BeersSimplexSolver& simplexSolver() const { return *simplex_; }
+
+  /**
+   * @brief What this LP object is for (BeersSimplexClass): which of its
+   * simplex solver's own paths it may take for hinted requests. Kept
+   * across a change of the simplex solver
+   */
+  void setSimplexClass(const BeersSimplexClass& cls);
+  const BeersSimplexClass& simplexClass() const { return simplex_class_; }
+  /**
+   * @brief Whether the simplex solver takes requests with these hints by
+   * its own path (false under the built-in)
+   */
+  bool simplexTakesHints(const uint32_t hints) const {
+    return simplex_->takesHints(hints);
+  }
+  /**
+   * @brief How the last solve was answered beyond model status and info
+   */
+  const BeersSimplexAnswerNote& simplexAnswerNote() const {
+    return simplex_->answerNote();
+  }
+  /**
+   * @brief One vector of the current solution (BeersSimplexVector), read
+   * without exporting the solution as a whole: a zero-copy read of the
+   * simplex solver's own answer while that part is pending. The content is
+   * current only as of the call (see getSolution)
+   */
+  const std::vector<double>& getSolutionVector(BeersSimplexVector which) const;
+  /**
+   * @brief The validity flags of the current solution and basis, read
+   * without exporting a pending part
+   */
+  bool primalValuesValid() const { return solution_.value_valid; }
+  bool dualValuesValid() const { return solution_.dual_valid; }
+  bool basisValid() const { return basis_.valid; }
+  // (a flag, written eagerly: reading it exports nothing)
+  bool basisAlien() const { return basis_.alien; }
+  /**
+   * @brief Mutable access to one vector of the current solution (its part
+   * exported first)
+   */
+  std::vector<double>& mutableSolutionVector(BeersSimplexVector which);
+  /**
+   * @brief The objective of the current answer as the simplex solver
+   * reports it, when it reports one of its own (false: info's)
+   */
+  bool simplexAnswerObjective(double& value) const {
+    return simplex_->answerObjective(value);
+  }
+  /**
+   * @brief The tag of the basis getBasis() returns, when the simplex
+   * solver knows that basis as one of its retained states (held: it is
+   * that solver's current state). The caller is about to keep the basis.
+   */
+  bool getBasisTag(BeersSimplexStartTag& tag, bool& held);
+  /**
+   * @brief setBasis with the tag getBasisTag gave for that basis
+   */
+  HighsStatus setBasis(const HighsBasis& basis, const BeersSimplexStartTag& tag);
+  /**
+   * @brief The current basis, with its tag, in the simplex solver's own
+   * form of the id `form` (BeersSimplexSolver::ownBasisForm,
+   * kBeersSimplexOwnBasisNeutralLp), for a caller that keeps its
+   * bases in that form: written into `basis` (opaque to the object) when a
+   * retained state of the simplex solver holds the basis, without the
+   * object's HighsBasis; false: nothing written, the caller reads
+   * getBasis() and getBasisTag() (the same answer)
+   */
+  bool getSimplexOwnBasis(const int form, void* basis,
+                          const bool handed_out = true) const {
+    return form != kBeersSimplexOwnBasisNone &&
+           simplex_->ownBasisForm() == form &&
+           (simplex_pending_ & kBeersSimplexPartBasis) &&
+           simplex_->readOwnBasis(basis, handed_out);
+  }
+  /**
+   * @brief setBasis with the tag for a basis in the simplex solver's own
+   * form (with the tag it carries). done false: the simplex solver has no
+   * own form of the id `form` and nothing was done, the caller sets a
+   * HighsBasis. done
+   * true: the basis was offered to the retained states and installed as
+   * setBasis(basis, tag) installs it; while a state that took it holds an
+   * exact basis, the object keeps its statuses pending instead of copying
+   * them
+   */
+  HighsStatus setSimplexOwnBasis(int form, const void* basis, bool& done);
+  /**
+   * @brief The status of variable var (column, or num_col + row for a
+   * logical) in the current basis, without exporting a basis the simplex
+   * solver holds back where it can read the status itself
+   */
+  HighsBasisStatus getBasisStatus(const HighsInt var) const {
+    if (simplex_pending_ & kBeersSimplexPartBasis) {
+      HighsBasisStatus status;
+      if (simplex_->ownBasisStatus(var, status)) return status;
+    }
+    const HighsBasis& basis = getBasis();
+    const HighsInt num_col = model_.lp_.num_col_;
+    return var < num_col ? basis.col_status[var]
+                         : basis.row_status[var - num_col];
+  }
+  /**
+   * @brief Whether getBasisStatus(var) is kBasic
+   */
+  bool basisStatusIsBasic(const HighsInt var) const {
+    if (simplex_pending_ & kBeersSimplexPartBasis) {
+      bool basic;
+      if (simplex_->ownBasisBasic(var, basic)) return basic;
+    }
+    return getBasisStatus(var) == HighsBasisStatus::kBasic;
+  }
+  /**
+   * @brief Keep, let go of, or prefer a retained state of the simplex
+   * solver for a later start (no-ops under the built-in)
+   */
+  void keepSimplexStart(BeersSimplexStartTag& tag);
+  void releaseSimplexStart(const BeersSimplexStartTag& tag);
+  void preferSimplexStart(const BeersSimplexStartTag& tag);
+  /**
+   * @brief Bytes the simplex solver's retained states hold; safe to call
+   * from another thread
+   */
+  size_t simplexRetainedBytes() const { return simplex_->retainedBytes(); }
+  /**
+   * @brief Put the retained state that answered the last request with
+   * these hints into the saved-iterate slot (kWarning: none, nothing
+   * saved); whether a retained state is saved there
+   */
+  HighsStatus putRetainedIterate(const uint32_t hints);
+  bool retainedIterateSaved() const { return simplex_->retainedIterateSaved(); }
+  /**
+   * @brief The duals of the current answer are computed when first read
+   */
+  void deferSimplexDualExport() { simplex_->deferDualExport(); }
+  /**
+   * @brief This object (a copy of source's model, class and options)
+   * takes the simplex solver's immutable LP data source still holds for
+   * that model, and source's class
+   */
+  void shareSimplexDataFrom(Highs& source);
+  /**
+   * @brief Every retained state of the simplex solver goes; the current
+   * answer stays readable
+   */
+  void dropSimplexRetainedStates() { simplex_->dropRetainedStates(); }
+  /**
+   * @brief Whether the incumbent LP has a crossed bound (lower > upper);
+   * the count is kept across bound edits
+   */
+  bool simplexCrossedBounds() const;
+  /**
+   * @brief Whether a re-solve (Highs::resolve) for entry may be answered
+   * without the skeleton: the skeleton would only solve the incumbent LP by
+   * simplex from its useful basis and check the answer (the conditions are
+   * listed at the definition)
+   */
+  bool directSimplexPathAdmissible(const BeersSimplexEntry entry);
 
   /**
    * @brief Postsolve the incumbent model using a solution
@@ -551,7 +729,10 @@ class Highs {
    * @brief Return a const reference to the internal HighsSolution
    * instance
    */
-  const HighsSolution& getSolution() const { return solution_; }
+  const HighsSolution& getSolution() const {
+    materialiseSimplexAnswer(kBeersSimplexPartSolution);
+    return solution_;
+  }
 
   /**
    * @brief Return a const reference to the internal IIS LP instance
@@ -579,7 +760,10 @@ class Highs {
   /**
    * @brief Return a const reference to the internal HighsBasis instance
    */
-  const HighsBasis& getBasis() const { return basis_; }
+  const HighsBasis& getBasis() const {
+    materialiseSimplexAnswer(kBeersSimplexPartBasis);
+    return basis_;
+  }
 
   /**
    * @brief Return the status for the incumbent model.
@@ -1477,18 +1661,20 @@ class Highs {
 
   // Cumulative deterministic simplex work (see HEkk::cumulative_synthetic_tick_).
   // A machine-independent stand-in for elapsed solve time.
+  // The three counters stay monotone across a rebuild of the simplex
+  // solver (selectSimplexSolver keeps them continuous at the switch).
   double cumulativeSyntheticTick() const {
-    return ekk_instance_.cumulativeSyntheticTick();
+    return simplex_tick_base_[0] + simplex_->cumulativeSyntheticTick();
   }
   // Cumulative INVERT work in HFactor build ticks (see
   // HEkk::cumulative_build_synthetic_tick_); not part of the value above.
   double cumulativeBuildSyntheticTick() const {
-    return ekk_instance_.cumulativeBuildSyntheticTick();
+    return simplex_tick_base_[1] + simplex_->cumulativeBuildSyntheticTick();
   }
   // Cumulative PRICE/CHUZC/CHUZR work in entries visited (see
   // HEkk::cumulative_scan_work_); not part of either value above.
   double cumulativeScanWork() const {
-    return ekk_instance_.cumulativeScanWork();
+    return simplex_tick_base_[2] + simplex_->cumulativeScanWork();
   }
   // Cumulative LP presolve and postsolve work of this instance (see
   // cumulative_presolve_work_); not part of any value above.
@@ -1500,11 +1686,22 @@ class Highs {
   void setPresolveWorkLimit(const double limit) {
     presolve_work_limit_ = limit;
   }
+  // Whether an LP solve by an interior point method finishes with the
+  // simplex solver (true, the default): the clean-up of the crossover basis
+  // after postsolve, the clean-up after an unwelcome interior point status,
+  // the primal simplex solve that settles presolve's unbounded-or-infeasible.
+  // Off, such a solve runs no simplex: it returns the crossover basis of the
+  // incumbent LP as postsolve leaves it for the caller's own solver to
+  // finish, with model status kUnknown unless the KKT check of the
+  // postsolved solution confirms optimality (kUnboundedOrInfeasible from
+  // presolve is returned as it stands).
+  void setIpmBasisCleanup(const bool on) { ipm_basis_cleanup_ = on; }
+  bool ipmBasisCleanup() const { return ipm_basis_cleanup_; }
   const HighsSimplexStats& getSimplexStats() const {
-    return ekk_instance_.getSimplexStats();
+    return simplex_->stats();
   }
   void reportSimplexStats(FILE* file) const {
-    ekk_instance_.reportSimplexStats(file);
+    simplex_->reportStats(file);
   }
 
   /**
@@ -1526,9 +1723,7 @@ class Highs {
    * the basic indices or nullptr when they are not available.
    */
   const double* getDualEdgeWeights() const {
-    return ekk_instance_.status_.has_dual_steepest_edge_weights
-               ? ekk_instance_.dual_edge_weight_.data()
-               : nullptr;
+    return simplex_->dualEdgeWeights();
   }
 
   /**
@@ -1554,7 +1749,7 @@ class Highs {
    * method: for HiGHS IIS calculation
    */
   const std::vector<double>& getPrimalPhase1Dual() const {
-    return ekk_instance_.primal_phase1_dual_;
+    return simplex_->primalPhase1Dual();
   }
 
   /**
@@ -1697,7 +1892,7 @@ class Highs {
    * @brief Get the hot start basis data from the most recent simplex
    * solve. Advanced method: for HiGHS MIP solver
    */
-  const HotStart& getHotStart() const { return ekk_instance_.hot_start_; }
+  const HotStart& getHotStart() const { return simplex_->hotStart(); }
 
   /**
    * @brief Set up for simplex using the supplied hot start
@@ -1768,6 +1963,78 @@ class Highs {
   HighsSparseMatrix standard_form_matrix_;
 
   HEkk ekk_instance_;
+  // The simplex solver; declared after ekk_instance_, which the
+  // built-in implementation refers to
+  std::unique_ptr<BeersSimplexSolver> simplex_;
+  // What simplex_ is: the built-in, the engine (registered factory), or
+  // the failing placeholder of "beers-lp" without a registered factory
+  enum class SimplexKind : uint8_t { kNone, kBuiltin, kEngine, kUnregistered };
+  SimplexKind simplex_kind_ = SimplexKind::kNone;
+  // Calls into simplex_ in progress (a callback inside one may change
+  // options): no rebuild while it is nonzero
+  int simplex_busy_ = 0;
+  struct SimplexBusy {
+    Highs& h;
+    explicit SimplexBusy(Highs& highs) : h(highs) { ++h.simplex_busy_; }
+    ~SimplexBusy() { --h.simplex_busy_; }
+  };
+  // Builds the simplex solver options_.bilevel_simplex_solver selects
+  // when it is not the current one: the built-in for "highs", the
+  // registered engine implementation for "beers-lp" (the failing
+  // placeholder while none is registered). The current one exports what
+  // it still owes and is cleared first; the new one starts without
+  // retained data. Called at construction, after every option change and
+  // at every solve entry; while a call into the simplex solver is in
+  // progress the rebuild waits for the next solve entry.
+  void selectSimplexSolver();
+  // BeersSimplexPart bits of the answer parts the simplex solver holds
+  // back after a direct answer (never set under the built-in)
+  mutable uint8_t simplex_pending_ = kBeersSimplexPartNone;
+  // setSimplexOwnBasis's HighsBasis for the object's own install
+  HighsBasis own_basis_scratch_;
+  // The LP object's class, handed to every simplex solver it builds
+  BeersSimplexClass simplex_class_;
+  // The direct path's scans of the incumbent LP, kept between calls: the
+  // number of crossed bounds (lower > upper; -1 not known, kept exact
+  // across bound edits) and whether a matrix value exceeds
+  // simplex_large_value_ (-1 not known). Every other edit of the LP and
+  // every in-place rewrite forgets them (simplexScansStale).
+  mutable HighsInt simplex_crossed_ = -1;
+  mutable int8_t simplex_large_ = -1;
+  mutable double simplex_large_value_ = -1;
+  // The offsets that keep the simplex work counters continuous across a
+  // rebuild of the simplex solver
+  double simplex_tick_base_[3] = {0, 0, 0};
+  void simplexScansStale() {
+    simplex_crossed_ = -1;
+    simplex_large_ = -1;
+  }
+  // The crossed bounds among the entries of index_collection (cols, or
+  // rows) of the incumbent LP
+  HighsInt simplexCrossedAmong(const HighsIndexCollection& index_collection,
+                               bool cols) const;
+  // onLpRewritten, with the scans forgotten
+  void simplexLpRewritten() {
+    simplexScansStale();
+    simplex_->onLpRewritten();
+  }
+  // Have the simplex solver write the pending ones of parts into
+  // solution_ / basis_ before the object reads or rewrites them in place
+  void materialiseSimplexAnswer(const uint8_t parts) const {
+    if (simplex_pending_ & parts) exportSimplexAnswer(parts);
+  }
+  void exportSimplexAnswer(const uint8_t parts) const;
+  // The request with its limits completed by the current options
+  BeersSimplexRequest effectiveSimplexRequest(
+      const BeersSimplexRequest& request) const;
+  // Whether the skeleton of entry would only solve the incumbent LP
+  // by simplex and check the answer (ownPathAdmissible), and in addition
+  // from its useful basis without presolve (directSimplexPathAdmissible)
+  bool ownSimplexPathAdmissible(const BeersSimplexEntry entry) const;
+  // Forget pending parts that the object's code replaces as a whole
+  void dropSimplexAnswer(const uint8_t parts) {
+    simplex_pending_ &= static_cast<uint8_t>(~parts);
+  }
 
   HighsPresolveLog presolve_log_;
 
@@ -1792,7 +2059,9 @@ class Highs {
 
   HighsStatus completeSolutionFromDiscreteAssignment();
 
-  HighsStatus callSolveLp(HighsLp& lp, const std::string& message);
+  HighsStatus callSolveLp(
+      HighsLp& lp, const std::string& message,
+      BeersSimplexSolveKind kind = BeersSimplexSolveKind::kIncumbent);
   HighsStatus callSolveQp();
   HighsStatus callSolveMip();
   HighsStatus callRunPostsolve(const HighsSolution& solution,
@@ -1809,6 +2078,8 @@ class Highs {
   double cumulative_presolve_work_ = 0.0;
   double cumulative_postsolve_work_ = 0.0;
   double presolve_work_limit_ = kHighsInf;
+  // setIpmBasisCleanup
+  bool ipm_basis_cleanup_ = true;
   HighsPresolveStatus runPresolve(const bool force_lp_presolve,
                                   const bool force_presolve = false);
   HighsPostsolveStatus runPostsolve();
@@ -1839,7 +2110,7 @@ class Highs {
   void clearStandardFormLp();
 
   // Clears the ray records
-  void clearRayRecords() { this->ekk_instance_.clearRayRecords(); }
+  void clearRayRecords() { simplex_->clearRayRecords(); }
   //
   // Methods to clear solver data for users in Highs class members
   // before (possibly) updating them with data from trying to solve
@@ -1881,7 +2152,7 @@ class Highs {
   // Invalidates ranging_
   void invalidateRanging();
 
-  // Invalidates ekk_instance_
+  // Invalidates the simplex solver's retained data
   void invalidateEkk();
 
   // Clears iis_
@@ -1932,16 +2203,21 @@ class Highs {
   HighsStatus changeObjectiveOffsetInterface(const double ext_offset);
   HighsStatus changeIntegralityInterface(HighsIndexCollection& index_collection,
                                          const HighsVarType* usr_integrality);
+  // order: the caller's set in its own order when the edit came as a set
+  // (handed to the simplex solver's hook)
   HighsStatus changeCostsInterface(HighsIndexCollection& index_collection,
-                                   const double* usr_col_cost);
+                                   const double* usr_col_cost,
+                                   const HighsInt* order = nullptr);
 
   bool feasibleWrtBounds(const bool columns = true) const;
   HighsStatus changeColBoundsInterface(HighsIndexCollection& index_collection,
                                        const double* usr_col_lower,
-                                       const double* usr_col_upper);
+                                       const double* usr_col_upper,
+                                       const HighsInt* order = nullptr);
   HighsStatus changeRowBoundsInterface(HighsIndexCollection& index_collection,
                                        const double* usr_row_lower,
-                                       const double* usr_row_upper);
+                                       const double* usr_row_upper,
+                                       const HighsInt* order = nullptr);
   void changeCoefficientInterface(const HighsInt ext_row,
                                   const HighsInt ext_col,
                                   const double ext_new_value);

@@ -21,6 +21,120 @@ if(BUILD_BEERS)
   set(BEERS_SCRIPT        "${CMAKE_CURRENT_SOURCE_DIR}/check_kkt_bounds.py")
   set(BEERS_INSTANCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/instances")
 
+  add_executable(beers-test-lp-node-lp TestBeersLpNodeLp.cpp)
+  # pthread_create is referenced from this executable after LTO inlining;
+  # see unit_tests in ../CMakeLists.txt for the glibc < 2.34 link rule.
+  find_package(Threads REQUIRED)
+  target_link_libraries(beers-test-lp-node-lp PRIVATE ${PROJECT_NAMESPACE}::highs
+    Threads::Threads)
+  target_compile_features(beers-test-lp-node-lp PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-node-lp PROPERTIES UNITY_BUILD OFF)
+  # The check LPs of the agreement test (first solves without a basis).
+  target_compile_definitions(beers-test-lp-node-lp PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_node_lp COMMAND beers-test-lp-node-lp)
+  # The cold route: first solves without a basis, behind the LP presolve.
+  add_executable(beers-test-lp-cold-route TestBeersLpColdRoute.cpp)
+  target_link_libraries(beers-test-lp-cold-route PRIVATE
+    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_compile_features(beers-test-lp-cold-route PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-cold-route PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-cold-route PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_cold_route COMMAND beers-test-lp-cold-route)
+  # The auxiliary LPs of the primal heuristics on the engine composite.
+  add_executable(beers-test-lp-heuristic-lps TestBeersLpHeuristicLps.cpp)
+  target_link_libraries(beers-test-lp-heuristic-lps PRIVATE
+    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_compile_features(beers-test-lp-heuristic-lps PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-heuristic-lps PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-heuristic-lps PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_heuristic_lps COMMAND beers-test-lp-heuristic-lps)
+  # The auxiliary LPs of the model build on the engine composite.
+  add_executable(beers-test-lp-aux-lps TestBeersLpAuxLps.cpp)
+  target_link_libraries(beers-test-lp-aux-lps PRIVATE
+    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_compile_features(beers-test-lp-aux-lps PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-aux-lps PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-aux-lps PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_aux_lps COMMAND beers-test-lp-aux-lps)
+  add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
+  target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lp-factor PRIVATE cxx_std_17)
+  add_test(NAME beers_unit_lp_factor COMMAND beers-test-lp-factor)
+  add_executable(beers-test-lp-dual-simplex TestBeersLpDualSimplex.cpp)
+  target_link_libraries(beers-test-lp-dual-simplex PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lp-dual-simplex PRIVATE cxx_std_17)
+  set_target_properties(beers-test-lp-dual-simplex PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-test-lp-dual-simplex PRIVATE
+    BEERS_CHECK_LP_DUMP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lp_dumps")
+  add_test(NAME beers_unit_lp_dual_simplex COMMAND beers-test-lp-dual-simplex)
+  set_tests_properties(beers_unit_lp_dual_simplex PROPERTIES TIMEOUT 3000)
+  add_executable(beers-test-lp-primal TestBeersLpPrimal.cpp)
+  target_link_libraries(beers-test-lp-primal PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lp-primal PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-lp-primal PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+  add_test(NAME beers_unit_lp_primal COMMAND beers-test-lp-primal)
+  set_tests_properties(beers_unit_lp_primal PROPERTIES TIMEOUT 600)
+  # Real-trace fixtures (audit item 8d).  The node-LP trace that captured
+  # them at test time is gone with the tuned HiGHS simplex, so the fixture directory is supplied pre-captured:
+  # BEERS_LP_FIXTURE_SOURCE names a directory holding bmilplib_110_10.trace
+  # and workloads/bmilplib_110_10.{pinwl,pinopt} (as the tuned build's fixture
+  # chain wrote them).  Without it these engine-only cases are not registered.
+  set(BEERS_LP_FIXTURE_SOURCE "" CACHE PATH
+      "Pre-captured Beers LP fixture directory (bmilplib_110_10 trace and workload)")
+  set(_beers_lp_fixture_dir "${BEERS_LP_FIXTURE_SOURCE}")
+  if(BEERS_LP_FIXTURE_SOURCE)
+  foreach(_part traces compact ft)
+    add_test(NAME beers_unit_lp_factor_traces_${_part}
+      COMMAND beers-test-lp-factor ${_part})
+    set_tests_properties(beers_unit_lp_factor_traces_${_part} PROPERTIES
+      TIMEOUT 600
+      ENVIRONMENT "BEERS_TEST_LP_TRACE_DIR=${_beers_lp_fixture_dir};BEERS_TEST_LP_FIXTURE_REQUIRED=1")
+  endforeach()
+  add_test(NAME beers_unit_lp_dual_simplex_workload COMMAND beers-test-lp-dual-simplex)
+  set_tests_properties(beers_unit_lp_dual_simplex_workload PROPERTIES
+    TIMEOUT 600
+    ENVIRONMENT "BEERS_TEST_LP_PARTS=workload;BEERS_TEST_LP_WORKLOADS=bmilplib_110_10;BEERS_TEST_LP_WORKLOAD_DIR=${_beers_lp_fixture_dir}/workloads;BEERS_TEST_LP_FIXTURE_REQUIRED=1")
+  endif()
+  # From the PR #49 review fixes (review item S9): the incremental
+  # verification (verifyIncremental, the verify cache) cross-checked against
+  # the full pass on the same state (beers::lp::setVerifyCrossCheck; state and
+  # counters restored, so the trajectory is the unchecked one): no incremental
+  # accept the full pass rejects, at least one comparison.  Synthetic
+  # sequences, and (with BEERS_LP_FIXTURE_SOURCE) the pre-captured
+  # bmilplib_110_10 workload.
+  add_test(NAME beers_unit_lp_verify_cache COMMAND beers-test-lp-dual-simplex)
+  set_tests_properties(beers_unit_lp_verify_cache PROPERTIES TIMEOUT 120
+    ENVIRONMENT "BEERS_TEST_LP_PARTS=hand,random,cost,rows;BEERS_TEST_LP_VERIFY_CROSSCHECK=1")
+  if(BEERS_LP_FIXTURE_SOURCE)
+  add_test(NAME beers_unit_lp_verify_cache_fixture COMMAND beers-test-lp-dual-simplex)
+  set_tests_properties(beers_unit_lp_verify_cache_fixture PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "BEERS_TEST_LP_PARTS=workload;BEERS_TEST_LP_WORKLOADS=bmilplib_110_10;BEERS_TEST_LP_WORKLOAD_DIR=${_beers_lp_fixture_dir}/workloads;BEERS_TEST_LP_FIXTURE_REQUIRED=1;BEERS_TEST_LP_VERIFY_CROSSCHECK=1")
+  endif()
+  # M11b: engines on concurrent threads share no state (bitwise traces).
+  add_executable(beers-test-lp-threads TestBeersLpThreads.cpp)
+  target_link_libraries(beers-test-lp-threads PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-lp-threads PRIVATE cxx_std_17)
+  target_link_libraries(beers-test-lp-threads PRIVATE Threads::Threads)
+  add_test(NAME beers_unit_lp_threads COMMAND beers-test-lp-threads)
+  # beers-lp-cleanup-replay replays a lambda-cleanup trace
+  # (BEERS_LAMBDA_CLEANUP_TRACE).  (The node-LP trace tools beers-lp-trace-bases and
+  # beers-lp-bench replayed the tuned-HiGHS node-LP trace; removed with it.)
+  add_executable(beers-lp-cleanup-replay BeersLpCleanupReplay.cpp)
+  target_link_libraries(beers-lp-cleanup-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-lp-cleanup-replay PRIVATE cxx_std_17)
+  set_target_properties(beers-lp-cleanup-replay PROPERTIES UNITY_BUILD OFF)
+  # beers-lp-replay solves LP request dumps (BEERS_LP_DUMP) with the native
+  # solver and with Beers LP (beers/docs/lp_request_dump.md).
+  add_executable(beers-lp-replay BeersLpReplay.cpp)
+  target_link_libraries(beers-lp-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-lp-replay PRIVATE cxx_std_17)
+  set_target_properties(beers-lp-replay PROPERTIES UNITY_BUILD OFF)
   add_executable(beers-test-recovery-budget TestRecoveryBudget.cpp)
   target_link_libraries(beers-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-recovery-budget PRIVATE cxx_std_17)
@@ -34,7 +148,7 @@ if(BUILD_BEERS)
   set_tests_properties(beers_heuristic_nominal_budget PROPERTIES
     ENVIRONMENT "BEERS_DETERMINISTIC=1")
 
-  # The auxiliary-LP clock (HighsLpWork::kAuxiliary): presolve,
+  # The auxiliary-LP clock (BeersLpWorkClock::kAuxiliary): presolve,
   # postsolve and scans are booked on make_aux_lp's LPs only, and a work
   # limit stops the presolve (docs/determinism.md, "Auxiliary-LP clock").
   add_executable(beers-test-aux-lp-work TestAuxLpWork.cpp)
@@ -192,15 +306,26 @@ if(BUILD_BEERS)
   # --preset literature (beers/app/presets.cpp): the reference optimum, the banner
   # rows, and a root heuristics table holding PADM alone.  On this instance
   # the defaults also run DVS (root LP), PADM (alt) and CLNS, so the --forbid
-  # is not vacuous.  The preset runs on the in-tree HiGHS LP solver.
-  set(_beers_preset_lit --solver-arg=--preset --solver-arg=literature)
+  # is not vacuous.  The preset selects the built-in HiGHS simplex
+  # (bilevel_simplex_solver=highs): the summary has no LP routes block,
+  # which the engine prints whenever it took a solve.
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_preset_literature"
-            ${_beers_preset_lit}
+            --solver-arg=--preset --solver-arg=literature
             --require "^  Preset +literature$"
             --require "^  Compl[.] cuts +off$"
+            --forbid  "^  LP routes "
             --require "^ +[*] PADM +-?[0-9]"
             --forbid  "^ +[*]? +(DVS|CLNS|Greedy|Round|PADM [(])")
+  # An explicit simplex solver beats the preset's: the banner names the
+  # override and the engine answers solves.
+  _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+            "_preset_literature_simplex_override"
+            --solver-arg=--preset --solver-arg=literature
+            --solver-arg=--simplex --solver-arg=beers-lp
+            --require "^  Preset +literature$"
+            --require "^  Overrides +bilevel_simplex_solver=beers-lp$"
+            --require "^  LP routes +[1-9]")
 
   add_executable(beers-test-sd-root-restart TestSdRootRestart.cpp)
   target_link_libraries(beers-test-sd-root-restart PRIVATE ${PROJECT_NAMESPACE}::highs)
@@ -211,10 +336,17 @@ if(BUILD_BEERS)
   # Stock mip-lp restarts after SD delivery exercise the postsolve row map
   # when rebuilding an incumbent. The optimum was verified with restarts off.
   # Require restart #2 so a solve with only one restart cannot pass.
-  _beers_test(beers_miblp_20_15_50_0110_10_10 "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 30
+  # miblp_20_20_50_0110_15_5 restarts four times under the default
+  # configuration, with the standard solver's root vertex as with the cold
+  # route's (bilevel_node_lp_cold_solves).  (miblp_20_15_50_0110_10_10, used
+  # before, restarts twice from the standard solver's root and not at all
+  # from the cold route's, for every seed: the cold route's tree does not
+  # depend on the seed there.)  -274.985580 is the -r mip-lp optimum (the
+  # -r lp-lp optimum is -285.819983).
+  _beers_test(beers_miblp_20_20_50_0110_15_5 "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30
             "_miplp_restarts"
             --relaxation mip-lp --threads 1 --require-optimal
-            --reference-optimum -165.947368
+            --reference-optimum -274.985580
             --require "^.pair-restart. #2 ")
 
   # Restart presolve merges parallel SD rows on this instance. Require SD
@@ -247,7 +379,7 @@ if(BUILD_BEERS)
             --forbid  "enabled under mip-lp")
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
-    beers_miblp_20_15_50_0110_10_10_miplp_restarts_highs_bnb
+    beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
     beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
@@ -292,10 +424,14 @@ if(BUILD_BEERS)
   # decision must be the node point, taken before the face LP (canonical
   # point -1).  The run stops on a node limit, not on the clock.  The test
   # tells the incumbent condition from the ratio test only while that ratio
-  # stays at or above 1.05 on this instance.  OR10x100-0.50_10.dat-50 under
-  # -r lp-lp has an incumbent: the ratio test still runs and decides (34
-  # violated pairs at the node point; below 30 the rule would decide before
-  # the face LP and this test would fail).
+  # stays at or above 1.05 on this instance.  OR10x500-0.50_6.dat-0 under
+  # -r lp-lp has an incumbent: the ratio test still runs and decides (130
+  # violated pairs at the node point, 139 at the canonical point, from either
+  # root vertex; below 30 the rule would decide before the face LP and this
+  # test would fail).  The cold route (bilevel_node_lp_cold_solves) gives
+  # OR10x100-0.50_10.dat-50, the instance main used for this test, 29
+  # violated pairs at the first branching, and its run decides before the
+  # face LP.
   add_test(
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
@@ -309,7 +445,7 @@ if(BUILD_BEERS)
   add_test(
     NAME beers_branching_point_auto_incumbent
     COMMAND $<TARGET_FILE:beers>
-            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
             -r lp-lp -t 60 -j 1 -V
   )
   set_tests_properties(beers_branching_point_auto_incumbent PROPERTIES
@@ -351,6 +487,15 @@ if(BUILD_BEERS)
                    "$<TARGET_FILE:beers>"
                    "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
                    "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
+
+  # Outside highs/simplex/ the Highs object reaches its simplex only
+  # through the simplex interface (beers/docs/simplex_interface.md).
+  add_test(
+    NAME beers_simplex_interface_access
+    COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/check_simplex_access.py"
+            --root "${PROJECT_SOURCE_DIR}" --self-test
+  )
 
   # Preset feature controls match the documented table; the literature
   # branching-point HiGHS option is checked separately by the same script.
@@ -490,7 +635,7 @@ if(BUILD_BEERS)
             --require "Empty-D rows +1$"
             --require "Dominated bnds +2 ")
   _beers_test(beers_synth_optimistic "synthetic/synth_optimistic" 30 "_preset_literature"
-            ${_beers_preset_lit})
+            --solver-arg=--preset --solver-arg=literature)
   _beers_test(beers_synth_optimistic "synthetic/synth_optimistic" 30 "_llbcoff"
             --solver-arg=-o --solver-arg=bilevel_ll_dead_rows=off
             --solver-arg=-o --solver-arg=bilevel_ll_elastic_chain=off)
@@ -552,6 +697,32 @@ if(BUILD_BEERS)
   set_tests_properties(
     beers_general20-20-20-20-20-2_j2_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1;BEERS_DETERMINISTIC=0")
+  # The node-LP engine end to end on the parallel tree (-j 3, wall mode):
+  # tree workers each solve their node LPs on their own engine.  The run
+  # must reach the reference optimum and at least one backend must report
+  # engine answers (BEERS_LP_NODE_SPARSE ... status=opt:k with k > 0).
+  _beers_test(beers_general20-20-20-20-20-2
+            "benchmark-interdiction/general20-20-20-20-20-2" 60 "_j3_engine"
+            --threads 3
+            --require "^BEERS_LP_NODE_SPARSE loads=.* status=opt:[1-9]"
+            --forbid  "error=[1-9]")
+  set_tests_properties(
+    beers_general20-20-20-20-20-2_j3_engine_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
+  # Ordinary MIPs with each simplex solver: plain HiGHS on five MIPs, the
+  # default (integer-tree, dive and cold routes) for the optimum, and the
+  # routes off vs bilevel_simplex_solver=highs against the counts of the
+  # in-tree LP side (check_plain_mip_identity.py).
+  if(TARGET highs-bin)
+    set(_beers_highs_exe highs-bin)
+  else()
+    set(_beers_highs_exe highs)
+  endif()
+  add_test(NAME beers_plain_mip_identity
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_plain_mip_identity.py"
+            --highs "$<TARGET_FILE:${_beers_highs_exe}>"
+            --instances "${PROJECT_SOURCE_DIR}/check/instances")
+  set_tests_properties(beers_plain_mip_identity PROPERTIES TIMEOUT 600)
 
   # The tree a -j 2 run gets: the asynchronous tree on a model with pairs
   # and integer columns (until 2026-11-27 the serial tree, while the
@@ -771,6 +942,316 @@ if(BUILD_BEERS)
             "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
             --require-optimal)
 
+  # The probe route (M11): the complementarity probe's warm re-solves
+  # (its private LP copy past the first, native solve) on Beers LP,
+  # checkpointed at the pass base.  Proven optimum, and the probe backend's
+  # report must show engine-accepted probe solves (knobs explicit so every
+  # ctest mode exercises the route).
+  foreach(_inst bmilplib_110_10 bmilplib_410_8)
+    _beers_test(beers_lp_probe_route_${_inst}
+              "benchmark-mixed-integer/${_inst}" 30 ""
+              --require-optimal
+              --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
+    set_tests_properties(beers_lp_probe_route_${_inst}_highs_bnb PROPERTIES
+      ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
+  endforeach()
+
+  # The root route (bilevel_node_lp_root_resolves): the root LP's
+  # re-solves after its first solve on Beers LP.  Route on and off must
+  # prove the same optimum (the reference optimum where known); the ON arm's
+  # LP routes block must have a root row with answered re-solves, the OFF
+  # arm none.  OR10x100-0.50_10.dat-50 without the root PADM, CLNS and DVS
+  # finds its incumbent in the tree and restarts (pair restart at node 675):
+  # the route must be rebuilt for the restarted root (BEERS_LP_NODE_ROOT
+  # loads >= 2) and the run must still prove the optimum.
+  foreach(_inst bmilplib_110_10 bmilplib_410_8)
+    add_test(NAME beers_lp_root_resolves_${_inst}
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
+              --solver "$<TARGET_FILE:beers>"
+              --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/${_inst}"
+              --time-limit 30)
+    set_tests_properties(beers_lp_root_resolves_${_inst} PROPERTIES TIMEOUT 300)
+  endforeach()
+  add_test(NAME beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x100-0.50_10.dat-50"
+            --time-limit 60 --restart
+            -o bilevel_padm_root=off -o bilevel_clns=off
+            -o bilevel_dvs_root_lp=off -o bilevel_dvs_no_point=off
+            -o bilevel_dvs_seeded=off)
+  set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
+    PROPERTIES TIMEOUT 300)
+  # Roots of models the pair-tree route does not serve, under the same
+  # control: hp1.dat-100 under -r mip-lp (integer columns in the main
+  # MIP: its root re-solves run on the engine and hand the basis over to
+  # the integer tree) and tree-25_1-3-3_001 (binarized leader, RINS / RENS
+  # sub-MIPs: their roots' re-solves).  With bilevel_node_lp_mip_trees=off
+  # such a root sends no hint.
+  # (hp1.dat-100, not interdiction55-10: from the cold route's root vertex
+  # the root of interdiction55-10 separates no cut and has no re-solve.)
+  add_test(NAME beers_lp_root_resolves_integer_hp1.dat-100
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+            -r mip-lp --time-limit 60 --integer-root)
+  add_test(NAME beers_lp_root_resolves_submip_tree-25_1-3-3_001
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001"
+            --time-limit 60 --submip)
+  set_tests_properties(beers_lp_root_resolves_integer_hp1.dat-100
+    beers_lp_root_resolves_submip_tree-25_1-3-3_001 PROPERTIES TIMEOUT 400)
+
+  # The cold route (bilevel_node_lp_cold_solves): the root LP's first solve,
+  # the strong-duality block's LPs and the repair LP's cold solve on the
+  # engine, under both relaxations; the reference optimum, at least one
+  # cold solve answered and none unanswered.
+  _beers_test(beers_lp_cold_solves_general20-20-10-20-20-4
+            "benchmark-interdiction/general20-20-10-20-20-4" 60 "_lp-lp"
+            --threads 1 --require-optimal --solver-arg=-V
+            --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 unanswered")
+  _beers_test(beers_lp_cold_solves_miblp_20_15_50_0110_10_10
+            "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 60 "_mip-lp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -165.947368 --solver-arg=-V
+            --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 unanswered")
+  set_tests_properties(beers_lp_cold_solves_miblp_20_15_50_0110_10_10_mip-lp_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+
+  # The split between the built-in simplex and the node-LP engine.  With
+  # bilevel_simplex_solver=beers-lp and every per-class control at its
+  # default, the solving
+  # report's `built-in simplex` row (every solve of the built-in simplex in
+  # the process, on any solver object) must show the count recorded here:
+  # 0 on each case today.  A later change that sends a solve class back to
+  # the built-in simplex fails these cases; one that moves a class to the
+  # engine lowers a recorded count.  With bilevel_simplex_solver=highs the
+  # engine answers no request: the report has no LP routes block.
+  # rndgraph-25_1-3-3_002 runs RENS / RINS sub-MIPs.
+  foreach(_split_case
+      "T1-6-2:benchmark-pure-integer/T1-6-2"
+      "bmilplib_110_10:benchmark-mixed-integer/bmilplib_110_10"
+      "miblp_20_15_50_0110_10_10:benchmark-pure-integer/miblp_20_15_50_0110_10_10"
+      "rndgraph-25_1-3-3_002:benchmark-network-interdiction/rndgraph-25_1-3-3_002")
+    string(REPLACE ":" ";" _split_parts "${_split_case}")
+    list(GET _split_parts 0 _split_name)
+    list(GET _split_parts 1 _split_path)
+    foreach(_split_relax lp-lp mip-lp)
+      _beers_test(beers_lp_builtin_simplex_${_split_name} "${_split_path}" 60
+                "_${_split_relax}"
+                --relaxation ${_split_relax} --threads 1 --require-optimal
+                --solver-arg=-V
+                --require "^ +built-in simplex: 0 solves, 0 it$")
+      _beers_test(beers_lp_builtin_simplex_${_split_name} "${_split_path}" 60
+                "_${_split_relax}_simplex_highs"
+                --relaxation ${_split_relax} --threads 1 --require-optimal
+                --solver-arg=-V
+                --solver-arg=--simplex --solver-arg=highs
+                --forbid "^  LP routes ")
+      if(_split_relax STREQUAL "mip-lp")  # internal relaxation
+        set_tests_properties(
+          beers_lp_builtin_simplex_${_split_name}_mip-lp_highs_bnb
+          beers_lp_builtin_simplex_${_split_name}_mip-lp_simplex_highs_highs_bnb
+          PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+      endif()
+    endforeach()
+  endforeach()
+  # Two threads: the root LP race runs the root's first solve (on these
+  # roots the dual simplex ends inside the race's grace, so no lane starts);
+  # it is the engine's as at one thread.
+  foreach(_split_case
+      "hp1.dat-100:benchmark-interdiction/hp1.dat-100"
+      "miblp_20_15_50_0110_10_10:benchmark-pure-integer/miblp_20_15_50_0110_10_10")
+    string(REPLACE ":" ";" _split_parts "${_split_case}")
+    list(GET _split_parts 0 _split_name)
+    list(GET _split_parts 1 _split_path)
+    foreach(_split_relax lp-lp mip-lp)
+      _beers_test(beers_lp_builtin_simplex_${_split_name} "${_split_path}" 60
+                "_${_split_relax}_j2"
+                --relaxation ${_split_relax} --threads 2 --require-optimal
+                --solver-arg=-V
+                --require "^ +built-in simplex: 0 solves, 0 it$")
+      if(_split_relax STREQUAL "mip-lp")  # internal relaxation
+        set_tests_properties(beers_lp_builtin_simplex_${_split_name}_mip-lp_j2_highs_bnb
+          PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+      endif()
+    endforeach()
+  endforeach()
+
+  # The integer-tree route (bilevel_node_lp_mip_trees, check_mip_trees.py):
+  # route on and off must prove the same optimum; the ON arm's LP routes
+  # block must have a mip row with answered node LPs, the OFF arm none.
+  # interdiction55-10 under -r mip-lp branches on its binary leader with
+  # strong-branching trials; bmilplib_110_10 under -r mip-lp restarts twice
+  # (the main tree's workspace is reloaded after each restart);
+  # tree-25_1-3-3_001 (binarized leader, no pairs) runs RINS / RENS
+  # sub-MIPs whose trees take the route; rndgraph-25_1-3-3_002 the same at
+  # three threads in wall-clock mode, sub-MIPs on worker threads.
+  add_test(NAME beers_lp_mip_trees_interdiction55-10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction55-10"
+            -r mip-lp --time-limit 60 --trials)
+  add_test(NAME beers_lp_mip_trees_restart_bmilplib_110_10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            -r mip-lp --time-limit 60 --trials --restart)
+  add_test(NAME beers_lp_mip_trees_submip_tree-25_1-3-3_001
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001"
+            --time-limit 60 --submip --trials)
+  add_test(NAME beers_lp_mip_trees_j3_rndgraph-25_1-3-3_002
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
+            --time-limit 60 --threads 3 --submip)
+  set_tests_properties(beers_lp_mip_trees_interdiction55-10
+    beers_lp_mip_trees_restart_bmilplib_110_10
+    beers_lp_mip_trees_submip_tree-25_1-3-3_001
+    beers_lp_mip_trees_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
+
+  # The dive route (bilevel_node_lp_dives, check_dives.py): route on and off
+  # must prove the same optimum; the ON arm's LP routes block must have a
+  # dive row with answered node LPs, the OFF arm none.  bmilplib_110_10 and
+  # bmilplib_410_8 run the complementarity neighbourhood search at the
+  # root: its node LPs carry the search's work deadline, and its LP copies
+  # take the engine's table of the root LP from the shared slot;
+  # bmilplib_110_10 under -r mip-lp runs the same search on a model with
+  # integer columns; rndgraph-25_1-3-3_002 (binarized leader, no pairs)
+  # runs the dives of the stock neighbourhood heuristics, at three threads
+  # in wall-clock mode on worker threads with their own LP copies; PADM
+  # is on there, and its MIP blocks take the host's controls, so their dives
+  # leave the route in the OFF arm too.
+  add_test(NAME beers_lp_dives_bmilplib_110_10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            --time-limit 60 --work-limited --shared)
+  add_test(NAME beers_lp_dives_bmilplib_410_8
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
+            --time-limit 60 --work-limited --shared)
+  add_test(NAME beers_lp_dives_miplp_bmilplib_110_10
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+            -r mip-lp --time-limit 60 --work-limited)
+  add_test(NAME beers_lp_dives_j3_rndgraph-25_1-3-3_002
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
+            --time-limit 60 --threads 3)
+  set_tests_properties(beers_lp_dives_bmilplib_110_10
+    beers_lp_dives_bmilplib_410_8
+    beers_lp_dives_miplp_bmilplib_110_10
+    beers_lp_dives_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
+
+  # PADM's block solvers take the simplex solver controls of their host
+  # (check_padm_blocks.py).  rndgraph-25_1-3-3_002 has a binarized leader,
+  # so PADM's first block is a MIP with LPs of its own.  The default run
+  # must show them attempted by the engine in the LP routes block (`padm
+  # block LPs`, none refused); with bilevel_node_lp_dives=off no dive node
+  # LP of the run, block solves included, may reach the engine; with
+  # bilevel_simplex_solver=highs the run has no LP routes block.  The second
+  # block is a continuous LP: the default run must show the `padm block`
+  # row with every request attempted by the engine, and with
+  # bilevel_node_lp_padm_blocks=off the row must be absent.
+  add_test(NAME beers_lp_padm_blocks_rndgraph-25_1-3-3_002
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_padm_blocks.py"
+            --solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
+            --time-limit 60)
+  set_tests_properties(beers_lp_padm_blocks_rndgraph-25_1-3-3_002
+    PROPERTIES TIMEOUT 400)
+
+  # M11c: the route's base re-solve (rebase) keeps its progress across a
+  # capped-out solve.  Without it interKP-400-100-4-3 re-solved the base
+  # 474 times at the 200-iteration cap, every side then capped out too and
+  # the probe decided 1 side instead of 224 (tree 333 -> 445 nodes, 2.6x
+  # wall).  Proven optimum, and the probe must still decide (at least) a
+  # three-digit number of sides on the engine route.
+  _beers_test(beers_lp_probe_rebase_interKP-400-100-4-3
+            "benchmark-interdiction/interKP-400-100-4-3" 60 ""
+            --require-optimal
+            --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
+            --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
+  set_tests_properties(beers_lp_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
+    ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
+
+  # The probe route keeps the fixings of informative idle batches: the
+  # value gate counts propagation refutations and decision cascades as
+  # information (without that rule h80x6320d's decided sides fell from 4294
+  # to 867, 4292 of them propagation refutations).  Root-only run; the probe
+  # must decide a four-digit number of sides.
+  _beers_test(beers_lp_probe_keeps_idle_fixings_h80x6320d
+            "benchmark-mixed-integer/h80x6320d_0_100" 12 ""
+            --require "Compl. probe +[1-9][0-9][0-9][0-9]+ sides decided")
+
+  # The probe route's decision-value gate.  The base re-solves after
+  # decisions must hand out verdicts (moving batches > 0) and the gate must
+  # keep a productive pass's fixings on interKP-400-100-4-3.
+  _beers_test(beers_lp_probe_value_gate_interKP-400-100-4-3
+            "benchmark-interdiction/interKP-400-100-4-3" 60 ""
+            --require-optimal
+            --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
+            --require "value-gate=5 idle/moving batches=[0-9]+/[1-9][0-9]*")
+  set_tests_properties(beers_lp_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
+    ENVIRONMENT "BEERS_PROBE_TRACE=1")
+
+  # The value gate stops a pass whose decisions are idle in every sense --
+  # base re-solves without a pivot, no propagation cascade, LP refutations
+  # only.  ns1688347: without the gate the route decided 30 such sides over
+  # all 1376 evals (3.4 s; native 7 sides, 0.9 s).  The gate must hand out
+  # idle verdicts only (idle batches >= 1, no moving batch) and the run must
+  # prove the optimum.  No absolute counts: the decided count and whether a
+  # side is aborted at a verdict or by the ordinary stall limit follow the
+  # LP pivot path (macOS ARM64 / FMA contraction: 16 decided, gate-aborts 0
+  # vs 1 on x86-64).
+  _beers_test(beers_lp_probe_value_gate_ns1688347
+            "benchmark-pure-integer/ns1688347_0_100" 60 ""
+            --require-optimal
+            --require "value-gate=5 idle/moving batches=[1-9][0-9]*/0 ")
+  set_tests_properties(beers_lp_probe_value_gate_ns1688347_highs_bnb PROPERTIES
+    ENVIRONMENT "BEERS_PROBE_TRACE=1")
+
+  # The route's cap-out run counts misses: a forced side that converges
+  # without refuting re-pauses the LP instead of lifting the pause.
+  # neos-1337307_50_50 (all decisions from propagation): the fallback scan
+  # must re-pause after converged misses, decide sides and prove the
+  # optimum.  The side count itself follows the pivot path (6 on x86-64, 4
+  # on macOS ARM64 and with FMA contraction), so only its presence is
+  # required.  The cap-out needs the perturbed probe LPs (m = 7108): with
+  # BEERS_LP_PERTURB_MAX_ROWS=5000 the probe never caps out (same decided
+  # sides and optimum, no trigger line), so the size gate is pinned.
+  # The 50_50 split differs from the vendored neos-1337307_0_100 only in its
+  # .aux: the model is that fixture's .mps.gz, copied next to the .aux in the
+  # build tree.  The run keeps the cold route (bilevel_node_lp_cold_solves)
+  # off: from its root vertex the probe does not cap out on seeds 0 to 3
+  # (one tree for all four), nor on neos-1337307_0_100, ns1688347_0_100,
+  # nursesched-sprint02_0_100 or mine-90-10_50_50.
+  set(_beers_neos5050 "${CMAKE_CURRENT_BINARY_DIR}/instances/neos-1337307_50_50")
+  configure_file("${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_0_100.mps.gz"
+                 "${_beers_neos5050}.mps.gz" COPYONLY)
+  configure_file("${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_50_50.aux"
+                 "${_beers_neos5050}.aux" COPYONLY)
+  add_test(NAME beers_lp_probe_capout_missrun_neos-1337307_highs_bnb
+    COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
+            --kkt-solver     "$<TARGET_FILE:beers>"
+            --instance       "${_beers_neos5050}"
+            --solver-backend highs
+            --time-limit     60
+            --relaxation     lp-lp
+            --require-optimal
+            --solver-arg=-o --solver-arg=bilevel_node_lp_cold_solves=off
+            --require "LP paused again for [0-9]+ evals after a converged miss"
+            --require "Compl. probe +[1-9][0-9]* sides? decided")
+  set_tests_properties(beers_lp_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
+    ENVIRONMENT "BEERS_PROBE_TRACE=1;BEERS_LP_PERTURB_MAX_ROWS=10000")
+
   # Brute force (brief Section 6, test 2): small hand-built synthetic
   # instance (n<=15), enumerate every binary leader assignment, and check
   # the real B&C solver (both sd_cut and the exact bilevel_sd_exact_row row)
@@ -971,9 +1452,13 @@ if(BUILD_BEERS)
   #    work.  Four runs must give the same fingerprint (lp_iters, ticks,
   #    effort): the cap used to be sized from -t minus the WALL preparation
   #    time, which moved that last LP's stop with machine load (#27).
-  #    BEERS_DVS_TIME=0.02 makes the root LP (~0.1 effort s) "too expensive"
-  #    for the root-LP DVS lane (> 4 x its cap), so the lane is skipped and
-  #    the EARLY no-point fallback runs on every platform.  Without it the
+  #    BEERS_DVS_TIME=0.005 makes the root LP "too expensive" for the
+  #    root-LP DVS lane (> 4 x its cap, 0.02 effort s), so the lane is
+  #    skipped and the EARLY no-point fallback runs on every platform.  The
+  #    root LP costs 0.036 effort s from the cold route
+  #    (bilevel_node_lp_cold_solves, the default) and ~0.1 from the standard
+  #    solver; the 0.02 used before (threshold 0.08) let the lane run on the
+  #    cold route's root, and no fallback ran.  Without it the
   #    fallback ran only where the lane ended on gap-lp-fail (macOS arm64);
   #    on Linux x86-64 the lane ends time-nofeas, the root then proves
   #    infeasibility and no fallback runs at all.  The expect-tag makes a
@@ -991,7 +1476,7 @@ if(BUILD_BEERS)
             --repeat 4
   )
   set_tests_properties(beers_dvs_nopoint_repro
-    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DVS_TIME=0.02")
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DVS_TIME=0.005")
   # Node PADM stops on its WORK budget under BEERS_DETERMINISTIC
   # (check_node_padm_budget.py; docs/determinism.md, "Node-PADM work
   # budget").  neos-1337307_0_100's node-PADM 1st block refactorizes every
@@ -1011,6 +1496,14 @@ if(BUILD_BEERS)
   add_test(NAME beers_node_padm_load_independent
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       load "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  # PADM's one work measure, update + build/64 + 0.25 x scan entries
+  # (PRICE/CHUZC/CHUZR), read by the clamp callback and charged by
+  # synthetic_ticks() alike (docs/determinism.md, "PADM work measure"):
+  #  * work_measure: deterministic, node PADM at every node; every traced
+  #    block solve obeys the formula, callback and charge agree, and an
+  #    INVERT-bound solve occurs.
+  #  * work_wall: wall mode with and without an incumbent; no tick clamp,
+  #    the same measure, and per-call wall limits on the persistent models.
   add_test(NAME beers_padm_work_measure
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_padm_budget.py"
       measure "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
@@ -1041,8 +1534,9 @@ if(BUILD_BEERS)
   # (bmilplib_410_8), anchored long-row lookups equal full scans
   # (nexp-150-20-8-5_0_100, BEERS_PROP_ROW_ANCHOR_SHADOW), the probe survivor
   # skip skips (OR10x100-0.50_10.dat-50), a gated probe evaluation probes at
-  # most 256 candidates (h80x6320d_0_100), and root PADM finds the optimum of
-  # nursesched-sprint02_0_100 on seed 0.
+  # most 256 candidates (h80x6320d_0_100), and root PADM on
+  # nursesched-sprint02_0_100 (seed 0) gets past its blocks' first solves into
+  # the alternation and returns a point.
   foreach(_mode IN ITEMS dense anchor survivor gated-cap root-padm)
     add_test(NAME "beers_policy_gate_${_mode}"
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_policy_gates.py"
@@ -1268,6 +1762,109 @@ if(BUILD_BEERS)
   endif()
 
 
+  # LP request dumps (BEERS_LP_DUMP) are print-only and round-trip
+  # bit-exactly; beers-lp-replay reproduces the in-solver engine answers it
+  # can reproduce and its four arms agree on a root LP.
+  add_test(NAME beers_lp_request_dump_replay
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_lp_replay.py"
+      "$<TARGET_FILE:beers>" "$<TARGET_FILE:beers-lp-replay>"
+      "${BEERS_INSTANCE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/lp_request_dump")
+  set_tests_properties(beers_lp_request_dump_replay PROPERTIES TIMEOUT 600)
+
+  # The primal finish of the engine's Optimal exit: a dumped
+  # strong-branching trial that the engine declined (dual infeasible after
+  # the shift removal, in every restart of the recovery chain) is answered
+  # Optimal in the first attempt, at the standard solver's objective.
+  add_test(NAME beers_lp_primal_finish_replay
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_lp_primal_finish.py"
+      --replay "$<TARGET_FILE:beers-lp-replay>"
+      --dump "${CMAKE_CURRENT_SOURCE_DIR}/lp_dumps/trial-rndgraph-80_1-3-3_007.blpd")
+  set_tests_properties(beers_lp_primal_finish_replay PROPERTIES TIMEOUT 300)
+
+  # The last resorts of the recovery chain's standalone step: dumped
+  # integer-tree node LPs that the engine declined in every step of the
+  # chain are answered by the standalone step, with the standard solver's
+  # status (and objective).
+  add_test(NAME beers_lp_last_resort_replay
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_lp_last_resort.py"
+      --replay "$<TARGET_FILE:beers-lp-replay>"
+      --dumps "${CMAKE_CURRENT_SOURCE_DIR}/lp_dumps")
+  set_tests_properties(beers_lp_last_resort_replay PROPERTIES TIMEOUT 600)
+
+  # Face-canonical LP lane: BEERS_FACE_CANON_STATS keeps forced-face
+  # solves bit-identical; the node-basis start rule fires on the cleanup
+  # lane and natively and keeps the optimum.
+  add_test(NAME beers_face_lane_start
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_face_lane.py"
+      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt")
+  set_tests_properties(beers_face_lane_start PROPERTIES TIMEOUT 600)
+
+  # Each simplex solver on the same instance: the Beers LP engine (default)
+  # and the built-in HiGHS simplex (bilevel_simplex_solver=highs, the native
+  # pair-tree path) must prove the same status and objective (and the
+  # reference optimum where known); the Beers LP arm must have answered node
+  # LPs on the engine.  The parent start is
+  # covered by parentStartWrongSign in beers_unit_lp_node_lp (none of these
+  # small instances triggers it).
+  # Under beers-lp no simplex solve enters the built-in simplex: the
+  # interior point clean-up (mip_lp_solver=ipm, which reaches the solver
+  # object's own simplex solver), mip-lp, and two threads (race arms, probe
+  # side workers, parallel tree).
+  add_test(NAME beers_simplex_never_builtin_ipm
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --relaxation mip-lp --seam
+            --option mip_lp_solver=ipm
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2")
+  add_test(NAME beers_simplex_never_builtin_miplp
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --relaxation mip-lp
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  add_test(NAME beers_simplex_never_builtin_j2
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --threads 2
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-4-3")
+  # Under highs the converse: no LP of the run reaches the engine (no route
+  # offer, no engine workspace, no engine solve in a solver object), with
+  # the LPs that carry routed hints (both relaxations, two threads).
+  add_test(NAME beers_simplex_never_engine_highs_miplp
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --relaxation mip-lp
+            --simplex-solver highs
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+  add_test(NAME beers_simplex_never_engine_highs_j2
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --threads 2 --simplex-solver highs
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-4-3")
+  # A fixed-thread auxiliary LP (the follower check's direction LP, built
+  # with the run's thread count) at two threads is answered by the route.
+  add_test(NAME beers_simplex_fixed_thread_aux_j2
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
+            --solver "$<TARGET_FILE:beers>" --relaxation mip-lp --threads 2
+            --time-limit 60 --answered-class "follower check"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2")
+  set_tests_properties(beers_simplex_never_builtin_ipm
+                       beers_simplex_never_builtin_miplp
+                       beers_simplex_never_builtin_j2
+                       beers_simplex_never_engine_highs_miplp
+                       beers_simplex_never_engine_highs_j2
+                       beers_simplex_fixed_thread_aux_j2
+                       PROPERTIES TIMEOUT 300)
+
+  foreach(_case "benchmark-interdiction/interKP-400-100-4-3"
+                "benchmark-interdiction/general20-20-20-20-20-2")
+    get_filename_component(_name "${_case}" NAME)
+    add_test(NAME beers_lp_simplex_highs_matched_${_name}
+      COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_simplex_highs_matched.py"
+              --solver "$<TARGET_FILE:beers>"
+              --instance "${BEERS_INSTANCE_ROOT}/${_case}" --time-limit 60)
+    set_tests_properties(beers_lp_simplex_highs_matched_${_name} PROPERTIES TIMEOUT 300)
+  endforeach()
+
   add_executable(beers-test-compl-branching TestComplementarityBranching.cpp)
   target_link_libraries(beers-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_include_directories(beers-test-compl-branching PRIVATE
@@ -1275,6 +1872,8 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-compl-branching PRIVATE cxx_std_17)
   set_target_properties(beers-test-compl-branching PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_compl_branching COMMAND beers-test-compl-branching)
+  # The face LP of the branching-point strategy stopped before any simplex
+  # work (BEERS_FACE_CANON_ITERS=0) falls back to the node point.
   add_test(NAME beers_face_iteration_fallback
     COMMAND beers-test-compl-branching "[.face_iteration_fallback]")
   set_tests_properties(beers_face_iteration_fallback PROPERTIES
@@ -1300,12 +1899,19 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-node-relaxation-seam PRIVATE cxx_std_17)
   set_target_properties(beers-test-node-relaxation-seam PROPERTIES
     UNITY_BUILD OFF)
+  # The leaves case (the last instance) needs accepted unattained leaves
+  # with an unfixed integer column under the handicapped relaxation:
+  # hp1.dat-100 mip-lp with the standard root has them (10 leaves, 15
+  # recoveries); T1-6-2 had them only with the built-in simplex in its
+  # solver objects.
   foreach(_case transparency correctness parallel restart limit_snapshot)
     add_test(NAME beers_node_relaxation_seam_${_case}
       COMMAND beers-test-node-relaxation-seam ${_case}
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
-        "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+        "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+        "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+        standard-root)
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)
   endforeach()
@@ -1317,6 +1923,7 @@ if(BUILD_BEERS)
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
       "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP")
   set_tests_properties(beers_node_relaxation_seam_restart_parallel PROPERTIES
     TIMEOUT 150 PROCESSORS 2)

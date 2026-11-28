@@ -250,6 +250,7 @@ build_cyclic_candidates(const Consensus& S)
 int
 add_root_cuts(Highs& target, Highs& hpr,
                     const InstanceData& data,
+                    const FeatureControlFields& controls,
                     double time_cap, int threads, double wall_cap)
       {
         using Real  = double;
@@ -271,10 +272,14 @@ add_root_cuts(Highs& target, Highs& hpr,
             return Count(0);
           }
         // rows are appended between solves: keep the basis warm (presolve
-        // off)
-        std::unique_ptr<LpSolverInterface> kel =
+        // off).  With the node-LP engine and its control on, the engine
+        // answers the first solve from the slack basis and every re-solve
+        // after the appended rows.
+        std::unique_ptr<BeersObjectLp> kel =
           ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(threads,
-                                                    /*presolve_off=*/true));
+                                                    /*presolve_off=*/true),
+                                     controls,
+                                     ::beers::util::AuxLpOwner::kStrategyCuts);
         if (!kel || ::beers::util::aux_lp_load(*kel, hpr.getLp())
                       != LpReturn::kOk)
           {
@@ -311,6 +316,7 @@ add_root_cuts(Highs& target, Highs& hpr,
                 (det ? kel->effort() >= stop_work : elapsed_before >= time_cap))
               break;
             LpSolveRequest request;
+            request.hints = ::beers::util::aux_lp_hints(*kel);
             request.time_limit = det ? wall_left
               : std::min(wall_left, time_cap - elapsed_before);
             if (det) request.work_deadline = stop_work;

@@ -352,6 +352,7 @@ set(highs_sources
     io/LoadOptions.cpp
     io/filereaderlp/reader.cpp
     ipm/IpxWrapper.cpp
+    lp_data/BeersSimplexSolver.cpp
     lp_data/Highs.cpp
     lp_data/HighsCallback.cpp
     lp_data/HighsDebug.cpp
@@ -366,14 +367,38 @@ set(highs_sources
     lp_data/HighsOptions.cpp
     lp_data/HighsRanging.cpp
     lp_data/HighsRunData.cpp
+    lp_data/HighsSimplex.cpp
     lp_data/HighsSolution.cpp
     lp_data/HighsSolutionDebug.cpp
     lp_data/HighsSolve.cpp
     lp_data/HighsStatus.cpp
-    ../beers/lp_iface/HighsLpBackend.cpp
-    ../beers/lp_iface/LpSolverFactory.cpp
-    ../beers/lp_iface/LpSolverInterface.cpp
+    ../beers/lp/BasisFactor.cpp
+    ../beers/lp/BasisFactorCompact.cpp
+    ../beers/lp/BasisFactorFt.cpp
+    ../beers/lp/BasisFactorLayout.cpp
+    ../beers/lp/DualSimplex.cpp
+    ../beers/lp/DualState.cpp
+    ../beers/lp/EtaFile.cpp
+    ../beers/lp/IndexedVector.cpp
+    ../beers/lp/LpData.cpp
+    ../beers/lp/MinorFactor.cpp
+    ../beers/lp/MinorUpdate.cpp
+    ../beers/lp/PrimalPhase1.cpp
+    ../beers/lp/Config.cpp
+    ../beers/lp/Engine.cpp
+    ../beers/lp/Env.cpp
+    ../beers/lp/RatioTest.cpp
+    ../beers/lp_iface/BeersLpRoutes.cpp
+    ../beers/lp_iface/BeersLpRoutesReport.cpp
+    ../beers/lp_iface/BeersLpRoute.cpp
+    ../beers/lp_iface/BeersLpCleanupLane.cpp
+    ../beers/lp_iface/BeersLpStartStore.cpp
+    ../beers/lp_iface/BeersSimplex.cpp
+    ../beers/lp_iface/BeersSimplexServices.cpp
+    ../beers/lp_iface/BeersObjectLp.cpp
+    ../beers/lp_iface/LpRequestDump.cpp
     ../beers/lp_iface/LpSolverTypes.cpp
+    ../beers/lp_iface/LpRouteTally.cpp
     mip/HighsCliqueTable.cpp
     mip/HighsConflictPool.cpp
     mip/HighsCutGeneration.cpp
@@ -406,6 +431,7 @@ set(highs_sources
     ../beers/mip/HighsComplementarityBranching.cpp
     ../beers/mip/HighsComplementarityCuts.cpp
     ../beers/mip/HighsLambdaCleanup.cpp
+    ../beers/mip/HighsLambdaCleanupTrace.cpp
     ../beers/mip/HighsLambdaProbe.cpp
     ../beers/mip/HighsSdRootAggregate.cpp
     ../beers/mip/HighsSdCapBoundCuts.cpp
@@ -526,6 +552,7 @@ set(highs_headers
     io/filereaderlp/reader.hpp
     ipm/IpxSolution.h
     ipm/IpxWrapper.h
+    lp_data/BeersSimplexSolver.h
     lp_data/HConst.h
     lp_data/HighsAnalysis.h
     lp_data/HighsCallback.h
@@ -541,14 +568,42 @@ set(highs_headers
     lp_data/HighsOptions.h
     lp_data/HighsRanging.h
     lp_data/HighsRunData.h
+    lp_data/HighsSimplex.h
     lp_data/HighsSolution.h
     lp_data/HighsSolutionDebug.h
     lp_data/HighsSolve.h
     lp_data/HighsStatus.h
     lp_data/HStruct.h
-    ../beers/lp_iface/HighsLpBackend.h
-    ../beers/lp_iface/LpSolverInterface.h
+    ../beers/lp_iface/BeersLpCleanupLane.h
+    ../beers/lp_iface/BeersLpEditLog.h
+    ../beers/lp_iface/BeersLpNodeState.h
+    ../beers/lp_iface/BeersLpStartStore.h
+    ../beers/lp_iface/BeersSimplex.h
+    ../beers/lp_iface/BeersObjectLp.h
+    ../beers/lp/BasisFactor.h
+    ../beers/lp/BasisFactorImpl.h
+    ../beers/lp/Bits.h
+    ../beers/lp/DualSimplex.h
+    ../beers/lp/DualState.h
+    ../beers/lp/EtaFile.h
+    ../beers/lp/ExactSign.h
+    ../beers/lp/IndexedVector.h
+    ../beers/lp/LpData.h
+    ../beers/lp/MinorFactor.h
+    ../beers/lp/MinorUpdate.h
+    ../beers/lp/Config.h
+    ../beers/lp/Decline.h
+    ../beers/lp/Engine.h
+    ../beers/lp/Env.h
+    ../beers/lp/Timers.h
+    ../beers/lp/RatioTest.h
+    ../beers/lp/SolvePathModel.h
+    ../beers/lp/Tolerances.h
+    ../beers/lp_iface/BeersLpRoute.h
+    ../beers/lp_iface/BeersLpRoutes.h
+    ../beers/lp_iface/LpRequestDump.h
     ../beers/lp_iface/LpSolverTypes.h
+    ../beers/lp_iface/LpRouteTally.h
     mip/feasibilityjump.hh
     mip/HighsCliqueTable.h
     mip/HighsConflictPool.h
@@ -583,6 +638,7 @@ set(highs_headers
     ../beers/mip/HighsComplementarityCuts.h
     ../beers/mip/HighsAuxiliarySolve.h
     ../beers/mip/HighsLambdaCleanup.h
+    ../beers/mip/HighsLambdaCleanupTrace.h
     ../beers/mip/HighsLambdaProbe.h
     ../beers/mip/HighsSdRootAggregate.h
     ../beers/node/cut_handover.h

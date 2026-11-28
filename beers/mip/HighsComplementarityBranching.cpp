@@ -29,6 +29,7 @@
 #include "lp_data/HighsOptions.h"
 #include "mip/HighsDomain.h"
 #include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/node/default_node_relaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsPseudocost.h"
@@ -960,6 +961,13 @@ bool rejectedPairBranchable(
   return primalChildTightens(localdom, pv);
 }
 
+// The clean-up worker of the default relaxation (its trace fields), or
+// nullptr for any other relaxation.
+HighsLambdaCleanupWorker* defaultCleanupWorker(beers::NodeRelaxation& r) {
+  auto* d = dynamic_cast<beers::DefaultNodeRelaxation*>(&r);
+  return d ? &d->cleanupWorker() : nullptr;
+}
+
 }  // namespace
 
 void HighsSearch::filterBranchableRejectedPairs(
@@ -1063,6 +1071,14 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // HighsLambdaCleanup.h).
   beers::BranchingDuals duals;
   if (point_cleanup != HighsComplBranchPoint::Cleanup::kSkip) {
+    // The default relaxation's clean-up trace (the node's depth and LP
+    // iterations of its evaluation) for the call it is about to make.
+    if (HighsLambdaCleanupWorker* trace = defaultCleanupWorker(*relaxation_)) {
+      trace->trace_depth = (int)getCurrentDepth();
+      trace->node_iters = nodeEvalIters0_ >= 0 && lp
+                              ? lp->getNumLpIterations() - nodeEvalIters0_
+                              : -1;
+    }
     duals = relaxation_->branchingDuals(beers::BranchingDualRequest{localdom, sol});
     if (duals.verdict ==
         beers::BranchingDuals::Verdict::kPruneBoundExceeding) {
@@ -1223,6 +1239,9 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     ctx.strategy_point = solp != &rawsol;
     sel = state.policy->select(ctx);
     relaxation_->noteBranchingSelection(sel.cleanup_changed_pick);
+    if (HighsLambdaCleanupWorker* trace = defaultCleanupWorker(*relaxation_))
+      HighsLambdaCleanup::traceOutcome(*trace, sel.cleanup_changed_pick,
+                                       (int64_t)candidates.size());
     const bool sel_ok =
         (sel.source == HighsComplBranchSelection::Source::kViolated &&
          sel.index >= 0 && sel.index < (HighsInt)candidates.size()) ||

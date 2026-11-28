@@ -792,7 +792,7 @@ namespace beers
     // optimal" branch.  Do NOT "simplify" this by making hgs_status total.
     // The auxiliary LPs (aux_lp.h) keep the same invariant differently:
     // aux_lp_exit_code maps a failed LP solve to NUMERIC, a "not optimal"
-    // outcome the sites handle, and reports it on stderr with the backend's
+    // outcome the sites handle, and reports it on stderr with the LP's
     // native status, so an error never turns silently into "not optimal".
     //
     // On the PADM path the throw is wrong for a different reason: it unwinds

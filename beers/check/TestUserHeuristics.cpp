@@ -71,6 +71,7 @@
 #include <beers/data/file_handling.hpp>
 
 #include "TestUtil.hpp"
+#include "beers/lp_iface/LpRouteTally.h"
 
 namespace hb = beers;
 using hb::BilevelCandidateSink;
@@ -1148,6 +1149,15 @@ namespace
     hog_stop.store(true);
     for (std::thread& t : hogs) t.join();
     std::cout << notes;
+    {
+      // The dual completion LP's route (bilevel_node_lp_user_duals): its
+      // requests of this solve, answered by the engine / offered.
+      LpRouteCounts routes;
+      lpRouteTallyRead(routes);
+      const LpRouteClassCounts& ud = routes.cls[int(LpRouteClass::kUserDuals)];
+      std::cout << "RESULT user_duals=" << ud.answered << "/" << ud.offered
+                << "\n";
+    }
     std::cout << "RESULT sepa_total=" << sepa_total << "\n";
     std::cout << "RESULT root_calls=" << root_calls << "\n"
               << "RESULT node_calls=" << node_calls << "\n"
@@ -1219,6 +1229,14 @@ namespace
         if (line.find("uh-") != std::string::npos) continue;
         // the gate's own report on a rejected user point
         if (line.find("User-supplied solution") != std::string::npos) continue;
+        // the engine's solves of the gate's dual repair LP for a rejected
+        // user point (bilevel_node_lp_user_duals): the routes block's
+        // request count, its user-duals row and its workspace loads
+        if (line.find("hinted solves answered by the engine") !=
+            std::string::npos)
+          continue;
+        if (line.find("user duals:") != std::string::npos) continue;
+        if (line.find(" bootstrap: ") != std::string::npos) continue;
         if (line.find("User heuristics") != std::string::npos) continue;
         if (line.rfind("RESULT", 0) == 0) continue;
         if (line.find("P-D integral") != std::string::npos) continue;
@@ -1405,6 +1423,18 @@ namespace
       {
         check(result(out, "below_bound") == "1", "bogus: the point beats the root bound");
         check(result(out, "bogus") == "Queued", "bogus: queued at the root");
+        // The gate's dual repair LP of the rejected point is the engine's
+        // (bilevel_node_lp_user_duals): its solves answered, none on the
+        // built-in simplex (the log comparison below keeps that row).
+        const std::string ud = result(out, "user_duals");
+        const std::size_t slash = ud.find('/');
+        check(slash != std::string::npos
+                && ud.substr(0, slash) == ud.substr(slash + 1)
+                && num(ud.substr(0, slash)) >= 1,
+              "bogus: the engine answers the repair LP (" + ud + ")");
+        check(std::regex_search(out,
+                                std::regex(R"(\n +built-in simplex: 0 solves, 0 it\n)")),
+              "bogus: no built-in simplex solve");
         const std::string ref = beers_test::run_capture(
           "\"" + binary + "\" -i \"" + inst + "\" -t 60 2>&1");
         const std::vector<std::string> a = normalized(ref, true);
@@ -1483,6 +1513,13 @@ namespace
         check(result(out, "huge") == "Invalid",
               "primal: a value at infinite_bound is invalid, not the previous "
               "point queued again (" + result(out, "huge") + ")");
+        // The completions' LP is the engine's (bilevel_node_lp_user_duals
+        // on by default): every request offered to it, every one answered.
+        const std::string ud = result(out, "user_duals");
+        const std::size_t slash = ud.find('/');
+        check(slash != std::string::npos && ud.substr(0, slash) == ud.substr(slash + 1)
+                && num(ud.substr(0, slash)) >= 1,
+              "primal: the engine answers the dual completion LP (" + ud + ")");
       }
     else if (which == "primaldeadline")
       {
@@ -1584,7 +1621,7 @@ namespace
         check(std::fabs(c3 - 2.0 * c6) <= 1.0,
               "nodepub: node_freq 6 fires half as often as node_freq 3");
         check(out.find("PADM (nodes)") == std::string::npos,
-              "nodepub: no built-in node engine ran");
+              "nodepub: no built-in engine ran");
       }
     else if (which == "nodeindep")
       {

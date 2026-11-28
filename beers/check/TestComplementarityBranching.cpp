@@ -36,6 +36,7 @@
 
 #include "Highs.h"
 #include "catch.hpp"
+#include "beers/lp_iface/LpSolverTypes.h"
 #include "ComplTestModels.hpp"
 #include "beers/mip/HighsComplementarityBranching.h"
 #include "mip/HighsMipSolver.h"
@@ -1155,17 +1156,38 @@ TEST_CASE("compl-branching-point-fallback", "[compl_branching]") {
   REQUIRE(pointPolicyStats().strategy_calls == 0);
 }
 
+TEST_CASE("compl-branching-point-face-lp", "[compl_branching]") {
+  // The face LP runs on the LP interface: there is no other route, so the
+  // strategy proposes points there and the solve keeps its optimum.
+  registerTestStrategies();
+  const ComplModel m = buildFaceModel(3);
+  const double expected = enumerateOptimum(m);
+  const double tol = 1e-6 * (1.0 + std::fabs(expected));
+  {
+    pointStats() = PointStats();
+    std::vector<double> x;
+    REQUIRE(std::fabs(solveWithPoint(m, "max-product", "test-wrap-face", &x) -
+                      expected) <= tol);
+    REQUIRE(pointStats().points > 0);
+    REQUIRE(pointStats().differs > 0);
+    REQUIRE(pairsComplementary(m, x));
+  }
+}
+
 // A real auxiliary LP stopped before simplex work must fall back to the node
-// point and still solve the independently enumerated model.
-TEST_CASE("compl-branching-point-iteration-fallback", "[.face_iteration_fallback]") {
+// point and still solve the independently enumerated model (registered as
+// beers_face_iteration_fallback, run under BEERS_FACE_CANON_ITERS=0).
+TEST_CASE("compl-branching-point-iteration-fallback",
+          "[.face_iteration_fallback]") {
   registerTestPolicies();
   registerTestStrategies();
   const ComplModel m = buildFaceModel(3);
   const double expected = enumerateOptimum(m);
   pointStats() = PointStats();
   pointPolicyStats() = PointPolicyStats();
-  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording", "test-wrap-face") - expected)
-          <= 1e-6 * (1.0 + std::fabs(expected)));
+  REQUIRE(std::fabs(solveWithPoint(m, "test-point-recording",
+                                   "test-wrap-face") -
+                    expected) <= 1e-6 * (1.0 + std::fabs(expected)));
   REQUIRE(pointStats().prepares > 0);
   REQUIRE(pointStats().points == 0);
   REQUIRE(pointPolicyStats().calls > 0);

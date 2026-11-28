@@ -628,11 +628,18 @@ bool HighsTreeSearchDriver::separateAndStoreBasis(HighsInt i) {
       // Without a joint LP the worker's LP is not the node's relaxation:
       // the pools alone are separated, at the relaxation's point.
       beers::NodeRelaxation& relaxation = worker.search_ptr_->relaxation();
-      if (solvesWorkerLp(worker))
+      if (solvesWorkerLp(worker)) {
+        // The node's separation re-solves on the engine.
+        struct SepaScope {
+          HighsLpRelaxation& lp;
+          explicit SepaScope(HighsLpRelaxation& l) : lp(l) { lp.setBeersLpSepaContext(true); }
+          ~SepaScope() { lp.setBeersLpSepaContext(false); }
+        } sepa_scope(worker.getLpRelaxation());
         worker.sepa_ptr_->separate(worker.search_ptr_->getLocalDomain());
-      else
+      } else {
         beers::separateCutsForRelaxation(
             worker, worker.search_ptr_->getLocalDomain(), relaxation);
+      }
       if (!mipdata_->parallelLockActive())
         profiling_->stop(kMipClockNodeSearchSeparation);
     } else {
@@ -978,7 +985,7 @@ bool HighsTreeSearchDriver::run() {
             std::move(worker.nodequeue.popBestNode());
         mipdata_->nodequeue.emplaceNode(
             std::move(node.domchgstack), std::move(node.branchings),
-            node.lower_bound, node.estimate, node.depth);
+            node.lower_bound, node.estimate, node.depth, std::move(node.start));
       }
       profiling_->stop(kMipClockOpenNodesToQueue0);
       worker.search_ptr_->flushStatistics(mip_);
@@ -1262,7 +1269,7 @@ bool HighsTreeSearchDriver::run() {
         HighsNodeQueue::OpenNode n(live.popBestNode());
         st.pub[i]->emplaceNode(std::move(n.domchgstack),
                                std::move(n.branchings), n.lower_bound,
-                               n.estimate, n.depth);
+                               n.estimate, n.depth, std::move(n.start));
       }
       st.pubcount[i] = st.pub[i]->numActiveNodes();
     };
@@ -1690,7 +1697,7 @@ bool HighsTreeSearchDriver::run() {
           HighsNodeQueue::OpenNode n(st.pub[i]->popBestNode());
           mipdata_->nodequeue.emplaceNode(std::move(n.domchgstack),
                                           std::move(n.branchings), n.lower_bound,
-                                          n.estimate, n.depth);
+                                          n.estimate, n.depth, std::move(n.start));
         }
       }
       mipdata_->display_open_nodes_override_ = -1;

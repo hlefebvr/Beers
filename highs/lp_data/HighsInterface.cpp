@@ -403,6 +403,9 @@ HighsStatus Highs::addColsInterface(
     const double* ext_col_lower, const double* ext_col_upper,
     HighsInt ext_num_new_nz, const HighsInt* ext_a_start,
     const HighsInt* ext_a_index, const double* ext_a_value) {
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
   HighsStatus return_status = HighsStatus::kOk;
   HighsOptions& options = options_;
   if (ext_num_new_col < 0) return HighsStatus::kError;
@@ -521,7 +524,8 @@ HighsStatus Highs::addColsInterface(
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
-  ekk_instance_.addCols(lp, local_a_matrix);
+  simplexScansStale();
+  simplex_->onAddCols(lp, basis_, local_a_matrix);
 
   // Extend any Hessian with zeros on the diagonal
   if (this->model_.hessian_.dim_)
@@ -536,14 +540,12 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
                                     const HighsInt* ext_ar_start,
                                     const HighsInt* ext_ar_index,
                                     const double* ext_ar_value) {
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
   // addRows is fundamentally different from addCols, since the new
   // matrix data are held row-wise, so we have to insert data into the
   // column-wise matrix of the LP.
-  if (kExtendInvertWhenAddingRows) {
-    if (ekk_instance_.status_.has_nla)
-      ekk_instance_.debugNlaCheckInvert("Start of Highs::addRowsInterface",
-                                        kHighsDebugLevelExpensive + 1);
-  }
   HighsStatus return_status = HighsStatus::kOk;
   HighsOptions& options = options_;
   if (ext_num_new_row < 0) return HighsStatus::kError;
@@ -646,7 +648,8 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
   // Deduce the consequences of adding new rows
   invalidateModelStatusSolutionAndInfo();
   // Determine any implications for simplex data
-  ekk_instance_.addRows(lp, local_ar_matrix);
+  simplexScansStale();
+  simplex_->onAddRows(lp, basis_, local_ar_matrix);
 
   return return_status;
 }
@@ -858,6 +861,9 @@ static void deleteBilevelAnnotations(HighsLp& lp,
 }
 
 void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -904,7 +910,8 @@ void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
-  ekk_instance_.deleteCols(index_collection);
+  simplexScansStale();
+  simplex_->onDeleteCols(lp, index_collection);
 
   if (index_collection.is_mask_) {
     // Set the mask values to indicate the new index value of the
@@ -925,6 +932,9 @@ void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
 }
 
 void Highs::deleteRowsInterface(HighsIndexCollection& index_collection) {
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -968,7 +978,8 @@ void Highs::deleteRowsInterface(HighsIndexCollection& index_collection) {
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
-  ekk_instance_.deleteRows(index_collection);
+  simplexScansStale();
+  simplex_->onDeleteRows(lp, index_collection);
   if (index_collection.is_mask_) {
     HighsInt new_row = 0;
     for (HighsInt row = 0; row < original_num_row; row++) {
@@ -1072,7 +1083,8 @@ HighsStatus Highs::changeIntegralityInterface(
 }
 
 HighsStatus Highs::changeCostsInterface(HighsIndexCollection& index_collection,
-                                        const double* cost) {
+                                        const double* cost,
+                                        const HighsInt* order) {
   HighsInt num_cost = dataSize(index_collection);
   // If a non-positive number of costs (may) need changing nothing needs to be
   // done
@@ -1099,13 +1111,14 @@ HighsStatus Highs::changeCostsInterface(HighsIndexCollection& index_collection,
   // Deduce the consequences of new costs
   invalidateModelStatusSolutionAndInfo();
   // Determine any implications for simplex data
-  ekk_instance_.updateStatus(LpAction::kNewCosts);
+  simplex_->onChangeCosts(lp, index_collection, order);
   return HighsStatus::kOk;
 }
 
 bool Highs::feasibleWrtBounds(const bool columns) const {
   if (this->info_.primal_solution_status != kSolutionStatusFeasible)
     return false;
+  materialiseSimplexAnswer(kBeersSimplexPartPrimal);
   const HighsLp& lp = model_.lp_;
   const double primal_feasibility_tolerance =
       this->options_.primal_feasibility_tolerance;
@@ -1123,7 +1136,7 @@ bool Highs::feasibleWrtBounds(const bool columns) const {
 
 HighsStatus Highs::changeColBoundsInterface(
     HighsIndexCollection& index_collection, const double* col_lower,
-    const double* col_upper) {
+    const double* col_upper, const HighsInt* order) {
   HighsInt num_col_bounds = dataSize(index_collection);
   // If a non-positive number of costs (may) need changing nothing needs to be
   // done
@@ -1154,10 +1167,18 @@ HighsStatus Highs::changeColBoundsInterface(
   if (return_status == HighsStatus::kError) return return_status;
   HighsLp& lp = model_.lp_;
 
+  const HighsInt crossed_before =
+      simplex_crossed_ >= 0 ? simplexCrossedAmong(index_collection, true) : 0;
   changeLpColBounds(lp, index_collection, local_colLower, local_colUpper);
+  if (simplex_crossed_ >= 0)
+    simplex_crossed_ +=
+        simplexCrossedAmong(index_collection, true) - crossed_before;
   // Update HiGHS basis status and (any) simplex move status of
-  // nonbasic variables whose bounds have changed
-  setNonbasicStatusInterface(index_collection, true);
+  // nonbasic variables whose bounds have changed; the bound hook
+  // receives the basis. A basis the simplex solver holds back stays
+  // with it: it answers that basis for the new bounds itself.
+  if (!(simplex_pending_ & kBeersSimplexPartBasis))
+    setNonbasicStatusInterface(index_collection, true);
   // Deduce the consequences of new col bounds
   if (!this->basis_.useful && feasibleWrtBounds()) {
     // Retain the solution if there's no basis, and the solution is
@@ -1168,13 +1189,13 @@ HighsStatus Highs::changeColBoundsInterface(
     invalidateModelStatusSolutionAndInfo();
   }
   // Determine any implications for simplex data
-  ekk_instance_.updateStatus(LpAction::kNewBounds);
+  simplex_->onChangeColBounds(lp, basis_, index_collection, order);
   return HighsStatus::kOk;
 }
 
 HighsStatus Highs::changeRowBoundsInterface(
     HighsIndexCollection& index_collection, const double* lower,
-    const double* upper) {
+    const double* upper, const HighsInt* order) {
   HighsInt num_row_bounds = dataSize(index_collection);
   // If a non-positive number of costs (may) need changing nothing needs to be
   // done
@@ -1205,10 +1226,19 @@ HighsStatus Highs::changeRowBoundsInterface(
   if (return_status == HighsStatus::kError) return return_status;
   HighsLp& lp = model_.lp_;
 
+  const HighsInt crossed_before =
+      simplex_crossed_ >= 0 ? simplexCrossedAmong(index_collection, false)
+                            : 0;
   changeLpRowBounds(lp, index_collection, local_rowLower, local_rowUpper);
+  if (simplex_crossed_ >= 0)
+    simplex_crossed_ +=
+        simplexCrossedAmong(index_collection, false) - crossed_before;
   // Update HiGHS basis status and (any) simplex move status of
-  // nonbasic variables whose bounds have changed
-  setNonbasicStatusInterface(index_collection, false);
+  // nonbasic variables whose bounds have changed; the bound hook
+  // receives the basis. A basis the simplex solver holds back stays
+  // with it: it answers that basis for the new bounds itself.
+  if (!(simplex_pending_ & kBeersSimplexPartBasis))
+    setNonbasicStatusInterface(index_collection, false);
   // Deduce the consequences of new row bounds
   if (!this->basis_.useful && feasibleWrtBounds(false)) {
     // Retain the solution if there's no basis, and the solution is
@@ -1219,7 +1249,7 @@ HighsStatus Highs::changeRowBoundsInterface(
     invalidateModelStatusSolutionAndInfo();
   }
   // Determine any implications for simplex data
-  ekk_instance_.updateStatus(LpAction::kNewBounds);
+  simplex_->onChangeRowBounds(lp, basis_, index_collection, order);
   return HighsStatus::kOk;
 }
 
@@ -1227,6 +1257,9 @@ HighsStatus Highs::changeRowBoundsInterface(
 void Highs::changeCoefficientInterface(const HighsInt ext_row,
                                        const HighsInt ext_col,
                                        const double ext_new_value) {
+  // (parts the simplex solver answers from a state that follows the
+  // edit itself stay pending)
+  materialiseSimplexAnswer(kBeersSimplexPartBasis & ~simplex_->partsKeptAcrossEdits());
   HighsLp& lp = model_.lp_;
   // Ensure that the LP is column-wise
   lp.ensureColwise();
@@ -1255,15 +1288,17 @@ void Highs::changeCoefficientInterface(const HighsInt ext_row,
   }
 
   // Determine any implications for simplex data
-  ekk_instance_.updateStatus(LpAction::kNewRows);
+  simplexScansStale();
+  simplex_->onChangeCoefficient(lp, ext_row, ext_col,
+                                zero_new_value ? 0.0 : ext_new_value);
 }
 
 HighsStatus Highs::scaleColInterface(const HighsInt col,
                                      const double scale_value) {
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
-  HighsSimplexStatus& simplex_status = ekk_instance_.status_;
 
   // Ensure that the LP is column-wise
   lp.ensureColwise();
@@ -1284,31 +1319,21 @@ HighsStatus Highs::scaleColInterface(const HighsInt col,
       basis.col_status[col] = HighsBasisStatus::kLower;
     }
   }
-  if (simplex_status.initialised_for_solve) {
-    SimplexBasis& simplex_basis = ekk_instance_.basis_;
-    if (scale_value < 0 && simplex_status.has_basis) {
-      // Negative, so flip any nonbasic status
-      if (simplex_basis.nonbasicMove_[col] == kNonbasicMoveUp) {
-        simplex_basis.nonbasicMove_[col] = kNonbasicMoveDn;
-      } else if (simplex_basis.nonbasicMove_[col] == kNonbasicMoveDn) {
-        simplex_basis.nonbasicMove_[col] = kNonbasicMoveUp;
-      }
-    }
-  }
   // Deduce the consequences of a scaled column
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
-  ekk_instance_.updateStatus(LpAction::kScaledCol);
+  simplexScansStale();
+  simplex_->onScaleCol(lp, col, scale_value);
   return HighsStatus::kOk;
 }
 
 HighsStatus Highs::scaleRowInterface(const HighsInt row,
                                      const double scale_value) {
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
-  HighsSimplexStatus& simplex_status = ekk_instance_.status_;
 
   // Ensure that the LP is column-wise
   lp.ensureColwise();
@@ -1330,23 +1355,12 @@ HighsStatus Highs::scaleRowInterface(const HighsInt row,
       basis.row_status[row] = HighsBasisStatus::kLower;
     }
   }
-  if (simplex_status.initialised_for_solve) {
-    SimplexBasis& simplex_basis = ekk_instance_.basis_;
-    if (scale_value < 0 && simplex_status.has_basis) {
-      // Negative, so flip any nonbasic status
-      const HighsInt var = lp.num_col_ + row;
-      if (simplex_basis.nonbasicMove_[var] == kNonbasicMoveUp) {
-        simplex_basis.nonbasicMove_[var] = kNonbasicMoveDn;
-      } else if (simplex_basis.nonbasicMove_[var] == kNonbasicMoveDn) {
-        simplex_basis.nonbasicMove_[var] = kNonbasicMoveUp;
-      }
-    }
-  }
   // Deduce the consequences of a scaled row
   invalidateModelStatusSolutionAndInfo();
 
   // Determine any implications for simplex data
-  ekk_instance_.updateStatus(LpAction::kScaledRow);
+  simplexScansStale();
+  simplex_->onScaleRow(lp, row, scale_value);
   return HighsStatus::kOk;
 }
 
@@ -1354,8 +1368,6 @@ void Highs::setNonbasicStatusInterface(
     const HighsIndexCollection& index_collection, const bool columns) {
   HighsBasis& highs_basis = basis_;
   if (!highs_basis.valid) return;
-  const bool has_simplex_basis = ekk_instance_.status_.has_basis;
-  SimplexBasis& simplex_basis = ekk_instance_.basis_;
   HighsLp& lp = model_.lp_;
 
   assert(ok(index_collection));
@@ -1379,7 +1391,8 @@ void Highs::setNonbasicStatusInterface(
   // Given a basic-nonbasic partition, all status settings are defined
   // by the bounds unless boxed, in which case any definitive (ie not
   // just kNonbasic) existing status is retained. Otherwise, set to
-  // bound nearer to zero
+  // bound nearer to zero. The simplex solver derives its own nonbasic
+  // moves from these statuses when it is told of the bound change.
   for (HighsInt k = from_k; k <= to_k; k++) {
     updateOutInIndex(index_collection, set_from_ix, set_to_ix, ignore_from_ix,
                      ignore_to_ix, current_set_entry);
@@ -1392,11 +1405,9 @@ void Highs::setNonbasicStatusInterface(
         double lower = lp.col_lower_[iCol];
         double upper = lp.col_upper_[iCol];
         HighsBasisStatus status = highs_basis.col_status[iCol];
-        int8_t move = kIllegalMoveValue;
         if (lower == upper) {
           if (status == HighsBasisStatus::kNonbasic)
             status = HighsBasisStatus::kLower;
-          move = kNonbasicMoveZe;
         } else if (!highs_isInfinity(-lower)) {
           // Finite lower bound so boxed or lower
           if (!highs_isInfinity(upper)) {
@@ -1405,36 +1416,22 @@ void Highs::setNonbasicStatusInterface(
               // No definitive status, so set to bound nearer to zero
               if (fabs(lower) < fabs(upper)) {
                 status = HighsBasisStatus::kLower;
-                move = kNonbasicMoveUp;
               } else {
                 status = HighsBasisStatus::kUpper;
-                move = kNonbasicMoveDn;
               }
-            } else if (status == HighsBasisStatus::kLower) {
-              move = kNonbasicMoveUp;
-            } else {
-              move = kNonbasicMoveDn;
             }
           } else {
             // Lower (since upper bound is infinite)
             status = HighsBasisStatus::kLower;
-            move = kNonbasicMoveUp;
           }
         } else if (!highs_isInfinity(upper)) {
           // Upper
           status = HighsBasisStatus::kUpper;
-          move = kNonbasicMoveDn;
         } else {
           // FREE
           status = HighsBasisStatus::kZero;
-          move = kNonbasicMoveZe;
         }
         highs_basis.col_status[iCol] = status;
-        if (has_simplex_basis) {
-          assert(move != kIllegalMoveValue);
-          simplex_basis.nonbasicFlag_[iCol] = kNonbasicFlagTrue;
-          simplex_basis.nonbasicMove_[iCol] = move;
-        }
       }
     } else {
       for (HighsInt iRow = set_from_ix; iRow <= set_to_ix; iRow++) {
@@ -1443,11 +1440,9 @@ void Highs::setNonbasicStatusInterface(
         double lower = lp.row_lower_[iRow];
         double upper = lp.row_upper_[iRow];
         HighsBasisStatus status = highs_basis.row_status[iRow];
-        int8_t move = kIllegalMoveValue;
         if (lower == upper) {
           if (status == HighsBasisStatus::kNonbasic)
             status = HighsBasisStatus::kLower;
-          move = kNonbasicMoveZe;
         } else if (!highs_isInfinity(-lower)) {
           // Finite lower bound so boxed or lower
           if (!highs_isInfinity(upper)) {
@@ -1456,36 +1451,22 @@ void Highs::setNonbasicStatusInterface(
               // No definitive status, so set to bound nearer to zero
               if (fabs(lower) < fabs(upper)) {
                 status = HighsBasisStatus::kLower;
-                move = kNonbasicMoveDn;
               } else {
                 status = HighsBasisStatus::kUpper;
-                move = kNonbasicMoveUp;
               }
-            } else if (status == HighsBasisStatus::kLower) {
-              move = kNonbasicMoveDn;
-            } else {
-              move = kNonbasicMoveUp;
             }
           } else {
             // Lower (since upper bound is infinite)
             status = HighsBasisStatus::kLower;
-            move = kNonbasicMoveDn;
           }
         } else if (!highs_isInfinity(upper)) {
           // Upper
           status = HighsBasisStatus::kUpper;
-          move = kNonbasicMoveUp;
         } else {
           // FREE
           status = HighsBasisStatus::kZero;
-          move = kNonbasicMoveZe;
         }
         highs_basis.row_status[iRow] = status;
-        if (has_simplex_basis) {
-          assert(move != kIllegalMoveValue);
-          simplex_basis.nonbasicFlag_[lp.num_col_ + iRow] = kNonbasicFlagTrue;
-          simplex_basis.nonbasicMove_[lp.num_col_ + iRow] = move;
-        }
       }
     }
     if (ignore_to_ix >= ix_dim - 1) break;
@@ -1496,8 +1477,6 @@ void Highs::appendNonbasicColsToBasisInterface(const HighsInt ext_num_new_col) {
   if (ext_num_new_col == 0) return;
   HighsBasis& highs_basis = basis_;
   if (!highs_basis.useful) return;
-  const bool has_simplex_basis = ekk_instance_.status_.has_basis;
-  SimplexBasis& simplex_basis = ekk_instance_.basis_;
   HighsLp& lp = model_.lp_;
 
   assert(highs_basis.col_status.size() == static_cast<size_t>(lp.num_col_));
@@ -1505,67 +1484,37 @@ void Highs::appendNonbasicColsToBasisInterface(const HighsInt ext_num_new_col) {
 
   // Add nonbasic structurals
   HighsInt newNumCol = lp.num_col_ + ext_num_new_col;
-  HighsInt newNumTot = newNumCol + lp.num_row_;
   highs_basis.col_status.resize(newNumCol);
-  if (has_simplex_basis) {
-    simplex_basis.nonbasicFlag_.resize(newNumTot);
-    simplex_basis.nonbasicMove_.resize(newNumTot);
-    // Shift the row data in basicIndex, nonbasicFlag and nonbasicMove if
-    // necessary
-    for (HighsInt iRow = lp.num_row_ - 1; iRow >= 0; iRow--) {
-      HighsInt iCol = simplex_basis.basicIndex_[iRow];
-      if (iCol >= lp.num_col_) {
-        // This basic variable is a row, so shift its index
-        simplex_basis.basicIndex_[iRow] += ext_num_new_col;
-      }
-      simplex_basis.nonbasicFlag_[newNumCol + iRow] =
-          simplex_basis.nonbasicFlag_[lp.num_col_ + iRow];
-      simplex_basis.nonbasicMove_[newNumCol + iRow] =
-          simplex_basis.nonbasicMove_[lp.num_col_ + iRow];
-    }
-  }
   // Make any new columns nonbasic
   for (HighsInt iCol = lp.num_col_; iCol < newNumCol; iCol++) {
     double lower = lp.col_lower_[iCol];
     double upper = lp.col_upper_[iCol];
     HighsBasisStatus status = HighsBasisStatus::kNonbasic;
-    int8_t move = kIllegalMoveValue;
     if (lower == upper) {
       // Fixed
       status = HighsBasisStatus::kLower;
-      move = kNonbasicMoveZe;
     } else if (!highs_isInfinity(-lower)) {
       // Finite lower bound so boxed or lower
       if (!highs_isInfinity(upper)) {
         // Finite upper bound so boxed
         if (fabs(lower) < fabs(upper)) {
           status = HighsBasisStatus::kLower;
-          move = kNonbasicMoveUp;
         } else {
           status = HighsBasisStatus::kUpper;
-          move = kNonbasicMoveDn;
         }
       } else {
         // Lower (since upper bound is infinite)
         status = HighsBasisStatus::kLower;
-        move = kNonbasicMoveUp;
       }
     } else if (!highs_isInfinity(upper)) {
       // Upper
       status = HighsBasisStatus::kUpper;
-      move = kNonbasicMoveDn;
     } else {
       // FREE
       status = HighsBasisStatus::kZero;
-      move = kNonbasicMoveZe;
     }
     assert(status != HighsBasisStatus::kNonbasic);
     highs_basis.col_status[iCol] = status;
-    if (has_simplex_basis) {
-      assert(move != kIllegalMoveValue);
-      simplex_basis.nonbasicFlag_[iCol] = kNonbasicFlagTrue;
-      simplex_basis.nonbasicMove_[iCol] = move;
-    }
   }
 }
 
@@ -1573,8 +1522,6 @@ void Highs::appendBasicRowsToBasisInterface(const HighsInt ext_num_new_row) {
   if (ext_num_new_row == 0) return;
   HighsBasis& highs_basis = basis_;
   if (!highs_basis.useful) return;
-  const bool has_simplex_basis = ekk_instance_.status_.has_basis;
-  SimplexBasis& simplex_basis = ekk_instance_.basis_;
   HighsLp& lp = model_.lp_;
 
   assert(highs_basis.col_status.size() == static_cast<size_t>(lp.num_col_));
@@ -1586,27 +1533,15 @@ void Highs::appendBasicRowsToBasisInterface(const HighsInt ext_num_new_row) {
   highs_basis.row_status.resize(newNumRow);
   for (HighsInt iRow = lp.num_row_; iRow < newNumRow; iRow++)
     highs_basis.row_status[iRow] = HighsBasisStatus::kBasic;
-  if (has_simplex_basis) {
-    // Add the new rows to the simplex basis
-    HighsInt newNumTot = lp.num_col_ + newNumRow;
-    simplex_basis.nonbasicFlag_.resize(newNumTot);
-    simplex_basis.nonbasicMove_.resize(newNumTot);
-    simplex_basis.basicIndex_.resize(newNumRow);
-    for (HighsInt iRow = lp.num_row_; iRow < newNumRow; iRow++) {
-      simplex_basis.nonbasicFlag_[lp.num_col_ + iRow] = kNonbasicFlagFalse;
-      simplex_basis.nonbasicMove_[lp.num_col_ + iRow] = 0;
-      simplex_basis.basicIndex_[iRow] = lp.num_col_ + iRow;
-    }
-  }
 }
 
 // Get the basic variables, performing INVERT if necessary
 HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
+  materialiseSimplexAnswer(kBeersSimplexPartBasis);
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = model_.lp_;
   HighsInt num_row = lp.num_row_;
   HighsInt num_col = lp.num_col_;
-  HighsSimplexStatus& ekk_status = ekk_instance_.status_;
   // For an LP with no rows the solution is vacuous
   if (num_row == 0) return return_status;
   if (!basis_.valid) {
@@ -1614,24 +1549,24 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
                  "getBasicVariables called without a HiGHS basis\n");
     return HighsStatus::kError;
   }
-  if (!ekk_status.has_invert) {
+  selectSimplexSolver();
+  if (!simplex_->hasInvert()) {
     // The LP has no invert to use, so have to set one up, but only
     // for the current basis, so return_value is the rank deficiency.
     HighsLpSolverObject solver_object(lp, basis_, solution_, info_,
-                                      ekk_instance_, callback_, options_,
-                                      timer_);
+                                      ekk_instance_, *simplex_, callback_,
+                                      options_, timer_);
     solver_object.setProfiling(this->profiling_);
     const bool only_from_known_basis = true;
     return_status = interpretCallStatus(
         options_.log_options,
-        formSimplexLpBasisAndFactor(solver_object, only_from_known_basis),
+        simplex_->formBasisAndFactor(solver_object, only_from_known_basis),
         return_status, "formSimplexLpBasisAndFactor");
     if (return_status != HighsStatus::kOk) return return_status;
   }
-  assert(ekk_status.has_invert);
-
+  const HighsInt* basic_index = simplex_->basicIndex();
   for (HighsInt row = 0; row < num_row; row++) {
-    HighsInt var = ekk_instance_.basis_.basicIndex_[row];
+    HighsInt var = basic_index[row];
     if (var < num_col) {
       basic_variables[row] = var;
     } else {
@@ -1653,11 +1588,8 @@ HighsStatus Highs::basisSolveInterface(const vector<double>& rhs,
   HighsInt num_row = lp.num_row_;
   // For an LP with no rows the solution is vacuous
   if (num_row == 0) return return_status;
-  // EKK must have an INVERT, but simplex NLA may need the pointer to
-  // its LP to be refreshed so that it can use its scale factors
-  assert(ekk_instance_.status_.has_invert);
-  // Reset the simplex NLA LP and scale pointers for the unscaled LP
-  ekk_instance_.setNlaPointersForLpAndScale(lp);
+  // The simplex solver must have an INVERT
+  assert(simplex_->hasInvert());
   assert(!lp.is_moved_);
   // Set up solve vector with suitably scaled RHS
   HVector solve_vector;
@@ -1677,13 +1609,7 @@ HighsStatus Highs::basisSolveInterface(const vector<double>& rhs,
   // in the solution are always accumulated. There's no switch (such
   // as setting solve_vector.count = num_row+1) to not do this.
   //
-  // Get expected_density from analysis during simplex solve.
-  const double expected_density = 1;
-  if (transpose) {
-    ekk_instance_.btran(solve_vector, expected_density);
-  } else {
-    ekk_instance_.ftran(solve_vector, expected_density);
-  }
+  simplex_->basisSolve(lp, solve_vector, transpose);
   // Extract the solution
   if (solution_indices == NULL) {
     // Nonzeros in the solution not required
@@ -1741,9 +1667,9 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
   HighsInt num_row = lp.num_row_;
   // For an LP with no rows the dual ray is vacuous
   if (num_row == 0) return return_status;
-  bool has_invert = ekk_instance_.status_.has_invert;
+  bool has_invert = simplex_->hasInvert();
   assert(!lp.is_moved_);
-  has_dual_ray = ekk_instance_.dual_ray_record_.index != kNoRayIndex;
+  has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
 
   // Declare identifiers to save column costs, integrality, any
   // Hessian and the presolve setting, and a flag to know when they
@@ -1782,12 +1708,10 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       // Take a copy of the primal ray record, since this will be
       // cleared by calling changeColsCost
       HighsRayRecord primal_ray_record =
-          this->ekk_instance_.primal_ray_record_.getRayRecord();
+          this->simplex_->primalRayRecord().getRayRecord();
       HighsStatus status =
           this->changeColsCost(0, lp.num_col_ - 1, zero_costs.data());
       assert(status == HighsStatus::kOk);
-      // Reinstate the primal ray record
-      this->ekk_instance_.primal_ray_record_.setRayRecord(primal_ray_record);
       if (is_qp) {
         HighsHessian zero_hessian;
         this->passHessian(zero_hessian);
@@ -1796,31 +1720,36 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
       this->setOptionValue("solve_relaxation", true);
       HighsStatus call_status = this->run();
       if (call_status != HighsStatus::kOk) return_status = call_status;
-      has_dual_ray = ekk_instance_.dual_ray_record_.index != kNoRayIndex;
-      has_invert = ekk_instance_.status_.has_invert;
-      assert(has_invert);
+      // Reinstate the primal ray record, which the zero-cost solve does
+      // not describe (a simplex solver clears its records at a solve)
+      this->simplex_->primalRayRecord().setRayRecord(primal_ray_record);
+      has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
+      has_invert = simplex_->hasInvert();
+      // A simplex solver that leaves the solve unanswered may hold no
+      // factor
+      assert(has_invert || model_status_ == HighsModelStatus::kUnknown);
     }
     if (has_dual_ray) {
-      if (ekk_instance_.dual_ray_record_.value.size()) {
+      if (simplex_->dualRayRecord().value.size()) {
         // Dual ray is already computed
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Copying known dual ray\n");
         for (HighsInt iRow = 0; iRow < num_row; iRow++)
-          dual_ray_value[iRow] = ekk_instance_.dual_ray_record_.value[iRow];
+          dual_ray_value[iRow] = simplex_->dualRayRecord().value[iRow];
       } else if (has_invert) {
         // Dual ray is known and can be calculated
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Solving linear system to compute dual ray\n");
         vector<double> rhs;
-        HighsInt iRow = ekk_instance_.dual_ray_record_.index;
+        HighsInt iRow = simplex_->dualRayRecord().index;
         rhs.assign(num_row, 0);
-        rhs[iRow] = ekk_instance_.dual_ray_record_.sign;
+        rhs[iRow] = simplex_->dualRayRecord().sign;
         HighsInt* dual_ray_num_nz = 0;
         basisSolveInterface(rhs, dual_ray_value, dual_ray_num_nz, NULL, true);
         // Now save the dual ray itself
-        ekk_instance_.dual_ray_record_.value.resize(num_row);
+        simplex_->dualRayRecord().value.resize(num_row);
         for (HighsInt iRow = 0; iRow < num_row; iRow++)
-          ekk_instance_.dual_ray_record_.value[iRow] = dual_ray_value[iRow];
+          simplex_->dualRayRecord().value[iRow] = dual_ray_value[iRow];
       } else {
         assert(!has_invert);
         // Dual ray is known but cannot be calculated
@@ -1840,6 +1769,8 @@ HighsStatus Highs::getDualRayInterface(bool& has_dual_ray,
     // Highs calls clears info_, so better to just copy the data
     // directly and set the info_ entries that are no longer valid
     lp.col_cost_ = col_cost;
+    // The costs were restored in place
+    simplexLpRewritten();
     if (is_qp) model_.hessian_ = hessian;
     this->setOptionValue("presolve", presolve);
     this->setOptionValue("solve_relaxation", solve_relaxation);
@@ -1878,9 +1809,9 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
                  "Cannot find primal ray for unbounded QP\n");
     return HighsStatus::kError;
   }
-  bool has_invert = ekk_instance_.status_.has_invert;
+  bool has_invert = simplex_->hasInvert();
   assert(!lp.is_moved_);
-  has_primal_ray = ekk_instance_.primal_ray_record_.index != kNoRayIndex;
+  has_primal_ray = simplex_->primalRayRecord().index != kNoRayIndex;
 
   std::string presolve;
   bool solve_relaxation;
@@ -1912,31 +1843,32 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
       this->setOptionValue("allow_unbounded_or_infeasible", false);
       HighsStatus call_status = this->run();
       if (call_status != HighsStatus::kOk) return_status = call_status;
-      has_primal_ray = ekk_instance_.primal_ray_record_.index != kNoRayIndex;
-      has_invert = ekk_instance_.status_.has_invert;
-      assert(has_invert);
+      has_primal_ray = simplex_->primalRayRecord().index != kNoRayIndex;
+      has_invert = simplex_->hasInvert();
+      assert(has_invert || model_status_ == HighsModelStatus::kUnknown);
     }
     if (has_primal_ray) {
-      if (ekk_instance_.primal_ray_record_.value.size()) {
+      if (simplex_->primalRayRecord().value.size()) {
         // Primal ray is already computed
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Copying known primal ray\n");
         for (HighsInt iCol = 0; iCol < num_col; iCol++)
-          primal_ray_value[iCol] = ekk_instance_.primal_ray_record_.value[iCol];
-        return return_status;
+          primal_ray_value[iCol] = simplex_->primalRayRecord().value[iCol];
+        // No return here: after the solve above the options and the
+        // solution status are restored below
       } else if (has_invert) {
         // Primal ray is known and can be calculated
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "Solving linear system to compute primal ray\n");
-        HighsInt col = ekk_instance_.primal_ray_record_.index;
-        assert(ekk_instance_.basis_.nonbasicFlag_[col] == kNonbasicFlagTrue);
+        HighsInt col = simplex_->primalRayRecord().index;
+        assert(simplex_->isNonbasic(col));
         // Get this pivotal column
         vector<double> rhs;
         vector<double> column;
         column.assign(num_row, 0);
         rhs.assign(num_row, 0);
         lp.ensureColwise();
-        HighsInt primal_ray_sign = ekk_instance_.primal_ray_record_.sign;
+        HighsInt primal_ray_sign = simplex_->primalRayRecord().sign;
         if (col < num_col) {
           for (HighsInt iEl = lp.a_matrix_.start_[col];
                iEl < lp.a_matrix_.start_[col + 1]; iEl++)
@@ -1952,14 +1884,14 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
         for (HighsInt iCol = 0; iCol < num_col; iCol++)
           primal_ray_value[iCol] = 0;
         for (HighsInt iRow = 0; iRow < num_row; iRow++) {
-          HighsInt iCol = ekk_instance_.basis_.basicIndex_[iRow];
+          HighsInt iCol = simplex_->basicIndex()[iRow];
           if (iCol < num_col) primal_ray_value[iCol] = column[iRow];
         }
         if (col < num_col) primal_ray_value[col] = -primal_ray_sign;
         // Now save the primal ray itself
-        ekk_instance_.primal_ray_record_.value.resize(num_col);
+        simplex_->primalRayRecord().value.resize(num_col);
         for (HighsInt iCol = 0; iCol < num_col; iCol++)
-          ekk_instance_.primal_ray_record_.value[iCol] = primal_ray_value[iCol];
+          simplex_->primalRayRecord().value[iCol] = primal_ray_value[iCol];
       }
     } else {
       highsLogUser(options_.log_options, HighsLogType::kInfo,
@@ -1989,11 +1921,13 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
 }
 
 HighsStatus Highs::getRangingInterface() {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   HighsLpSolverObject solver_object(model_.lp_, basis_, solution_, info_,
-                                    ekk_instance_, callback_, options_, timer_);
+                                    ekk_instance_, *simplex_, callback_,
+                                    options_, timer_);
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = model_status_;
-  return getRangingData(this->ranging_, solver_object);
+  return simplex_->ranging(solver_object, this->ranging_);
 }
 
 HighsStatus Highs::getIisInterfaceReturn(
@@ -2093,6 +2027,7 @@ HighsStatus Highs::getIisInterfaceReturn(
 }
 
 HighsStatus Highs::getIisInterface() {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   if (this->model_status_ == HighsModelStatus::kOptimal ||
       this->model_status_ == HighsModelStatus::kUnbounded) {
     // Strange to call getIis for a model that's known to be feasible
@@ -2210,7 +2145,7 @@ HighsStatus Highs::getIisInterface() {
       // kIisStrategyFromRay & options_.iis_strategy;
       false;
   const bool lp_option = kIisStrategyFromLp & options_.iis_strategy;
-  if (ray_option && !ekk_instance_.status_.has_invert) {
+  if (ray_option && !simplex_->hasInvert()) {
     // Model is known to be infeasible, and a dual ray option is
     // chosen, but it has no INVERT, presumably because infeasibility
     // detected in presolve, so solve without presolve
@@ -2242,7 +2177,7 @@ HighsStatus Highs::getIisInterface() {
                                          original_callback_active);
     }
   }
-  const bool has_dual_ray = ekk_instance_.dual_ray_record_.index != kNoRayIndex;
+  const bool has_dual_ray = simplex_->dualRayRecord().index != kNoRayIndex;
   if (ray_option && !has_dual_ray)
     highsLogUser(options_.log_options, HighsLogType::kWarning,
                  "No known dual ray from which to compute IIS\n");
@@ -2251,16 +2186,22 @@ HighsStatus Highs::getIisInterface() {
   if (ray_option) {
     assert(has_dual_ray);
     // Compute the dual ray to identify an infeasible subset of rows
-    assert(ekk_instance_.status_.has_invert);
+    assert(simplex_->hasInvert());
     assert(!lp.is_moved_);
     std::vector<double> rhs;
-    HighsInt iRow = ekk_instance_.dual_ray_record_.index;
+    HighsInt iRow = simplex_->dualRayRecord().index;
     rhs.assign(num_row, 0);
     rhs[iRow] = 1;
     std::vector<double> dual_ray_value(num_row);
     HighsInt* dual_ray_num_nz = 0;
-    basisSolveInterface(rhs, dual_ray_value.data(), dual_ray_num_nz, NULL,
-                        true);
+    // A simplex solver that records the ray's values (the engine's
+    // verified ray is no row of B^-1) gives its nonzeros; otherwise the
+    // ray is the record's row of B^-T
+    if (simplex_->dualRayRecord().value.size() == size_t(num_row))
+      dual_ray_value = simplex_->dualRayRecord().value;
+    else
+      basisSolveInterface(rhs, dual_ray_value.data(), dual_ray_num_nz, NULL,
+                          true);
     for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
       if (dual_ray_value[iRow]) this->iis_.row_index_.push_back(iRow);
   } else if (lp_option) {
@@ -3117,7 +3058,7 @@ void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
 }
 
 HighsStatus Highs::invertRequirementError(std::string method_name) const {
-  assert(!ekk_instance_.status_.has_invert);
+  assert(!simplex_->hasInvert());
   highsLogUser(options_.log_options, HighsLogType::kError,
                "No invertible representation for %s\n", method_name.c_str());
   return HighsStatus::kError;
@@ -3206,6 +3147,8 @@ HighsStatus Highs::handleInfCost() {
   // set lp.has_infinite_cost_ to be false to avoid assert when run()
   // is called using copy of model in MIP solver (See #1446)
   lp.has_infinite_cost_ = false;
+  // Costs and bounds were rewritten in place
+  simplexLpRewritten();
 
   return HighsStatus::kOk;
 }
@@ -3213,6 +3156,7 @@ HighsStatus Highs::handleInfCost() {
 HighsStatus Highs::optionChangeAction() {
   if (this->iis_.valid_ && options_.iis_strategy != this->iis_.strategy_)
     this->iis_.clear();
+  selectSimplexSolver();
   return HighsStatus::kOk;
 }
 
@@ -3246,6 +3190,8 @@ void Highs::restoreInfCost(HighsStatus& return_status) {
   // Infinite costs have been reintroduced, so reset to true the flag
   // that was set false in Highs::handleInfCost() (See #1446)
   lp.has_infinite_cost_ = true;
+  // Costs and bounds were restored in place
+  simplexLpRewritten();
 
   if (this->model_status_ == HighsModelStatus::kInfeasible) {
     // Model is infeasible with the infinite cost variables fixed at
@@ -3321,6 +3267,9 @@ HighsStatus Highs::userScaleModel(HighsUserScaleData& data) {
   // ... and, if not, actually apply the scaling
   userScaleLp(this->model_.lp_, data);
   userScaleHessian(this->model_.hessian_, data);
+  // The matrix, costs and bounds were rewritten in place
+  if (data.user_objective_scale || data.user_bound_scale)
+    simplexLpRewritten();
   return return_status;
 }
 
@@ -3378,6 +3327,9 @@ HighsStatus Highs::computeIllConditioning(
   Highs conditioning;
   const bool dev_conditioning = false;
   conditioning.setOptionValue("output_flag", false);  // dev_conditioning);
+  // The host's simplex solver
+  conditioning.setOptionValue("bilevel_simplex_solver",
+                              this->options_.bilevel_simplex_solver);
   std::vector<HighsInt> basic_var;
   HighsLp& ill_conditioning_lp = conditioning.model_.lp_;
   // Form the ill-conditioning LP according to method
@@ -3975,6 +3927,9 @@ bool Highs::infeasibleBoundsOk() {
   };
 
   const bool perform_inward_integer_rounding = !this->options_.solve_relaxation;
+  // The entries rectified in place, told to the simplex solver as bound
+  // edits (a repair of bounds is a bound edit, not a new LP)
+  std::vector<HighsInt> fixed_cols, fixed_rows;
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
     performed_inward_integer_rounding = false;
     double lower = lp.col_lower_[iCol];
@@ -4005,6 +3960,7 @@ bool Highs::infeasibleBoundsOk() {
         // change the model data
         lp.col_lower_[iCol] = lower;
         lp.col_upper_[iCol] = upper;
+        if (!(lower > upper)) fixed_cols.push_back(iCol);
       }
     }
     // Note that any inward integer rounding can't be used to change
@@ -4016,13 +3972,20 @@ bool Highs::infeasibleBoundsOk() {
   }
   performed_inward_integer_rounding = false;
   for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
-    if (lp.row_lower_[iRow] > lp.row_upper_[iRow])
-      infeasibleBoundOk("Row", iRow, lp.row_lower_[iRow], lp.row_upper_[iRow]);
+    if (lp.row_lower_[iRow] > lp.row_upper_[iRow] &&
+        infeasibleBoundOk("Row", iRow, lp.row_lower_[iRow],
+                          lp.row_upper_[iRow]))
+      fixed_rows.push_back(iRow);
   }
-  if (num_ok_infeasible_bound > 0)
+  if (num_ok_infeasible_bound > 0) {
     highsLogUser(log_options, HighsLogType::kInfo,
                  "Model has %d small inconsistent bound(s): rectified\n",
                  int(num_ok_infeasible_bound));
+    // The bounds were rewritten in place: bound edits of those entries
+    // (the crossed count is recounted at its next read)
+    simplex_crossed_ = -1;
+    simplex_->onBoundsRepaired(lp, basis_, fixed_cols, fixed_rows);
+  }
   if (num_true_infeasible_bound > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
                  "Model has %d significant inconsistent bound(s): infeasible\n",
@@ -4099,6 +4062,7 @@ HighsStatus Highs::returnFromLexicographicOptimization(
     info_.invalidateDualKkt();
     this->solution_.value_valid = true;
     this->model_.lp_.col_cost_.assign(this->model_.lp_.num_col_, 0);
+    simplexLpRewritten();
   }
   return return_status;
 }
@@ -4173,6 +4137,7 @@ HighsStatus Highs::multiobjectiveSolve() {
                               multi_linear_objective.coefficients[iCol];
     }
     lp.sense_ = ObjSense::kMinimize;
+    simplexLpRewritten();
 
     multi_objective_log =
         std::unique_ptr<std::stringstream>(new std::stringstream());
@@ -4233,6 +4198,7 @@ HighsStatus Highs::multiobjectiveSolve() {
     lp.col_cost_ = linear_objective.coefficients;
     lp.sense_ =
         linear_objective.weight > 0 ? ObjSense::kMinimize : ObjSense::kMaximize;
+    simplexLpRewritten();
     if (lp.isMip() && solution.value_valid) {
       HighsStatus set_solution_status = this->setSolution(solution);
       if (set_solution_status == HighsStatus::kError) {

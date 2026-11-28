@@ -9,6 +9,7 @@
 #define HIGHS_LP_RELAXATION_H_
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -17,12 +18,11 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsMipSolver.h"
 
 class HighsDomain;
-class HighsLpBackend;
 struct HighsCutSet;
 class HighsPseudocost;
 class HighsMipWorker;
@@ -79,13 +79,16 @@ class HighsLpRelaxation {
   };
 
   const HighsMipSolver& mipsolver;
-  // The LP, reached only through the solver-neutral interface
-  // (docs/lp_solver_interface.md).  Built by the factory; HiGHS-only set-up
-  // goes through HighsLpBackend::from() at construction.
-  std::unique_ptr<LpSolverInterface> lpsolver;
-  // Sticky LP configuration the relaxation owns.  The backend holds what
-  // configure() applied; these members are the per-solve request fields
-  // run() passes to every solve (see makeRequest()).
+  // The LP's solver object.  Its simplex solver is the one the MIP's
+  // bilevel_simplex_solver selects; with the engine, the LP's class takes
+  // the engine's routes (setUpSolver).
+  Highs lpsolver;
+  // Its per-solve recipe (request set-up and restore, status mapping, the
+  // copy recipe, the basis in the tree's form).
+  BeersObjectLp lp_object_;
+  // Sticky LP configuration the relaxation owns, written into the solver
+  // object's options (applySettings); the members below are the per-solve
+  // request fields run() passes to every solve (see makeRequest()).
   LpSettings lp_settings_;
   // The simplex variant of every simplex solve (setSimplexMethod).
   LpMethod simplex_method_ = LpMethod::kDualSimplex;
@@ -102,6 +105,8 @@ class HighsLpRelaxation {
   std::vector<std::pair<HighsInt, double>> fractionalints;
   std::vector<double> dualproofvals;
   std::vector<HighsInt> dualproofinds;
+  // computeBasicDegenerateDuals: candidate columns (~col for the upper side)
+  std::vector<HighsInt> degenerateCands_;
   // resolveLp's objective sum: the columns with a nonzero cost and
   // the costs they were taken from (rebuilt when the costs change).
   std::vector<HighsInt> objNonzeroCols_;
@@ -175,9 +180,48 @@ class HighsLpRelaxation {
   // correct probe semantics for a limit-out.
   bool allow_recovery_resolve_ = true;
   bool tree_lp_trace_context_ = false;
-  // lpsolver->solve.  Nothing records the solve here: the node-LP trace
+  bool beers_lp_sepa_context_ = false;  // follow-up: node separation / aging re-solves
+  // A tree node's solve at any MIP level (main and sub-MIP trees), and
+  // a strong-branching trial session on the node's LP (the integer-tree
+  // route, bilevel_node_lp_mip_trees).
+  bool beers_lp_mip_tree_context_ = false;
+  bool beers_lp_trial_context_ = false;
+  // A node's solve of a heuristic search on this LP copy (the dive route,
+  // bilevel_node_lp_dives).
+  bool beers_lp_dive_context_ = false;
+  // This LP is a primal heuristic's own LP (setBeersLpHeuristicLp): every
+  // solve is an auxiliary request (bilevel_node_lp_heuristic_lps).  Not
+  // copied by the copy constructor.
+  bool beers_lp_heuristic_lp_ = false;
+  // This is the complementarity probe's private LP copy (complprobelp;
+  // not copied by the copy constructor: the pre-sniff copy and the parallel
+  // pass's worker copies get it explicitly).
+  bool beers_lp_probe_context_ = false;
+  // This is the main MIP's root LP during the root evaluation (not copied
+  // by the copy constructor).
+  bool beers_lp_root_context_ = false;
+  // The last solve's engine outcome under kLpHintComplProbe: 0 not
+  // routed, 1 engine accepted, -1 declined to native, 2 routed but not
+  // engine-shaped (native).
+  int last_probe_engine_ = 0;
+  bool probe_ckpt_ = false;  // beersLpProbeCheckpoint holds an engine checkpoint
+  // kProbeChainCappedRows: the last probe side was an engine solve
+  // stopped by its iteration cap; the point and the basic columns of the
+  // checkpoint (taken after an Optimal solve on a large enough LP).
+  bool probe_last_capped_ = false;
+  bool probe_base_x_ = false;
+  std::vector<double> probe_base_col_, probe_base_row_;
+  std::vector<uint8_t> probe_base_basic_;
+  bool probe_last_chained_ = false;
+  // solveRequest.  Nothing records the solve here: the node-LP trace
   // that did was removed with the fork's simplex tuning.
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
+  // The solver object's set-up of the main constructor.
+  void setUpSolver();
+  // getMatrixView's column-wise copy of a row-wise matrix.
+  mutable HighsSparseMatrix matrix_scratch_;
+  // computeLPDegneracy's basis statuses.
+  mutable std::vector<LpBasisStatus> degeneracy_cstat_, degeneracy_rstat_;
   // HighsProfiling::solveCall on the MIP's shared profiler; a no-op on a
   // side-thread LP (the profiler's per-thread slots are indexed by the
   // scheduler's thread number, 0 on every side thread).
@@ -191,12 +235,17 @@ class HighsLpRelaxation {
   // configure(lp_settings_).
   void applySettings();
   // One solve of the LP with makeRequest(method) and `hints`; `trace`
-  // routes it through solveTraced.
-  const LpSolveResult& solveLpWith(LpMethod method, uint32_t hints = 0,
-                                   bool trace = false);
+  // routes it through solveTraced; `interrupt`, when given, is the
+  // request's interrupt flag.
+  const LpSolveResult& solveLpWith(
+      LpMethod method, uint32_t hints = 0, bool trace = false,
+      const std::atomic<bool>* interrupt = nullptr);
 
   double dualFeasibilityTolerance() const {
-    return lpsolver->dualFeasibilityTolerance();
+    return lpsolver.getOptions().dual_feasibility_tolerance;
+  }
+  LpReturn solveState(LpSolveResult& state) const {
+    return lp_object_.solveState(state);
   }
 
   void storeDualInfProof();
@@ -214,6 +263,81 @@ class HighsLpRelaxation {
   // Called only around HighsSearch::evaluateNode's main solve. Root, probing,
   // and heuristic calls cannot become tree records through resolveLp alone.
   void setTreeLpTraceContext(bool tree) { tree_lp_trace_context_ = tree; }
+  // The separation route: the re-solves of a tree node's separation
+  // rounds (resolveLp after addCuts, the re-solve inside
+  // performAging / removeCuts) under the tree route of the model, so the
+  // engine absorbs the row events instead of being evicted by a
+  // native solve.  Set by the tree search around node separation and the
+  // conflict-path aging; roots, probes and heuristics stay native.
+  void setBeersLpSepaContext(bool on) { beers_lp_sepa_context_ = on; }
+  // The integer-tree route (bilevel_node_lp_mip_trees): the node LPs of
+  // trees the pair-tree route does not cover (a model with integer
+  // columns or without complementarity pairs, any sub-MIP's tree), their
+  // separation, aging and conflict re-solves and, inside a trial context,
+  // their strong-branching trials and the re-solve that restores the node
+  // (kLpHintMipTree, kLpHintTrial).  Set by the tree search around a
+  // node's evaluation and around its strong branching; roots, probes and
+  // heuristic searches stay off the route.
+  void setBeersLpMipTreeContext(bool on) { beers_lp_mip_tree_context_ = on; }
+  void setBeersLpTrialContext(bool on) { beers_lp_trial_context_ = on; }
+  // The dive route (bilevel_node_lp_dives): the node LPs of a heuristic
+  // search on this LP, a private copy of a relaxation's LP (the dives of
+  // the root and node heuristics, the complementarity neighbourhood
+  // search), and those nodes' conflict re-solves.  Under this context
+  // solveLpWith sets kLpHintDive with the hint the model's tree nodes
+  // carry; the request keeps its work deadline (setWorkDeadline).  Set by
+  // the heuristic search around a node evaluation.
+  void setBeersLpDiveContext(bool on) { beers_lp_dive_context_ = on; }
+  // The LP of a stock rounding heuristic (randomized rounding, the
+  // line-search rounding's rounded point): an LP of its own over the
+  // continuous columns once the integer columns are fixed.  Its solves
+  // carry kLpHintAuxiliary under bilevel_node_lp_heuristic_lps (tally row
+  // `rounding`): the first one the cold route, behind the LP presolve when
+  // the LP runs with it, or a warm solve from the root basis it was given.
+  void setBeersLpHeuristicLp();
+  // The root route: the warm solves of a root LP that holds a basis
+  // (separation rounds, cut aging, re-solves after propagated or
+  // reduced-cost-fixed bounds, and a first solve after loadModel from a
+  // basis), so the engine absorbs the cut rows in place.  The main MIP's root
+  // of a pure-pair model runs under the pair-tree route's settings
+  // (kLpHintBilevelRoot with kLpHintBilevelPairTree); the root of a model with
+  // integer columns or without pairs and every sub-MIP's root under the
+  // integer-tree route's (kLpHintBilevelRoot with kLpHintMipTree; needs
+  // bilevel_node_lp_mip_trees).  Set by evaluateRootNode on the root LP; the
+  // option bilevel_node_lp_root_resolves=off drops the hint.
+  void setBeersLpRootContext(bool on) { beers_lp_root_context_ = on; }
+  // The probe route: the complementarity probe's warm re-solves
+  // (complprobelp past its first solve, main thread) on the engine,
+  // kLpHintComplProbe.
+  // The pre-sniff copy and the parallel side workers route too.  Asks
+  // this LP's LP (routesHints): an LP that routes no probe solves
+  // (bilevel_simplex_solver=highs) keeps the route and its mechanics (pre-sniff warm
+  // solve, cap-out miss run) off.
+  bool beersLpProbeEnabled() const;
+  void setBeersLpProbeContext(bool on) { beers_lp_probe_context_ = on; }
+  bool beersLpProbeContext() const { return beers_lp_probe_context_; }
+  // Every forced side starts from the engine checkpoint of the pass base
+  // (taken by beersLpProbeCheckpoint after the warm solve, seeding the engine
+  // from that native optimum if none is loaded); beersLpProbeRestore reinstalls
+  // it before the next probe solve, which then replays the bound edits
+  // since the checkpoint (rebase policy, see beersLpProbeEnabled).
+  bool beersLpProbeCheckpoint();
+  // dom (a forced side's domain before its solve, rebase mode): see
+  // kProbeChainCappedRows.  The base re-solve passes none and always
+  // restores.
+  void beersLpProbeRestore(const HighsDomain* dom = nullptr);
+  bool lastProbeChained() const { return probe_last_chained_; }
+  // After a probe solve: records whether an engine side stopped at its
+  // iteration cap (kProbeChainCappedRows).
+  void beersLpProbeAfterSolve(Status st);
+  bool beersLpProbeHasCheckpoint() const { return probe_ckpt_; }
+  // A new pass: forget the previous pass's checkpoint.
+  void beersLpProbeResetCheckpoint() {
+    probe_ckpt_ = false;
+    probe_last_capped_ = false;
+    probe_base_x_ = false;
+  }
+  int lastProbeEngineOutcome() const { return last_probe_engine_; }
 
   void setProfiling(HighsProfiling* profiling);
   // A private profiling target for a copy solved off the MIP's solve thread
@@ -247,10 +371,10 @@ class HighsLpRelaxation {
     HighsLpRelaxation::Status solveLp(HighsDomain& localdom) {
       if (iterateStored) {
         lp->flushDomain(localdom);
-        lp->lpsolver->restoreIterate();
+        lp->lpsolver.getIterate();
       } else {
         assert(lp->solveInfoCurrent());
-        lp->lpsolver->saveIterate();
+        lp->lpsolver.putIterate();
         lp->flushDomain(localdom);
         iterateStored = true;
       }
@@ -263,7 +387,7 @@ class HighsLpRelaxation {
 
     ~Playground() {
       if (iterateStored) {
-        lp->lpsolver->restoreIterate();
+        lp->lpsolver.getIterate();
         lp->run();
         // If desired, here is the place to clear the stored iterate
       }
@@ -346,11 +470,25 @@ class HighsLpRelaxation {
   // which optimal vertex the node solve returned.  Integer columns stay
   // fixed at their node values.  Never touches the node LP or its basis.
   // Returns false (out untouched) unless the face LP solves Optimal and its
-  // point keeps the node objective within tolerance.
+  // point keeps the node objective within tolerance (1e-6 relative).
+  // BEERS_FACE_CANON_ITERS (default 20000) caps its simplex iterations.
   struct FaceCanonStats {
     long long calls = 0, ok = 0, iters = 0, fail_status = 0, fail_obj = 0;
-    long long rebuilds = 0;
+    long long rebuilds = 0, dd_nonbasic = 0;
     double seconds = 0.0, setup_seconds = 0.0;
+    double ticks = 0.0;
+    // Lane anatomy (filled only with BEERS_FACE_CANON_STATS): iterations
+    // per solve in buckets 0, 1, 2, 3-5, 6-10, 11-20, 21-50, > 50; edits
+    // sent; node-bound changes since the previous call (the path delta) and
+    // fix-status flips; returned point equal to the node point; seconds
+    // split into face bounds / edit send / solve / extraction.
+    long long hist[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    long long edit_cols = 0, edit_rows = 0, path_cols = 0, fix_flips = 0,
+              row_fix_flips = 0, same_point = 0, warm_solves = 0;
+    double t_bounds = 0.0, t_edits = 0.0, t_solve = 0.0, t_extract = 0.0;
+    // Start rule: solves started from the node basis with primal simplex,
+    // their iterations, and the relaxations where a node start failed.
+    long long node_starts = 0, node_start_iters = 0, node_start_offs = 0;
     void add(const FaceCanonStats& o) {
       calls += o.calls;
       ok += o.ok;
@@ -358,20 +496,60 @@ class HighsLpRelaxation {
       fail_status += o.fail_status;
       fail_obj += o.fail_obj;
       rebuilds += o.rebuilds;
+      dd_nonbasic += o.dd_nonbasic;
       seconds += o.seconds;
       setup_seconds += o.setup_seconds;
+      ticks += o.ticks;
+      for (int k = 0; k < 8; ++k) hist[k] += o.hist[k];
+      edit_cols += o.edit_cols;
+      edit_rows += o.edit_rows;
+      path_cols += o.path_cols;
+      fix_flips += o.fix_flips;
+      row_fix_flips += o.row_fix_flips;
+      same_point += o.same_point;
+      warm_solves += o.warm_solves;
+      t_bounds += o.t_bounds;
+      t_edits += o.t_edits;
+      t_solve += o.t_solve;
+      t_extract += o.t_extract;
+      node_starts += o.node_starts;
+      node_start_iters += o.node_start_iters;
+      node_start_offs += o.node_start_offs;
     }
   };
+  // depth: the node's depth in the tree (-1 unknown); a solve whose node is
+  // not one level below the previous face solve's is a jump (start rule).
   bool faceCanonicalPoint(const std::vector<double>& cost, double dtol,
                           std::vector<double>& out, FaceCanonStats& stats,
-                           HighsInt depth);
+                          HighsInt depth);
 
  private:
+  // The face lane's environment knobs, read once per process:
+  // BEERS_FACE_CANON_STATS (lane anatomy counters), BEERS_FACE_CANON_ITERS
+  // (iteration cap, default 20000; a test hook that makes every face LP
+  // fail).  Whether the face LP carries the cleanup-lane hint is the option
+  // bilevel_node_lp_face_lane.
+  struct FaceLaneEnv {
+    bool stats = false;
+    LpCount iteration_limit = 20000;
+  };
+  static const FaceLaneEnv& faceLaneEnv();
+  bool faceJump(HighsInt depth) const;
+  static bool faceMoved(HighsInt num_edits, HighsInt ncol, HighsInt nrow);
+  bool faceCanonicalLane(const std::vector<double>& cost, double obj0,
+                         const double* model_cost, std::vector<double>& out,
+                         FaceCanonStats& stats,
+                         std::chrono::steady_clock::time_point t0,
+                         HighsInt depth);
   // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
-  // its warm-start state.
-  HighsInt face_prev_depth_ = -1;
-  bool face_start_off_ = false;
-  std::unique_ptr<LpSolverInterface> face_lp_;
+  // its warm-start state: an LP on its own solver object (with the MIP's
+  // node-LP engine options, BeersObjectLp::setUpRouted), created on first
+  // use and kept across nodes.  Solved under kLpHintBilevelCleanup
+  // (bilevel_node_lp_face_lane, default on), so the solver object's resident
+  // Beers LP cleanup lane answers it when that lane is on
+  // (bilevel_simplex_solver=beers-lp, bilevel_node_lp_cleanup_lane); every other
+  // LP and route solves it natively.  No raw solver is involved.
+  std::unique_ptr<BeersObjectLp> face_lp_;
   std::vector<LpIndex> face_edit_index_, face_redit_index_;
   std::vector<double> face_edit_lower_, face_edit_upper_;
   std::vector<double> face_redit_lower_, face_redit_upper_;
@@ -384,6 +562,16 @@ class HighsLpRelaxation {
   int64_t face_sig_nnz_ = -1;
   std::vector<double> face_col_lower_, face_col_upper_, face_row_lower_,
       face_row_upper_;
+  // Anatomy only (BEERS_FACE_CANON_STATS): the previous call's node
+  // bounds and fix marks.
+  std::vector<double> face_prev_lo_, face_prev_up_;
+  std::vector<uint8_t> face_prev_fix_, face_prev_rfix_;
+  // Depth of the previous face solve (-1 none) and the node-basis scratch
+  // of the start rule.
+  HighsInt face_prev_depth_ = -1;
+  bool face_start_off_ = false;  // a node start failed: rule off (sticky)
+  LpBasis face_node_basis_;
+  LpBasis face_prev_basis_;  // the face optimum before a node start
 
  public:
   // Zero-copy view of A, column-wise (model rows, then cut rows, in each
@@ -395,7 +583,7 @@ class HighsLpRelaxation {
   };
   MatrixView getMatrixView() const;
   // The LP as a HighsLp: structure from the interface, the metadata the
-  // backend does not carry (names, model name, the bilevel_ residue of
+  // LP does not carry (names, model name, the bilevel_ residue of
   // loadModel's clear) from the model the LP was loaded from -- the copy
   // getLp() used to return.
   void exportLp(HighsLp& lp) const;
@@ -412,75 +600,79 @@ class HighsLpRelaxation {
     bool dual_valid;
   };
   Solution getSolution() const {
-    return Solution{lpsolver->colValues(),         lpsolver->colDuals(),
-                    lpsolver->rowValues(),         lpsolver->rowDuals(),
-                    lpsolver->primalValuesValid(), lpsolver->dualValuesValid()};
+    return Solution{colValues(), colDuals(), rowValues(), rowDuals(),
+                    lpsolver.primalValuesValid(), lpsolver.dualValuesValid()};
   }
-  const std::vector<double>& colValues() const { return lpsolver->colValues(); }
-  const std::vector<double>& colDuals() const { return lpsolver->colDuals(); }
-  const std::vector<double>& rowValues() const { return lpsolver->rowValues(); }
-  const std::vector<double>& rowDuals() const { return lpsolver->rowDuals(); }
+  // One vector at a time, without a copy while the simplex solver holds
+  // the answer (Highs::getSolutionVector).
+  const std::vector<double>& colValues() const {
+    return lpsolver.getSolutionVector(BeersSimplexVector::kColValue);
+  }
+  const std::vector<double>& colDuals() const {
+    return lpsolver.getSolutionVector(BeersSimplexVector::kColDual);
+  }
+  const std::vector<double>& rowValues() const {
+    return lpsolver.getSolutionVector(BeersSimplexVector::kRowValue);
+  }
+  const std::vector<double>& rowDuals() const {
+    return lpsolver.getSolutionVector(BeersSimplexVector::kRowDual);
+  }
 
   // ---- Solve state ---------------------------------------------------------
   // The last solve's outcome as the LP reports it now (an edit or basis
   // change may have invalidated it: status kNotSolved).  False once
-  // invalidated (LpSolverInterface::currentSolveState).
+  // invalidated (BeersObjectLp::solveState).
   bool currentSolveState(LpSolveResult& state) const {
-    return lpsolver->currentSolveState(state) == LpReturn::kOk;
+    return solveState(state) == LpReturn::kOk;
   }
-  LpStatus currentLpStatus() const {
-    LpSolveResult state;
-    lpsolver->currentSolveState(state);
-    return state.status;
-  }
+  // The status alone (currentSolveState's status, without the record).
+  LpStatus currentLpStatus() const { return lp_object_.currentStatus(); }
   // The solve information is still current (no invalidating change since).
-  bool solveInfoCurrent() const {
-    LpSolveResult state;
-    return currentSolveState(state);
-  }
+  bool solveInfoCurrent() const { return lp_object_.solveInfoCurrent(); }
   // The last solve was stopped by its work deadline or an interrupt.
   bool lastSolveInterrupted() const {
     const LpStatus status = currentLpStatus();
     return status == LpStatus::kWorkLimit || status == LpStatus::kInterrupted;
   }
   // Cumulative work of this LP in LP work units (one HEkk synthetic tick on
-  // the HiGHS backend); never reset.
-  double effort() const { return lpsolver->effort(); }
+  // the solver object); never reset.
+  double effort() const { return lp_object_.effort(); }
+  // Which solver of the LP answered the last solve.
+  LpSolveRoute lastSolveRoute() const { return lp_object_.lastResult().route; }
 
   double slackUpper(HighsInt row, const HighsDomain& globaldom) const;
 
   double slackLower(HighsInt row, const HighsDomain& globaldom) const;
 
   double rowLower(HighsInt row) const {
-    return lpsolver->rowLowerData()[row];
+    return lpsolver.getLp().row_lower_[row];
   }
 
   double rowUpper(HighsInt row) const {
-    return lpsolver->rowUpperData()[row];
+    return lpsolver.getLp().row_upper_[row];
   }
 
   double colLower(HighsInt col, const HighsDomain& globaldom) const {
-    const HighsInt num_col = lpsolver->numCols();
-    return col < num_col ? lpsolver->colLowerData()[col]
+    const HighsInt num_col = lpsolver.getNumCol();
+    return col < num_col ? lpsolver.getLp().col_lower_[col]
                          : slackLower(col - num_col, globaldom);
   }
 
   double colUpper(HighsInt col, const HighsDomain& globaldom) const {
-    const HighsInt num_col = lpsolver->numCols();
-    return col < num_col ? lpsolver->colUpperData()[col]
+    const HighsInt num_col = lpsolver.getNumCol();
+    return col < num_col ? lpsolver.getLp().col_upper_[col]
                          : slackUpper(col - num_col, globaldom);
   }
 
   bool isColIntegral(HighsInt col) const {
-    const HighsInt num_col = lpsolver->numCols();
+    const HighsInt num_col = lpsolver.getNumCol();
     return col < num_col ? mipsolver.isColIntegral(col)
                          : isRowIntegral(col - num_col);
   }
 
   double solutionValue(HighsInt col) const {
-    const HighsInt num_col = lpsolver->numCols();
-    return col < num_col ? lpsolver->colValues()[col]
-                         : lpsolver->rowValues()[col - num_col];
+    const HighsInt num_col = lpsolver.getNumCol();
+    return col < num_col ? colValues()[col] : rowValues()[col - num_col];
   }
 
   Status getStatus() const { return status; }
@@ -585,9 +777,9 @@ class HighsLpRelaxation {
 
   // ---- Basis -----------------------------------------------------------------
   void storeBasis() {
-    if (!currentbasisstored && lpsolver->basisValid()) {
+    if (!currentbasisstored && lpsolver.basisValid()) {
       std::shared_ptr<LpBasis> basis = std::make_shared<LpBasis>();
-      lpsolver->getBasis(*basis);
+      getBasis(*basis);
       basischeckpoint = std::move(basis);
       currentbasisstored = true;
     }
@@ -602,72 +794,89 @@ class HighsLpRelaxation {
     currentbasisstored = false;
   }
 
-  bool basisValid() const { return lpsolver->basisValid(); }
+  // Starts of queued nodes, kept by the solver object's simplex solver
+  // (Highs::keepSimplexStart and the calls beside it).
+  void keepStart(LpStartTag& tag) { lp_object_.keepStart(tag); }
+  void releaseStart(const LpStartTag& tag) { lp_object_.releaseStart(tag); }
+  void preferStart(const LpStartTag& tag) { lp_object_.preferStart(tag); }
+  // Solver state the simplex solver retains (Highs::simplexRetainedBytes;
+  // safe to read from another thread).
+  size_t retainedBytes() const { return lpsolver.simplexRetainedBytes(); }
+
+  bool basisValid() const { return lpsolver.basisValid(); }
   // Statuses of the current basis, without copying it (precondition: a
   // basis of the LP's dimensions is held).
   LpBasisStatus colBasisStatus(HighsInt col) const {
-    return lpsolver->colBasisStatus(col);
+    return lp_object_.colBasisStatus(col);
   }
   LpBasisStatus rowBasisStatus(HighsInt row) const {
-    return lpsolver->rowBasisStatus(row);
+    return lp_object_.rowBasisStatus(row);
   }
   // Just the statuses of the current basis (no payload), into reused
   // vectors.
   void getBasisStatuses(std::vector<LpBasisStatus>& col_status,
-                        std::vector<LpBasisStatus>& row_status) const;
-  // The current basis in either form.  The HighsBasis forms convert through
-  // the HiGHS adapter's (static, backend-independent) conversion, for the
-  // MIP data that keeps HighsBasis (firstrootbasis, the SD probe basis).
-  void getBasis(LpBasis& basis) const { lpsolver->getBasis(basis); }
-  void getBasis(HighsBasis& basis) const;
-  LpReturn setBasis(const LpBasis& basis) { return lpsolver->setBasis(basis); }
+                        std::vector<LpBasisStatus>& row_status) const {
+    lp_object_.getBasisStatuses(col_status, row_status);
+  }
+  // The current basis in either form, with the tag the simplex solver
+  // knows it by (LpBasis payload).  The HighsBasis forms serve the MIP data
+  // that keeps HighsBasis (firstrootbasis, the SD probe basis).
+  void getBasis(LpBasis& basis) const { lp_object_.getBasis(basis); }
+  void getBasis(HighsBasis& basis) const { lp_object_.getBasis(basis); }
+  LpReturn setBasis(const LpBasis& basis) { return lp_object_.setBasis(basis); }
   LpReturn setBasis(const HighsBasis& basis);
   static void toLpBasis(const HighsBasis& from, LpBasis& to);
   // The HiGHS isBasisConsistent test: right dimensions, num_row basics.
   bool basisConsistent(const LpBasis& basis) const;
   // Drop basis, factorization and solution: the next solve is cold.
-  void clearSolverState() { lpsolver->clearSolverState(); }
+  void clearSolverState() { lpsolver.clearSolver(); }
 
-  // ---- Tableau (LpSolverInterface optional capability) ---------------------
-  bool hasFactorization() const { return lpsolver->hasFactorization(); }
-  const HighsInt* basicHeader() const { return lpsolver->basicHeader(); }
+  // ---- Tableau -------------------------------------------------------------
+  bool hasFactorization() const { return lpsolver.hasInvert(); }
+  const HighsInt* basicHeader() const {
+    return lpsolver.hasInvert() ? lpsolver.getBasicVariablesArray() : nullptr;
+  }
   LpReturn basisInverseRow(HighsInt position, LpSparseVector& row) {
-    return lpsolver->basisInverseRow(position, row);
+    return lp_object_.basisInverseRow(position, row);
   }
   LpReturn basisInverseRowDense(HighsInt position, double* row) {
-    return lpsolver->basisInverseRowDense(position, row);
+    return lp_object_.basisInverseRowDense(position, row);
   }
   LpReturn tableauRow(HighsInt position, LpSparseVector& row,
                       const LpSparseVector* binv_row = nullptr) {
-    return lpsolver->tableauRow(position, row, binv_row);
+    return lp_object_.tableauRow(position, row, binv_row);
   }
   LpReturn tableauRowDense(HighsInt position, double* row,
                            const double* binv_row = nullptr) {
-    return lpsolver->tableauRowDense(position, row, binv_row);
+    return lp_object_.tableauRowDense(position, row, binv_row);
   }
-  const double* dualEdgeWeights() const { return lpsolver->dualEdgeWeights(); }
+  const double* dualEdgeWeights() const {
+    return lpsolver.getDualEdgeWeights();
+  }
 
   // ---- Edits -------------------------------------------------------------------
   void changeColBounds(HighsInt num, const HighsInt* cols, const double* lower,
                        const double* upper) {
-    lpsolver->changeColBounds(num, cols, lower, upper);
+    lpsolver.changeColsBounds(num, cols, lower, upper);
   }
   void changeColBoundsRange(HighsInt from, HighsInt to, const double* lower,
                             const double* upper) {
-    lpsolver->changeColBoundsRange(from, to, lower, upper);
+    lpsolver.changeColsBounds(from, to, lower, upper);
   }
   void changeRowBoundsRange(HighsInt from, HighsInt to, const double* lower,
                             const double* upper) {
-    lpsolver->changeRowBoundsRange(from, to, lower, upper);
+    lpsolver.changeRowsBounds(from, to, lower, upper);
   }
   void changeColCostsRange(HighsInt from, HighsInt to, const double* cost) {
-    lpsolver->changeColCostsRange(from, to, cost);
+    lpsolver.changeColsCost(from, to, cost);
   }
-  // Writable views of the last solution (LpSolverInterface::mutable*).
+  // Writable views of the last solution (Highs::mutableSolutionVector).
   std::vector<double>& mutableColValues() {
-    return lpsolver->mutableColValues();
+    return lpsolver.mutableSolutionVector(BeersSimplexVector::kColValue);
   }
-  std::vector<double>& mutableColDuals() { return lpsolver->mutableColDuals(); }
+  std::vector<double>& mutableColDuals() {
+    return lpsolver.mutableSolutionVector(BeersSimplexVector::kColDual);
+  }
 
   // ---- Configuration -------------------------------------------------------
   // LP presolve of the following solves (sticky).
@@ -691,7 +900,7 @@ class HighsLpRelaxation {
   // (LpSettings::parallel off, sticky).
   void setSerialNodeLps();
   // HiGHS-only, path and performance only: no bound perturbation in primal
-  // simplex (the feasibility pump's LP).  A no-op on other backends.
+  // simplex (the feasibility pump's LP).  A no-op on other LPs.
   void disablePrimalBoundPerturbation();
   // Absolute stop on effort() for the following simplex solves (sticky);
   // kHighsInf = none.  A stopped solve has status kWorkLimit (run() returns
@@ -702,13 +911,11 @@ class HighsLpRelaxation {
 
   HighsInt getNumModelRows() const { return mipsolver.numRow(); }
 
-  HighsInt numRows() const { return lpsolver->numRows(); }
+  HighsInt numRows() const { return lpsolver.getNumRow(); }
 
-  HighsInt numCols() const { return lpsolver->numCols(); }
+  HighsInt numCols() const { return lpsolver.getNumCol(); }
 
-  HighsInt numNonzeros() const {
-    return static_cast<HighsInt>(lpsolver->numNonzeros());
-  }
+  HighsInt numNonzeros() const { return lpsolver.getNumNz(); }
 
   void addCuts(HighsCutSet& cutset);
 
@@ -767,14 +974,14 @@ class HighsLpRelaxation {
   // the root LP is (docs/root_lp_racing.md: opm2-z10-s4 probe 62 s vs root
   // LP 19 s on the same LP under a default Highs).
   // The neutral part (output off, seed, feasibility tolerances), for any
-  // backend.
+  // LP.
   static LpSettings relaxationSettings(const HighsOptions& mip_options);
-  // The HiGHS-only part, through the backend's set-up: it forwards the
-  // MIP's simplex_dual_edge_weight_strategy,
+  // The HiGHS-only part, on the LP's solver object: it forwards the MIP's
+  // simplex_dual_edge_weight_strategy,
   // dual_simplex_cost_perturbation_multiplier, simplex_price_strategy,
-  // simplex_update_limit and simplex_scale_strategy to the LP.
-  static void applyRelaxationTuning(HighsLpBackend& backend,
-                                    const HighsOptions& mip_options);
+  // simplex_update_limit and simplex_scale_strategy to the LP, each after
+  // dropping the simplex solver's retained states.
+  static void applyRelaxationTuning(Highs& lp, const HighsOptions& mip_options);
 
   Status run(bool resolve_on_error = true);
 
@@ -823,7 +1030,14 @@ class HighsLpRelaxation {
   }
 
   double getObjective() const { return objective; }
+  // The LP solver's objective of its last solve (diagnostics).
+  double lastLpObjective() const { return lp_object_.objectiveValue(); }
 
+  HighsInt iterationLimit() const {
+    return lp_settings_.iteration_limit >= kLpCountInf
+               ? kHighsIInf
+               : static_cast<HighsInt>(lp_settings_.iteration_limit);
+  }
   void setIterationLimit(HighsInt limit = kHighsIInf) {
     lp_settings_.iteration_limit =
         limit >= kHighsIInf ? kLpCountInf : static_cast<LpCount>(limit);

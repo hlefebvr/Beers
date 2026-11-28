@@ -23,11 +23,11 @@
 #include "beers/data/log_layout.hpp"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
-#include "beers/lp_iface/HighsLpBackend.h"
 #include "mip/HighsCliqueTable.h"
 #include "beers/mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
+#include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsImplications.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
@@ -787,11 +787,26 @@ if (!submip && std::getenv("BEERS_FACE_CANON_STATS")) {
                  "[face-canon] calls %lld ok %lld iters %lld fail_status %lld "
                  "fail_obj %lld seconds %.3f setup %.3f rebuilds %lld used "
                  "%lld resolved %lld incumbents %lld prunes %lld fallback "
-                 "%lld\n",
+                 "%lld ticks %.4g dd_nonbasic %lld\n",
                  fs.lp.calls, fs.lp.ok, fs.lp.iters, fs.lp.fail_status,
                  fs.lp.fail_obj, fs.lp.seconds, fs.lp.setup_seconds,
                  fs.lp.rebuilds, fs.used, fs.resolved, fs.incumbents,
-                 fs.prunes, fs.fallback);
+                 fs.prunes, fs.fallback, fs.lp.ticks, fs.lp.dd_nonbasic);
+  // The face lane's anatomy (the PR #49 node-LP engine's face route).
+  if (fs.lp.calls > 0) {
+    const HighsLpRelaxation::FaceCanonStats& l = fs.lp;
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[face-canon-lane] warm %lld hist %lld,%lld,%lld,%lld,%lld,"
+                 "%lld,%lld,%lld edits col %lld row %lld path_cols %lld "
+                 "fix_flips %lld row_fix_flips %lld same_point %lld t_bounds "
+                 "%.3f t_edits %.3f t_solve %.3f t_extract %.3f node_starts "
+                 "%lld node_start_iters %lld node_start_offs %lld\n",
+                 l.warm_solves, l.hist[0], l.hist[1], l.hist[2], l.hist[3],
+                 l.hist[4], l.hist[5], l.hist[6], l.hist[7], l.edit_cols,
+                 l.edit_rows, l.path_cols, l.fix_flips, l.row_fix_flips,
+                 l.same_point, l.t_bounds, l.t_edits, l.t_solve, l.t_extract,
+                 l.node_starts, l.node_start_iters, l.node_start_offs);
+  }
 }
 // Gated like every other diagnostic in cleanupSolve(): now that the feature
 // is default-ON this would otherwise write to stdout on every solve of a
@@ -1010,6 +1025,26 @@ const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
 if (pair_model && modelstatus_ == HighsModelStatus::kOptimal &&
     !search_incumbent && !feasible)
   modelstatus_ = HighsModelStatus::kNotset;
+
+// A node the tree closed without an LP answer (HighsSearch::branch,
+// bilevel_simplex_solver=beers-lp): an exhausted tree proves neither
+// optimality nor infeasibility unless the incumbent is within the
+// optimality limit of that node's bound.
+{
+  const double unsolved_lb =
+      mipdata_->unsolved_node_lb_.load(std::memory_order_relaxed);
+  if (unsolved_lb < kHighsInf &&
+      (modelstatus_ == HighsModelStatus::kNotset ||
+       modelstatus_ == HighsModelStatus::kInfeasible) &&
+      !(feasible && havesolution &&
+        unsolved_lb >= mipdata_->optimality_limit)) {
+    highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
+                 "A node with lower bound %g was closed without an LP "
+                 "answer: the search is incomplete\n",
+                 unsolved_lb + model_->offset_);
+    modelstatus_ = HighsModelStatus::kUnknown;
+  }
+}
 
 if (modelstatus_ == HighsModelStatus::kNotset ||
     modelstatus_ == HighsModelStatus::kInfeasible) {
@@ -1487,6 +1522,168 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
            " (separation)");
       cont(std::to_string((long long unsigned)mipdata_->heuristic_lp_iterations) +
            " (heuristics)");
+    }
+  }
+  // Hinted LP routes (lp_iface/LpRouteTally.h), summed over every LP of the
+  // run (worker, probe and cleanup clones, sub-MIPs).  Printed on bilevel
+  // runs whose LPs carry a route only.
+  if (bl && !submip) {
+    LpRouteCounts rc;
+    lpRouteTallyRead(rc);
+    if (rc.any()) {
+      int64_t offered = 0, answered = 0, declined = 0;
+      for (const LpRouteClassCounts& c : rc.cls) {
+        offered += c.offered;
+        answered += c.answered;
+        declined += c.declined;
+      }
+      char line[320];
+      std::snprintf(line, sizeof(line),
+                    "%lld of %lld hinted solves answered by the engine, "
+                    "%lld unanswered",
+                    (long long)answered, (long long)offered,
+                    (long long)declined);
+      row("LP routes", line);
+      for (int k = 0; k < kLpRouteClassCount; ++k) {
+        const LpRouteClassCounts& c = rc.cls[k];
+        if (!c.offered) continue;
+        std::snprintf(
+            line, sizeof(line),
+            "%s: %lld offered, %lld answered, %lld unanswered, %lld unshaped, "
+            "%lld clamped; it %lld engine, %lld unanswered, %lld standard; "
+            "%.2fs engine, %.2fs standard",
+            lpRouteClassName(LpRouteClass(k)), (long long)c.offered,
+            (long long)c.answered, (long long)c.declined,
+            (long long)c.unshaped, (long long)c.clamped,
+            (long long)c.engine_iterations, (long long)c.declined_iterations,
+            (long long)c.standard_iterations, c.engine_us * 1e-6,
+            c.standard_us * 1e-6);
+        cont(line);
+      }
+      // The shape rules that kept requests from the engine, where any did.
+      {
+        std::string rules;
+        for (int k = 0; k < kLpRouteClassCount; ++k)
+          for (int r = 0; r < kLpRouteRefusalCount; ++r) {
+            if (!rc.refused[k][r]) continue;
+            if (!rules.empty()) rules += ", ";
+            rules += std::string(lpRouteClassName(LpRouteClass(k))) + " " +
+                     lpRouteRefusalName(LpRouteRefusal(r)) + " " +
+                     std::to_string((long long)rc.refused[k][r]);
+          }
+        if (!rules.empty()) cont("not taken by rule: " + rules);
+      }
+      // The cold route's declines, by stage and engine reason.
+      {
+        std::string declines;
+        for (int k = 0; k < kLpColdStageCount; ++k)
+          for (int r = 0; r < kLpColdReasonCount; ++r) {
+            if (!rc.cold_declines[k][r]) continue;
+            if (!declines.empty()) declines += ", ";
+            declines += std::string(lpRouteColdStageName(LpColdStage(k))) +
+                        " " + lpRouteColdReasonName(r) + " " +
+                        std::to_string((long long)rc.cold_declines[k][r]);
+          }
+        if (!declines.empty()) cont("cold declines: " + declines);
+      }
+      // The heuristic classes' declines, by class and engine reason.
+      {
+        std::string declines;
+        for (int k = 0; k < kLpRouteHeuristicCount; ++k)
+          for (int r = 0; r < kLpColdReasonCount; ++r) {
+            if (!rc.heuristic_declines[k][r]) continue;
+            if (!declines.empty()) declines += ", ";
+            declines +=
+                std::string(lpRouteClassName(
+                    LpRouteClass(kLpRouteHeuristicFirst + k))) +
+                " " + lpRouteColdReasonName(r) + " " +
+                std::to_string((long long)rc.heuristic_declines[k][r]);
+          }
+        if (!declines.empty()) cont("heuristic declines: " + declines);
+        std::string retries;
+        for (int k = 0; k < kLpRouteHeuristicCount; ++k) {
+          if (!rc.heuristic_retries[k][0]) continue;
+          if (!retries.empty()) retries += ", ";
+          retries += std::string(lpRouteClassName(
+                         LpRouteClass(kLpRouteHeuristicFirst + k))) +
+                     " " + std::to_string((long long)rc.heuristic_retries[k][1]) +
+                     " of " +
+                     std::to_string((long long)rc.heuristic_retries[k][0]);
+        }
+        if (!retries.empty())
+          cont("heuristic solves answered by a primal second attempt: " +
+               retries);
+      }
+      // The blocks of the alternating-direction heuristic: its continuous
+      // block solves (the linear ones are LP-interface solves, in the
+      // `padm block` row above when they are routed; a quadratic block is
+      // a solver object and passes no route); the LPs inside its MIP block
+      // solves are part of the class rows above and repeated here.
+      if (rc.block.lp_solves || rc.block.mip_solves) {
+        std::snprintf(line, sizeof(line),
+                      "padm blocks: %lld continuous solves "
+                      "(%lld it, %.2fs), %lld MIP solves (%.2fs)",
+                      (long long)rc.block.lp_solves,
+                      (long long)rc.block.lp_iterations,
+                      rc.block.lp_us * 1e-6, (long long)rc.block.mip_solves,
+                      rc.block.mip_us * 1e-6);
+        cont(line);
+        if (rc.block.mip_solves) {
+          std::string rows;
+          for (int k = 0; k < kLpRouteClassCount; ++k) {
+            const int64_t* c = rc.block.cls[k];
+            if (!c[0]) continue;
+            std::snprintf(line, sizeof(line),
+                          "%s %lld offered, %lld answered, %lld unanswered, "
+                          "%lld unshaped, %lld clamped; ",
+                          lpRouteClassName(LpRouteClass(k)), (long long)c[0],
+                          (long long)c[1], (long long)c[2], (long long)c[3],
+                          (long long)c[4]);
+            rows += line;
+          }
+          std::snprintf(line, sizeof(line), "standard %lld solves, %lld it",
+                        (long long)rc.block.standard_solves,
+                        (long long)rc.block.standard_iterations);
+          if (!rows.empty() || rc.block.standard_solves)
+            cont("padm block LPs: " + rows + line);
+        }
+      }
+      std::snprintf(line, sizeof(line),
+                    "bootstrap: %lld loads, %lld cold starts (%lld from "
+                    "slack), %lld cold restores, %lld drops",
+                    (long long)rc.workspace_loads, (long long)rc.cold_starts,
+                    (long long)rc.slack_starts, (long long)rc.cold_restores,
+                    (long long)rc.drops);
+      cont(line);
+      std::snprintf(line, sizeof(line),
+                    "recovery: %lld solves restarted from the reached basis, "
+                    "%lld from the entry basis, %lld as a standalone solve",
+                    (long long)rc.recovered_fresh,
+                    (long long)rc.recovered_entry,
+                    (long long)rc.recovered_standalone);
+      cont(line);
+      std::snprintf(line, sizeof(line),
+                    "standard: %lld solves, %lld it, %.2fs",
+                    (long long)rc.standard_solves,
+                    (long long)rc.standard_iterations, rc.standard_us * 1e-6);
+      cont(line);
+      // Every built-in simplex solve of the run, on any solver object.
+      std::snprintf(line, sizeof(line), "built-in simplex: %lld solves, %lld it",
+                    (long long)rc.builtin_simplex_solves,
+                    (long long)rc.builtin_simplex_iterations);
+      cont(line);
+      // Every solve of the engine as a solver object's own simplex solver
+      // (bilevel_simplex_solver = beers-lp), on any solver object.
+      if (rc.seam_simplex_solves || rc.seam_basis_installs) {
+        std::snprintf(line, sizeof(line),
+                      "engine simplex in solver objects: %lld solves "
+                      "(%lld unanswered), %lld it, %lld basis installs",
+                      (long long)rc.seam_simplex_solves,
+                      (long long)rc.seam_simplex_unanswered,
+                      (long long)rc.seam_simplex_iterations,
+                      (long long)rc.seam_basis_installs);
+        cont(line);
+      }
     }
   }
   // Cuts added, per separator family (flushed from the workers in

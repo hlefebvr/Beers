@@ -5,7 +5,7 @@
 // auxiliary LP therefore ran at -j 1 and failed silently on every call at
 // -j >= 2 (the lambda-cleanup LP and the SD root aggregation probe).
 // Every auxiliary LP now runs on the solver-neutral LP interface with
-// LpSettings::threads = LpThreads::kSerial, which the HiGHS backend applies
+// LpSettings::threads = LpThreads::kSerial, which the solver object applies
 // at each solve as threads = auxiliarySolveThreads(), parallel = off.  It
 // must succeed on every kind of thread an auxiliary solve can run on: the
 // thread of the outer solve, a worker of its scheduler, and a fresh
@@ -20,8 +20,7 @@
 #include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
-#include "beers/lp_iface/HighsLpBackend.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/check/BeersTestLp.h"
 #include "beers/mip/HighsAuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
@@ -53,7 +52,7 @@ struct AuxOutcome {
   bool set_up = false;    // created, configured and loaded
   LpReturn call = LpReturn::kError;
   bool optimal = false;
-  HighsInt threads = -1;  // the backend's `threads` option after the solve
+  HighsInt threads = -1;  // the LP's `threads` option after the solve
   std::string parallel;   // and its `parallel` option
 };
 
@@ -62,22 +61,20 @@ struct AuxOutcome {
 AuxOutcome solveSerialAux() {
   AuxOutcome out;
   out.attached = highs::parallel::attached_num_threads();
-  std::unique_ptr<LpSolverInterface> aux = createLpSolver();
-  const HighsLpBackend* backend = HighsLpBackend::from(aux.get());
-  if (!backend) return out;
+  std::unique_ptr<BeersTestLp> aux = makeTestLp(true);
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.threads = LpThreads::kSerial;
   out.set_up =
       aux->configure(settings) == LpReturn::kOk &&
-      HighsLpBackend::loadHighsLpInto(*aux, tinyLp()) == LpReturn::kOk;
+      aux->loadLp(tinyLp()) == LpReturn::kOk;
   if (!out.set_up) return out;
   LpSolveResult result;
   out.call = aux->solve(LpSolveRequest(), result);
   out.optimal = result.status == LpStatus::kOptimal &&
                 std::abs(result.objective - 1.0) < 1e-9;
-  out.threads = backend->highs().getOptions().threads;
-  out.parallel = backend->highs().getOptions().parallel;
+  out.threads = aux->highs().getOptions().threads;
+  out.parallel = aux->highs().getOptions().parallel;
   return out;
 }
 

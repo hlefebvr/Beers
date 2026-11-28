@@ -1,6 +1,6 @@
-// The auxiliary-LP clock (HighsLpWork::kAuxiliary, make_aux_lp):
+// The auxiliary-LP clock (BeersLpWorkClock::kAuxiliary, make_aux_lp):
 // an LP that presolve reduces to empty books its presolve and postsolve
-// work, an unmarked backend keeps the synthetic ticks only, a work limit
+// work, an LP on the tick clock keeps the synthetic ticks only, a work limit
 // stops the presolve itself (also when that leaves rows but no columns),
 // without presolve the scans are booked, and every model load, addRows and
 // addCols books its entries and its call.
@@ -10,9 +10,10 @@
 #include <stdexcept>
 #include <string>
 
+#include "beers/core/feature_controls.h"
 #include "Highs.h"
 #include "beers/data/aux_lp.h"
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 namespace util = beers::util;
 
@@ -52,21 +53,23 @@ static HighsLp model(int n) {
   return lp;
 }
 
-static std::unique_ptr<LpSolverInterface> make(bool aux, bool presolve_off,
-                                               int n) {
-  std::unique_ptr<LpSolverInterface> lp =
+static std::unique_ptr<BeersObjectLp> make(bool aux, bool presolve_off,
+                                           int n) {
+  std::unique_ptr<BeersObjectLp> lp =
       util::make_aux_lp(util::aux_lp_settings(1, presolve_off));
   check(lp != nullptr, "make_aux_lp failed");
-  HighsLpBackend* backend = HighsLpBackend::from(lp.get());
-  check(backend != nullptr, "not the HiGHS backend");
-  check(backend->workAccounting() == HighsLpWork::kAuxiliary,
-        "make_aux_lp did not mark the LP auxiliary");
-  if (!aux) backend->setWorkAccounting(HighsLpWork::kTicks);
+  check(lp->workClock() == BeersLpWorkClock::kAuxiliary,
+        "make_aux_lp did not put the LP on the auxiliary clock");
+  if (!aux) lp->setWorkClock(BeersLpWorkClock::kTicks);
   check(util::aux_lp_load(*lp, model(n)) != LpReturn::kError, "load failed");
   return lp;
 }
 
 int main() {
+  // The built-in simplex is this test's reference (its solver objects'
+  // own answers, clocks and clean-ups): every option set of the process
+  // selects it, the routes above it are those of beers-lp as configured.
+  beers::core::set_simplex_solver_process_default("highs");
   try {
     const int n = 20000;
     LpSolveRequest request;
@@ -84,32 +87,32 @@ int main() {
           "presolved solves not optimal");
     check(std::fabs(ra.objective - rp.objective) <= 1e-6 * (1 + std::fabs(rp.objective)),
           "objectives differ");
-    const Highs& ha = HighsLpBackend::from(aux.get())->highs();
-    const Highs& hp = HighsLpBackend::from(plain.get())->highs();
+    const Highs& ha = aux->highs();
+    const Highs& hp = plain->highs();
     check(ha.getModelPresolveStatus() == HighsPresolveStatus::kReducedToEmpty,
           "the test LP is not reduced to empty");
     check(ha.cumulativePresolveWork() >= 3.0 * n, "presolve work not counted");
     check(std::fabs(plain->effort() - hp.cumulativeSyntheticTick()) <= 1e-9,
-          "unmarked backend charged more than its ticks");
+          "the tick clock charged more than the ticks");
     const double expect =
         ha.cumulativeSyntheticTick() +
-        HighsLpBackend::kAuxTicksPerScanEntry * ha.cumulativeScanWork() +
-        HighsLpBackend::kAuxTicksPerPresolveWork * ha.cumulativePresolveWork() +
-        HighsLpBackend::kAuxTicksPerPostsolveWork * ha.cumulativePostsolveWork() +
-        HighsLpBackend::from(aux.get())->loadWork();
+        BeersObjectLp::kAuxTicksPerScanEntry * ha.cumulativeScanWork() +
+        BeersObjectLp::kAuxTicksPerPresolveWork * ha.cumulativePresolveWork() +
+        BeersObjectLp::kAuxTicksPerPostsolveWork * ha.cumulativePostsolveWork() +
+        aux->loadWork();
     check(std::fabs(aux->effort() - expect) <= 1e-6 * expect,
           "aux effort is not ticks + scan + presolve + postsolve + load");
     // the load: n / 2 rows, n columns, n nonzeros, one call
     const double load_expect =
-        HighsLpBackend::kAuxTicksPerLoadEntry * (n / 2 + n + n) +
-        HighsLpBackend::kAuxTicksPerLoadCall;
-    check(std::fabs(HighsLpBackend::from(aux.get())->loadWork() - load_expect) <=
+        BeersObjectLp::kAuxTicksPerLoadEntry * (n / 2 + n + n) +
+        BeersObjectLp::kAuxTicksPerLoadCall;
+    check(std::fabs(aux->loadWork() - load_expect) <=
               1e-9 * load_expect,
           "the model load is not booked as entries + one call");
-    check(HighsLpBackend::from(plain.get())->loadWork() == 0,
-          "unmarked backend booked its load");
+    check(plain->loadWork() == 0,
+          "the tick clock booked its load");
     check(aux->effort() >= plain->effort() +
-              HighsLpBackend::kAuxTicksPerPresolveWork * 2.0 * n,
+              BeersObjectLp::kAuxTicksPerPresolveWork * 2.0 * n,
           "aux effort does not include the presolve");
     std::cout << "presolve on: aux effort " << aux->effort() << " (presolve "
               << ha.cumulativePresolveWork() << ", postsolve "
@@ -122,11 +125,11 @@ int main() {
     // the fixed part (n nonzeros + 4 per row and column), the load's n
     // links and a quarter of the n unlinks the full presolve makes
     const double load_work =
-        HighsLpBackend::kAuxTicksPerPresolveWork * (n + 4.0 * 1.5 * n + 1.25 * n);
+        BeersObjectLp::kAuxTicksPerPresolveWork * (n + 4.0 * 1.5 * n + 1.25 * n);
     limited.work_limit = load_work;
     LpSolveResult rl;
     lim->solve(limited, rl);
-    const Highs& hl = HighsLpBackend::from(lim.get())->highs();
+    const Highs& hl = lim->highs();
     check(rl.status == LpStatus::kWorkLimit,
           "work-limited presolve did not stop on work (status " +
               std::to_string(int(rl.status)) + ")");
@@ -196,7 +199,7 @@ int main() {
     check(aux0->solve(off, r0) != LpReturn::kError &&
               r0.status == LpStatus::kOptimal,
           "unpresolved solve failed");
-    const Highs& h0 = HighsLpBackend::from(aux0.get())->highs();
+    const Highs& h0 = aux0->highs();
     check(h0.cumulativePresolveWork() == 0, "presolve counted without presolve");
     check(h0.cumulativeScanWork() > 0 &&
               aux0->effort() > h0.cumulativeSyntheticTick(),
@@ -216,8 +219,8 @@ int main() {
     const double val[3] = {1, 1, 1};
     util::aux_lp_add_constr(*built, 3, idx, val, '<', 2);
     const double adds_expect =
-        HighsLpBackend::kAuxTicksPerLoadEntry * (3 + 1 + 3) +
-        2 * HighsLpBackend::kAuxTicksPerLoadCall;
+        BeersObjectLp::kAuxTicksPerLoadEntry * (3 + 1 + 3) +
+        2 * BeersObjectLp::kAuxTicksPerLoadCall;
     check(std::fabs(built->effort() - adds_expect) <= 1e-9 * adds_expect,
           "addCols + addRows are not booked as entries + calls");
     std::cout << "adds: effort " << built->effort() << "\n";

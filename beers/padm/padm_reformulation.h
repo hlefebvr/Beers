@@ -124,8 +124,8 @@ namespace beers
        *  synthetic_ticks()) is counted per simplex kernel call and
        *  refactorization, and the stop is evaluated once per iteration, so
        *  it is exactly reproducible.  The clamp also stops the block's LP
-       *  presolve.  A continuous linear block is an LP-interface instance
-       *  and the clamp is its request's work limit; a QP block is a solver
+       *  presolve.  A continuous linear block is an LP on its own solver
+       *  object and the clamp is its request's work limit; a QP block is a solver
        *  object with the same stop in its callback (PadmBlock).  The stop
        *  maps to TIME_LIMIT.
        */
@@ -240,6 +240,19 @@ namespace beers
       configure_models(IntValue threads, bool output);
 
       /**
+       *  @brief  Set on/off solver options of the host on both models.
+       *
+       *  The block models are solver objects of their own with default
+       *  options.  The host passes the controls that decide which solver
+       *  answers the LPs inside a block solve (the node-LP engine and its
+       *  routes), so a MIP block's tree, dive and sub-MIP LPs are routed
+       *  as the host's own.  May be called before build_models().
+       */
+      void
+      set_solver_controls(
+	const std::vector<std::pair<std::string, std::string>>& controls);
+
+      /**
        *  @brief  Update the objective of the 1st padm model.
        */
       void
@@ -352,8 +365,8 @@ namespace beers
        *          subproblem solvers: update ticks plus INVERT work (build
        *          ticks) plus PRICE/CHUZC/CHUZR work (scan entries) plus
        *          LP presolve and postsolve work, all converted -- see
-       *          the block work of the LP backend
-       *          (HighsLpBackend::blockWorkOf).  The tick clamp measures
+       *          the block clock of the block LPs
+       *          (BeersObjectLp::blockWorkOf).  The tick clamp measures
        *          the same quantity.
        *
        *  Used instead of the wall clock to bound a PADM run when
@@ -476,8 +489,8 @@ namespace beers
 
       /** @name  PADM models init. */
       //@{
-      // The two blocks.  A continuous linear block is solved on the LP
-      // interface; the 1st block with certified integrality imposed
+      // The two blocks.  A continuous linear block is solved on its own
+      // LP; the 1st block with certified integrality imposed
       // (impose_integrality) is a MIP, seeded with its previous iterate.
       PadmBlock block_1st_;
       PadmBlock block_2nd_;

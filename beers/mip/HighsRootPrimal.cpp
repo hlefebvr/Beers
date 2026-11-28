@@ -210,7 +210,7 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
   } else {
     std::vector<double> lc_dual, lc_float;
     const HighsLambdaCleanup::Result r = lambda_cleanup_.run(
-        *this, getDomain(), sol, root_overlay_worker_, lc_dual, lc_float);
+        *this, getDomain(), sol, root_overlay_worker_, lc_dual, &lc_float);
     if (r == HighsLambdaCleanup::Result::kCleaned) {
       const HighsLambdaCleanup& lc = lambda_cleanup_;
       for (size_t c = 0; c < lc.float_cols.size(); ++c) {

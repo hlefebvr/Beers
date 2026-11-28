@@ -15,8 +15,10 @@ that silently disables one fails here instead of in a campaign:
              probes at most kGatedCandCap (256) of its candidates, on an
              instance whose gated evaluations find far more
              (BEERS_LAMBDA_PROBE_STATS gated-*).
-  root-padm  root PADM finds the optimum 1089.5 of nursesched-sprint02 on seed
-             0 (a PADM work measure that overcharges its first block loses it).
+  root-padm  root PADM on nursesched-sprint02 (seed 0, -t 300) gets past the
+             first solves of its two blocks into the alternation and returns a
+             point (a PADM work measure that overcharges its first block ends
+             the run after them, with no point).
 
 usage: check_policy_gates.py <mode> <beers> <instance-root>
 """
@@ -117,11 +119,26 @@ def root_padm_mode():
     inst = root / "benchmark-pure-integer" / "nursesched-sprint02_0_100"
     # -t 300: the PADM cap, and with it the first-alternation probe, scales
     # with the time limit; the measured case is the 300 s run's root.
-    text = solve(inst, args=["--seed", "0", "--highs-option", "mip_max_nodes=1"],
+    # The gate: the work charged for the first solves of the two blocks must
+    # leave the root run its budget for the alternation.  An overcharged
+    # first block (or a smaller budget: at -t 60 and -t 120 on the base) ends
+    # the run after the two first solves, with no point.  Which point the
+    # alternation then reaches depends on the blocks' optimal vertices
+    # (1089.5, the optimum, or 1090.5 on the same budget), so the check is the
+    # alternation and its point, not the vertex.
+    # The run keeps the cold route off (the case was measured from the
+    # standard solver's root vertex); from the cold route's root vertex root
+    # PADM ends at 1091 on seeds 0 to 3 (the root does not depend on the seed).
+    text = solve(inst, args=["--seed", "0", "--highs-option", "mip_max_nodes=1",
+                             "-o", "bilevel_node_lp_cold_solves=off"],
                  time_limit=300)
     found = re.search(r"^\s*\*?\s*PADM\s+(\S+)\s+\S+\s*$", text, re.M)
-    assert found and found.group(1) == "1089.5", (found and found.group(0), text)
-    print("root-padm: root PADM found 1089.5")
+    assert found and found.group(1) != "--", (found and found.group(0), text)
+    blocks = counter(text, r"^\s*padm block: (\d+) offered")
+    assert blocks > 2, ("the root run stopped after the blocks' first solves", blocks, text)
+    dual = float(outcome(text)["Dual bound"])
+    assert float(found.group(1)) >= dual - 1e-6 * (1 + abs(dual)), (found.group(0), dual)
+    print(f"root-padm: root PADM found {found.group(1)} after {blocks} block solves")
 
 
 if __name__ == "__main__":

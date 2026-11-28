@@ -5,7 +5,7 @@
 
 #include "Highs.h"
 #include "TestUtil.hpp"
-#include "beers/lp_iface/HighsLpBackend.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "mip/HighsDomain.h"
 #include "beers/mip/HighsLambdaCleanup.h"
 #include "mip/HighsMipSolver.h"
@@ -75,19 +75,18 @@ int main() {
   HighsLambdaCleanupWorker worker;
   std::vector<double> cleaned, floating;
   auto run = [&](double p) {
-    return cleanup.run(data, domain, {p, 0.5, 0.5}, worker, cleaned, floating);
+    return cleanup.run(data, domain, {p, 0.5, 0.5}, worker, cleaned, &floating);
   };
   auto expectPoint = [&](double p, double expected_d0) {
     const Result result = run(p);
     check(result == Result::kCleaned, "cleanup returns a validated point");
     if (result != Result::kCleaned) return;
     LpSolveResult state;
-    worker.lp->currentSolveState(state);
+    worker.lp->solveState(state);
     check(state.status == LpStatus::kOptimal,
-          "the backend's full solve validates the final LP status");
-    const HighsLpBackend* backend = HighsLpBackend::from(worker.lp.get());
-    check(backend == nullptr || backend->entry() == HighsLpEntry::kRun,
-          "the HiGHS backend solves the cleanup LP through Highs::run");
+          "the LP's full solve validates the final LP status");
+    check(worker.lp->runEntry(),
+          "the cleanup LP is solved through Highs::run");
     check(std::fabs(floating[d0] - expected_d0) <= 4 * data.feastol &&
               std::fabs(floating[d1] - (1 - expected_d0)) <= 4 * data.feastol,
           "cleanup point satisfies the expected mixed and pure system");
@@ -111,33 +110,33 @@ int main() {
         "mixed-row infeasibility is not a subtree certificate");
   check(cleanup.retries_cold_ > 0 && cleanup.infeas_prunes_ == 0,
         "cold retry and feasible pure-row probe both ran");
-  check(worker.lp->rowLowerData()[mixed] == -kHighsInf &&
-            worker.lp->rowUpperData()[mixed] == kHighsInf &&
+  check(worker.lp->highs().getLp().row_lower_[mixed] == -kHighsInf &&
+            worker.lp->highs().getLp().row_upper_[mixed] == kHighsInf &&
             worker.applied_rl[mixed] == -kHighsInf &&
             worker.applied_ru[mixed] == kHighsInf,
         "probe-free row bounds and sparse mirrors agree");
   expectPoint(0.5, 0.5);
-  check(std::isfinite(worker.lp->rowLowerData()[mixed]) &&
-            worker.applied_rl[mixed] == worker.lp->rowLowerData()[mixed],
+  check(std::isfinite(worker.lp->highs().getLp().row_lower_[mixed]) &&
+            worker.applied_rl[mixed] == worker.lp->highs().getLp().row_lower_[mixed],
         "next call restores the mixed row after the probe");
 
   // A bound change followed by release must update the actual retained LP,
   // even when it leaves the optimum unchanged.
   domain.col_upper_[1] = 0.75;
   expectPoint(0.5, 0.5);
-  check(worker.lp->colUpperData()[d0] == 0.75,
+  check(worker.lp->highs().getLp().col_upper_[d0] == 0.75,
         "tightened column bound reached the persistent LP");
   domain.col_upper_[1] = 3;
-  worker.lp->clearSolverState();
+  worker.lp->highs().clearSolver();
   expectPoint(0.5, 0.5);
-  check(worker.lp->colUpperData()[d0] == 3,
+  check(worker.lp->highs().getLp().col_upper_[d0] == 3,
         "bound release survives a cold solver rebuild");
 
   cleanup.rows[mixed].lower = cleanup.rows[mixed].upper = 1.25;
   ++cleanup.generation;
   expectPoint(0.5, 0.75);
   check(worker.generation == cleanup.generation &&
-            worker.applied_rl[mixed] == worker.lp->rowLowerData()[mixed],
+            worker.applied_rl[mixed] == worker.lp->highs().getLp().row_lower_[mixed],
         "generation rebuild resets the description and mirrors together");
   check(cleanup.fallback_error_ == 0, "no auxiliary API or scheduler errors");
   return beers_test::failures ? 1 : 0;

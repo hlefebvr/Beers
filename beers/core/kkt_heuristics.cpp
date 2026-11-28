@@ -243,6 +243,10 @@ namespace beers
         // build_models() applies after this call and so still wins -- unless
         // `quiet` (a run off the MIP thread, see set_quiet).
         p->configure_models(threads, false);
+        // The LPs inside a block solve go to the solver the host's simplex
+        // solver controls select, as the host's own LPs do.
+        p->set_solver_controls(
+          simplex_solver_controls(r_.feature_controls()));
         p->set_quiet(quiet);
         p->build_models();
         if (!in)
@@ -2367,7 +2371,7 @@ namespace beers
         //
         // The fraction was 0.25 while PADM work counted only factor ticks.
         // Since 2026-11 the measure also charges PRICE/CHUZC/CHUZR scan work
-        // (the block work of the LP backend), so a policy second is a wall second on
+        // (the block clock of the block LPs), so a policy second is a wall second on
         // scan-heavy blocks too, and 0.25 no longer bought the wall the
         // probe was sized for: nursesched-sprint02_0_100's first
         // alternation (a 3523 x 10250 1st block, 15450 iterations) was cut
@@ -2986,7 +2990,7 @@ namespace beers
                 const auto& t = g.tally(k);
                 std::cerr << " " << kName[k] << "=" << t.solves << "/"
                           << t.iters << "it/" << t.ticks << "t/" << t.secs
-                          << "s/ws" << t.work_stops;
+                          << "s/ws" << t.work_stops << "/sp" << t.specialised;
               }
             std::cerr << "\n";
           }
@@ -3111,6 +3115,33 @@ namespace beers
               r_.heur_.padm_problem_->add_or_update_objective_cut(
                 ub - Real(1e-4) * std::max(Real(1), std::fabs(ub)));
 
+            // BEERS_PADM_NODE_TRACE: per-run start-point census and outcome
+            // (complementarity of the published node point, PADM result).
+            static const bool trace_on =
+              ::beers::util::beers_env_on("BEERS_PADM_NODE_TRACE", false);
+            double tr_obj = 0, tr_maxprod = 0, tr_lmass = 0;
+            long tr_both = 0, tr_lnz = 0, tr_snz = 0;
+            if (trace_on)
+              {
+                const auto& lp = r_.model_.getLp();
+                for (Index v = 0; v < Index(lp.num_col_) &&
+                       v < Index(data_out->mip_solution.size()); ++v)
+                  tr_obj += lp.col_cost_[v] * data_out->mip_solution[v];
+                for (size_t k = 0; k < r_.compl_pairs_.size(); ++k)
+                  {
+                    const auto& p = r_.compl_pairs_[k];
+                    const double x = data_out->mip_solution[p.first];
+                    const double s = r_.compl_at_upper_[k]
+                      ? double(r_.compl_bound_val_[k]) - x
+                      : x - double(r_.compl_bound_val_[k]);
+                    const double l = std::fabs(data_out->mip_solution[p.second]);
+                    tr_lmass += l;
+                    if (l > 1e-6) ++tr_lnz;
+                    if (std::fabs(s) > 1e-6) ++tr_snz;
+                    if (l > 1e-6 && std::fabs(s) > 1e-6) ++tr_both;
+                    tr_maxprod = std::max(tr_maxprod, std::fabs(s) * l);
+                  }
+              }
             const auto padm_t0 = std::chrono::steady_clock::now();
             const long long clamp_hits0 = r_.heur_.padm_problem_->clamp_hits();
             PadmNodeSolver padm(*r_.heur_.padm_problem_);
@@ -3203,6 +3234,25 @@ namespace beers
                              std::chrono::steady_clock::now() - padm_t0).count()
                         << "s\n";
 
+            if (trace_on)
+              std::fprintf(stderr,
+                "[padm-node-trace] run=%lld nodes=%lld depth=%lld ub=%.10g "
+                "ptobj=%.10g pairs=%zu both=%ld lnz=%ld snz=%ld lmass=%.6g "
+                "maxprod=%.3g budget=%.4g penalty0=%.4g | it=%lld status=%d "
+                "stop=%s pupd=%lld best=%.10g ticks=%.4g effort=%.4g wall=%.4g\n",
+                (long long)r_.heur_.padm_node_runs_,
+                (long long)data_out->mip_node_count,
+                (long long)data_out->mip_node_depth, double(ub), tr_obj,
+                r_.compl_pairs_.size(), tr_both, tr_lnz, tr_snz, tr_lmass,
+                tr_maxprod, double(padm_budget_secs),
+                double(r_.heur_.padm_penalty0_), (long long)padm.iteration(),
+                int(padm.status_code()),
+                PadmNodeSolver::stop_limit_name(padm.stop_limit()),
+                (long long)padm.penalty_updates(),
+                double(padm.best_upper_bound()), padm.ticks_used(),
+                double(padm_secs),
+                std::chrono::duration<double>(
+                  std::chrono::steady_clock::now() - padm_t0).count());
             const RealVector xy = padm.primal_solution();
             const RealVector& duals = padm.incumbent_solution_2nd();
             const bool improved = padm.best_upper_bound() < Real(1e40)
@@ -3937,9 +3987,11 @@ namespace beers
             m.user_dual_lb0_ = lp.col_lower_;
             m.user_dual_ub0_ = lp.col_upper_;
             // silent, one thread (it is solved on its own thread below),
-            // presolve off
-            m.user_dual_lp_ = ::beers::util::make_aux_lp(::beers::util::aux_lp_settings(1,
-                                                      /*presolve_off=*/true));
+            // presolve off; with the node-LP engine and its control on in
+            // the model's options, the engine answers it
+            m.user_dual_lp_ = ::beers::util::make_aux_lp(
+                ::beers::util::aux_lp_settings(1, /*presolve_off=*/true),
+                r_.model_, ::beers::util::AuxLpOwner::kUserDuals);
             if (!m.user_dual_lp_ ||
                 ::beers::util::aux_lp_load(*m.user_dual_lp_,
                                                     std::move(lp))
@@ -3949,7 +4001,7 @@ namespace beers
                 return false;
               }
           }
-        LpSolverInterface& lp = *m.user_dual_lp_;
+        BeersObjectLp& lp = *m.user_dual_lp_;
         std::vector<double> lb(m.user_dual_lb0_), ub(m.user_dual_ub0_);
         for (Index j = 0; j < n_primal; ++j)
           lb[j] = ub[j] = xy[j];
@@ -3998,12 +4050,13 @@ namespace beers
           if (lb[j] > ub[j]) return false;   // fixed primal outside its box
         // A refused update leaves the LP at the PREVIOUS request's bounds:
         // solving it would hand back that earlier point as this one.
-        if (lp.changeColBoundsRange(0, LpIndex(lb.size()) - 1, lb.data(),
-                                    ub.data()) != LpReturn::kOk)
+        if (lp.highs().changeColsBounds(0, HighsInt(lb.size()) - 1, lb.data(),
+                                        ub.data()) != HighsStatus::kOk)
           return false;
         // budget: work units (det) with the built-ins' wall safety net, or
         // wall; both per solve
         LpSolveRequest request;
+        request.hints = ::beers::util::aux_lp_hints(lp);
         double wall = double(budget);
         const double t0 = lp.effort();
         if (tick_mode)
@@ -4015,7 +4068,7 @@ namespace beers
         request.time_limit = std::min(wall, double(wall_limit));
         LpSolveResult result;
         result.status = LpStatus::kError;
-        LpSolverInterface* lpp = &lp;
+        BeersObjectLp* lpp = &lp;
         // the service thread: never an aux solve on the engine thread
         try { m.user_service_thread_.run([lpp, &request, &result] {
                 lpp->solve(request, result); }); }
@@ -4125,7 +4178,7 @@ namespace beers
         catch (const std::exception&) { ok = false; }
         if (tick_mode && effort_used)
           // A policy admission charge also bounds repeated zero-pivot services.
-          // It is not a calibration of wall time or a cross-backend unit.
+          // It is not a calibration of wall time or a cross-solver unit.
           *effort_used = Real((g->ticks_used() + kUserCertFixedTicks)
                              / det_ticks_per_sec());
         m.user_greedy_->set_tick_budget(0.0);

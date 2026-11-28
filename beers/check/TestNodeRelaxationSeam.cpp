@@ -592,9 +592,10 @@ int childLeaf(const std::string& mask, int items) {
 }
 
 // `child kkt <mask|default> <instance> <lp-lp|mip-lp> <threads>
-// [norestart|capped]`: a bilevel instance through the Beers solver.
+// [standard-root|norestart|capped]`: a bilevel instance through the Beers
+// solver.
 int childKkt(const std::string& mask, const std::string& path,
-             const std::string& mode, int threads,
+             const std::string& mode, int threads, bool standardRoot,
              const std::string& variant = "") {
   const bool restarts = variant != "norestart";
   using Problem = beers::core::KktReformulation;
@@ -602,6 +603,9 @@ int childKkt(const std::string& mask, const std::string& path,
   Solver::Options options;
   options.time_limit(300);
   options.threads(threads);
+  // The leaf-recovery scenario is pinned on the tree that follows the
+  // solver object's root vertex.
+  if (standardRoot) options.add_highs_option("bilevel_node_lp_cold_solves", "off");
   // The restarted runs of restart_parallel: a node cap ends the rare long
   // final tree (see caseRestartParallel), a wall limit backs it up.
   if (variant == "capped") {
@@ -728,8 +732,12 @@ void dumpOnFailure(const Run& r) {
 
 // The instances: a KKT instance with a reference optimum
 // (reference_optima.txt) for the serial cases, one whose asynchronous tree
-// arms at four threads, and one whose tree restarts (both mip-lp).
-std::string kktSerial, kktParallel, kktRestart, kktRestartParallel;
+// arms at four threads, one whose tree restarts (both mip-lp), one whose
+// mip-lp tree under a very weak bound accepts leaves with an unfixed integer
+// column, and one whose asynchronous tree restarts (restart_parallel).
+std::string kktSerial, kktParallel, kktRestart, kktLeaves, kktRestartParallel;
+// " standard-root" when the leaf scenario runs with the cold route off.
+std::string kktLeavesRoot;
 const double kKktSerialOptimum = -201.513514;  // general20-20-10-20-20-4
 
 void caseTransparency() {
@@ -832,12 +840,6 @@ void caseCorrectness() {
                         what + ": recoveries with the joint LP ran (" +
                             std::to_string(k.nodeRelaxation("recoveries")) +
                             ")");
-    if (c.mask & kScrambleDuals)
-      beers_test::check(k.nodeRelaxation("lambda completions") > 0,
-                        what + ": lambda completions ran (" +
-                            std::to_string(k.nodeRelaxation(
-                                "lambda completions")) +
-                            ")");
     if (c.mask & kHideJoint)
       beers_test::check(k.nodeRelaxation("pool separations") > 0,
                         what + ": pool-only separations ran (" +
@@ -890,6 +892,30 @@ void caseCorrectness() {
     }
   }
 
+  // Scrambled lambda: the lambda completion runs before a leaf claim.  On
+  // the serial KKT instance under -r lp-lp a completion succeeds on about one
+  // leaf in 400 (the scrambled points rarely admit a KKT completion), so the
+  // rule is checked on bmilplib_110_10 under -r mip-lp: 10 completions of
+  // about 2550 attempts there, the default's optimum.
+  {
+    const Run d = runChild("kkt default \"" + kktRestart + "\" mip-lp 1");
+    const Run h = runChild("kkt " + std::to_string(kScrambleDuals) + " \"" +
+                           kktRestart + "\" mip-lp 1", "BEERS_VERBOSE=1");
+    const std::string what = "scrambled lambda, mip-lp";
+    beers_test::check(d.result["status"] == "Optimal" &&
+                          h.result["status"] == "Optimal" &&
+                          sameObjective(h.value("objective"),
+                                        d.value("objective")),
+                      what + ": the default's optimum " +
+                          d.result["objective"] + ", got " +
+                          h.result["status"] + " " + h.result["objective"]);
+    beers_test::check(h.nodeRelaxation("lambda completions") > 0,
+                      what + ": lambda completions ran (" +
+                          std::to_string(h.nodeRelaxation(
+                              "lambda completions")) +
+                          ")");
+    dumpOnFailure(h);
+  }
   // -r mip-lp, integer leader columns: the default's optimum in this run.
   {
     const Run d = runChild("kkt default \"" + kktRestart + "\" mip-lp 1");
@@ -911,9 +937,10 @@ void caseCorrectness() {
   {
     const unsigned mask = kVeryWeakBound | kHideJoint | kNoBranchingDuals |
                           kNoStarts;
-    const Run d = runChild("kkt default \"" + kktParallel + "\" mip-lp 1");
+    const Run d = runChild("kkt default \"" + kktLeaves + "\" mip-lp 1" +
+                           kktLeavesRoot);
     const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
-                           kktParallel + "\" mip-lp 1");
+                           kktLeaves + "\" mip-lp 1" + kktLeavesRoot);
     const std::string what = "very weak bound without a joint LP, mip-lp";
     beers_test::check(d.result["status"] == "Optimal" &&
                           h.result["status"] == "Optimal" &&
@@ -1152,22 +1179,31 @@ int main(int argc, char** argv) {
       return childApi(argv[3], argc > 4 ? std::atoi(argv[4]) : 4);
     if (std::string(argv[2]) == "leaf")
       return childLeaf(argv[3], argc > 4 ? std::atoi(argv[4]) : 12);
-    if (std::string(argv[2]) == "kkt" && argc >= 7)
+    if (std::string(argv[2]) == "kkt" && argc >= 7) {
+      const std::string extra = argc >= 8 ? argv[7] : "";
+      const bool standardRoot = extra == "standard-root";
       return childKkt(argv[3], argv[4], argv[5], std::atoi(argv[6]),
-                      argc >= 8 ? argv[7] : "");
+                      standardRoot, standardRoot ? "" : extra);
+    }
     return 2;
   }
-  if (argc < 5) {
+  if (argc < 6) {
     std::cerr << "usage: " << argv[0]
               << " transparency|correctness|parallel|restart|"
                  "limit_snapshot|restart_parallel <serial> <parallel> <restart> "
-                 "[<restart-parallel>]\n";
+                 "<leaves> [<restart-parallel>] [standard-root]\n";
     return 2;
   }
   kktSerial = argv[2];
   kktParallel = argv[3];
   kktRestart = argv[4];
-  if (argc > 5) kktRestartParallel = argv[5];
+  kktLeaves = argv[5];
+  for (int i = 6; i < argc; ++i) {
+    if (std::string(argv[i]) == "standard-root")
+      kktLeavesRoot = " standard-root";
+    else
+      kktRestartParallel = argv[i];
+  }
   const std::string which = argv[1];
   if (which == "transparency")
     caseTransparency();

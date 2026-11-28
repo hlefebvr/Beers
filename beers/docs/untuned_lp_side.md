@@ -3,7 +3,12 @@
 The in-tree HiGHS LP solver (`highs/simplex`, `highs/lp_data`, `highs/util`
 and `highs/Highs.h`) is pristine HiGHS 1.15.1 (`04024d701f`) plus exactly the
 fork code below. It carries none of the fork's former simplex tuning. Every
-LP of the solver runs on it through the HiGHS adapter `HighsLpBackend`.
+LP of the solver is a solver object of its own, solved through the
+per-solve recipe `BeersObjectLp`; the
+LPs that carry routed hints are by default answered in part by Beers LP, the
+node engine on top ([beers_lp.md](beers_lp.md)), and
+`bilevel_simplex_solver=highs` (`--simplex highs`, or `--preset literature`) leaves every LP to this
+solver alone.
 
 ## What the fork adds to 1.15.1
 
@@ -34,7 +39,7 @@ option the two tests are not registered.
 
 ## What this means outside the LP side
 
-- `HighsLpBackend` uses `optimizeLp()` for every `kOptimizeLp` request and
+- `BeersObjectLp` uses `optimizeLp()` for an LP with that entry and
   `setOptionValue` for options; `HighsBasis` carries no payload, so
   `fromHighsBasis` returns none and `toHighsBasis` drops any.
 - There are no simplex tuning options or environment knobs: `highs/simplex`,
@@ -56,14 +61,37 @@ option the two tests are not registered.
   `util/HighsSparseMatrix.cpp` (`-falign-loops=32`) is removed: it tuned
   the code layout of one HiGHS source file. Its removal changed total time
   by 0.5 % and 0.3 % on the same set, inside the run-to-run noise, and no
-  tree.
-- Tests that store a trajectory store this side's:
-  `beers_user_heur_primal{,deadline}` query the follower at the all-zero
-  leader (the rounded root-LP leader breaks the interdiction budget row on
-  this side's root vertex); the PADM clamp tests bound the last step by the
-  largest callback step as well as the mean, since per-iteration work is
-  lumpier than the tuned kernels'. The auto face selector does not turn on
-  on any shipped instance here, so there is no policy-gate case for it.
+  tree. With the node-LP engine the library link also carries
+  `-Bsymbolic-functions` (Linux, GCC or Clang): it binds the library's own
+  function calls locally for the engine's cross-unit calls and changes no
+  arithmetic ([beers_lp_design.md](beers_lp_design.md)).
+- The engine-only Beers LP fixture cases read a pre-captured fixture directory
+  (CMake `BEERS_LP_FIXTURE_SOURCE`; not registered without it): the node-LP
+  trace that captured them was a tuned-simplex instrument.
+- Tests that store a trajectory store this side's: `beers_plain_mip_identity`
+  stores its node and iteration counts; `beers_user_heur_primal{,deadline}`
+  query the follower at the all-zero leader (the rounded root-LP leader
+  breaks the interdiction budget row on this side's root vertex); the PADM
+  clamp tests bound the last step by the largest callback step as well as
+  the mean, since per-iteration work is lumpier than the tuned kernels'.
+  The auto face selector does not turn on on any shipped instance here, so
+  there is no policy-gate case for it.
+
+## Start tags without a HighsBasis payload
+
+The tuned `HighsBasis` carried the engine's checkpoint tags in its DSE
+slots, both in the MIP's `HighsBasis` store and across the standard
+backend's own basis (abandon hands the engine basis to the standard
+backend; a later `getBasis` returns it). Here `HighsBasis` has no payload,
+so the engine's routes (then the composite `BeersLpBackend`, now
+`BeersLpRoutes`) keep the tag themselves (`rememberHanded` /
+`restampHanded`): it remembers the statuses and tag of the last tagged basis
+it handed to the standard backend and stamps the tag back on what
+`getBasis` returns while the standard basis still has exactly those
+statuses. No field is added to `HighsBasis`; the tag of a basis stored in the
+MIP's `HighsBasis` store (`firstrootbasis` and the other `HighsBasis`
+copies) is still lost there, and those restores go by status hash. A
+standard backend that keeps payloads returns its own and is left alone.
 
 ## Calibrations fitted on the former tuned trajectories
 
@@ -72,7 +100,10 @@ they are; a refit is a measured change of its own.
 
 | constant | value | read at | fitted on |
 |---|---|---|---|
-| `kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`, `kAuxTicksPerPostsolveWork`, `kAuxTicksPerLoadEntry`, `kAuxTicksPerLoadCall` | 0.36, 39, 0.85, 15, 980 | `HighsLpBackend.h` (`auxiliaryExtraWork`, `noteLoad`) | tuned ticks the auxiliary LPs book per wall second |
-| PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/lp_iface/HighsLpBackend.h` (`blockWorkOf`) | tuned PADM block-solve wall |
+| `kBeersLpTickScale` | 0.59 | `lp_iface/BeersLpEditLog.h`, `BeersLpRoute.cpp` `chargeEffort` | native wall per tick |
+| `kBeersLpTickCap`, `kBeersLpTickCapMinIterations` | see header | `BeersLpEditLog.h`, `BeersLpRoute.cpp` `chargeEffort` (cap against the backend's observed native ticks per iteration) | tuned native ticks per iteration |
+| cleanup-lane charge (`WorkMeter`, unscaled) | -- | `BeersLpCleanupLane.cpp` | tuned native ticks per wall second on the median cleanup tree |
+| `kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`, `kAuxTicksPerPostsolveWork`, `kAuxTicksPerLoadEntry`, `kAuxTicksPerLoadCall` | 0.36, 39, 0.85, 15, 980 | `BeersObjectLp.h` (`effort`, `noteLoad`) | tuned ticks the auxiliary LPs book per wall second |
+| PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/lp_iface/BeersObjectLp.h` (`blockWorkOf`) | tuned PADM block-solve wall |
 | `det_ticks_per_sec()` (`BEERS_TICKS_PER_SEC`) | 2.1e8 | `beers/core/det_effort.hpp`: every deterministic budget | historical HEkk calibration |
 | DVS tick weight and the λ-probe work units | 0.23, see source | `beers/core/dual_vertex_search.cpp`, `beers/mip/HighsLambdaProbe.cpp` | tuned trajectories |

@@ -60,6 +60,12 @@ struct HighsMipSolverData;
 // after a pin round does not observe the parent's branching inferences again
 // (HighsSearch::evaluateNode), so the pseudocosts see each node once.
 
+// BEERS_LAMBDA_PROBE_STATS: whether the stats are on, and one node-LP solve
+// of the gates' yardstick (route 0 native, 1 node-LP engine, 2 native after
+// an engine decline; first = not a re-solve after a pin round); print-only.
+bool lambdaProbeStatsOn();
+void lambdaProbeStatsLp(int route, bool first, double ticks, double secs);
+
 // Shared structure (mipdata), rebuilt by runSetup after every (re)presolve.
 struct HighsLambdaProbe {
   // model column -> 1 if it is the dual member of some complementarity pair
@@ -91,17 +97,22 @@ struct HighsLambdaProbeWorker {
   // every row and cut propagate() scans) with each complementarity pair the
   // propagation examines weighted as 7 entries -- plus one unit per pair
   // scanned for candidates; a node LP's work is its simplex synthetic ticks
-  // (HEkk's cumulative tick count, the unit of BEERS_DETERMINISTIC) times
-  // kWorkPerTick.  kWorkPerTick = 0.4 is the median over the deep-gate
-  // study's 13 probe cells of probe work per wall second over simplex
-  // node-LP ticks per wall second (2026-11-15, metalgearray, seed 0: 0.41;
-  // per cell 0.22-0.88, OR 0.25-0.45).  Until 2026-11-15 the unit was
-  // HighsDomain::getPropWork, which books a propagated row as one unit
-  // whatever its length and a pair examination as one entry: on OR30x100
-  // it put 35 % of the probe in the first round, 25 % in the deep
-  // continuation and 39 % in the undo where the wall has 27 / 56 / 16 %
-  // (now 36 / 53 / 10 %), and its wall per unit spread 3.2x over 12 cells
-  // (now 2.1x); kWorkPerTick was 0.1 then.
+  // (HEkk's cumulative tick count, the unit of BEERS_DETERMINISTIC; on the
+  // node-LP engine route its charge, scaled by kBeersLpTickScale 0.59
+  // (BeersLpEditLog.h) since 2026-11-15 so an engine tick costs native's wall)
+  // times kWorkPerTick.  kWorkPerTick = 0.4 is the median over the deep-gate
+  // study's 13 probe cells of probe work per wall second over native node-LP
+  // ticks per wall second (2026-11-15, metalgearray, seed 0,
+  // node-LP engine off: 0.41; per cell 0.22-0.88, OR 0.25-0.45).  The engine
+  // route reads 0.40, engine / native 0.95-1.08 on the OR and general30
+  // cells; sento1 / pb6 / interKP-500-100-4-1 sit at 1.44-1.82 and lseu-0.9
+  // at 0.79, the tick rescale's spread of native ticks per wall.  Until
+  // 2026-11-15 the unit was HighsDomain::getPropWork, which books a
+  // propagated row as one unit whatever its length and a pair examination as
+  // one entry: on OR30x100 it put 35 % of the probe in the first round, 25 %
+  // in the deep continuation and 39 % in the undo where the wall has
+  // 27 / 56 / 16 % (now 36 / 53 / 10 %), and its wall per unit spread 3.2x
+  // over 12 cells (now 2.1x); kWorkPerTick was 0.1 then.
   static constexpr double kWorkPerTick = 0.4;
   double work = 0.0;          // this search's probe work
   double lp_ticks = 0.0;      // the first node-LP solve of each evaluation
@@ -195,6 +206,19 @@ struct HighsLambdaProbeWorker {
   // no robust effect of the raise alone on any probe-on instance; measured
   // with the PR #49 node-LP engine only.  Earlier, 0.02 instead of 0.05
   // moved OR / general / interKP nodes by under 3 % on the dev set.
+  // The deep-gate study (node-LP engine, 2026-11-14): on the OR 0.50 /
+  // sento / pb6 / general30 cells a deep refutation still costs 0.1-1.0 mean
+  // node LPs of work (OR5x100 2.5; 0.1-1.6 in wall), so the paying clause
+  // holds far below 8 and the gate stays open under any calibration; deep
+  // work is 23-47 % of the probe's work, refutations 1-11 % of deep probes
+  // (OR5x250 28 %).  kDeepLpsPerHit 4 / 2 / 1 cut the probe's wall by up to
+  // 20-30 % on OR30x100 / OR5x100 but the dropped refutations come back as
+  // nodes (up to 1.10-1.15x): OR B&B 1.009 / 1.005 / 1.009 (seeds 0-1, vs
+  // the base build), 2 against the same binary over seeds 0-4 0.996
+  // (OR30x100 0.96-0.99, none seed-robust).  These deep-gate study figures
+  // are in the getPropWork unit; in the scan unit (2026-11-15, seed 0,
+  // native) deep work is 53-72 % of the probe's on the 13 probe cells (wall
+  // 53-66 %; interKP 7 / 9 %).
   double deep_work = 0.0, deep_hits = 0.0, deep_spent = 0.0;
   static constexpr double kDeepDecay = 0.9998, kDeepLpsPerHit = 8.0,
                           kDeepShare = 0.1, kDeepExploreLps = 1.5;
@@ -244,6 +268,8 @@ struct HighsLambdaProbeWorker {
   std::vector<HighsDomainChange> surv_stack;
   std::vector<uint8_t> surv_mark;
   std::vector<HighsInt> surv_marked;
+  // BEERS_LAMBDA_PROBE_STATS deep-gate trace only (no decision reads them)
+  bool trace_seen = false, trace_open = false;
 };
 
 // Probe the node in `localdom` (LP point `sol`, node start position

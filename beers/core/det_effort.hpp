@@ -3,9 +3,9 @@
  *  @brief  Deterministic effort accounting (BEERS_DETERMINISTIC).
  *
  *  Deterministic mode denominates bilevel phase and pool allowances in
- *  backend work, independently of elapsed preparation or phase wall time.
+ *  LP work, independently of elapsed preparation or phase wall time.
  *  The policy conversion below retains historical nominal budget constants.
- *  The work unit is the HiGHS backend's HEkk tick.  The bilevel driver
+ *  The work unit is the solver object's HEkk tick.  The bilevel driver
  *  retains the requested thread count: work budgets alone do not make
  *  parallel scheduling deterministic. The global wall deadline can truncate
  *  work. See docs/determinism.md for the precise repeatability scope.

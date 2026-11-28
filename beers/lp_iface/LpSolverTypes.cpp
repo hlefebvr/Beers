@@ -64,7 +64,7 @@ void LpBasis::clear() {
   exact = false;
   col_status.clear();
   row_status.clear();
-  payload_backend = LpBackendKind::kNone;
+  payload_source = BeersLpSource::kNone;
   payload_values.clear();
   payload_tags[0] = -1;
   payload_tags[1] = -1;
@@ -112,12 +112,17 @@ const char* lpStatusToString(LpStatus status) {
   return "Unrecognised LP status";
 }
 
-const char* lpBackendName(LpBackendKind kind) {
+const char* beersLpSourceName(BeersLpSource kind) {
   switch (kind) {
-    case LpBackendKind::kNone:
+    case BeersLpSource::kNone:
       return "none";
-    case LpBackendKind::kDefault:
+    case BeersLpSource::kDefault:
       return "default";
+    case BeersLpSource::kBeersLp:
+      return "beers-lp";
   }
   return "unknown";
 }
+
+
+

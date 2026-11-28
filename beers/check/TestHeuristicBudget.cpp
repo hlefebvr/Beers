@@ -3,10 +3,15 @@
 #include <iostream>
 #include <stdexcept>
 
+#include "beers/core/feature_controls.h"
 #include "Highs.h"
 #include "beers/core/heuristic_manager.h"
 using beers::core::HeuristicManager;
 int main() {
+  // The built-in simplex is this test's reference (its solver objects'
+  // own answers, clocks and clean-ups): every option set of the process
+  // selects it, the routes above it are those of beers-lp as configured.
+  beers::core::set_simplex_solver_process_default("highs");
   try {
     HeuristicManager a, b;
     a.padm_opts_.bnb_time_limit = b.padm_opts_.bnb_time_limit = 30;

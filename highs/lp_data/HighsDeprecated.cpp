@@ -151,6 +151,7 @@ double Highs::getHighsRunTime() {
 #if 0
 HighsStatus Highs::writeSolution(const std::string& filename,
                                 const bool pretty) const {
+  materialiseSimplexAnswer(kBeersSimplexPartAll);
   deprecationMessage("writeSolution(filename, pretty)", "writeSolution(filename, style)");
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;

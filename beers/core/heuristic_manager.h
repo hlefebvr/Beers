@@ -45,7 +45,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/lp_iface/LpSolverInterface.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 #include <beers/core/bilevel_greedy.h>
 #include <beers/core/bilevel_heuristic.h>
@@ -291,7 +291,7 @@ namespace beers { namespace core {
       std::chrono::steady_clock::time_point heur_wall_anchor_{};
       bool heur_wall_valid_ = false;
 
-      // Soft chain budget: backend work seconds in deterministic mode,
+      // Soft chain budget: LP work seconds in deterministic mode,
       // wall seconds otherwise. Every producer charges the same denomination.
       Real heur_pool_ = Real(0);
       // Drawn down by each heuristic in turn, by the main thread only.  The
@@ -542,7 +542,7 @@ namespace beers { namespace core {
       // stripped, zero objective) with the primal block fixed per request;
       // built on the first request.  Original column bounds kept for reset.
       // An auxiliary LP on the LP interface (aux_lp).
-      std::unique_ptr<LpSolverInterface> user_dual_lp_;
+      std::unique_ptr<BeersObjectLp> user_dual_lp_;
       std::vector<double> user_dual_lb0_, user_dual_ub0_;
       // The thread both services solve on (declared after them: it stops
       // before they are destroyed).

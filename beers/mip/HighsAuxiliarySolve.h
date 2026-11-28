@@ -16,12 +16,10 @@
  * fails on every call at -j >= 2: the lambda-cleanup LP and the SD root
  * aggregation probe ran dead this way in every multi-threaded run.
  *
- * Every auxiliary LP of the MIP layer runs on the solver-neutral LP
- * interface (lp_iface/) with LpSettings::threads = LpThreads::kSerial; the
- * HiGHS backend applies it at each solve as `threads` =
- * auxiliarySolveThreads() and parallel=off (the former runAuxiliary(), gone
- * since stage 4a of beers/docs/lp_solver_interface.md).  `threads`
- * matches whatever scheduler the calling thread belongs to at the moment of
+ * Every auxiliary LP of the MIP layer is an object LP (BeersObjectLp)
+ * with LpSettings::threads = LpThreads::kSerial; the object LP applies it
+ * at each solve as `threads` = auxiliarySolveThreads() and parallel=off
+ * (the former runAuxiliary()).  `threads` matches whatever scheduler the calling thread belongs to at the moment of
  * the solve, and parallel=off keeps the solve itself serial -- what the
  * threads=1 was for.  On a thread with no scheduler (a fresh std::thread)
  * threads=1 creates a private one-thread executor, exactly as before.
