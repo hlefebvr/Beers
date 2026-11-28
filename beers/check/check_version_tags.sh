@@ -12,8 +12,10 @@
 set -eu
 [ $# -eq 3 ] || { echo "usage: $0 <cmake> <beers-version.cmake> <check-version-tag.sh>" >&2; exit 2; }
 cmake=$1
-version_script=$2
-check_script=$3
+# Absolute paths: the check script runs from inside the throwaway repository.
+abs() { (cd "$(dirname "$1")" && printf '%s/%s\n' "$(pwd)" "$(basename "$1")"); }
+version_script=$(abs "$2")
+check_script=$(abs "$3")
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/beers-version-tags.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
