@@ -2171,10 +2171,14 @@ HighsStatus Highs::calledOptimizeModel() {
         if (return_status == HighsStatus::kError)
           return returnFromOptimizeModel(return_status, undo_mods);
         info_.valid = true;
-        // A simplex solver that leaves the solve unanswered says so
+        // A simplex solver that leaves the solve unanswered says so. The
+        // solve runs under the user's limits, so it can also stop on one
         assert(model_status_ == HighsModelStatus::kInfeasible ||
                model_status_ == HighsModelStatus::kUnbounded ||
-               model_status_ == HighsModelStatus::kUnknown);
+               model_status_ == HighsModelStatus::kUnknown ||
+               model_status_ == HighsModelStatus::kIterationLimit ||
+               model_status_ == HighsModelStatus::kTimeLimit ||
+               model_status_ == HighsModelStatus::kInterrupt);
         return returnFromOptimizeModel(return_status, undo_mods);
       }
       case HighsPresolveStatus::kTimeout: {
