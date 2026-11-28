@@ -6725,10 +6725,10 @@ HPresolve::Result HPresolve::enumerateSolutions(
   }
 
   // finalise probing.  After a time-limit stop the clock is past the limit,
-  // and checkLimits would end finaliseProbing at its first clock read, at
-  // once when the reduction count is a multiple of 1024 (issue #153): it
-  // does not read the clock until finaliseProbing returns, which then
-  // applies all that the finished rows found
+  // so checkLimits would end finaliseProbing at its first clock read, which
+  // comes at once when the reduction count is a multiple of 1024 (issue
+  // #153).  finaliseProbing therefore runs without reading the clock and
+  // applies all that the finished rows found; the stop is returned below
   HighsInt numVarsFixed = 0;
   HighsInt numBndsTightened = 0;
   HighsInt numVarsSubstituted = 0;
