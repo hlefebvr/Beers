@@ -401,10 +401,10 @@ CaseResult compareCase(const Case& c, HighsUInt seed) {
 }
 // Two literals that share exactly one clique whose id has the same top 16
 // hash bits as the id of another clique of one of them, so that
-// HighsHashTree::find_common may miss the shared id (issue #118).  Every
-// other id is a triple on fresh columns.  Compares the partition of the two
-// literals with the reference routine; whether the query misses is printed
-// but not asserted, so the test holds once #118 is fixed on both sides.
+// HighsHashTree::find_common missed the shared id before the fix of upstream
+// HiGHS PR #3327 (issue #118).  Every other id is a triple on fresh columns.
+// Checks that the query finds the shared id and that the partition of the
+// two literals equals the reference routine's.
 void checkHashChunkCollision() {
   using beers_test::check;
   HighsInt idA = -1, idB = -1;
@@ -466,6 +466,10 @@ void checkHashChunkCollision() {
               refVars[1] == fastVars[1] &&
               ref.numNeighbourhoodQueries == fast.numNeighbourhoodQueries,
           "a hash-chunk collision gives the reference partition (variant " +
+              std::to_string(variant) + ")");
+    check(found,
+          "the query finds a clique id shared across a hash-chunk collision "
+          "(variant " +
               std::to_string(variant) + ")");
   }
 }
@@ -624,8 +628,8 @@ int main() {
       {1000, 1500, 2, 1.0, 0.4, 0.8},
       // almost no cliques
       {500, 20, 5, 0.5, 0.0, 1.0},
-      // more than 34k clique ids: HighsHashTree::find_common misses some
-      // common ids there (issue #118), and the partition must miss the same
+      // more than 34k clique ids: HighsHashTree::find_common missed some
+      // common ids there before the fix of upstream PR #3327 (issue #118)
       {4000, 40000, 6, 0.3, 0.1, 1.0, 3, 300},
       {6000, 70000, 5, 0.3, 0.0, 1.0, 2, 500},
       {3000, 90000, 4, 0.2, 0.0, 1.0, 2, 200},
