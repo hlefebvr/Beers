@@ -989,6 +989,15 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
                 incumbent_      = inf;
                 nodes_explored_ = 0;
               }
+            // Any other stop of the LP proves no dual bound: the accessor's
+            // 0 is no bound, and a limit stop before an incumbent claims
+            // nothing.  Infeasible keeps +inf.  The report prints the same
+            // bound the API returns.
+            if (status_ != StatusCode::OPTIMAL)
+              {
+                best_bound_     = status_ == StatusCode::INFEASIBLE ? inf : -inf;
+                nodes_explored_ = 0;
+              }
             const bool have_obj = status_ == StatusCode::OPTIMAL ||
                                   ((status_ == StatusCode::TIME_LIMIT ||
                                     status_ == StatusCode::MEMORY_LIMIT ||
@@ -998,10 +1007,7 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
             char pbuf[64], dbuf[64], tbuf[64], qbuf[64];
             std::snprintf(pbuf, sizeof(pbuf), "%.12g",
                           have_obj ? double(incumbent_) : double(inf));
-            std::snprintf(dbuf, sizeof(dbuf), "%.12g",
-                          have_obj ? double(best_bound_)
-                          : status_ == StatusCode::UNBOUNDED_RELAXATION
-                              ? -double(inf) : double(inf));
+            std::snprintf(dbuf, sizeof(dbuf), "%.12g", double(best_bound_));
             std::snprintf(tbuf, sizeof(tbuf), "%.2f", double(wall_now()));
             std::snprintf(qbuf, sizeof(qbuf), "%.2f", double(prep_total));
             namespace lg = ::beers::util;

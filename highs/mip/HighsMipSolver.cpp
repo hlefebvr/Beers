@@ -1092,6 +1092,15 @@ if (modelstatus_ == HighsModelStatus::kNotset ||
   // e.g. the restart presolve and the objective_bound cutoff).
   modelstatus_ = HighsModelStatus::kSolveError;
 }
+
+// Bilevel models: an Infeasible verdict bounds the objective by +inf (in the
+// original sense), as the Solver API reports it.  A verdict that presolve
+// or decideUnboundedOrInfeasible settles leaves lower_bound at -inf, and
+// the report would print a dual bound of -inf next to "Infeasible".
+if (modelstatus_ == HighsModelStatus::kInfeasible && !submip &&
+    orig_model_->bilevel_.from_bilevel_driver())
+  dual_bound_ =
+      orig_model_->sense_ == ObjSense::kMaximize ? -kHighsInf : kHighsInf;
 }
 
 // The search accepted a point as incumbent iff its upper bound is finite:
