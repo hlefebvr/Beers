@@ -46,7 +46,7 @@ pick this repository, then:
 | Root directory | `website` |
 | Build command | `npm run build` |
 | Build output directory | `dist` |
-| Build watch paths, include | `website/*`, `beers/docs/*`, `CHANGELOG.md` |
+| Build watch paths, include | `website/*`, `beers/docs/*`, `CHANGELOG.md`, `beers/app/presets.cpp` |
 | Environment variable (production and preview) | `NODE_VERSION` = an exact version ≥ 22.23.4, e.g. `22.23.5` |
 
 `.node-version` says only `22`; without `NODE_VERSION` the build image may pick an
