@@ -48,7 +48,7 @@
 // test `$? == 0` therefore keep working, except that a TIME LIMIT run -- which
 // used to report success -- now reports 3.  That is the point of the change.
 //
-// 0-4 and 7-10 are live.  5 and 6 exist only to keep the switch below exhaustive:
+// 0-4 and 7-11 are live.  5 and 6 exist only to keep the switch below exhaustive:
 // run_native_bnb never assigns SUBOPTIMAL, and INPROGRESS is the constructor
 // value, always overwritten before solve() returns.  Seeing either in a
 // harness means that changed.
