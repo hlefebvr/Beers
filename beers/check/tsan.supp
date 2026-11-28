@@ -1,0 +1,13 @@
+# ThreadSanitizer suppressions for Beers (issue #130).  Use with
+#   TSAN_OPTIONS="suppressions=<repo>/beers/check/tsan.supp"
+# How to build and run the check: beers/docs/parallel_tree_search.md,
+# "Checking for data races".  Every entry is a known false positive of the
+# sanitizer toolchain, not a race in the solver; a new report is never
+# silenced here without the same kind of evidence.
+
+# -fsanitize=undefined (added to RelWithDebInfo by DEBUG_MEMORY=Thread):
+# the vptr check probes memory with pipe() inside the UBSan runtime, and
+# TSan reports two such pipe() calls on different threads as racing: both
+# accesses are made by the runtime (IsAccessibleMemoryRange calling pipe),
+# on memory no solver code reads or writes.
+race:__sanitizer::IsAccessibleMemoryRange

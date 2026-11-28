@@ -409,7 +409,7 @@ void HighsMipSolver::run() {
   profiling_->start(kMipClockRunPresolve);
   double compl_presolve_time = 0.0;
   {
-    extern double hpresolve_compl_time_global;
+    extern thread_local double hpresolve_compl_time_global;
     hpresolve_compl_time_global = 0.0;  // measure just this presolve
     const double _t0 = timer_.read();
     mipdata_->runMipPresolve(options_mip_->presolve_reduction_limit);

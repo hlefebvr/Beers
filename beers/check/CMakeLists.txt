@@ -1198,7 +1198,7 @@ if(BUILD_BEERS)
   # directly on a 60 x 60 grid: a stop that fires ends the search with no
   # symmetries, one that never fires gives the same generators as none.
   add_executable(beers-test-symmetry-time-limit TestSymmetryTimeLimit.cpp)
-  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs Threads::Threads)
   target_compile_features(beers-test-symmetry-time-limit PRIVATE cxx_std_17)
   set_target_properties(beers-test-symmetry-time-limit PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_symmetry_time_limit
@@ -1207,14 +1207,17 @@ if(BUILD_BEERS)
   # Two presolve loops stop at the time limit (issue #131), one test each:
   # the column loops that call colPresolve (singletonCol) on binaries in
   # pair cliques plus one dense knapsack row, 3 s limit, and
-  # enumerateSolutions on groups of 8 binaries plus a tight dense knapsack
-  # row, 2 s limit.  Each asserts the dev-level stop line of its loop and
-  # none of the other stops, kTimeLimit with "Presolve: Time limit
-  # reached", a wall time within 8 s (columns) or 3 s (enumeration), and no
-  # simplex iteration.  The models are smaller in a Debug build, where a
-  # step costs a row's length more.  Unchecked (check disabled, or main's
-  # library), the tests run 46 s or more and 19-24 s on an i7-11700K in
-  # either build, over 5x their bounds.
+  # enumerateSolutions on a feasible model of groups of 8 binaries plus a
+  # tight dense knapsack row, 2 s limit.  Each asserts the dev-level stop
+  # line of its loop and none of the other stops, kTimeLimit with "Presolve:
+  # Time limit reached", a wall time within 8 s (columns) or 3 s
+  # (enumeration), and no simplex iteration.  The enumeration test also runs
+  # presolve() alone and asserts that the presolved model keeps every
+  # column the interrupted row would have fixed (its results are dropped)
+  # and lost some that finished rows fixed.  The models are smaller in a
+  # Debug build, where a step costs a row's length more.  Unchecked (check
+  # disabled, or main's library), the tests run 46 s or more and 27-66 s on
+  # an i7-11700K in either build, over 5x their bounds.
   add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
   target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)
@@ -1341,5 +1344,26 @@ if(BUILD_BEERS)
   set_target_properties(beers-test-compl-check-consistency PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_compl_check_consistency
            COMMAND beers-test-compl-check-consistency)
+
+  # ThreadSanitizer smoke run (issue #130), only in a DEBUG_MEMORY=Thread
+  # build: the root LP race, the PADM lanes and the asynchronous tree with
+  # its restarts on K5050W12.KNP (mip-lp, -j 4).  Any report fails the test:
+  # the run halts at the first one, before the status line the test
+  # requires; beers/check/tsan.supp holds the toolchain false positives.
+  # The tree at -j 4 is not deterministic and has a long tail under the
+  # sanitizer (31,000 to 37,000 nodes took 312 to 381 s), so a node limit
+  # ends the run; the races are checked while it runs, the optimum is not
+  # needed.  See docs/parallel_tree_search.md, "Checking for data races".
+  if(DEBUG_MEMORY STREQUAL "Thread")
+    add_test(NAME beers_tsan_smoke
+      COMMAND "$<TARGET_FILE:beers>"
+        -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP"
+        -r mip-lp -j 4 --parallel-tree -o mip_max_nodes=8000)
+    set_tests_properties(beers_tsan_smoke PROPERTIES
+      ENVIRONMENT "BEERS_ALLOW_MIP_LP=1;TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp:halt_on_error=1:exitcode=66:history_size=7"
+      PASS_REGULAR_EXPRESSION "Status +(Optimal|Solution limit reached)"
+      FAIL_REGULAR_EXPRESSION "ThreadSanitizer"
+      TIMEOUT 600 PROCESSORS 4)
+  endif()
 
 endif()
