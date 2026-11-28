@@ -38,6 +38,7 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/MipTimer.h"
 #include "util/HighsCDouble.h"
+#include "util/HighsCondVarWait.h"
 #include "util/HighsHash.h"
 
 // The MIP layer indexes the LP with HighsInt and hands its index arrays to
@@ -53,6 +54,12 @@ void HighsLpRelaxation::setProfiling(HighsProfiling* profiling) {
 
 void HighsLpRelaxation::setSingleThreadedProfiling(HighsProfiling* profiling) {
   lpsolver.initializeSingleThreadedProfiling(profiling);
+}
+
+void HighsLpRelaxation::sharedProfilingSolveCall(const char* model) {
+  if (side_thread_mode_) return;
+  probeSideThreadNote("shared profiler (solveCall)");
+  mipsolver.profiling_->solveCall(model, mipsolver.submip);
 }
 
 HighsLpRelaxation::ModelView HighsLpRelaxation::getModelView() const {
@@ -1081,6 +1088,11 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
   lp_settings_ = other.lp_settings_;
   simplex_method_ = other.simplex_method_;
   objective_cutoff_ = other.objective_cutoff_;
+  // A copy of a side-thread LP lives on that thread too (see
+  // side_thread_mode_ in the header): keep its rules and proof context.
+  side_thread_mode_ = other.side_thread_mode_;
+  side_thread_proof_domain_ = other.side_thread_proof_domain_;
+  side_thread_proof_cutoff_ = other.side_thread_proof_cutoff_;
   colLbBuffer.resize(mipsolver.numCol());
   colUbBuffer.resize(mipsolver.numCol());
   status = Status::kNotSet;
@@ -1569,7 +1581,7 @@ void HighsLpRelaxation::removeCuts(HighsInt ndelcuts,
 
     assert(lpsolver.getNumRow() == (HighsInt)lprows.size());
     if (allDeletedBasic) setBasis(basis);
-    mipsolver.profiling_->solveCall("LP0", mipsolver.submip);
+    sharedProfilingSolveCall("LP0");
     solveLpWith(simplex_method_);
   }
 }
@@ -1939,7 +1951,14 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
 
   mipsolver.mipdata_->debugSolution.checkCut(inds.data(), vals.data(),
                                              inds.size(), rhs);
-  if (extractCliques && !mipsolver.mipdata_->parallelLockActive())
+  // Clique extraction writes the shared cliquetable and the live global
+  // domain: never while shared writes are deferred (the parallel root probe:
+  // side workers run beside the main thread, and worker 0 must not write
+  // what they read; issue #125).  The pass hands its harvested proofs to the
+  // extraction after the join.
+  if (extractCliques && sharedWritesDeferred()) ++deferred_proofs_;
+  if (extractCliques && !sharedWritesDeferred() &&
+      !mipsolver.mipdata_->parallelLockActive())
     mipsolver.mipdata_->cliquetable.extractCliquesFromCut(
         mipsolver, inds.data(), vals.data(), inds.size(), rhs);
 
@@ -2068,7 +2087,9 @@ void HighsLpRelaxation::storeDualInfProof() {
       dualproofinds.data(), dualproofvals.data(), dualproofinds.size(),
       dualproofrhs);
 
-  if (!mipsolver.mipdata_->parallelLockActive()) {
+  // Shared state, never while deferred (see computeDualProof).
+  if (sharedWritesDeferred()) ++deferred_proofs_;
+  if (!sharedWritesDeferred() && !mipsolver.mipdata_->parallelLockActive()) {
     mipsolver.mipdata_->cliquetable.extractCliquesFromCut(
         mipsolver, dualproofinds.data(), dualproofvals.data(),
         dualproofinds.size(), dualproofrhs);
@@ -2370,7 +2391,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
           ? LpRequestClass::kRoot
           : LpRequestClass::kNone);
 
-  if (mipsolver.profiling_->mip_ && !mipsolver.submip &&
+  if (!side_thread_mode_ && mipsolver.profiling_->mip_ && !mipsolver.submip &&
       !this->solved_first_lp) {
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "MIP-Timing: %11.2g - start first LP solve (with%s basis)\n",
@@ -2389,7 +2410,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   LpReturn callstatus = LpReturn::kOk;
   if (use_ipm) {
     assert(!valid_basis);
-    mipsolver.profiling_->solveCall("LP1", mipsolver.submip);
+    sharedProfilingSolveCall("LP1");
     // The barrier solver (IPX or HiPO, from mip_lp_solver) was chosen at
     // set-up.
     callstatus =
@@ -2467,6 +2488,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     // Side-thread copies (parallel root-probe workers) must not mutate the
     // shared profiling object (setSubMip flips shared state).
     if (!side_thread_mode_) {
+      probeSideThreadNote("shared profiler (run)");
       const bool profiling_submip = mipsolver.profiling_->isSubMip();
       mipsolver.profiling_->setSubMip(mipsolver.submip);
       if (mipsolver.profiling_->running(kSubSolverSubMip))
@@ -2477,7 +2499,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
             int(mipsolver.profiling_->myThread()),
             mipsolver.submip ? "sub-" : "");
       mipsolver.profiling_->setSubMip(profiling_submip);
-      mipsolver.profiling_->solveCall("LP2", mipsolver.submip);
+      sharedProfilingSolveCall("LP2");
     }
     static const bool _slvprof = std::getenv("BEERS_NODE_PROFILE") != nullptr;
     const double _ts = (_slvprof && node_resolve_active_) ? mipsolver.timer_.read() : 0.0;
@@ -2496,7 +2518,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     if (_slvprof && node_resolve_active_)
       mipsolver.mipdata_->node_lp_solve_time_ += mipsolver.timer_.read() - _ts;
   }
-  if (mipsolver.profiling_->mip_ && !mipsolver.submip &&
+  if (!side_thread_mode_ && mipsolver.profiling_->mip_ && !mipsolver.submip &&
       !this->solved_first_lp) {
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "MIP-Timing: %11.2g - finish first LP solve\n",
@@ -2581,7 +2603,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
                      "HighsLpRelaxation::run LP is unbounded with no basis, "
                      "but not returning Status::kError\n");
       if (info.primal_status == LpSolutionStatus::kFeasible &&
-          !side_thread_mode_) {
+          deferred_solutions_) {
+        deferred_solutions_->push_back({colValues(), 0.0,
+                                        kSolutionSourceUnbounded, false});
+      } else if (info.primal_status == LpSolutionStatus::kFeasible &&
+                 !side_thread_mode_) {
         if (!mipsolver.mipdata_->parallelLockActive() || !worker_) {
           mipsolver.mipdata_->trySolution(colValues(),
                                           kSolutionSourceUnbounded);
@@ -2643,6 +2669,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // HiGHS-only set-up: profiling target, the MIP's solve entry, and
         // which barrier solver (Later still, pass mip_ipm_solver and take
         // action on failure in solveLp).
+        probeSideThreadNote("shared profiler (recovery IPM)");
         ipm->highs().setProfiling(mipsolver.profiling_);
         ipm->setRunEntry(false);
         ipm->setBarrierSolver(use_hipo ? kHipoString : kIpxString);
@@ -2680,7 +2707,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         };
         if (!setRecoveryTimeLimit()) return Status::kError;
         LpSolveResult ipm_result;
-        mipsolver.profiling_->solveCall("LP3", mipsolver.submip);
+        sharedProfilingSolveCall("LP3");
         ipm->solve(ipm_request, ipm_result);
         if (use_hipo && !ipm->highs().basisValid()) {
           // HiPO has failed to get a solution, so try IPX
@@ -2690,7 +2717,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
                       lpStatusToString(ipm_result.status));
           ipm->setBarrierSolver(kIpxString);
           ipm->configure(ipm_settings);
-          mipsolver.profiling_->solveCall("LP4", mipsolver.submip);
+          sharedProfilingSolveCall("LP4");
           if (!setRecoveryTimeLimit()) return Status::kError;
           ipm->solve(ipm_request, ipm_result);
         }
@@ -3026,8 +3053,9 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
     try {
       {
         std::unique_lock<std::mutex> lk(launch.m);
-        if (launch.cv.wait_for(lk, std::chrono::duration<double>(grace),
-                               [&] { return launch.dual_done; }))
+        if (highs::condVarWaitFor(launch.cv, lk,
+                                  std::chrono::duration<double>(grace),
+                                  [&] { return launch.dual_done; }))
           return;
         launch.lanes_started = true;
       }
@@ -3160,7 +3188,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
             mipsolver.timer_.read() >= race_deadline)
           shared->lane_stop.store(true, std::memory_order_release);
         std::unique_lock<std::mutex> lk(launch.m);
-        launch.cv.wait_for(lk, std::chrono::milliseconds(20));
+        highs::condVarWaitFor(launch.cv, lk, std::chrono::milliseconds(20));
       }
     } catch (...) {
       // The launcher failed (its lanes, if any, are joined by the caller):
@@ -3407,19 +3435,26 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
 
         HighsCDouble objsum = 0;
         bool roundable = true;
+        // A side-thread LP scans only with a solution sink and a proof
+        // context: then the pass has frozen the clique table (no worker
+        // extracts cliques while it runs), the pristine baseline stands in
+        // for the live global domain, and roundable points go to the sink.
+        // Without them it skips the scan entirely, as always (the worker's
+        // own probe LP: the probe consumes only objective/status, and an
+        // empty fractionalints keeps the incumbent branch below dead).
+        const bool side_scan = side_thread_mode_ && deferred_solutions_ &&
+                               side_thread_proof_domain_;
         const HighsDomain& globaldom =
-            (worker_ && mipsolver.mipdata_->parallelLockActive())
+            side_scan ? *side_thread_proof_domain_
+            : (worker_ && mipsolver.mipdata_->parallelLockActive())
                 ? worker_->getGlobalDomain()
                 : mipsolver.mipdata_->getDomain();
 
-        // Side-thread copies skip the fractionality scan entirely: it reads
-        // the shared cliquetable and the live global domain, and its
-        // roundable branch adds incumbents -- all main-thread state. The
-        // probe consumes only objective/status, and an empty fractionalints
-        // also keeps the incumbent branch below dead.
         static const std::vector<HighsInt> kNoScanCols;
         const std::vector<HighsInt>& scan_cols =
-            side_thread_mode_ ? kNoScanCols : mipsolver.mipdata_->integral_cols;
+            (side_thread_mode_ && !side_scan)
+                ? kNoScanCols
+                : mipsolver.mipdata_->integral_cols;
         const bool lp_has_cuts = lp.num_row > mipsolver.numRow();
         for (HighsInt i : scan_cols) {
           // for the fractionality we assume that LP bounds are not violated
@@ -3540,7 +3575,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
                 it.key(), it.value().first / (double)it.value().second);
           }
 
-        if (roundable && !fractionalints.empty() && !side_thread_mode_) {
+        if (roundable && !fractionalints.empty() &&
+            (!side_thread_mode_ || deferred_solutions_)) {
           std::vector<double> roundsol = sol_col_value;
 
           for (const std::pair<HighsInt, double>& fracint : fractionalints) {
@@ -3582,7 +3618,10 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
             objsum += roundsol[i] * mipsolver.colCost(i);
 
-          if (!mipsolver.mipdata_->parallelLockActive() || !worker_) {
+          if (deferred_solutions_) {
+            deferred_solutions_->push_back({roundsol, static_cast<double>(objsum),
+                                            kSolutionSourceSolveLp, true});
+          } else if (!mipsolver.mipdata_->parallelLockActive() || !worker_) {
             mipsolver.mipdata_->addIncumbent(
                 roundsol, static_cast<double>(objsum), kSolutionSourceSolveLp);
           } else {

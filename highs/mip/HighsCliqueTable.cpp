@@ -1235,6 +1235,7 @@ void HighsCliqueTable::extractCliquesFromCut(const HighsMipSolver& mipsolver,
                                              const HighsInt* inds,
                                              const double* vals, HighsInt len,
                                              double rhs) {
+  probeSideThreadNote("clique extraction");
   if (isFull()) return;
 
   HighsImplications& implics = mipsolver.mipdata_->implications;
