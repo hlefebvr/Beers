@@ -1943,6 +1943,21 @@ if(BUILD_BEERS)
       -201.513514)
   set_tests_properties(beers_search_limits PROPERTIES TIMEOUT 300)
 
+  # The asynchronous tree ends when a spawned worker task never starts
+  # (issue #151): the other scheduler thread is held by a task of its own for
+  # the whole -j 2 solve of hp1.dat-100 (mip-lp), so worker 1 cannot enter
+  # the loop; the solve must still end Optimal instead of polling until its
+  # time limit.
+  add_executable(beers-test-async-tree-unstarted-worker TestAsyncTreeUnstartedWorker.cpp)
+  target_link_libraries(beers-test-async-tree-unstarted-worker PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-async-tree-unstarted-worker PRIVATE cxx_std_17)
+  set_target_properties(beers-test-async-tree-unstarted-worker PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_async_tree_unstarted_worker
+    COMMAND beers-test-async-tree-unstarted-worker
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100" mip-lp 1536)
+  set_tests_properties(beers_async_tree_unstarted_worker PROPERTIES
+    ENVIRONMENT "BEERS_ALLOW_MIP_LP=1" TIMEOUT 420 PROCESSORS 2)
+
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,
   # activity 0, 1 and 2 ulps from b) on the same activities, and the row-bound
