@@ -1932,7 +1932,9 @@ if(BUILD_BEERS)
   # mip_max_improving_sols end the solve with "Solution limit reached",
   # exit code 8 and both bounds around the optimum, through the Solver API
   # and the command line (they used to report "Numerical trouble", exit 4,
-  # and no bounds).
+  # and no bounds).  objective_target ends it with "Objective target
+  # reached", exit code 9 and both bounds (issue #156: numerical trouble
+  # too), under lp-lp and mip-lp.
   add_executable(beers-test-search-limits TestSearchLimits.cpp)
   target_link_libraries(beers-test-search-limits PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-search-limits PRIVATE cxx_std_17)
@@ -1940,8 +1942,29 @@ if(BUILD_BEERS)
   add_test(NAME beers_search_limits
     COMMAND beers-test-search-limits $<TARGET_FILE:beers>
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
-      -201.513514)
+      -201.513514 -150)
   set_tests_properties(beers_search_limits PROPERTIES TIMEOUT 300)
+  add_test(NAME beers_search_limits_miplp
+    COMMAND beers-test-search-limits $<TARGET_FILE:beers>
+      "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_15_50_0110_10_10"
+      -165.947368 -100 mip-lp)
+  set_tests_properties(beers_search_limits_miplp PROPERTIES TIMEOUT 300)
+
+  # An unbounded relaxation is not a verdict on the bilevel problem (issue
+  # #156): "Unbounded relaxation", exit code 10, dual bound -inf and a
+  # Reason row, for a bilevel problem that is unbounded, one with a finite
+  # optimum and one that is infeasible, each behind an unbounded relaxation.
+  # main reported the presolve and root-LP "infeasible or unbounded" verdict
+  # as "Infeasible".  Controls: a relaxation that is infeasible behind a
+  # dual-infeasible column, and a plainly infeasible model, still exit 2.
+  add_executable(beers-test-unbounded-relaxation TestUnboundedRelaxation.cpp)
+  target_link_libraries(beers-test-unbounded-relaxation PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-unbounded-relaxation PRIVATE cxx_std_17)
+  set_target_properties(beers-test-unbounded-relaxation PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unbounded_relaxation
+    COMMAND beers-test-unbounded-relaxation $<TARGET_FILE:beers>
+      "${BEERS_INSTANCE_ROOT}/synthetic")
+  set_tests_properties(beers_unbounded_relaxation PROPERTIES TIMEOUT 300)
 
   # Original-space check consistency (issue #38): solutionFeasible and
   # verifyComplementarityInOriginalSpace judge a trento1-type row (b = 1e10,

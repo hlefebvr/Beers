@@ -26,7 +26,18 @@ namespace beers
       // (all reported as kSolutionLimit).  Incumbent and bound are valid,
       // as for TIME_LIMIT.  4 and 5 are left free: they were the retired
       // INFEASIBLE_OR_UNBOUNDED and UNBOUNDED.
-      SOLUTION_LIMIT       = 9
+      SOLUTION_LIMIT       = 9,
+      // The HiGHS option objective_target stopped the solve at an incumbent
+      // at least as good as the target (kObjectiveTarget).  Incumbent and
+      // bound are valid, as for SOLUTION_LIMIT.
+      OBJECTIVE_TARGET     = 10,
+      // The relaxation (complementarity and integrality relaxed) is
+      // unbounded: HiGHS found a ray, or decided an unbounded-or-infeasible
+      // verdict as unbounded with a primal simplex solve of the relaxation.
+      // A ray of the relaxation does not decide the bilevel problem: it may
+      // be unbounded, have a finite optimum or be infeasible.  Dual bound
+      // -inf; an incumbent is kept if the solve found one.
+      UNBOUNDED_RELAXATION = 11
     };
   } // namespace core
 } // namespace beers

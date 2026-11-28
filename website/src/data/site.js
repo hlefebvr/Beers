@@ -22,7 +22,9 @@ export const exitCodes = [
   [3, "Last call", "Time limit reached; there may be an incumbent"],
   [4, "Gone flat", "Numerical trouble or another solve error; no result is reported"],
   [7, "Overflowing", "Memory limit; bounds and incumbent stay valid"],
-  [8, "Tab closed", "Node or solution limit; bounds and incumbent stay valid"],
+  [8, "Tab closed", "Node, solution or iteration limit; bounds and incumbent stay valid"],
+  [9, "Round reached", "Objective target reached; bounds and incumbent stay valid"],
+  [10, "Bottomless glass", "Unbounded relaxation; the bilevel problem is not decided, bound -inf, an incumbent may exist"],
   [1, "Wrong bar", "No result: usage error, missing instance, exception"],
 ];
 

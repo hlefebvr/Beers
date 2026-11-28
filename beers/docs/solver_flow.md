@@ -330,7 +330,7 @@ The check fails closed: a violating incumbent turns the result into a solve erro
 
 ### 5.2 Report and exit code
 
-Prints the solving report and exits with a code that says what happened: 0 optimal, 2 infeasible, 3 time limit, 4 numerical trouble or solve error, 7 memory limit, 8 node or solution limit (`mip_max_nodes`, `mip_max_leaves`, `mip_max_improving_sols`, `mip_max_stall_nodes`), 1 no result.
+Prints the solving report and exits with a code that says what happened: 0 optimal, 2 infeasible, 3 time limit, 4 numerical trouble or solve error, 7 memory limit, 8 node or solution limit (`mip_max_nodes`, `mip_max_leaves`, `mip_max_improving_sols`, `mip_max_stall_nodes`; on a model that solves as a plain LP also `simplex_iteration_limit` and `objective_bound`), 9 objective target reached (`objective_target`), 10 unbounded relaxation (the relaxation with complementarity and integrality relaxed has a ray; the bilevel problem is not decided), 1 no result. A HiGHS "infeasible or unbounded" verdict is decided by one primal simplex solve of the relaxation before the report (`HighsMipSolver::decideUnboundedOrInfeasible`): infeasible gives 2, unbounded 10.
 
 The time limit is wall clock for the whole run; the MIP solver gets it minus the preparation time. The memory stop triggers on `--memory-limit` or when free memory runs low.
 

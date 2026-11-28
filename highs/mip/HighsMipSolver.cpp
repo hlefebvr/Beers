@@ -27,6 +27,7 @@
 #include "beers/mip/HighsComplementarityBranching.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsImplications.h"
 #include "mip/HighsLpRelaxation.h"
@@ -45,6 +46,17 @@
 #include "util/HighsIntegers.h"
 
 using std::fabs;
+
+// A bilevel run names two statuses its own way (issue #156): the target
+// stop as the solver reports it (Solver::exit_msg), and a ray as one of the
+// relaxation, which does not decide the bilevel problem (the report's
+// Reason row says so).  Every other status keeps HiGHS's name.
+static std::string bilevelStatusText(HighsModelStatus status) {
+  if (status == HighsModelStatus::kObjectiveTarget)
+    return "Objective target reached";
+  if (status == HighsModelStatus::kUnbounded) return "Unbounded relaxation";
+  return utilModelStatusToString(status);
+}
 
 HighsMipSolver::HighsMipSolver(HighsCallback& callback,
                                const HighsOptions& options, const HighsLp& lp,
@@ -341,7 +353,7 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
           modelstatus_ == HighsModelStatus::kTimeLimit
               ? "Time limit reached during the root"
               : "Stopped during the root: " +
-                    utilModelStatusToString(modelstatus_);
+                    bilevelStatusText(modelstatus_);
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                    "%s\n%s\n",
                    beers::util::log_phase_close().c_str(),
@@ -1008,6 +1020,10 @@ primal_bound_ = mipdata_->upper_bound + model_->offset_;
 node_count_ = mipdata_->num_nodes;
 total_lp_iterations_ = mipdata_->total_lp_iterations;
 dual_bound_ = std::min(dual_bound_, primal_bound_);
+// A ray of a bilevel model's relaxation bounds nothing (issue #156).
+if (modelstatus_ == HighsModelStatus::kUnbounded &&
+    orig_model_->bilevel_.from_bilevel_driver())
+  dual_bound_ = -kHighsInf;
 primal_dual_integral_ = mipdata_->primal_dual_integral.value;
 
 // adjust objective sense in case of maximization problem
@@ -1130,6 +1146,8 @@ void HighsMipSolver::cleanupSolve() {
       mipdata_->upper_bound, false);
   profiling_->start(kPostsolveTime);
 
+  decideUnboundedOrInfeasible();
+
   bool havesolution = solution_objective_ != kHighsInf;
   bool feasible;
   if (havesolution)
@@ -1205,6 +1223,81 @@ void HighsMipSolver::cleanupSolve() {
   if (improving_solution_file_ != nullptr) fclose(improving_solution_file_);
 }
 
+// kUnboundedOrInfeasible says that presolve found a dual infeasibility, or
+// that the root LP was unbounded before any incumbent existed.  It decides
+// nothing: the bilevel solver used to read it as "Infeasible" and so called
+// an unbounded bilevel problem, and one with a finite optimum behind an
+// unbounded relaxation, infeasible (issue #156).  One primal simplex solve
+// of the relaxation, without presolve, tells the two apart: phase 1 proves
+// the relaxation infeasible, and then the bilevel problem is infeasible too;
+// phase 2 finds the ray, and the relaxation is unbounded, which the solver
+// reports as such without a verdict on the bilevel problem.  The relaxation
+// is orig_model_ with complementarity and integrality dropped: every point
+// the MIP could accept lies in it.  A stop on the clock reports the time
+// limit; any other outcome leaves the verdict undecided.
+//
+// Bilevel models only, and never in a sub-MIP: stock HiGHS keeps its
+// verdict.  The solve happens only on this (rare) status, so it costs
+// nothing elsewhere.
+void HighsMipSolver::decideUnboundedOrInfeasible() {
+  if (modelstatus_ != HighsModelStatus::kUnboundedOrInfeasible || submip ||
+      !orig_model_->bilevel_.from_bilevel_driver())
+    return;
+  const double t0 = timer_.read();
+  const double tl = options_mip_->time_limit;
+  const double remaining = tl < kHighsInf ? tl - t0 : kHighsInf;
+  LpStatus status = LpStatus::kNotSolved;
+  if (remaining > 0) {
+    // The run's simplex solver (bilevel_simplex_solver), as every auxiliary
+    // LP of the MIP solver.
+    std::unique_ptr<BeersObjectLp> lp(new BeersObjectLp());
+    lp->selectSimplexSolver(*options_mip_);
+    LpSettings settings;
+    settings.output = LpToggle::kOff;
+    settings.threads = LpThreads::kSerial;
+    settings.primal_feasibility_tolerance =
+        options_mip_->primal_feasibility_tolerance;
+    settings.dual_feasibility_tolerance =
+        options_mip_->dual_feasibility_tolerance;
+    HighsLp relaxation = *orig_model_;
+    relaxation.integrality_.clear();
+    relaxation.bilevel_ = decltype(relaxation.bilevel_)();
+    LpSolveRequest request;
+    request.start = LpStart::kCold;
+    request.method = LpMethod::kPrimalSimplex;
+    request.presolve = LpToggle::kOff;
+    if (remaining < kHighsInf) request.time_limit = remaining;
+    LpSolveResult result;
+    if (lp->configure(settings) != LpReturn::kError &&
+        lp->loadLp(std::move(relaxation)) == LpReturn::kOk &&
+        lp->solve(request, result) != LpReturn::kError)
+      status = result.status;
+  } else {
+    status = LpStatus::kTimeLimit;
+  }
+  const char* verdict = "undecided";
+  switch (status) {
+    case LpStatus::kInfeasible:
+      modelstatus_ = HighsModelStatus::kInfeasible;
+      verdict = "infeasible";
+      break;
+    case LpStatus::kUnbounded:
+      modelstatus_ = HighsModelStatus::kUnbounded;
+      verdict = "unbounded";
+      break;
+    case LpStatus::kTimeLimit:
+      modelstatus_ = HighsModelStatus::kTimeLimit;
+      verdict = "undecided at the time limit";
+      break;
+    default:
+      break;
+  }
+  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+               "Infeasible or unbounded: the relaxation is %s (%s, primal "
+               "simplex, %.2fs)\n",
+               verdict, lpStatusToString(status), timer_.read() - t0);
+}
+
 void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   std::array<char, 128> gapString =
       getGapString(gap_, primal_bound_, options_mip_);
@@ -1262,7 +1355,10 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                   : "Solving report");
   if (this->orig_model_->model_name_.length())
     row("Model", this->orig_model_->model_name_);
-  row("Status", utilModelStatusToString(modelstatus_));
+  row("Status", bl ? bilevelStatusText(modelstatus_)
+                   : utilModelStatusToString(modelstatus_));
+  if (bl && modelstatus_ == HighsModelStatus::kUnbounded)
+    row("Reason", beers::util::kUnboundedRelaxationReason);
   row("Primal bound", num(primal_bound_));
   row("Dual bound", num(dual_bound_));
   row("Gap", gapString.data());

@@ -85,12 +85,13 @@ def run(binary, stem, time_limit, extra):
     #
     # The exit status now CARRIES the outcome (RunBeers.cpp:
     # 0 optimal, 2 infeasible, 3 time limit, 4 numeric or other solve error,
-    # 7 memory limit, 8 node or solution limit), so a bare `!= 0` would relabel every legitimate
+    # 7 memory limit, 8 node, solution or iteration limit, 9 objective target
+    # reached, 10 unbounded relaxation), so a bare `!= 0` would relabel every legitimate
     # time-limit run as "EXIT-3" and wipe out the comparison. Only a code
     # outside that set -- 1 (usage / unreadable instance / exception), a
     # signal-derived 128+n, or 5/6, which RunBeers never produces -- means
     # the run produced no result.
-    if p.returncode not in (0, 2, 3, 4, 7, 8):
+    if p.returncode not in (0, 2, 3, 4, 7, 8, 9, 10):
         r["status"] = "EXIT-%d" % p.returncode
     return r
 

@@ -424,8 +424,11 @@ Solver::exit_msg(StatusCode code)
           case StatusCode::NUMERIC:     return "Numerical trouble";
           case StatusCode::MEMORY_LIMIT: return "Memory limit reached";
           case StatusCode::SOLUTION_LIMIT: return "Solution limit reached";
-          default:                       return "Unknown";
+          case StatusCode::OBJECTIVE_TARGET: return "Objective target reached";
+          case StatusCode::UNBOUNDED_RELAXATION: return "Unbounded relaxation";
+          case StatusCode::INPROGRESS:   return "Unknown";
           }
+        return "Unknown";
       }
 
 std::string
@@ -869,13 +872,42 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
             best_bound_    = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
             break;
+          // INFEASIBLE_OR_UNBOUNDED is NOT a proof of infeasibility: HiGHS
+          // returns it when presolve finds a dual infeasibility or the root
+          // LP is unbounded before any incumbent exists.  It used to be
+          // reported as INFEASIBLE, so a bilevel problem that is unbounded,
+          // or has a finite optimum behind an unbounded relaxation, was
+          // called infeasible (issue #156).  The MIP solver now decides the
+          // verdict on the relaxation before its report
+          // (HighsMipSolver::decideUnboundedOrInfeasible); one that stays
+          // undecided is numerical trouble, see below.
           case MIPSolverExitCode::INFEASIBLE:
-          case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
             status_     = StatusCode::INFEASIBLE;
             incumbent_  = inf;
             best_bound_ = inf;
             break;
+          // The relaxation has a ray (complementarity and integrality
+          // relaxed): that does not decide the bilevel problem, so no bound
+          // is claimed.  An incumbent the solve found stays valid.
+          case MIPSolverExitCode::UNBOUNDED:
+            status_     = StatusCode::UNBOUNDED_RELAXATION;
+            incumbent_  = problem_.mip_obj_val();
+            best_bound_ = -inf;
+            nodes_explored_ = Count(problem_.mip_node_count());
+            break;
+          // objective_target reached (kObjectiveTarget): a requested stop
+          // with an incumbent at least as good as the target; incumbent and
+          // bound stay valid.
+          case MIPSolverExitCode::USER_OBJ_LIMIT:
+            status_     = StatusCode::OBJECTIVE_TARGET;
+            incumbent_  = problem_.mip_obj_val();
+            best_bound_ = problem_.mip_dual_bound();
+            nodes_explored_ = Count(problem_.mip_node_count());
+            break;
+          // hgs_status maps kInterrupt here too: the only interrupt of this
+          // solve is a budget stop, so INTERRUPTED never reaches the switch.
           case MIPSolverExitCode::TIME_LIMIT:
+          case MIPSolverExitCode::INTERRUPTED:
             status_     = StatusCode::TIME_LIMIT;
             incumbent_  = problem_.mip_obj_val();
             best_bound_ = problem_.mip_dual_bound();
@@ -900,7 +932,33 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
             best_bound_ = problem_.mip_dual_bound();
             nodes_explored_ = Count(problem_.mip_node_count());
             break;
-          default:
+          // A work limit of a model that solves as a plain LP: the HiGHS
+          // options simplex_iteration_limit (ITERATION_LIMIT) and
+          // objective_bound (kObjectiveBound -> CUTOFF; the MIP solver uses
+          // objective_bound as a cutoff and never stops on it).  A search
+          // limit like the ones above, but the LP's objective at the stop
+          // is not a primal bound (dual simplex) nor a proven dual bound,
+          // so neither is claimed.
+          case MIPSolverExitCode::ITERATION_LIMIT:
+          case MIPSolverExitCode::CUTOFF:
+            status_     = StatusCode::SOLUTION_LIMIT;
+            incumbent_  = inf;
+            best_bound_ = -inf;
+            break;
+          // Numerical trouble proper: kSolveError (a reported solution
+          // fails the original-space complementarity check), kUnknown
+          // (SUBOPTIMAL), an unbounded-or-infeasible verdict the relaxation
+          // solve could not decide, and the statuses a finished solve never
+          // has (LOADED = kNotset, INPROGRESS, OUT_OF_MEMORY: hgs_status
+          // produces neither of the last two).  Listed, not defaulted, so a
+          // new exit code draws a -Wswitch warning here instead of becoming
+          // numerical trouble silently.
+          case MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED:
+          case MIPSolverExitCode::NUMERIC:
+          case MIPSolverExitCode::SUBOPTIMAL:
+          case MIPSolverExitCode::LOADED:
+          case MIPSolverExitCode::INPROGRESS:
+          case MIPSolverExitCode::OUT_OF_MEMORY:
             status_ = StatusCode::NUMERIC;
             incumbent_  = inf;
             best_bound_ = -inf;
@@ -924,24 +982,36 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
                 best_bound_     = incumbent_;
                 nodes_explored_ = 0;
               }
+            // An unbounded LP: the objective HiGHS reports is that of the
+            // point the ray starts from, not a bound worth claiming.
+            if (status_ == StatusCode::UNBOUNDED_RELAXATION)
+              {
+                incumbent_      = inf;
+                nodes_explored_ = 0;
+              }
             const bool have_obj = status_ == StatusCode::OPTIMAL ||
                                   ((status_ == StatusCode::TIME_LIMIT ||
                                     status_ == StatusCode::MEMORY_LIMIT ||
-                                    status_ == StatusCode::SOLUTION_LIMIT) &&
+                                    status_ == StatusCode::SOLUTION_LIMIT ||
+                                    status_ == StatusCode::OBJECTIVE_TARGET) &&
                                    incumbent_ < inf);
             char pbuf[64], dbuf[64], tbuf[64], qbuf[64];
             std::snprintf(pbuf, sizeof(pbuf), "%.12g",
                           have_obj ? double(incumbent_) : double(inf));
             std::snprintf(dbuf, sizeof(dbuf), "%.12g",
-                          have_obj ? double(best_bound_) : double(inf));
+                          have_obj ? double(best_bound_)
+                          : status_ == StatusCode::UNBOUNDED_RELAXATION
+                              ? -double(inf) : double(inf));
             std::snprintf(tbuf, sizeof(tbuf), "%.2f", double(wall_now()));
             std::snprintf(qbuf, sizeof(qbuf), "%.2f", double(prep_total));
             namespace lg = ::beers::util;
             std::cout << "\nLower level fully resolved by presolve -> KKT model "
                          "is a plain LP (no complementarity pairs).\n\n"
                       << lg::log_bold("Solving report") << "\n"
-                      << lg::log_row("Status", exit_msg(status_))
-                      << lg::log_row("Primal bound", pbuf)
+                      << lg::log_row("Status", exit_msg(status_));
+            if (status_ == StatusCode::UNBOUNDED_RELAXATION)
+              std::cout << lg::log_row("Reason", lg::kUnboundedRelaxationReason);
+            std::cout << lg::log_row("Primal bound", pbuf)
                       << lg::log_row("Dual bound", dbuf)
                       << lg::log_row("Gap", status_ == StatusCode::OPTIMAL
                                               ? "0%" : "inf")
