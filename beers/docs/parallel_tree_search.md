@@ -381,7 +381,18 @@ sanitizer runtime.  As of issue #130 the four runs above report nothing
 with it.  In a `DEBUG_MEMORY=Thread` build `ctest -R beers_tsan_smoke`
 runs the K5050W12.KNP command with the suppression file and a node limit
 (`mip_max_nodes=8000`: the tree at `-j 4` has a long tail under the
-sanitizer) and fails on any report.
+sanitizer) through `beers/check/check_tsan_smoke.py`, with
+`halt_on_error=1:exitcode=66`.  The test passes only if all three hold:
+the exit code is 0 or 8 (8 = node limit, `Solution limit reached`), the
+status line reads `Optimal` or `Solution limit reached`, and no line of
+stdout or stderr names `ThreadSanitizer`; a failure names the conditions
+that failed and prints the tail of both streams.  Until issue #154 the
+test was judged by CTest pass and fail expressions alone, and a pass
+expression makes CTest ignore the exit code: a run that printed the
+status line and then left with a nonzero code (66 among them) passed.
+`beers_tsan_smoke_selftest` checks the judge itself in every build, on
+stand-in commands with canned logs (exit 66, SIGABRT, SIGSEGV, a report
+on either stream, a missing status line).
 
 Timed condition-variable waits go through `highs::condVarWaitFor`
 (`highs/util/HighsCondVarWait.h`), never `wait_for` directly: libstdc++
