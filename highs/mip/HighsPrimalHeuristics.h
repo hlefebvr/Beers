@@ -8,6 +8,7 @@
 #ifndef HIGHS_PRIMAL_HEURISTICS_H_
 #define HIGHS_PRIMAL_HEURISTICS_H_
 
+#include <mutex>
 #include <vector>
 
 #include "lp_data/HStruct.h"
@@ -22,10 +23,15 @@ class HighsPrimalHeuristics {
  private:
   const HighsMipSolver& mipsolver;
   std::vector<HighsInt> intcols;
+  // The fixing-rate observations of all workers, merged in by
+  // flushStatistics.  In the asynchronous tree a worker flushes them at a
+  // plunge end while other workers' RENS/RINS read them
+  // (determineTargetFixingRate), so both sides hold observationsMutex.
   double successObservations;
   HighsInt numSuccessObservations;
   double infeasObservations;
   HighsInt numInfeasObservations;
+  mutable std::mutex observationsMutex;
 
   HighsRandom randgen;
 

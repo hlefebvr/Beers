@@ -3055,6 +3055,8 @@ void HighsDomain::changeRowBound(HighsDomainChange boundchg, Reason reason) {
 }
 
 void HighsDomain::changeBound(HighsDomainChange boundchg, Reason reason) {
+  if (tl_probe_side_thread && this == &mipsolver->mipdata_->getDomain())
+    probeSideThreadHit("global domain bound change");
   if (boundchg.isRow) {
     changeRowBound(boundchg, reason);
     return;

@@ -118,7 +118,12 @@ class HighsTreeSearchDriver {
                           std::vector<RestartVote>& restarts,
                           const bool skip_separation, const HighsInt nodeLim,
                           const HighsInt plungeLimit, double avgiter);
-  void syncSepaStats(HighsMipWorker& worker);
+  // pending_queries non-null (the asynchronous tree): the worker's clique
+  // neighbourhood queries are added there instead of to the clique table,
+  // whose count other workers read for their clique-separation budget; the
+  // pause adds them while every worker is parked.
+  void syncSepaStats(HighsMipWorker& worker,
+                     int64_t* pending_queries = nullptr);
   bool parallelArmed();
 };
 

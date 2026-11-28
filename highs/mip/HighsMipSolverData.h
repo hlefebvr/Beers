@@ -39,6 +39,25 @@
 #include "presolve/HighsSymmetry.h"
 #include "util/HighsTimer.h"
 
+// Guard for the parallel root probe's side workers (issue #125).  A side
+// worker runs probePass on its own std::thread beside the main thread; it
+// must not touch shared MIP state (clique table, live global domain,
+// incumbent, shared profiler).  ProbeSideThreadScope marks the thread for
+// the worker's lifetime; probeSideThreadNote() at the shared-state entry
+// points counts every access made on such a thread (Release) and asserts
+// (Debug).  The parallel pass prints the count under BEERS_PROBE_TRACE.
+extern thread_local bool tl_probe_side_thread;
+void probeSideThreadHit(const char* what);
+inline void probeSideThreadNote(const char* what) {
+  if (tl_probe_side_thread) probeSideThreadHit(what);
+}
+// Process-wide count of probeSideThreadHit calls (monotone; callers diff it).
+int64_t probeSideThreadHits();
+struct ProbeSideThreadScope {
+  ProbeSideThreadScope() { tl_probe_side_thread = true; }
+  ~ProbeSideThreadScope() { tl_probe_side_thread = false; }
+};
+
 struct HighsPrimaDualIntegral {
   double value;
   double prev_lb;
@@ -801,8 +820,14 @@ struct HighsMipSolverData {
   double disptime;
   double last_disptime;
   int64_t firstrootlpiters;
-  int64_t num_nodes;
-  int64_t num_leaves;
+  // num_nodes, num_leaves and the total/heuristic/strong-branching LP
+  // iteration counters are atomic: in the asynchronous tree a worker
+  // flushes its statistics into them (HighsSearch::flushStatistics, under
+  // the driver's stats lock) while the other workers read them unlocked for
+  // their work budgets (strong branching, heuristic effort, node limits, the
+  // cut-usefulness detector).  A plain int64_t there was a data race.
+  std::atomic<int64_t> num_nodes;
+  std::atomic<int64_t> num_leaves;
   int64_t num_leaves_before_run;
   int64_t num_nodes_before_run;
   int64_t total_repair_lp;
@@ -831,10 +856,10 @@ struct HighsMipSolverData {
   std::atomic<int64_t> node_recoveries_{0};
   std::atomic<int64_t> node_pool_separations_{0};
   std::atomic<int64_t> node_refused_cut_rows_{0};
-  int64_t total_lp_iterations;
-  int64_t heuristic_lp_iterations;
+  std::atomic<int64_t> total_lp_iterations;
+  std::atomic<int64_t> heuristic_lp_iterations;
   int64_t sepa_lp_iterations;
-  int64_t sb_lp_iterations;
+  std::atomic<int64_t> sb_lp_iterations;
   int64_t total_lp_iterations_before_run;
   int64_t heuristic_lp_iterations_before_run;
   int64_t sepa_lp_iterations_before_run;
@@ -973,6 +998,10 @@ struct HighsMipSolverData {
     std::vector<double>* pair_minz = nullptr;
     // Cross-worker decision bus of the parallel root pass (in/out).
     ProbeShare* share = nullptr;
+    // Parallel pass only: incumbent candidates the pass's LP copies found
+    // (pre-sniff rounding).  Buffered, because no worker may write the
+    // incumbent during the pass; the main thread adds them after the join.
+    std::vector<HighsDeferredSolution>* solutions = nullptr;
   };
   // THE one complementarity probe pass -- shared by the serial root probe and
   // the parallel pass's workers (caps + LP warm-up + column/row probing +

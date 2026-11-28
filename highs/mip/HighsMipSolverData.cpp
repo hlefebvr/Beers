@@ -41,6 +41,23 @@
 #include "presolve/HPresolve.h"
 #include "util/HighsIntegers.h"
 
+thread_local bool tl_probe_side_thread = false;
+static std::atomic<int64_t> g_probe_side_thread_hits{0};
+
+void probeSideThreadHit(const char* what) {
+  g_probe_side_thread_hits.fetch_add(1, std::memory_order_relaxed);
+  static std::atomic<int> printed{0};
+  if (std::getenv("BEERS_PROBE_TRACE") != nullptr &&
+      printed.fetch_add(1, std::memory_order_relaxed) < 8)
+    fprintf(stderr, "[probe-par] shared state touched on a side thread: %s\n",
+            what);
+  assert(!"shared MIP state touched from a parallel root-probe side thread");
+}
+
+int64_t probeSideThreadHits() {
+  return g_probe_side_thread_hits.load(std::memory_order_relaxed);
+}
+
 namespace {
 // The certification hook is also used by Beers' own heuristics. Their
 // routine rejected candidates are diagnostics; an external user's rejection
@@ -718,6 +735,7 @@ HighsMipSolverData::getInfeasibleRows(
 
 bool HighsMipSolverData::trySolution(const std::vector<double>& solution,
                                      const int solution_source) {
+  probeSideThreadNote("trySolution");
   if (int(solution.size()) != mipsolver.numCol()) return false;
 
   HighsCDouble obj = 0;
@@ -2982,10 +3000,25 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       // copy's flushDomain consumed the change lists, including the sniff's
       // decisions).
       HighsLpRelaxation* main_lp = lp;
+      // Declared before sniff_lp so it outlives the copy that uses it.
+      std::unique_ptr<HighsProfiling> sniff_prof;
       std::unique_ptr<HighsLpRelaxation> sniff_lp;
       {
         sniff_lp.reset(new HighsLpRelaxation(*lp));
-        sniff_lp->setProfiling(mipsolver.profiling_);
+        // A side worker's copy inherits side-thread mode (copy constructor)
+        // and gets a private profiler: binding a profiler to a Highs object
+        // re-initializes it against that object's timer, so the worker's own
+        // one cannot be shared with a copy that dies first, and the MIP's
+        // shared one is main-thread state (issue #125).
+        if (sniff_lp->sideThreadMode()) {
+          sniff_prof.reset(new HighsProfiling());
+          sniff_lp->setSingleThreadedProfiling(sniff_prof.get());
+        } else {
+          probeSideThreadNote("shared profiler (pre-sniff copy)");
+          sniff_lp->setProfiling(mipsolver.profiling_);
+        }
+        // Parallel pass: the copy's incumbent candidates are buffered.
+        sniff_lp->setDeferredSharedWrites(outputs.solutions);
         sniff_lp->setNoRecoveryResolve();
         sniff_lp->setObjectiveLimit(cutoff);
         // The sniff exists to measure the top pairs' two-sided value for
@@ -3031,6 +3064,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
       presniff_decisions = out.size();
       {
         lp = main_lp;
+        main_lp->absorbDeferredProofs(*sniff_lp);
         if (!proved) {
           const HighsInt ncol = (HighsInt)dom.col_lower_.size();
           lp->changeColBoundsRange(0, ncol - 1, dom.col_lower_.data(),
@@ -3206,6 +3240,7 @@ size_t HighsMipSolverData::complProbeStallLimit(size_t total_pairs) {
 
 HighsInt HighsMipSolverData::complementarityRootProbe(
     HighsLpRelaxation* rootlp) {
+  probeSideThreadNote("complementarityRootProbe");
   // CLNS publishes through addIncumbent, whose improved-incumbent branch
   // re-enters here; that nested pass must be a no-op (see clns_active_).
   if (clns_active_) return 0;
@@ -3328,6 +3363,9 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // By-products, always harvested.
   double improving_lb = -kHighsInf;
   std::vector<ProbeProof> proofs;
+  // Incumbent candidates the parallel pass buffered (always empty on the
+  // serial path, whose LPs add them at once); added at the end.
+  std::vector<HighsDeferredSolution> deferred_sols;
   // Parallel root pass at j>=2: fan the value-ordered scan out round-robin
   // across all j threads (private detached domains + hardened LP copies,
   // coupled through the decision bus).  (measurements: docs/compl_probe.md)
@@ -3364,6 +3402,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       std::unique_ptr<HighsProfiling> prof;
       std::vector<HighsDomainChange> dec;
       std::vector<ProbeProof> proofs;
+      std::vector<HighsDeferredSolution> sols;
       double lb = -kHighsInf;
       bool proved = false;
     };
@@ -3392,10 +3431,20 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       workers[w].lp->setSideThreadProofContext(&par_proof_baseline,
                                                upper_limit);
     }
+    // While the workers run, no LP of the pass writes shared MIP state, the
+    // main thread's worker 0 included: the side workers read the clique table
+    // (propagation, the pre-sniff's rounding scan) and upper_limit
+    // (objective propagation), and an incumbent added mid-pass would
+    // propagate the global domain and re-enter this function.  So every
+    // pass LP defers: candidates are buffered per worker, proofs skip the
+    // clique extraction (issue #125; docs/compl_probe.md).
+    complprobelp->setDeferredSharedWrites(&workers[0].sols);
+    const int64_t side_hits0 = probeSideThreadHits();
     {
       std::vector<std::thread> threads;
       for (int w = 1; w < num_workers; ++w) {
         threads.emplace_back([&, w]() {
+          ProbeSideThreadScope side_scope;
           highs::parallel::initialize_scheduler(1);
           ProbePassConfig cfg;
           cfg.row_order = &row_slices[w];
@@ -3404,6 +3453,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
           sinks.improving_lb = &workers[w].lb;
           sinks.proofs = &workers[w].proofs;
           sinks.share = &share;
+          sinks.solutions = &workers[w].sols;
           workers[w].proved =
               probePass(*workers[w].dom, workers[w].lp.get(), upper_limit,
                         slices[w], stall_limit, share.proved, workers[w].dec,
@@ -3419,25 +3469,54 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       sinks0.improving_lb = &workers[0].lb;
       sinks0.proofs = &workers[0].proofs;
       sinks0.share = &share;
+      sinks0.solutions = &workers[0].sols;
       workers[0].proved =
           probePass(probedom, use_lp ? complprobelp.get() : nullptr,
                     upper_limit, slices[0], stall_limit, share.proved,
                     workers[0].dec, cfg0, sinks0);
       for (std::thread& t : threads) t.join();
     }
+    complprobelp->setDeferredSharedWrites(nullptr);
+    const int64_t side_hits = probeSideThreadHits() - side_hits0;
     complprobelp->setIterationLimit(kProbeIterLimit);
     // The bus holds every decision exactly once (each pushed by its finder).
     decisions = std::move(share.decisions);
-    for (const ParWorker& w : workers) {
+    size_t num_deferred_sols = 0;
+    for (ParWorker& w : workers) {
       proved_no_improvement |= w.proved;
       if (w.lb > improving_lb) improving_lb = w.lb;
       for (const ProbeProof& p : w.proofs)
         if (proofs.size() < 256) proofs.push_back(p);
+      num_deferred_sols += w.sols.size();
+      for (HighsDeferredSolution& sol : w.sols)
+        deferred_sols.push_back(std::move(sol));
+    }
+    // The clique extraction the pass's proofs skipped, now on the main
+    // thread, for the harvested ones (globalized, at most 256; the serial
+    // pass extracts from every proof as it is built).
+    for (const ProbeProof& p : proofs) {
+      if (getDomain().infeasible()) break;
+      cliquetable.extractCliquesFromCut(mipsolver, p.inds.data(),
+                                        p.vals.data(), (HighsInt)p.inds.size(),
+                                        p.rhs);
     }
     proved_no_improvement |= share.proved.load(std::memory_order_relaxed);
-    if (probeEnv().trace)
-      fprintf(stderr, "[probe-par] %d workers, %zu decisions merged\n",
-              num_workers, decisions.size());
+    if (probeEnv().trace) {
+      // Dual proofs the side workers' LPs (pre-sniff copies included)
+      // built: each skipped the clique extraction, which writes shared state
+      // (issue #125); the ctest reads this count to show that path ran.
+      // Side-thread shared accesses: probeSideThreadNote hits on the side
+      // threads during the pass; must be 0.
+      long long side_proofs = 0;
+      for (int w = 1; w < num_workers; ++w)
+        side_proofs += workers[w].lp->deferredProofs();
+      fprintf(stderr,
+              "[probe-par] %d workers, %zu decisions merged, %lld side-worker "
+              "proofs, %lld side-thread shared accesses, %zu deferred "
+              "solutions\n",
+              num_workers, decisions.size(), side_proofs,
+              (long long)side_hits, num_deferred_sols);
+    }
   } else {
     // THE shared probe pass, serially.  On this path run() builds
     // refutation proofs against the LIVE global domain (main thread), so
@@ -3563,7 +3642,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
               (int)use_lp);
   }
   if (proved_no_improvement) {
-    // Valid under the cutoff: no solution below upper_limit exists.
+    // Valid under the cutoff: no solution below upper_limit exists, so no
+    // buffered candidate can improve the incumbent; they are dropped.
     getDomain().markInfeasible();
     if (complRedcostLog())
       printf("[compl-probe] proved no improvement below cutoff\n");
@@ -3600,6 +3680,17 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     printf("[compl-probe] %d sides decided (%s%s)\n", (int)decisions.size(),
            use_lp ? "lp-backed" : "propagation-only",
            getDomain().infeasible() ? ", domain infeasible" : "");
+  // The parallel pass's buffered candidates, on the main thread, after its
+  // decisions: an improving one may start the next pass from addIncumbent,
+  // as a candidate found by the serial pass does.  An infeasible domain
+  // means no improving solution exists.
+  for (const HighsDeferredSolution& sol : deferred_sols) {
+    if (getDomain().infeasible()) break;
+    if (sol.checked)
+      addIncumbent(sol.x, sol.objective, sol.source);
+    else
+      trySolution(sol.x, sol.source);
+  }
   return (HighsInt)decisions.size();
 }
 
@@ -5414,6 +5505,7 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       const bool print_display_line,
                                       const bool is_user_solution,
                                       bool* rejected) {
+  probeSideThreadNote("addIncumbent");
   assert(!parallelLockActive());
   // profile for the [clns] cost line (cheap; no behaviour depends on it)
   ++addinc_calls_;

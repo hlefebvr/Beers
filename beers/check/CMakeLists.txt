@@ -787,6 +787,42 @@ if(BUILD_BEERS)
     beers_bmilplib_410_8_j2_parallel_probe_highs_bnb
     beers_bmilplib_410_8_j2_parallel_probe_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1")
+  # The parallel pass's side workers must not touch shared MIP state (issue
+  # #125; compl_probe.md, "Side workers never touch shared MIP state"): every
+  # access on a side thread (clique extraction, global-domain bound change,
+  # addIncumbent, trySolution, the shared profiler) is counted, and the
+  # pass's BEERS_PROBE_TRACE line prints the count, which must be 0 on every
+  # pass.  Each arm also requires the path that used to touch it:
+  # -r lp-lp: the side workers' proofs (12-20 per pass at -j 4; the pre-sniff
+  #   copies on the side threads ran the shared profiler);
+  # -r mip-lp: the incumbent candidates of the side workers' pre-sniff
+  #   copies, now buffered for the main thread (180 at the first root on
+  #   every run), and the pass after the restart at node 723 (serial tree,
+  #   node limit), where the side workers' proofs used to extract cliques
+  #   into the shared table and corrupted the heap on eilB101_0_100.
+  # The race itself needs a sanitizer; the count is the Release-visible guard.
+  _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 30
+            "_lplp_j4_probe_side_threads"
+            --threads 4
+            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, ([3-9]|[1-9][0-9]+) side-worker proofs, 0 side-thread shared accesses"
+            --forbid  ", [1-9][0-9]* side-thread shared accesses"
+            --forbid  "shared state touched on a side thread")
+  _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 60
+            "_miplp_j4_probe_side_threads"
+            --relaxation mip-lp --threads 4
+            --require "^.pair-restart. #1 "
+            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, [0-9]+ side-worker proofs, 0 side-thread shared accesses, ([2-9][0-9]|[1-9][0-9][0-9]+) deferred solutions$"
+            --forbid  ", [1-9][0-9]* side-thread shared accesses"
+            --forbid  "shared state touched on a side thread"
+            --solver-arg=--serial-tree
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=1000)
+  set_tests_properties(beers_bmilplib_410_8_lplp_j4_probe_side_threads_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
+      PROCESSORS 4)
+  set_tests_properties(beers_bmilplib_410_8_miplp_j4_probe_side_threads_highs_bnb
+    PROPERTIES ENVIRONMENT
+      "BEERS_ALLOW_MIP_LP=1;BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
+      PROCESSORS 4)
   _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
             "_cut_use_detector_off"
             --solver-arg=-C --solver-arg=both
@@ -1656,7 +1692,7 @@ if(BUILD_BEERS)
   # directly on a 60 x 60 grid: a stop that fires ends the search with no
   # symmetries, one that never fires gives the same generators as none.
   add_executable(beers-test-symmetry-time-limit TestSymmetryTimeLimit.cpp)
-  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs Threads::Threads)
   target_compile_features(beers-test-symmetry-time-limit PRIVATE cxx_std_17)
   set_target_properties(beers-test-symmetry-time-limit PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_symmetry_time_limit
@@ -1665,14 +1701,17 @@ if(BUILD_BEERS)
   # Two presolve loops stop at the time limit (issue #131), one test each:
   # the column loops that call colPresolve (singletonCol) on binaries in
   # pair cliques plus one dense knapsack row, 3 s limit, and
-  # enumerateSolutions on groups of 8 binaries plus a tight dense knapsack
-  # row, 2 s limit.  Each asserts the dev-level stop line of its loop and
-  # none of the other stops, kTimeLimit with "Presolve: Time limit
-  # reached", a wall time within 8 s (columns) or 3 s (enumeration), and no
-  # simplex iteration.  The models are smaller in a Debug build, where a
-  # step costs a row's length more.  Unchecked (check disabled, or main's
-  # library), the tests run 46 s or more and 19-24 s on an i7-11700K in
-  # either build, over 5x their bounds.
+  # enumerateSolutions on a feasible model of groups of 8 binaries plus a
+  # tight dense knapsack row, 2 s limit.  Each asserts the dev-level stop
+  # line of its loop and none of the other stops, kTimeLimit with "Presolve:
+  # Time limit reached", a wall time within 8 s (columns) or 3 s
+  # (enumeration), and no simplex iteration.  The enumeration test also runs
+  # presolve() alone and asserts that the presolved model keeps every
+  # column the interrupted row would have fixed (its results are dropped)
+  # and lost some that finished rows fixed.  The models are smaller in a
+  # Debug build, where a step costs a row's length more.  Unchecked (check
+  # disabled, or main's library), the tests run 46 s or more and 27-66 s on
+  # an i7-11700K in either build, over 5x their bounds.
   add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
   target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)
@@ -1912,5 +1951,26 @@ if(BUILD_BEERS)
   set_target_properties(beers-test-compl-check-consistency PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_compl_check_consistency
            COMMAND beers-test-compl-check-consistency)
+
+  # ThreadSanitizer smoke run (issue #130), only in a DEBUG_MEMORY=Thread
+  # build: the root LP race, the PADM lanes and the asynchronous tree with
+  # its restarts on K5050W12.KNP (mip-lp, -j 4).  Any report fails the test:
+  # the run halts at the first one, before the status line the test
+  # requires; beers/check/tsan.supp holds the toolchain false positives.
+  # The tree at -j 4 is not deterministic and has a long tail under the
+  # sanitizer (31,000 to 37,000 nodes took 312 to 381 s), so a node limit
+  # ends the run; the races are checked while it runs, the optimum is not
+  # needed.  See docs/parallel_tree_search.md, "Checking for data races".
+  if(DEBUG_MEMORY STREQUAL "Thread")
+    add_test(NAME beers_tsan_smoke
+      COMMAND "$<TARGET_FILE:beers>"
+        -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP"
+        -r mip-lp -j 4 --parallel-tree -o mip_max_nodes=8000)
+    set_tests_properties(beers_tsan_smoke PROPERTIES
+      ENVIRONMENT "BEERS_ALLOW_MIP_LP=1;TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp:halt_on_error=1:exitcode=66:history_size=7"
+      PASS_REGULAR_EXPRESSION "Status +(Optimal|Solution limit reached)"
+      FAIL_REGULAR_EXPRESSION "ThreadSanitizer"
+      TIMEOUT 600 PROCESSORS 4)
+  endif()
 
 endif()
