@@ -1354,15 +1354,21 @@ if(BUILD_BEERS)
   # sanitizer (31,000 to 37,000 nodes took 312 to 381 s), so a node limit
   # ends the run; the races are checked while it runs, the optimum is not
   # needed.  See docs/parallel_tree_search.md, "Checking for data races".
+  # check_tsan_smoke.py judges the run (issue #154): exit code 0 or 8 (node
+  # limit), the status line, and no ThreadSanitizer in stdout or stderr.
+  # A PASS_REGULAR_EXPRESSION would make CTest ignore the exit code, so a
+  # run that printed the status line and then crashed would pass.  The
+  # judge's self-test (stand-in commands with canned logs, no solver run)
+  # runs in every build.
+  set(BEERS_TSAN_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/check_tsan_smoke.py")
+  add_test(NAME beers_tsan_smoke_selftest
+           COMMAND ${Python3_EXECUTABLE} "${BEERS_TSAN_SCRIPT}" selftest)
   if(DEBUG_MEMORY STREQUAL "Thread")
     add_test(NAME beers_tsan_smoke
-      COMMAND "$<TARGET_FILE:beers>"
-        -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP"
-        -r mip-lp -j 4 --parallel-tree -o mip_max_nodes=8000)
+      COMMAND ${Python3_EXECUTABLE} "${BEERS_TSAN_SCRIPT}" run
+        "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
     set_tests_properties(beers_tsan_smoke PROPERTIES
       ENVIRONMENT "BEERS_ALLOW_MIP_LP=1;TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp:halt_on_error=1:exitcode=66:history_size=7"
-      PASS_REGULAR_EXPRESSION "Status +(Optimal|Solution limit reached)"
-      FAIL_REGULAR_EXPRESSION "ThreadSanitizer"
       TIMEOUT 600 PROCESSORS 4)
   endif()
 
