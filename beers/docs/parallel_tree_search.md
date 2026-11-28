@@ -21,7 +21,7 @@ primitives, restart vote, barrier loop and async loop -- lives there and
 
 | tier | what | mechanism |
 |---|---|---|
-| every node, lock-free | the incumbent OBJECTIVE (upper limit, optimality limit) | the accepting worker CAS-mins two atomics the moment its `addIncumbent` accepts a point that `complementarityFeasible` (the serial acceptance's test) also passes; every worker's `getUpperLimit()` returns the min of its own copy and the atomic. At every sync the atomics and all worker copies are re-based from mipdata's accepted limits (`rebaseWorkerLimits`), which also covers the restart offset re-basing |
+| every node, lock-free | the incumbent OBJECTIVE (upper limit, optimality limit) | the accepting worker CAS-mins two atomics the moment its `addIncumbent` accepts a point that `complementarityFeasible` (the serial acceptance's test) also passes; every worker's `getUpperLimit()` returns the min of its own copy and the atomic. Inside one `HighsSearch::evaluateNode` the atomics are read once, at its start (issue #155): the node's solve cutoff, prunes, reduced-cost step and conflicts see one limit, and a publication during the evaluation reaches the worker's next node; the worker's own copy stays live, so its own incumbent tightens the rest of the evaluation at once. At every sync the atomics and all worker copies are re-based from mipdata's accepted limits (`rebaseWorkerLimits`), which also covers the restart offset re-basing |
 | on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `mip_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
 | at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook on the node points deferred since the last pause | triggered by a buffered solution or a 5 s heartbeat; workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
 | never | conflict clauses (analysis is disabled on pair models, the pool is empty), λ-cleanup state, node estimates, reliability counters, subroot solution, dual proofs under row-active pins (subtree-valid), any private tightening of a worker's global-domain copy | -- |
@@ -381,7 +381,20 @@ sanitizer runtime.  As of issue #130 the four runs above report nothing
 with it.  In a `DEBUG_MEMORY=Thread` build `ctest -R beers_tsan_smoke`
 runs the K5050W12.KNP command with the suppression file and a node limit
 (`mip_max_nodes=8000`: the tree at `-j 4` has a long tail under the
-sanitizer) and fails on any report.
+sanitizer) through `beers/check/check_tsan_smoke.py`, with
+`halt_on_error=1:exitcode=66`.  The test passes only if all three hold:
+the exit code is 0 or 8 (8 = node limit, `Solution limit reached`), the
+status line reads `Optimal` or `Solution limit reached`, and no line of
+stdout or stderr names `ThreadSanitizer`; a failure names the conditions
+that failed and prints the tail of both streams.  The script stops a run
+itself after 570 s, below the test's timeout of 600 s, so that a hang
+leaves its log too.  Until issue #154 the
+test was judged by CTest pass and fail expressions alone, and a pass
+expression makes CTest ignore the exit code: a run that printed the
+status line and then left with a nonzero code (66 among them) passed.
+`beers_tsan_smoke_selftest` checks the judge itself in every build, on
+stand-in commands with canned logs (exit 66, SIGABRT, SIGSEGV, a report
+on either stream, a missing status line).
 
 Timed condition-variable waits go through `highs::condVarWaitFor`
 (`highs/util/HighsCondVarWait.h`), never `wait_for` directly: libstdc++

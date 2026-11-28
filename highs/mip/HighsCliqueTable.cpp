@@ -973,10 +973,9 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
   // literals share a clique id in their invertedHashList, or when their
   // edge is in sizeTwoCliques and both have a nonempty
   // invertedHashListSizeTwo.  The index is built from exactly these stores,
-  // so it needs no assumption on how they relate to cliqueentries.  It can
-  // hold more (see findNeighbours), so each candidate is confirmed with the
-  // query.  Each column must occur once in clqVars; otherwise every pivot
-  // uses the queries.
+  // so it needs no assumption on how they relate to cliqueentries, and its
+  // neighbours are exactly those the query finds.  Each column must occur
+  // once in clqVars; otherwise every pivot uses the queries.
   std::vector<HighsInt> colToVar(colsubstituted.size(), -1);
   std::vector<CliqueVar> varLiteral(clqVars);
   bool useIndex = true;
@@ -1086,12 +1085,11 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
   // candidates after the first, a set of N variables, in increasing rank,
   // with the same count of queries as queryNeighbourhood on that set.  The
   // index answers when walking it is cheaper than querying the set; both
-  // give the same list.  The walk also confirms each candidate in the set
-  // with one query, a cost that the queries it replaces bound.  A query
-  // intersects two hash trees, a step of the walk reads a few arrays, hence
-  // the factor: without it the pivots inside a partition of a large clique
-  // (a small set, a long walk) query, which costs seconds on a model with
-  // cliques of a few thousand objective binaries.
+  // give the same list.  A query intersects two hash trees, a step of the
+  // walk reads a few arrays, hence the factor: without it the pivots inside
+  // a partition of a large clique (a small set, a long walk) query, which
+  // costs seconds on a model with cliques of a few thousand objective
+  // binaries.
   const int64_t kStepsPerQuery = 8;
   std::vector<uint8_t> inPartition(numClqVars, 0);
   HighsInt numRest = numClqVars;
@@ -1135,22 +1133,11 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
       return;
     }
     numNeighbourhoodQueries += N;
-    // The index is an exact intersection, while the query can miss a
-    // shared clique id: HighsHashTree::find_common skips a common key when a
-    // leaf holds two keys with equal 16-bit hash chunks (in tables of more
-    // than about 34k clique ids; issue #118, fixed upstream in HiGHS 1.16).
-    // The query has no false positives, so the old neighbours are the
-    // candidates it confirms.  Its misses are part of the output: do not
-    // drop this filter while #118 is open.  Once the query is fixed the
-    // confirmation is a no-op and can be removed.  The confirming queries go
-    // to a scratch counter; the count above is the one the old code booked.
-    int64_t confirmQueries = 0;
     auto visit = [&](HighsInt u) {
       if (u == k || varMark[u] == k) return;
       varMark[u] = k;
       bool inSet = amongRest ? !inPartition[u] : candMark[u] == candStamp;
-      if (inSet && haveCommonClique(confirmQueries, v, varLiteral[u]))
-        found.push_back(u);
+      if (inSet) found.push_back(u);
     };
     for (HighsInt j = varCliqueStart[k]; j < varCliqueStart[k + 1]; ++j) {
       HighsInt cliqueid = varCliques[j];
