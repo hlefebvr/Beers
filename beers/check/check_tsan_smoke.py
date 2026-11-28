@@ -11,6 +11,10 @@ parallel_tree_search.md, "Checking for data races").
                 66 included (TSAN_OPTIONS exitcode=66);
               * the status line reads Optimal or Solution limit reached;
               * no line of stdout or stderr names ThreadSanitizer.
+            The output is collected and printed only on a failure.  So that
+            a hang still leaves a log, the script stops the run itself after
+            570 s, below the test's TIMEOUT of 600 s, and fails it with the
+            tails of both streams; killed by CTest, it would print nothing.
             Until issue #154 the test was judged by a PASS_REGULAR_EXPRESSION,
             which makes CTest ignore the exit code: a run that printed the
             status line and then crashed or aborted passed.
@@ -20,7 +24,9 @@ parallel_tree_search.md, "Checking for data races").
             (no solver run): a clean log with exit 0 and with exit 8 must
             pass; exit 66, death by SIGABRT, a ThreadSanitizer line (on
             stdout or stderr) and a missing status line must each fail, and
-            each for the right reason.  Runs in every build.
+            each for the right reason; so must a status word outside the
+            status line, and a run that outlives the script's own limit.
+            Runs in every build.
 
 usage: check_tsan_smoke.py run <beers> <instance-root> [<solver>]
        check_tsan_smoke.py selftest
@@ -37,15 +43,28 @@ from pathlib import Path
 CODES = (0, 8)
 STATUS_RE = re.compile(r"^\s*Status +(Optimal|Solution limit reached)\s*$", re.M)
 TAIL = 40
+# Below TIMEOUT of beers_tsan_smoke in CMakeLists.txt: see the docstring.
+RUN_LIMIT = 570
 
 
-def judge(cmd):
-    """Run cmd; return (failed conditions, combined output, exit code)."""
-    p = subprocess.run(cmd, text=True, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE)
-    out = p.stdout + p.stderr
+def judge(cmd, limit=RUN_LIMIT):
+    """Run cmd; return (failed conditions, finished process, output)."""
     failed = []
-    if p.returncode not in CODES:
+    # errors="replace": a stray byte must not cost the log.
+    with subprocess.Popen(cmd, text=True, errors="replace",
+                          stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=limit)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            stdout, stderr = proc.communicate()
+            failed.append(f"timeout: still running after {limit} s, killed")
+    p = subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+    out = p.stdout + p.stderr
+    if failed:
+        pass  # the kill's signal is not the run's own end
+    elif p.returncode not in CODES:
         if p.returncode < 0:
             what = f"killed by signal {-p.returncode}"
         else:
@@ -88,18 +107,20 @@ REPORT = ("WARNING: ThreadSanitizer: data race (pid=1)\n"
           "SUMMARY: ThreadSanitizer: data race x.cpp:1 in f\n")
 
 
-def standin(stdout, stderr="", code=0, sig=None):
+def standin(stdout, stderr="", code=0, sig=None, sleep=0, raw=b""):
     """A python command that prints a canned log and ends as told."""
     end = (f"os.kill(os.getpid(), {int(sig)})" if sig is not None
            else f"sys.exit({code})")
-    src = ("import os, sys\n"
+    src = ("import os, sys, time\n"
            f"sys.stdout.write({stdout!r}); sys.stdout.flush()\n"
-           f"sys.stderr.write({stderr!r}); sys.stderr.flush()\n" + end)
+           f"sys.stdout.buffer.write({raw!r}); sys.stdout.flush()\n"
+           f"sys.stderr.write({stderr!r}); sys.stderr.flush()\n"
+           f"time.sleep({sleep})\n" + end)
     return [sys.executable, "-c", src]
 
 
 def selftest():
-    # (name, command, expected failed conditions by prefix)
+    # (name, command, expected failed conditions by prefix[, time limit])
     cases = [
         ("clean, exit 0", standin(GOOD), []),
         ("clean, solution limit, exit 8", standin(LIMIT, code=8), []),
@@ -118,10 +139,17 @@ def selftest():
                  code=3), ["exit", "status"]),
         ("status line on stderr only, exit 0",
          standin("", stderr=GOOD), ["status"]),
+        ("status word outside the status line, exit 0",
+         standin("Solving report\n  Model status      Optimal\n"
+                 "  Status            Optimal (sub-MIP)\n"), ["status"]),
+        ("good status, then hangs past the limit",
+         standin(GOOD, sleep=60), ["timeout"], 2),
+        ("bytes that are not UTF-8, exit 0",
+         standin(GOOD, raw=b"\xff\xfe\n"), []),
     ]
     bad = 0
-    for name, cmd, want in cases:
-        failed, p, _ = judge(cmd)
+    for name, cmd, want, *limit in cases:
+        failed, p, _ = judge(cmd, *limit)
         got = sorted(f.split(":", 1)[0] for f in failed)
         ok = got == sorted(want)
         bad += not ok

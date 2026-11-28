@@ -386,7 +386,9 @@ sanitizer) through `beers/check/check_tsan_smoke.py`, with
 the exit code is 0 or 8 (8 = node limit, `Solution limit reached`), the
 status line reads `Optimal` or `Solution limit reached`, and no line of
 stdout or stderr names `ThreadSanitizer`; a failure names the conditions
-that failed and prints the tail of both streams.  Until issue #154 the
+that failed and prints the tail of both streams.  The script stops a run
+itself after 570 s, below the test's timeout of 600 s, so that a hang
+leaves its log too.  Until issue #154 the
 test was judged by CTest pass and fail expressions alone, and a pass
 expression makes CTest ignore the exit code: a run that printed the
 status line and then left with a nonzero code (66 among them) passed.
