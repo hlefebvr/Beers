@@ -1955,7 +1955,9 @@ if(BUILD_BEERS)
   # Reason row, for a bilevel problem that is unbounded, one with a finite
   # optimum and one that is infeasible, each behind an unbounded relaxation.
   # main reported the presolve and root-LP "infeasible or unbounded" verdict
-  # as "Infeasible".  Controls: a relaxation that is infeasible behind a
+  # as "Infeasible".  A model that solves as a plain LP (lower level resolved
+  # by presolve) is the whole problem: its ray gives "Unbounded", exit 11;
+  # with an integer column under mip-lp it stays exit 10.  Controls: a relaxation that is infeasible behind a
   # dual-infeasible column, and a plainly infeasible model, still exit 2.
   add_executable(beers-test-unbounded-relaxation TestUnboundedRelaxation.cpp)
   target_link_libraries(beers-test-unbounded-relaxation PRIVATE ${PROJECT_NAMESPACE}::highs)

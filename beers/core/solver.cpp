@@ -426,6 +426,7 @@ Solver::exit_msg(StatusCode code)
           case StatusCode::SOLUTION_LIMIT: return "Solution limit reached";
           case StatusCode::OBJECTIVE_TARGET: return "Objective target reached";
           case StatusCode::UNBOUNDED_RELAXATION: return "Unbounded relaxation";
+          case StatusCode::UNBOUNDED:   return "Unbounded";
           case StatusCode::INPROGRESS:   return "Unknown";
           }
         return "Unknown";
@@ -888,9 +889,17 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
             break;
           // The relaxation has a ray (complementarity and integrality
           // relaxed): that does not decide the bilevel problem, so no bound
-          // is claimed.  An incumbent the solve found stays valid.
+          // is claimed.  An incumbent the solve found stays valid.  A model
+          // that solves as a plain LP is the exception: that LP is the whole
+          // (presolved) problem and every point of it is feasible for the
+          // problem, so HiGHS's ray from a feasible point (kUnbounded, also
+          // after the settle solve of an undecided presolve) proves the
+          // problem unbounded.  An LP ray of a MIP proves nothing of the kind
+          // (the MIP may be infeasible), so integer columns keep the
+          // relaxation status.
           case MIPSolverExitCode::UNBOUNDED:
-            status_     = StatusCode::UNBOUNDED_RELAXATION;
+            status_     = solves_as_mip ? StatusCode::UNBOUNDED_RELAXATION
+                                        : StatusCode::UNBOUNDED;
             incumbent_  = problem_.mip_obj_val();
             best_bound_ = -inf;
             nodes_explored_ = Count(problem_.mip_node_count());
@@ -987,8 +996,11 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
                 nodes_explored_ = 0;
               }
             // An unbounded LP: the objective HiGHS reports is that of the
-            // point the ray starts from, not a bound worth claiming.
-            if (status_ == StatusCode::UNBOUNDED_RELAXATION)
+            // point the ray starts from, not a bound worth claiming, and no
+            // point is returned, so no incumbent is claimed either (the
+            // primal bound stays inf, as the API's incumbent()); the dual
+            // bound -inf below is the problem's exact value.
+            if (status_ == StatusCode::UNBOUNDED)
               {
                 incumbent_      = inf;
                 nodes_explored_ = 0;
@@ -1019,8 +1031,8 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
                          "is a plain LP (no complementarity pairs).\n\n"
                       << lg::log_bold("Solving report") << "\n"
                       << lg::log_row("Status", exit_msg(status_));
-            if (status_ == StatusCode::UNBOUNDED_RELAXATION)
-              std::cout << lg::log_row("Reason", lg::kUnboundedRelaxationReason);
+            if (status_ == StatusCode::UNBOUNDED)
+              std::cout << lg::log_row("Reason", lg::kUnboundedReason);
             std::cout << lg::log_row("Primal bound", pbuf)
                       << lg::log_row("Dual bound", dbuf)
                       << lg::log_row("Gap", status_ == StatusCode::OPTIMAL

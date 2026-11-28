@@ -65,8 +65,10 @@ enum BeersExitCode : int {
                           // iteration limit; incumbent may or may not exist
   kExitObjectiveTarget = 9, // stopped on objective_target: incumbent at least
                             // as good as the target, bound valid
-  kExitUnboundedRelaxation = 10 // the relaxation is unbounded; the bilevel
-                                // problem is not decided, bound -inf
+  kExitUnboundedRelaxation = 10, // the relaxation is unbounded; the bilevel
+                                 // problem is not decided, bound -inf
+  kExitUnbounded = 11 // the problem is proven unbounded (a model that solves
+                      // as a plain LP); bound -inf, no incumbent
 };
 
 // getopt_long values for the long-only options (no short letter): any
@@ -101,6 +103,7 @@ exit_code_of(beers::core::StatusCode status)
     case SC::SOLUTION_LIMIT: return kExitSolutionLimit;
     case SC::OBJECTIVE_TARGET: return kExitObjectiveTarget;
     case SC::UNBOUNDED_RELAXATION: return kExitUnboundedRelaxation;
+    case SC::UNBOUNDED:   return kExitUnbounded;
     case SC::NUMERIC:     return kExitNumeric;
     case SC::SUBOPTIMAL:  return kExitSuboptimal;
     case SC::INPROGRESS:  return kExitInProgress;
@@ -291,7 +294,8 @@ main(int argc, char** argv)
       "  2 infeasible, 3 time limit, 4 numerical trouble or another solve\n"
       "  error, 7 memory limit, 8 node, solution or iteration limit,\n"
       "  9 objective target reached, 10 unbounded relaxation (the bilevel\n"
-      "  problem is not decided).\n";
+      "  problem is not decided), 11 unbounded (a model that solves as a\n"
+      "  plain LP, proven unbounded).\n";
 
   // strict numeric parse: atoi/atof silently return 0 on garbage, which
   // turns "-t abc" into an instant timeout instead of a diagnostic

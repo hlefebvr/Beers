@@ -6,7 +6,9 @@
 ///         through the Solver API and the command line (issue #156).  main
 ///         reported HiGHS's "infeasible or unbounded" verdict as Infeasible,
 ///         exit 2, so an unbounded bilevel problem and one with a finite
-///         optimum were both called infeasible.
+///         optimum were both called infeasible.  A model that solves as a
+///         plain LP is the exception: that LP is the whole problem, so its
+///         ray proves the problem unbounded, "Unbounded", exit 11.
 ///
 ///         beers-test-unbounded-relaxation <beers binary> <synthetic dir>
 ///
@@ -22,14 +24,20 @@
 ///                       presolve says "infeasible or unbounded"
 ///           plainlp     no follower row, follower min y over [0, 5]:
 ///                       lower-level presolve fixes y, the KKT model is a
-///                       plain LP with a ray (leader min -x, x >= 0)
+///                       plain LP with a ray (leader min -x, x >= 0):
+///                       "Unbounded", exit 11
+///           plainmip    plainlp with x integer: under mip-lp the model
+///                       solves as a MIP, whose LP ray does not prove the
+///                       MIP unbounded, so "Unbounded relaxation", exit 10;
+///                       under lp-lp integrality is relaxed, exit 11
 ///           infctrl     plainly infeasible (no ray)
 ///
 ///         Checked besides status and exit code: the decision line
 ///         "Infeasible or unbounded: the relaxation is ..." where the
 ///         relaxation is solved once more, the dual bound (inf for
-///         Infeasible, -inf for an unbounded relaxation and a plain LP's
-///         iteration-limit stop), and the primal bound.
+///         Infeasible, -inf for an unbounded relaxation, an unbounded plain
+///         LP and a plain LP's iteration-limit stop), the primal bound, and
+///         the Reason row of both unbounded statuses.
 // -----------------------------------------------------------------------------
 
 #include <beers/core/kkt_reformulation.h>
@@ -51,11 +59,18 @@ using beers::core::StatusCode;
 
 std::string g_beers, g_dir;
 
-enum class Expect { kUnboundedRelaxation, kInfeasible, kOptimal, kSolutionLimit };
+enum class Expect {
+  kUnboundedRelaxation,
+  kUnbounded,
+  kInfeasible,
+  kOptimal,
+  kSolutionLimit
+};
 
 const char* name(Expect e) {
   switch (e) {
     case Expect::kUnboundedRelaxation: return "Unbounded relaxation";
+    case Expect::kUnbounded: return "Unbounded";
     case Expect::kInfeasible: return "Infeasible";
     case Expect::kOptimal: return "Optimal";
     case Expect::kSolutionLimit: return "Solution limit reached";
@@ -65,6 +80,7 @@ const char* name(Expect e) {
 int exitOf(Expect e) {
   switch (e) {
     case Expect::kUnboundedRelaxation: return 10;
+    case Expect::kUnbounded: return 11;
     case Expect::kInfeasible: return 2;
     case Expect::kOptimal: return 0;
     case Expect::kSolutionLimit: return 8;
@@ -84,11 +100,13 @@ std::string reportRow(const std::string& out, const std::string& label) {
 }
 
 // The dual bound a report row must read: inf for Infeasible, -inf for an
-// unbounded relaxation and a plain LP's limit stop (nullptr: not checked).
+// unbounded relaxation, an unbounded plain LP and a plain LP's limit stop
+// (nullptr: not checked).
 const char* dualBoundOf(Expect e) {
   switch (e) {
     case Expect::kInfeasible: return "inf";
     case Expect::kUnboundedRelaxation:
+    case Expect::kUnbounded:
     case Expect::kSolutionLimit: return "-inf";
     case Expect::kOptimal: return nullptr;
   }
@@ -122,6 +140,10 @@ void cliCase(const std::string& stem, const std::string& extra, Expect expect,
   if (expect == Expect::kUnboundedRelaxation) {
     check(reportRow(out, "Reason") == beers::util::kUnboundedRelaxationReason,
           what + ": the Reason row says the bilevel problem is not decided");
+  }
+  if (expect == Expect::kUnbounded) {
+    check(reportRow(out, "Reason") == beers::util::kUnboundedReason,
+          what + ": the Reason row says the problem is unbounded");
   }
   if (const char* dual = dualBoundOf(expect))
     check(reportRow(out, "Dual bound") == dual,
@@ -165,6 +187,7 @@ void apiCase(const std::string& stem, const std::string& presolve,
   solver.solve(options);
   const StatusCode want = expect == Expect::kUnboundedRelaxation
                               ? StatusCode::UNBOUNDED_RELAXATION
+                          : expect == Expect::kUnbounded ? StatusCode::UNBOUNDED
                           : expect == Expect::kInfeasible ? StatusCode::INFEASIBLE
                           : expect == Expect::kSolutionLimit
                               ? StatusCode::SOLUTION_LIMIT
@@ -199,7 +222,8 @@ int main(int argc, char** argv) {
   const Expect kUnb = Expect::kUnboundedRelaxation;
   const char* none = "";
 
-  // Bilevel unbounded.  Presolve on: presolve's "infeasible or unbounded",
+  // Bilevel unbounded (a model that keeps its lower level: the ray is the
+  // relaxation's, exit 10, never the plain-LP exit 11).  Presolve on: presolve's "infeasible or unbounded",
   // decided by the relaxation solve (main: Infeasible, exit 2).  Off: the
   // root LP's ray after the LP's own point was accepted, so the incumbent 0
   // stays (main: "Unbounded", numerical trouble, exit 4).
@@ -236,13 +260,32 @@ int main(int argc, char** argv) {
   cliCase("synth_unbrel_infctrl", off, Expect::kInfeasible, none);
 
   // The plain-LP path (lower level resolved by presolve): HiGHS decides the
-  // LP itself, unbounded (main: numerical trouble, exit 4).  An iteration
+  // LP itself, unbounded (main: numerical trouble, exit 4).  That LP is the
+  // whole problem, so "Unbounded", exit 11, no incumbent, dual bound -inf,
+  // with presolve on and off and under both relaxation modes.  An iteration
   // limit stops it as a solution limit, exit 8, with no bound claimed: the
   // report prints dual bound -inf, as the API returns it.
-  cliCase("synth_unbrel_plainlp", "", kUnb, none);
-  apiCase("synth_unbrel_plainlp", "on", kUnb);
+  const Expect kPlain = Expect::kUnbounded;
+  cliCase("synth_unbrel_plainlp", "", kPlain, none);
+  cliCase("synth_unbrel_plainlp", off, kPlain, none);
+  cliCase("synth_unbrel_plainlp", "", kPlain, none, NAN, /*mip_lp=*/true);
+  apiCase("synth_unbrel_plainlp", "on", kPlain);
+  apiCase("synth_unbrel_plainlp", "off", kPlain);
   cliCase("synth_unbrel_plainlp", "-o simplex_iteration_limit=0",
           Expect::kSolutionLimit, none);
+
+  // The same model with an integer leader column.  lp-lp relaxes
+  // integrality, so it is the plain LP above, exit 11.  Under mip-lp it
+  // solves as a MIP: the ray of its LP relaxation does not prove the MIP
+  // unbounded, so it stays "Unbounded relaxation", exit 10.
+  cliCase("synth_unbrel_plainmip", "", kPlain, none);
+  cliCase("synth_unbrel_plainmip", "", kUnb, "unbounded", NAN,
+          /*mip_lp=*/true);
+  cliCase("synth_unbrel_plainmip", off, kUnb, "unbounded", NAN,
+          /*mip_lp=*/true);
+  setenv("BEERS_ALLOW_MIP_LP", "1", 1);
+  apiCase("synth_unbrel_plainmip", "on", kUnb, NAN, /*mip_lp=*/true);
+  unsetenv("BEERS_ALLOW_MIP_LP");
 
   return beers_test::failures == 0 ? 0 : 1;
 }

@@ -103,12 +103,16 @@ namespace beers { namespace util {
   constexpr int kLogIndent = 2;
 
   /// Reason row of a solving report with status "Unbounded relaxation"
-  /// (issue #156), printed by the MIP report and by the solver's plain-LP
-  /// report alike.  The ray belongs to the relaxation (complementarity and
-  /// integrality relaxed), so the report must not read as a verdict on the
-  /// bilevel problem.
+  /// (issue #156), printed by the MIP report.  The ray belongs to the
+  /// relaxation (complementarity and integrality relaxed), so the report
+  /// must not read as a verdict on the bilevel problem.
   constexpr const char* kUnboundedRelaxationReason =
       "bilevel problem not decided, the relaxation is unbounded";
+
+  /// Reason row of a solving report with status "Unbounded": a model that
+  /// solves as a plain LP (lower level resolved by presolve), whose ray
+  /// proves the problem itself unbounded (the solver's plain-LP report).
+  constexpr const char* kUnboundedReason = "the problem is unbounded";
 
   /// A phase title.  NO wall time: a title carrying one cannot be printed
   /// until the phase has finished, which is exactly when the reader wants to
