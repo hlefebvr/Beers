@@ -761,7 +761,12 @@ namespace beers
         case HighsModelStatus::kInfeasible:            return MIPSolverExitCode::INFEASIBLE;
         case HighsModelStatus::kUnboundedOrInfeasible: return MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED;
         case HighsModelStatus::kUnbounded:             return MIPSolverExitCode::UNBOUNDED;
-        case HighsModelStatus::kObjectiveBound:        return MIPSolverExitCode::USER_OBJ_LIMIT;
+        // objective_bound stops the dual simplex of a plain LP (the MIP
+        // solver only uses it as a cutoff); objective_target stops the MIP
+        // at a good enough incumbent.  Kept apart: the solver reports the
+        // target as "Objective target reached" with its bounds, which a
+        // bound stop is not (issue #156).
+        case HighsModelStatus::kObjectiveBound:        return MIPSolverExitCode::CUTOFF;
         case HighsModelStatus::kObjectiveTarget:       return MIPSolverExitCode::USER_OBJ_LIMIT;
         case HighsModelStatus::kTimeLimit:             return MIPSolverExitCode::TIME_LIMIT;
         // A user interrupt is only ever raised by our own deterministic

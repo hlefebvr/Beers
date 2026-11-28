@@ -80,6 +80,11 @@ git.
   them, and the leader bound tightening rounds the integer bounds it writes;
   three instances were wrongly declared infeasible under `mip-lp` (#166).
 - `--help` no longer lists the unreachable exit code 5 (#122).
+- An "infeasible or unbounded" verdict is decided on the relaxation before
+  the report instead of being reported as Infeasible; new statuses
+  "Objective target reached" (exit 9), "Unbounded relaxation" (exit 10)
+  and, for a model that solves as a plain LP, "Unbounded" (exit 11)
+  (#163).
 
 ### Removed
 
