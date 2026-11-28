@@ -85,6 +85,8 @@ git.
   "Objective target reached" (exit 9), "Unbounded relaxation" (exit 10)
   and, for a model that solves as a plain LP, "Unbounded" (exit 11)
   (#163).
+- Root probe: a forced side the LP refutes within one pivot ends the
+  cap-out run and pause instead of counting as a no-op force (#171).
 
 ### Removed
 
