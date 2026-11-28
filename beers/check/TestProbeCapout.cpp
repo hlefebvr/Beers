@@ -26,9 +26,16 @@
 //                  objective bound after its second pivot.
 // With the cutoff at the LP optimum + 1 only the refute gadgets' side A is
 // refuted: the decision is h <= 0, which the LP optimum (a complementary
-// point below the cutoff) satisfies.  The refutation takes two pivots on
-// purpose: a forced side that ends after at most one pivot on the engine is
-// classed as a no-op force and touches neither the run nor the pause.
+// point below the cutoff) satisfies.  The refutation takes two pivots in the
+// first run.  A second run (issue #170) puts a one-pivot refute gadget at
+// the retry instead:
+//   quick refute gadget: k = 1, cz = 1.0, side A rises by 1.02 after its
+//                  single pivot: refuted at the objective bound.
+// A forced side that ends after at most one pivot on the engine is classed
+// as a no-op force and touches neither the run nor the pause, unless the LP
+// refutes it: the refutation is tested first, so the quick refute gadget
+// ends the pause like the two-pivot one.  Before #170 it was taken for a
+// no-op, the LP stayed paused and the next converged miss paused it again.
 //
 // The effort floor of the run (kProbeCapoutSecs) is met by setting the
 // existing work-rate setting BEERS_TICKS_PER_SEC to one tick per effort
@@ -144,7 +151,19 @@ struct Solve {
   size_t ev;
 };
 
-void capoutMissRun() {
+// Census lines written from byte `offset` on (the file is shared by the
+// runs of this process; each run reads only its own pass).
+std::streamoff censusSize() {
+  std::ifstream in(kCensusPath, std::ios::ate);
+  if (!in.good()) return 0;
+  const std::streamoff size = in.tellg();
+  return size > 0 ? size : 0;
+}
+
+// `retry_refute`: the gadget of pair 14, the refutable pair a retry reaches.
+void capoutMissRun(const char* label, std::pair<int, double> retry_refute) {
+  std::printf("=== %s: retry refute gadget k = %d, cz = %g\n", label,
+              retry_refute.first, retry_refute.second);
   // Layout of the scan (N pairs, one eval per side): the propagation-only
   // sweep takes 2N evals, the pre-sniff the last four pairs (8 evals, on a
   // copy at its own 1000-iteration cap, so nothing caps out there), then the
@@ -158,7 +177,7 @@ void capoutMissRun() {
   std::vector<std::pair<int, double>> spec;
   for (int i = 0; i < 4; ++i) spec.push_back(hard);     // pairs 0-3
   for (int i = 0; i < 10; ++i) spec.push_back(easy);    // pairs 4-13
-  spec.push_back(refute);                               // pair 14
+  spec.push_back(retry_refute);                         // pair 14
   for (int i = 0; i < 8; ++i) spec.push_back(easy);     // pairs 15-22
   spec.push_back(refute);                               // pair 23: pre-sniff
   Model model = buildModel(spec);
@@ -215,6 +234,8 @@ void capoutMissRun() {
   std::vector<HighsDomainChange> out;
   HighsMipSolverData::ProbePassConfig config;
   config.effort_gates = false;
+  std::fflush(nullptr);
+  const std::streamoff census_offset = censusSize();
   const bool proved =
       data.probePass(dom, lp, cutoff, order, /*stall_limit=*/1000, cancel, out,
                      config, HighsMipSolverData::ProbePassOutputs());
@@ -250,6 +271,7 @@ void capoutMissRun() {
   // --- The path: read the pass's census.
   std::ifstream in(kCensusPath);
   check(in.good(), "census readable");
+  in.seekg(census_offset);
   std::vector<Solve> sides;
   long long capout_pauses = -1, miss_repauses = -1;
   std::string line;
@@ -293,11 +315,13 @@ void capoutMissRun() {
         "three capped sides, then the LP pauses");
   const int optimal = int(HighsLpRelaxation::Status::kOptimal);
   size_t repauses = 0, reset_at = sides.size();
+  long long reset_it = -1;
   for (size_t n = first_gap; n < sides.size(); ++n) {
     if (!gapBefore(n)) continue;  // only the retries
     const Solve& s = sides[n];
     if (s.ref == 1) {
       reset_at = n;
+      reset_it = s.it;
       break;
     }
     // A converged miss as a retry: the next solve is again 8 evals away.
@@ -307,9 +331,19 @@ void capoutMissRun() {
   }
   check(repauses >= 1 && (long long)repauses <= miss_repauses,
         "converged misses as retries pause the LP again");
-  check(reset_at + 2 < sides.size() && !gapBefore(reset_at + 1) &&
-            !gapBefore(reset_at + 2),
-        "a refuting retry ends the pause: the LP solves the next evals");
+  // No gadget after the refuting retry caps, so with the run and the pause
+  // ended no later solve is a retry: every following eval is solved.  (A
+  // refutation taken for a no-op leaves the LP paused: its next converged
+  // miss pauses it again.)
+  bool no_pause_after = reset_at + 2 < sides.size();
+  for (size_t n = reset_at + 1; n < sides.size(); ++n)
+    if (gapBefore(n)) no_pause_after = false;
+  check(no_pause_after,
+        "a refuting retry ends the pause: the LP solves every later eval");
+  // The refuting retry needed the gadget's k pivots (one for the quick
+  // gadget: the case of issue #170).
+  check(reset_it == retry_refute.first,
+        "the refuting retry took the gadget's pivot count");
   owner.resetGlobalScheduler(true);
 }
 }  // namespace
@@ -319,6 +353,7 @@ int main() {
   setenv("BEERS_TICKS_PER_SEC", "1", 1);
   setenv("BEERS_LP_PROBE_LOG", kCensusPath, 1);
   setenv("BEERS_PROBE_TRACE", "1", 1);
-  capoutMissRun();
+  capoutMissRun("two-pivot refutation", {2, 0.6});
+  capoutMissRun("one-pivot refutation", {1, 1.0});
   return beers_test::failures ? 1 : 0;
 }
