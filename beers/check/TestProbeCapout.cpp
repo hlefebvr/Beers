@@ -226,7 +226,12 @@ void capoutMissRun(const char* label, std::pair<int, double> retry_refute) {
   if (!lp) return;
   check(lp->beersLpProbeEnabled(), "probe route on (rebase mode)");
 
+  // The cutoff is also the MIP's upper limit, as for every production call
+  // (the root probe passes upper_limit itself): a solve stopped at the
+  // objective bound builds its dual proof against upper_limit
+  // (HighsLpRelaxation::storeDualUBProof), which must be finite (#176).
   const double cutoff = opt_obj + 1.0;
+  data.upper_limit = cutoff;
   std::vector<size_t> order(num_pairs);
   for (size_t i = 0; i < num_pairs; ++i) order[i] = i;
   HighsDomain dom(data.getDomain());
