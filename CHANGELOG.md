@@ -75,6 +75,10 @@ git.
 - `writeSolution` with ranging sets up its profiling (#103).
 - `HighsHashTree::find_common` fix backported from HiGHS 1.16 (#161).
 - `--help` no longer lists the unreachable exit code 5 (#122).
+- An "infeasible or unbounded" verdict is decided on the relaxation before
+  the report instead of being reported as Infeasible; new statuses
+  "Objective target reached" (exit 9) and "Unbounded relaxation" (exit 10)
+  (#163).
 
 ### Removed
 
