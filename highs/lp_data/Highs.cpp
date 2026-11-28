@@ -2168,6 +2168,8 @@ HighsStatus Highs::calledOptimizeModel() {
                 BeersSimplexSolveKind::kPrimalSettle);
         // Recover the options
         options_ = save_options;
+        return_status = interpretCallStatus(options_.log_options, call_status,
+                                            return_status, "callSolveLp");
         if (return_status == HighsStatus::kError)
           return returnFromOptimizeModel(return_status, undo_mods);
         info_.valid = true;
