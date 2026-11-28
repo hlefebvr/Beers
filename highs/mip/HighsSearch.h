@@ -168,6 +168,17 @@ class HighsSearch {
   bool leafNeedsRecovery_ = false;
   // True while recoverWithJointRelaxation evaluates and branches the node.
   bool recoveryEvaluation_ = false;
+  // One upper limit per node evaluation (issue #155).  In the asynchronous
+  // tree the shared limits another worker publishes are read once, at the
+  // start of evaluateNode, and getUpperLimit / getOptimalityLimit use these
+  // copies until it returns: the node's solve, its prune, its reductions
+  // and its conflicts all see one limit.  This worker's own copies stay
+  // live, so an incumbent the evaluation itself installs tightens every
+  // later read at once.  Off at -j 1 and in the barrier loop, where the
+  // limits cannot change from outside during an evaluation.
+  bool evalLimitsPinned_ = false;
+  double evalSharedUpperLimit_ = kHighsInf;
+  double evalSharedOptimalityLimit_ = kHighsInf;
 
   // Engine side of complementarity pair branching, defined in
   // HighsComplementarityBranching.cpp.  complementarityBranch returns true

@@ -989,6 +989,36 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
   // so that any further recursion solves at the ordinary tolerance.
   const bool tight_retry = tightLeafRetry_;
   tightLeafRetry_ = false;
+  // One upper limit per node evaluation (issue #155): in the asynchronous
+  // tree, read the limits other workers publish once, here, and use that
+  // value until this call returns -- for the solve's cutoff, the prunes,
+  // the reduced-cost step and the conflicts.  A limit another worker
+  // publishes meanwhile is looser than the live one at worst, which only
+  // prunes less; this worker's own incumbents still tighten at once (its
+  // copy stays live in getUpperLimit).  A re-evaluation (the recursive
+  // calls below) reads the limits again; the guard gives the caller's
+  // copies back on return.  -j 1 and the barrier loop never read the
+  // copies (getUpperLimit returns before).
+  struct EvalLimitPin {
+    HighsSearch& search;
+    const bool pinned;
+    const double upper, optimality;
+    ~EvalLimitPin() {
+      search.evalLimitsPinned_ = pinned;
+      search.evalSharedUpperLimit_ = upper;
+      search.evalSharedOptimalityLimit_ = optimality;
+    }
+  } eval_limit_pin{*this, evalLimitsPinned_, evalSharedUpperLimit_,
+                   evalSharedOptimalityLimit_};
+  if (mipsolver.mipdata_->parallelLockActive() &&
+      mipsolver.mipdata_->async_limits_live_) {
+    evalSharedOptimalityLimit_ =
+        mipsolver.mipdata_->async_optimality_limit_.load(
+            std::memory_order_relaxed);
+    evalSharedUpperLimit_ = mipsolver.mipdata_->async_upper_limit_.load(
+        std::memory_order_relaxed);
+    evalLimitsPinned_ = true;
+  }
   if (!inheuristic && currnode.lower_bound > getOptimalityLimit())
     return NodeResult::kSubOptimal;
 
@@ -1321,6 +1351,13 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             result = NodeResult::kBoundExceeding;
             addBoundExceedingConflict();
           } else if (getUpperLimit() != kHighsInf) {
+            // The prune above and the context below read one limit, and a
+            // relaxation's bound never exceeds the node's lower bound: a
+            // node whose bound is its objective cannot reach the reductions
+            // past the limit (issue #155).  Only a bound weaker than the
+            // objective lets one through (issue #128).
+            assert(!(outcome.bound >= outcome.objective) ||
+                   outcome.objective <= getUpperLimit());
             const double _rc_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
             const size_t _rc_nchg0 = domchgstack.size();
             relaxation_->reduceDomainWithDuals(beers::DualReductionContext{
@@ -2475,9 +2512,13 @@ double HighsSearch::getUpperLimit() const {
     // published since the last pause -- asynchronous tree search only; the
     // barrier loop prunes against its own copy (async_limits_live_).
     if (!mipsolver.mipdata_->async_limits_live_) return mipworker.upper_limit;
+    // Inside evaluateNode: the shared limit as read at its start (see
+    // evalLimitsPinned_); the worker's own copy stays live.
     return std::min(mipworker.upper_limit,
-                    mipsolver.mipdata_->async_upper_limit_.load(
-                        std::memory_order_relaxed));
+                    evalLimitsPinned_
+                        ? evalSharedUpperLimit_
+                        : mipsolver.mipdata_->async_upper_limit_.load(
+                              std::memory_order_relaxed));
   }
 }
 
@@ -2490,8 +2531,10 @@ double HighsSearch::getOptimalityLimit() const {
     if (!mipsolver.mipdata_->async_limits_live_)
       return mipworker.optimality_limit;
     return std::min(mipworker.optimality_limit,
-                    mipsolver.mipdata_->async_optimality_limit_.load(
-                        std::memory_order_relaxed));
+                    evalLimitsPinned_
+                        ? evalSharedOptimalityLimit_
+                        : mipsolver.mipdata_->async_optimality_limit_.load(
+                              std::memory_order_relaxed));
   }
 }
 

@@ -130,6 +130,14 @@ implementation the search stays correct through these rules:
   parent's branching, no conflict from a reasonless infeasibility). The default does so
   when its dual feasible LP objective already passes the upper limit, which a reported bound
   weaker than the LP objective lets through the prune.
+- **One upper limit per evaluation.** The search reads the upper limit once per node
+  evaluation: `NodeSolveRequest::cutoff`, the prune on your bound, the limit in
+  `DualReductionContext` and the one in `ConflictContext` are the same value. The one
+  exception lowers it: when the evaluation itself installs an incumbent (an accepted leaf),
+  every later read of that evaluation sees the new limit. In the asynchronous parallel tree,
+  an incumbent another worker publishes during the evaluation reaches the next one (issue
+  #155); a limit looser than the newest only prunes less. So a relaxation whose bound is its
+  own objective never gets dual reductions past the limit.
 - **Proof scope.** `boundConflict` and `infeasibilityConflict` may add only globally valid
   cuts and conflicts. A proof over rows that depend on node-local bounds must not enter a
   pool; leave the two methods empty or derive the proof over global rows only.
