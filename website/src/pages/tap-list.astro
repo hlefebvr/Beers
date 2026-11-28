@@ -9,12 +9,11 @@ const rows = options.map((o) => ({
   ...o,
   group: taps[o.name]?.group ?? "More taps",
   what: taps[o.name]?.what ?? o.summary,
-  evidence: taps[o.name]?.evidence,
 }));
 const used = groups.filter((g) => rows.some((r) => r.group === g));
 rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
 ---
-<Base title="Tap list" description="Every Beers feature switch with its default, its value in the literature preset, and the evidence for it. Presets, command-line flags and exit codes.">
+<Base title="Tap list" description="Every Beers feature switch with its default, and its value in the literature preset. Presets, command-line flags and exit codes.">
   <section class="page">
     <div class="wrap stack">
       <div class="sec-head">
@@ -28,7 +27,7 @@ rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
         <div class="blends">
           <div class="blend">
             <div class="name">House pour</div>
-            <p>The shipped defaults: pair propagation, λ-probing, root probing, complementarity root cuts, the full root heuristic stack and λ-cleanup. Each one's evidence is on its tap below.</p>
+            <p>The shipped defaults: pair propagation, λ-probing, root probing, complementarity root cuts, the full root heuristic stack and λ-cleanup.</p>
             <code>beers -i inst</code>
           </div>
           <div class="blend">
@@ -54,7 +53,6 @@ rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
               <div class="nm">{t.name}</div>
               <div class="meta">{t.type}, default <b>{t.default}</b>{t.literature && `, classic ${t.literature}`}</div>
               <div class="what">{t.what}</div>
-              {t.evidence && <div class="ev">Evidence: {t.evidence}</div>}
             </div>
           ))}
         </div>
