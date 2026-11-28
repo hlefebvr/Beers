@@ -141,6 +141,14 @@ if(BUILD_BEERS)
   target_compile_definitions(beers-test-recovery-budget PRIVATE
     BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
   add_test(NAME beers_unit_recovery_budget COMMAND beers-test-recovery-budget)
+  # The complementarity probe's cap-out miss run on a hand-built model
+  # (probePass called directly): capped forced sides pause the LP, a
+  # converged miss as a retry pauses it again.  Instance-independent cover of
+  # the path beers_lp_probe_capout_missrun_neos-1337307 reaches end to end.
+  add_executable(beers-test-probe-capout TestProbeCapout.cpp)
+  target_link_libraries(beers-test-probe-capout PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-probe-capout PRIVATE cxx_std_17)
+  add_test(NAME beers_unit_probe_capout COMMAND beers-test-probe-capout)
   add_executable(beers-test-heuristic-budget TestHeuristicBudget.cpp)
   target_link_libraries(beers-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-heuristic-budget PRIVATE cxx_std_17)
@@ -1264,7 +1272,9 @@ if(BUILD_BEERS)
   # build tree.  The run keeps the cold route (bilevel_node_lp_cold_solves)
   # off: from its root vertex the probe does not cap out on seeds 0 to 3
   # (one tree for all four), nor on neos-1337307_0_100, ns1688347_0_100,
-  # nursesched-sprint02_0_100 or mine-90-10_50_50.
+  # nursesched-sprint02_0_100 or mine-90-10_50_50.  beers_unit_probe_capout
+  # covers the same path on a hand-built model; this case keeps the end-to-end
+  # run (fallback scan, decided sides, proven optimum) on a real instance.
   set(_beers_neos5050 "${CMAKE_CURRENT_BINARY_DIR}/instances/neos-1337307_50_50")
   configure_file("${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_0_100.mps.gz"
                  "${_beers_neos5050}.mps.gz" COPYONLY)

@@ -28,6 +28,8 @@ git.
 - Project website (#97).
 - Release procedure in `RELEASING.md`, this changelog, and the website's
   release notes read from it (#167).
+- Unit test of the complementarity probe's cap-out miss run on a hand-built
+  model, independent of any instance's presolve or tree (#168).
 
 ### Changed
 
