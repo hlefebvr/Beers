@@ -385,6 +385,31 @@ if(BUILD_BEERS)
     beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
+  # Fractional bounds on integer leader columns (issue #165).  UL row
+  # X1 + 11 X2 >= 9 with X1 in [4, 7] and X2 in {0, 1}; the follower row
+  # X1 + Y <= 5 with Y >= 1 forces X1 = 4, so X2 = 1 and the mip-lp optimum
+  # of min X1 + X2 is 5.  The X2 lower bound 2/11 comes from the leader FBBT
+  # (_fbbt) or from the file itself (_frac).  Read unrounded, presolve's
+  # coefficient strengthening turns the row into X1 + 3 X2 >= 7.545, which
+  # cuts off (4, 1), and mip-lp reported Infeasible.  The lp-lp control keeps
+  # the continuous leader: its optimum 4 + 5/11 must not be rounded away.
+  _beers_test(beers_synth_intbound_fbbt "synthetic/synth_intbound_fbbt" 30
+            "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 5)
+  _beers_test(beers_synth_intbound_frac "synthetic/synth_intbound_frac" 30
+            "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 5)
+  _beers_test(beers_synth_intbound_fbbt "synthetic/synth_intbound_fbbt" 30
+            "_lplp"
+            --threads 1 --require-optimal
+            --reference-optimum 4.454545454545)
+  set_tests_properties(
+    beers_synth_intbound_fbbt_miplp_highs_bnb
+    beers_synth_intbound_frac_miplp_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
   # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;
   # with it the run solves (the matched control); an unknown -r value is
@@ -869,6 +894,13 @@ if(BUILD_BEERS)
   add_test(
     NAME beers_unit_ul_presolve
     COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_ulpre"
+  )
+  # ULPresolve on integer leaders: the FBBT bound 2/11 of X2 is rounded to 1
+  # (and counted as fixed) only when the KKT model keeps the leader
+  # integrality; the lp-lp arm keeps 2/11 (issue #165).
+  add_test(
+    NAME beers_unit_ul_presolve_integer
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_intbound_fbbt"
   )
   # C1.b ub-side bound RELEASE: FBBT tightens Y1's ub below its declared
   # bound (release + mu_ub pin), Y2's ub stays attainable (control); the

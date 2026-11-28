@@ -97,7 +97,10 @@ KktReformulation::run_bilevel_presolve(const LLPresolveOptions& options)
         // Keep upper-level presolve first: it changes only leader bounds,
         // so D/dl and original follower bounds/senses remain available to
         // the optional recession rule at the start of follower presolve.
-        ul_presolve_.run(data_, features_);
+        // relax_all_vars keeps the leader integrality outside lp-lp, so only
+        // then may the leader FBBT round integer leader bounds.
+        ul_presolve_.run(data_, features_,
+                         relaxation_mode_ != RelaxationMode::LP_LP);
         const auto outcome = ll_presolve_.run(data_, options);
         bilevel_presolve_done_ = true;
         return outcome;

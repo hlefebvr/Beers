@@ -11,7 +11,8 @@
 ///          synth_c3     -- the dual block C3 USED to tighten: no front-end
 ///                          writer clamps lambda_R1 or the fixed-side mu
 ///                          (fast0507 class) any more; elastic gated off;
-///          synth_ulpre  -- ULPresolve leader FBBT + pure-leader dual fix.
+///          synth_ulpre  -- ULPresolve leader FBBT + pure-leader dual fix;
+///          synth_intbound_fbbt -- ULPresolve rounding of integer leaders.
 ///
 ///         --- default arm: the sign convention ---
 ///
@@ -468,6 +469,43 @@ namespace
     return 0;
   }
 
+  // ---- synth_intbound_fbbt: ULPresolve on integer leaders ---------------
+  // Layout: X1=0 (integer leader, [4,7]), X2=1 (integer leader, [0,1]); Y=2
+  // (follower).  UL row X1 + 11 X2 >= 9 -> X2 >= (9 - 7)/11 = 2/11.  With
+  // the leader integrality kept (mip-lp) the bound is rounded to 1 and X2
+  // counts as fixed; under lp-lp the leader is continuous and keeps 2/11.
+  int run_ulpre_integer(const std::string& stem)
+  {
+    const int X1 = 0, X2 = 1;
+    {
+      InstanceLoaderT loader(stem + ".mps", stem + ".aux");
+      InstanceDataT data = loader.get_instance_data();
+      ULPresolveT pre;
+      pre.run(data, {}, /*integer_leaders=*/true);
+      check(data.primal_vars.lb(X2) == 1.0 && data.primal_vars.ub(X2) == 1.0,
+            "ulpre-int: X2's FBBT bound 2/11 rounded up to 1");
+      check(pre.stats().fbbt_tightened == 1 && pre.stats().fbbt_fixed == 1,
+            "ulpre-int: one bound tightened, X2 counted as fixed");
+      check(data.primal_vars.lb(X1) == 4.0 && data.primal_vars.ub(X1) == 7.0,
+            "ulpre-int: X1 untouched");
+    }
+    {
+      InstanceLoaderT loader(stem + ".mps", stem + ".aux");
+      InstanceDataT data = loader.get_instance_data();
+      ULPresolveT pre;
+      pre.run(data, {}, /*integer_leaders=*/false);
+      check(near(data.primal_vars.lb(X2), 2.0 / 11.0),
+            "ulpre-int: lp-lp keeps the continuous bound 2/11");
+      check(pre.stats().fbbt_tightened == 1 && pre.stats().fbbt_fixed == 0,
+            "ulpre-int: lp-lp tightens one bound and fixes none");
+    }
+
+    if (failures)
+      { std::fprintf(stderr, "%d check(s) FAILED\n", failures); return 1; }
+    std::printf("all checks passed (ulpre-int)\n");
+    return 0;
+  }
+
   // ---- synth_release: C1.b ub-side bound RELEASE -------------------------
   // Layout: X=0 (leader, [0,1]); Y1=1, Y2=2 (followers, both [0,5]); one LL
   // row RA=0, '<='.  dl (internal MAX convention) = 0 for Y1, +1 for Y2.
@@ -757,6 +795,7 @@ int main(int argc, char** argv)
   if (base == "synth_forced")  return run_forced(stem);
   if (base == "synth_c3")      return run_c3(stem);
   if (base == "synth_ulpre")   return run_ulpre(stem);
+  if (base == "synth_intbound_fbbt") return run_ulpre_integer(stem);
   if (base == "synth_release") return run_release(stem);
   if (base == "synth_c1c")     return run_c1c(stem);
   if (base == "synth_glstand") return run_glstand(stem);

@@ -74,6 +74,9 @@ git.
 - Presolve compares a queued equation re-key with the row's size (#101).
 - `writeSolution` with ranging sets up its profiling (#103).
 - `HighsHashTree::find_common` fix backported from HiGHS 1.16 (#161).
+- Presolve rounds the bounds of integer columns before any reduction reads
+  them, and the leader bound tightening rounds the integer bounds it writes;
+  three instances were wrongly declared infeasible under `mip-lp` (#166).
 - `--help` no longer lists the unreachable exit code 5 (#122).
 
 ### Removed
