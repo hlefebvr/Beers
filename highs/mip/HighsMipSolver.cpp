@@ -1236,11 +1236,16 @@ void HighsMipSolver::cleanupSolve() {
 // that the root LP was unbounded before any incumbent existed.  It decides
 // nothing: the bilevel solver used to read it as "Infeasible" and so called
 // an unbounded bilevel problem, and one with a finite optimum behind an
-// unbounded relaxation, infeasible (issue #156).  One primal simplex solve
-// of the relaxation, without presolve, tells the two apart: phase 1 proves
-// the relaxation infeasible, and then the bilevel problem is infeasible too;
-// phase 2 finds the ray, and the relaxation is unbounded, which the solver
-// reports as such without a verdict on the bilevel problem.  The relaxation
+// unbounded relaxation, infeasible (issue #156).  Solving the relaxation
+// once more, without presolve and with the run's simplex, tells the two
+// apart.  The request asks for the primal simplex from the slack basis; the
+// Beers LP engine answers a cold primal request on its own path (kAuto, see
+// methodFor in BeersSimplex.cpp), which may be the dual path.  Either way
+// the answer is Infeasible only with the simplex's infeasibility proof, and
+// then the bilevel problem is infeasible too, and Unbounded only with an
+// unbounded direction from a feasible point: the relaxation is unbounded,
+// which the solver reports as such without a verdict on the bilevel
+// problem.  The relaxation
 // is orig_model_ with complementarity and integrality dropped: every point
 // the MIP could accept lies in it.  A stop on the clock reports the time
 // limit; any other outcome leaves the verdict undecided.
@@ -1302,8 +1307,8 @@ void HighsMipSolver::decideUnboundedOrInfeasible() {
       break;
   }
   highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "Infeasible or unbounded: the relaxation is %s (%s, primal "
-               "simplex, %.2fs)\n",
+               "Infeasible or unbounded: the relaxation is %s (%s, re-solved "
+               "without presolve, %.2fs)\n",
                verdict, lpStatusToString(status), timer_.read() - t0);
 }
 

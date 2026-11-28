@@ -159,7 +159,7 @@ class HighsMipSolver {
                            bool search_incumbent);
   void solvingReport(const std::string& solutionstatus) const;
   // Bilevel models: turns a kUnboundedOrInfeasible verdict into kInfeasible
-  // or kUnbounded with one primal simplex solve of the relaxation
+  // or kUnbounded by solving the relaxation once more without presolve
   // (complementarity and integrality relaxed).  See the definition.
   void decideUnboundedOrInfeasible();
 

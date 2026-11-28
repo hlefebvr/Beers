@@ -33,7 +33,8 @@ namespace beers
       OBJECTIVE_TARGET     = 10,
       // The relaxation (complementarity and integrality relaxed) is
       // unbounded: HiGHS found a ray, or decided an unbounded-or-infeasible
-      // verdict as unbounded with a primal simplex solve of the relaxation.
+      // verdict as unbounded by solving the relaxation once more without
+      // presolve.
       // A ray of the relaxation does not decide the bilevel problem: it may
       // be unbounded, have a finite optimum or be infeasible.  Dual bound
       // -inf; an incumbent is kept if the solve found one.
