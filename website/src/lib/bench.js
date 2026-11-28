@@ -78,7 +78,6 @@ export function loadBench() {
       families,
       times,
       summary,
-      notes: runs.map((r) => ({ tag: r.tag, date: r.date, notes: r.notes || [] })),
     };
   });
   sets.sort((a, b) => a.instances.length - b.instances.length);
