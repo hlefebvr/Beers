@@ -27,6 +27,17 @@ struct HighsCutSet;
 class HighsPseudocost;
 class HighsMipWorker;
 
+// An incumbent candidate an LP found while its shared writes are deferred
+// (parallel root probe, see HighsLpRelaxation::setDeferredSharedWrites).
+// `checked`: the rounding path's point, handed to addIncumbent with its
+// objective; otherwise a point for trySolution (unbounded-LP path).
+struct HighsDeferredSolution {
+  std::vector<double> x;
+  double objective;
+  int source;
+  bool checked;
+};
+
 class HighsLpRelaxation {
  public:
   enum class Status {
@@ -118,10 +129,19 @@ class HighsLpRelaxation {
   bool solved_first_lp;
   HighsMipWorker* worker_;
   // Side-thread copy (a parallel root-probe worker): run/resolveLp must never touch
-  // shared MIP state -- no addIncumbent/trySolution, no cliquetable or live
-  // global-domain reads, no shared-profiling calls. Not copied (in-class
-  // default); set explicitly on the handed-over copy.
+  // shared MIP state -- no addIncumbent/trySolution, no clique extraction,
+  // no live global-domain reads, no shared-profiling calls.  Set
+  // explicitly on the worker's copy of the main probe LP, and carried by the
+  // copy constructor together with the proof context below: a copy of a
+  // side-thread LP is made and solved on that same thread (the pre-sniff
+  // copy in probePass), so it must keep the same rules.  The copy of a
+  // main-thread LP stays a main-thread LP.  (issue #125)
   bool side_thread_mode_ = false;
+  // Non-null while shared writes are deferred (the parallel root probe, on
+  // every LP its workers solve, worker 0 included): incumbent candidates go
+  // here instead of addIncumbent/trySolution, and proofs skip the clique
+  // extraction.  Never copied; the owner sets it per LP.
+  std::vector<HighsDeferredSolution>* deferred_solutions_ = nullptr;
   std::string root_lp_method_ = "dual simplex";
   HighsInt root_lp_method_iters_ = -1;
   double root_lp_ipm_time_ = 0.0;
@@ -144,6 +164,10 @@ class HighsLpRelaxation {
   // default storeDual*Proof baseline is the LIVE global domain -- a race).
   const HighsDomain* side_thread_proof_domain_ = nullptr;
   double side_thread_proof_cutoff_ = -kHighsInf;
+  // Dual proofs this LP built whose clique extraction was skipped because
+  // shared writes are deferred (issue #125).  Mutable: computeDualProof is
+  // const.  Read by the parallel probe's trace.
+  mutable int64_t deferred_proofs_ = 0;
   // When false, iteration-limit/error exits in run() return kError instead
   // of the IPM / from-scratch-presolve recovery re-solves. Probe LPs set
   // this: a recovery solve costs orders of magnitude more than the probe LP
@@ -154,6 +178,10 @@ class HighsLpRelaxation {
   // lpsolver->solve.  Nothing records the solve here: the node-LP trace
   // that did was removed with the fork's simplex tuning.
   LpReturn solveTraced(const LpSolveRequest& request, LpSolveResult& result);
+  // HighsProfiling::solveCall on the MIP's shared profiler; a no-op on a
+  // side-thread LP (the profiler's per-thread slots are indexed by the
+  // scheduler's thread number, 0 on every side thread).
+  void sharedProfilingSolveCall(const char* model);
 
   bool node_resolve_active_ = false;  // true only inside resolveLp's run() call
 
@@ -477,6 +505,24 @@ class HighsLpRelaxation {
   // Mark this relaxation as a detached side-thread copy (parallel root-probe
   // worker).
   void setSideThreadMode() { side_thread_mode_ = true; }
+  bool sideThreadMode() const { return side_thread_mode_; }
+
+  // Defer shared writes (parallel root probe): incumbent candidates are
+  // appended to `sink` (nullptr ends the deferral) and dual proofs skip the
+  // clique extraction.  A side-thread LP without a sink keeps its historic
+  // rule (no fractionality scan, so no candidates); with one, and with a
+  // proof context, it scans against the pristine baseline domain.
+  void setDeferredSharedWrites(std::vector<HighsDeferredSolution>* sink) {
+    deferred_solutions_ = sink;
+  }
+  bool sharedWritesDeferred() const {
+    return side_thread_mode_ || deferred_solutions_ != nullptr;
+  }
+  int64_t deferredProofs() const { return deferred_proofs_; }
+  // Fold a short-lived copy's count into this LP's (the pre-sniff copy).
+  void absorbDeferredProofs(const HighsLpRelaxation& copy) {
+    deferred_proofs_ += copy.deferred_proofs_;
+  }
 
   // Enable dual-proof harvest on a side-thread copy: `baseline` must be a
   // thread-private pristine domain (see side_thread_proof_domain_) that
