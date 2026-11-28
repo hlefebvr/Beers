@@ -24,6 +24,12 @@
 ///                       lower-level presolve fixes y, the KKT model is a
 ///                       plain LP with a ray (leader min -x, x >= 0)
 ///           infctrl     plainly infeasible (no ray)
+///
+///         Checked besides status and exit code: the decision line
+///         "Infeasible or unbounded: the relaxation is ..." where the
+///         relaxation is solved once more, the dual bound (inf for
+///         Infeasible, -inf for an unbounded relaxation and a plain LP's
+///         iteration-limit stop), and the primal bound.
 // -----------------------------------------------------------------------------
 
 #include <beers/core/kkt_reformulation.h>
@@ -36,6 +42,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -44,13 +51,14 @@ using beers::core::StatusCode;
 
 std::string g_beers, g_dir;
 
-enum class Expect { kUnboundedRelaxation, kInfeasible, kOptimal };
+enum class Expect { kUnboundedRelaxation, kInfeasible, kOptimal, kSolutionLimit };
 
 const char* name(Expect e) {
   switch (e) {
     case Expect::kUnboundedRelaxation: return "Unbounded relaxation";
     case Expect::kInfeasible: return "Infeasible";
     case Expect::kOptimal: return "Optimal";
+    case Expect::kSolutionLimit: return "Solution limit reached";
   }
   return "?";
 }
@@ -59,6 +67,7 @@ int exitOf(Expect e) {
     case Expect::kUnboundedRelaxation: return 10;
     case Expect::kInfeasible: return 2;
     case Expect::kOptimal: return 0;
+    case Expect::kSolutionLimit: return 8;
   }
   return -1;
 }
@@ -74,10 +83,28 @@ std::string reportRow(const std::string& out, const std::string& label) {
   return out.substr(k, out.find('\n', k) - k);
 }
 
+// The dual bound a report row must read: inf for Infeasible, -inf for an
+// unbounded relaxation and a plain LP's limit stop (nullptr: not checked).
+const char* dualBoundOf(Expect e) {
+  switch (e) {
+    case Expect::kInfeasible: return "inf";
+    case Expect::kUnboundedRelaxation:
+    case Expect::kSolutionLimit: return "-inf";
+    case Expect::kOptimal: return nullptr;
+  }
+  return nullptr;
+}
+
+// The decision line of a run whose "infeasible or unbounded" verdict is
+// settled by solving the relaxation once more.
+const char* kDecisionLine = "Infeasible or unbounded: the relaxation is ";
+
 // `incumbent`: the primal bound the run must report (NAN: inf, no
-// incumbent).
+// incumbent).  `decision`: the verdict the decision line must name
+// ("infeasible", "unbounded"), "" when the run must not print one.
 void cliCase(const std::string& stem, const std::string& extra, Expect expect,
-             double incumbent = NAN, bool mip_lp = false) {
+             const char* decision, double incumbent = NAN,
+             bool mip_lp = false) {
   const std::string what = "CLI, " + stem + (extra.empty() ? "" : " " + extra) +
                            (mip_lp ? " (mip-lp)" : "");
   const std::string out = beers_test::run_capture(
@@ -95,8 +122,18 @@ void cliCase(const std::string& stem, const std::string& extra, Expect expect,
   if (expect == Expect::kUnboundedRelaxation) {
     check(reportRow(out, "Reason") == beers::util::kUnboundedRelaxationReason,
           what + ": the Reason row says the bilevel problem is not decided");
-    check(reportRow(out, "Dual bound") == "-inf",
-          what + ": dual bound \"" + reportRow(out, "Dual bound") + "\"");
+  }
+  if (const char* dual = dualBoundOf(expect))
+    check(reportRow(out, "Dual bound") == dual,
+          what + ": dual bound \"" + reportRow(out, "Dual bound") +
+              "\", want " + dual);
+  const size_t line = out.find(kDecisionLine);
+  if (*decision == '\0') {
+    check(line == std::string::npos, what + ": no decision line");
+  } else {
+    const std::string want = std::string(kDecisionLine) + decision + " (";
+    check(line != std::string::npos && out.compare(line, want.size(), want) == 0,
+          what + ": decision line names \"" + decision + "\"");
   }
   const std::string primal = reportRow(out, "Primal bound");
   if (std::isnan(incumbent))
@@ -111,13 +148,15 @@ void cliCase(const std::string& stem, const std::string& extra, Expect expect,
 }
 
 void apiCase(const std::string& stem, const std::string& presolve,
-             Expect expect, double incumbent = NAN) {
-  const std::string what = "API, " + stem + " presolve=" + presolve;
+             Expect expect, double incumbent = NAN, bool mip_lp = false) {
+  const std::string what = "API, " + stem + " presolve=" + presolve +
+                           (mip_lp ? " (mip-lp)" : "");
   const std::string path = g_dir + "/" + stem;
   beers::core::KktReformulation problem(
       beers::util::FileHandling::get_mps_filename(path),
       beers::util::FileHandling::get_aux_filename(path),
-      beers::core::RelaxationMode::LP_LP);
+      mip_lp ? beers::core::RelaxationMode::MIP_LP
+             : beers::core::RelaxationMode::LP_LP);
   beers::core::Solver solver(problem);
   beers::core::Options options;
   options.time_limit(60);
@@ -127,14 +166,18 @@ void apiCase(const std::string& stem, const std::string& presolve,
   const StatusCode want = expect == Expect::kUnboundedRelaxation
                               ? StatusCode::UNBOUNDED_RELAXATION
                           : expect == Expect::kInfeasible ? StatusCode::INFEASIBLE
-                                                          : StatusCode::OPTIMAL;
+                          : expect == Expect::kSolutionLimit
+                              ? StatusCode::SOLUTION_LIMIT
+                              : StatusCode::OPTIMAL;
   check(solver.status() == want,
         what + ": status " + beers::core::Solver::exit_msg(solver.status()));
   check(beers::core::Solver::exit_msg(solver.status()) == name(expect),
         what + ": message matches the solving report");
-  if (expect == Expect::kUnboundedRelaxation)
-    check(solver.best_bound() == -INFINITY,
-          what + ": dual bound " + std::to_string(solver.best_bound()));
+  if (const char* dual = dualBoundOf(expect))
+    check(solver.best_bound() == (std::strcmp(dual, "inf") == 0 ? INFINITY
+                                                                : -INFINITY),
+          what + ": dual bound " + std::to_string(solver.best_bound()) +
+              ", want " + dual);
   if (std::isnan(incumbent))
     check(solver.incumbent() == INFINITY,
           what + ": incumbent " + std::to_string(solver.incumbent()));
@@ -154,41 +197,52 @@ int main(int argc, char** argv) {
   g_dir = argv[2];
   const std::string off = "-o presolve=off";
   const Expect kUnb = Expect::kUnboundedRelaxation;
+  const char* none = "";
 
   // Bilevel unbounded.  Presolve on: presolve's "infeasible or unbounded",
   // decided by the relaxation solve (main: Infeasible, exit 2).  Off: the
   // root LP's ray after the LP's own point was accepted, so the incumbent 0
   // stays (main: "Unbounded", numerical trouble, exit 4).
-  cliCase("synth_unbrel_unbounded", "", kUnb);
-  cliCase("synth_unbrel_unbounded", off, kUnb, 0.0);
-  cliCase("synth_unbrel_unbounded", "", kUnb, NAN, /*mip_lp=*/true);
+  cliCase("synth_unbrel_unbounded", "", kUnb, "unbounded");
+  cliCase("synth_unbrel_unbounded", off, kUnb, none, 0.0);
+  cliCase("synth_unbrel_unbounded", "", kUnb, "unbounded", NAN,
+          /*mip_lp=*/true);
   apiCase("synth_unbrel_unbounded", "on", kUnb);
   apiCase("synth_unbrel_unbounded", "off", kUnb, 0.0);
+  setenv("BEERS_ALLOW_MIP_LP", "1", 1);
+  apiCase("synth_unbrel_unbounded", "on", kUnb, NAN, /*mip_lp=*/true);
+  unsetenv("BEERS_ALLOW_MIP_LP");
 
   // Finite bilevel optimum -2 behind an unbounded relaxation.  Presolve
   // closes the ray (control); without it the root LP is unbounded before an
   // incumbent exists (main: Infeasible, exit 2 -- a wrong verdict).
-  cliCase("synth_unbrel_finite", "", Expect::kOptimal, -2.0);
-  cliCase("synth_unbrel_finite", off, kUnb);
+  cliCase("synth_unbrel_finite", "", Expect::kOptimal, none, -2.0);
+  cliCase("synth_unbrel_finite", off, kUnb, "unbounded");
   apiCase("synth_unbrel_finite", "off", kUnb);
 
   // Bilevel infeasible: presolve proves it (control); without presolve the
   // relaxation's ray is all the solve knows, and it says no more.
-  cliCase("synth_unbrel_infeasible", "", Expect::kInfeasible);
-  cliCase("synth_unbrel_infeasible", off, kUnb);
+  cliCase("synth_unbrel_infeasible", "", Expect::kInfeasible, none);
+  cliCase("synth_unbrel_infeasible", off, kUnb, "unbounded");
 
   // Controls: an infeasible relaxation behind a dual-infeasible column (the
-  // relaxation solve proves infeasibility) and a plainly infeasible model.
-  cliCase("synth_unbrel_relinf", "", Expect::kInfeasible);
-  cliCase("synth_unbrel_relinf", off, Expect::kInfeasible);
+  // relaxation solve proves infeasibility: the decision line tells it from
+  // main, which reached exit 2 from the undecided verdict) and a plainly
+  // infeasible model.  Both print dual bound inf, as the API returns it.
+  cliCase("synth_unbrel_relinf", "", Expect::kInfeasible, "infeasible");
+  cliCase("synth_unbrel_relinf", off, Expect::kInfeasible, none);
   apiCase("synth_unbrel_relinf", "on", Expect::kInfeasible);
-  cliCase("synth_unbrel_infctrl", "", Expect::kInfeasible);
-  cliCase("synth_unbrel_infctrl", off, Expect::kInfeasible);
+  cliCase("synth_unbrel_infctrl", "", Expect::kInfeasible, none);
+  cliCase("synth_unbrel_infctrl", off, Expect::kInfeasible, none);
 
   // The plain-LP path (lower level resolved by presolve): HiGHS decides the
-  // LP itself, unbounded (main: numerical trouble, exit 4).
-  cliCase("synth_unbrel_plainlp", "", kUnb);
+  // LP itself, unbounded (main: numerical trouble, exit 4).  An iteration
+  // limit stops it as a solution limit, exit 8, with no bound claimed: the
+  // report prints dual bound -inf, as the API returns it.
+  cliCase("synth_unbrel_plainlp", "", kUnb, none);
   apiCase("synth_unbrel_plainlp", "on", kUnb);
+  cliCase("synth_unbrel_plainlp", "-o simplex_iteration_limit=0",
+          Expect::kSolutionLimit, none);
 
   return beers_test::failures == 0 ? 0 : 1;
 }
