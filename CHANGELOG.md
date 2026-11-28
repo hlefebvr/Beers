@@ -28,6 +28,8 @@ git.
 - Project website (#97).
 - Release procedure in `RELEASING.md`, this changelog, and the website's
   release notes read from it (#167).
+- Unit test of the complementarity probe's cap-out miss run on a hand-built
+  model, independent of any instance's presolve or tree (#168).
 
 ### Changed
 
@@ -74,6 +76,9 @@ git.
 - Presolve compares a queued equation re-key with the row's size (#101).
 - `writeSolution` with ranging sets up its profiling (#103).
 - `HighsHashTree::find_common` fix backported from HiGHS 1.16 (#161).
+- Presolve rounds the bounds of integer columns before any reduction reads
+  them, and the leader bound tightening rounds the integer bounds it writes;
+  three instances were wrongly declared infeasible under `mip-lp` (#166).
 - `--help` no longer lists the unreachable exit code 5 (#122).
 - An "infeasible or unbounded" verdict is decided on the relaxation before
   the report instead of being reported as Infeasible; new statuses

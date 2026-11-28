@@ -141,6 +141,14 @@ if(BUILD_BEERS)
   target_compile_definitions(beers-test-recovery-budget PRIVATE
     BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
   add_test(NAME beers_unit_recovery_budget COMMAND beers-test-recovery-budget)
+  # The complementarity probe's cap-out miss run on a hand-built model
+  # (probePass called directly): capped forced sides pause the LP, a
+  # converged miss as a retry pauses it again.  Instance-independent cover of
+  # the path beers_lp_probe_capout_missrun_neos-1337307 reaches end to end.
+  add_executable(beers-test-probe-capout TestProbeCapout.cpp)
+  target_link_libraries(beers-test-probe-capout PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-probe-capout PRIVATE cxx_std_17)
+  add_test(NAME beers_unit_probe_capout COMMAND beers-test-probe-capout)
   add_executable(beers-test-heuristic-budget TestHeuristicBudget.cpp)
   target_link_libraries(beers-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-heuristic-budget PRIVATE cxx_std_17)
@@ -383,6 +391,31 @@ if(BUILD_BEERS)
     beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
     beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # Fractional bounds on integer leader columns (issue #165).  UL row
+  # X1 + 11 X2 >= 9 with X1 in [4, 7] and X2 in {0, 1}; the follower row
+  # X1 + Y <= 5 with Y >= 1 forces X1 = 4, so X2 = 1 and the mip-lp optimum
+  # of min X1 + X2 is 5.  The X2 lower bound 2/11 comes from the leader FBBT
+  # (_fbbt) or from the file itself (_frac).  Read unrounded, presolve's
+  # coefficient strengthening turns the row into X1 + 3 X2 >= 7.545, which
+  # cuts off (4, 1), and mip-lp reported Infeasible.  The lp-lp control keeps
+  # the continuous leader: its optimum 4 + 5/11 must not be rounded away.
+  _beers_test(beers_synth_intbound_fbbt "synthetic/synth_intbound_fbbt" 30
+            "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 5)
+  _beers_test(beers_synth_intbound_frac "synthetic/synth_intbound_frac" 30
+            "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 5)
+  _beers_test(beers_synth_intbound_fbbt "synthetic/synth_intbound_fbbt" 30
+            "_lplp"
+            --threads 1 --require-optimal
+            --reference-optimum 4.454545454545)
+  set_tests_properties(
+    beers_synth_intbound_fbbt_miplp_highs_bnb
+    beers_synth_intbound_frac_miplp_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
@@ -870,6 +903,13 @@ if(BUILD_BEERS)
     NAME beers_unit_ul_presolve
     COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_ulpre"
   )
+  # ULPresolve on integer leaders: the FBBT bound 2/11 of X2 is rounded to 1
+  # (and counted as fixed) only when the KKT model keeps the leader
+  # integrality; the lp-lp arm keeps 2/11 (issue #165).
+  add_test(
+    NAME beers_unit_ul_presolve_integer
+    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_intbound_fbbt"
+  )
   # C1.b ub-side bound RELEASE: FBBT tightens Y1's ub below its declared
   # bound (release + mu_ub pin), Y2's ub stays attainable (control); the
   # bilevel_ll_dead_rows=off arm is the mutation check.
@@ -1232,7 +1272,9 @@ if(BUILD_BEERS)
   # build tree.  The run keeps the cold route (bilevel_node_lp_cold_solves)
   # off: from its root vertex the probe does not cap out on seeds 0 to 3
   # (one tree for all four), nor on neos-1337307_0_100, ns1688347_0_100,
-  # nursesched-sprint02_0_100 or mine-90-10_50_50.
+  # nursesched-sprint02_0_100 or mine-90-10_50_50.  beers_unit_probe_capout
+  # covers the same path on a hand-built model; this case keeps the end-to-end
+  # run (fallback scan, decided sides, proven optimum) on a real instance.
   set(_beers_neos5050 "${CMAKE_CURRENT_BINARY_DIR}/instances/neos-1337307_50_50")
   configure_file("${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_0_100.mps.gz"
                  "${_beers_neos5050}.mps.gz" COPYONLY)

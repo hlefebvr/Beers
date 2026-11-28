@@ -67,9 +67,12 @@ namespace beers
       // Data-level presolve. Must run BEFORE ModelBuilder::hpr and BEFORE
       // ll_presolve, so its tightened leader boxes feed the follower
       // certificates.  Off (bilevel_presolve_upper_level) leaves the data
-      // untouched.
+      // untouched.  integer_leaders: the KKT model keeps the integrality of
+      // the integer leader columns (mip-lp), so their tightened bounds are
+      // rounded; under lp-lp they are continuous and are not.
       void
-      run(InstanceData& data, const FeatureControlFields& features = {});
+      run(InstanceData& data, const FeatureControlFields& features = {},
+          bool integer_leaders = false);
 
       const UL_Presolve_Stats& stats() const { return stats_; }
 
@@ -89,10 +92,18 @@ namespace beers
       // written: a follower box tightened via leader rows would hold only at
       // leader-feasible points, not over the whole follower polytope, and would
       // corrupt follower-optimality certificates (the regime rule).
+      //
+      // INTEGER LEADERS. With integer_leaders an integer leader column gets
+      // ceil(lb - tol) / floor(ub + tol): HPresolve's coefficient
+      // strengthening is valid only for integral bounds (issue #165), and a
+      // box such as [2/11, 1] is the point 1.  A rounded box that crosses
+      // proves the instance infeasible; the pass then stops without writing
+      // it and leaves the claim to HPresolve, which rounds the same bounds.
       void
       fbbt_leader_boxes(InstanceData& data);
 
       UL_Presolve_Stats stats_;
+      bool integer_leaders_ = false;  //< integer_leaders of the last run
       bool enabled_ = true;  //< bilevel_presolve_upper_level of the last run
     };
 

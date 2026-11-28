@@ -516,6 +516,11 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   } else
     primal_feastol = options->mip_feasibility_tolerance;
 
+  // Round the integer column bounds before the matrix build below sums them
+  // into the row activity bounds (upstream HiGHS PR 3272).  A crossing it
+  // finds is reported by the second call in HPresolve::presolve.
+  checkOriginalModelBounds();
+
   if (model_.a_matrix_.isRowwise()) {
     // Does this even happen?
     assert(model_.a_matrix_.isColwise());
@@ -6790,6 +6795,45 @@ double HPresolve::computeWorstCaseUpperBound(HighsInt col, HighsInt boundCol,
   return upperBound;
 }
 
+HPresolve::Result HPresolve::checkOriginalModelBounds() {
+  // Perform integer rounding of bounds on integer variables and check
+  // for trivial bound violations. Only called in HPresolve::presolve,
+  // and before the call to HPresolveInitialSweep::run and
+  // HPresolve::initialRowAndColPresolve
+  //
+  // Backport of upstream HiGHS PR 3272 (issue 3271).  In this version the
+  // row activity bounds are summed from the column bounds when okSetInput
+  // builds the matrix, so okSetInput calls this first to round the bounds
+  // before that build; the call in HPresolve::presolve then only reports a
+  // crossing.  A fractional bound on an integer column breaks reductions
+  // that assume an integral bound: the coefficient strengthening shifts the
+  // row side by delta * col_lower and so cuts off integer points.
+  const bool is_mip = mipsolver != nullptr;
+  // A model with complementarity pairs and no integer column reaches the
+  // MIP solver with an empty integrality vector: nothing to round.
+  const bool has_integrality = !model->integrality_.empty();
+  assert(!is_mip || has_integrality || hasComplementarity());
+  for (HighsInt iCol = 0; iCol < model->num_col_; iCol++) {
+    if (is_mip && has_integrality &&
+        model->integrality_[iCol] != HighsVarType::kContinuous) {
+      // Perform integer rounding of bounds on integer variables
+      model->col_lower_[iCol] =
+          std::ceil(model->col_lower_[iCol] - primal_feastol);
+      model->col_upper_[iCol] =
+          std::floor(model->col_upper_[iCol] + primal_feastol);
+    }
+    // Check for trivial primal infeasibility
+    if (model->col_lower_[iCol] > model->col_upper_[iCol])
+      return Result::kPrimalInfeasible;
+  }
+  // Check for trivial primal infeasibility in rows
+  for (HighsInt iRow = 0; iRow < model->num_row_; iRow++) {
+    if (model->row_lower_[iRow] > model->row_upper_[iRow])
+      return Result::kPrimalInfeasible;
+  }
+  return Result::kOk;
+}
+
 HPresolve::Result HPresolve::initialRowAndColPresolve(
     HighsPostsolveStack& postsolve_stack) {
   // do a full scan over the rows as the singleton arrays and the changed row
@@ -9279,6 +9323,12 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
                        ? "Presolving KKT model\n"
                        : "Presolving model\n");
   }
+
+  // Perform integer rounding of bounds on integer variables and check
+  // for trivial bound violations - which yield
+  // Result::kPrimalInfeasible
+  HPRESOLVE_CHECKED_CALL(checkOriginalModelBounds());
+
   // Set up the logic to allow presolve rules, and logging for their
   // effectiveness
   analysis_.setup(this->model, this->options, this->numDeletedRows,
@@ -10569,9 +10619,12 @@ void HPresolve::removeFixedCol(HighsInt col, double fixval) {
   model->col_cost_[col] = 0;
 }
 
+// The loop tests i < size(): a nested reduction can clear singletonRows
+// while the loop runs, and i != size() then runs off its end (upstream
+// HiGHS PR 3139).
 HPresolve::Result HPresolve::removeRowSingletons(
     HighsPostsolveStack& postsolve_stack) {
-  for (size_t i = 0; i != singletonRows.size(); ++i) {
+  for (size_t i = 0; i < singletonRows.size(); ++i) {
     HighsInt row = singletonRows[i];
     if (rowDeleted[row] || rowsize[row] > 1) continue;
     // row presolve will delegate to rowSingleton() if the row size is 1
@@ -10584,9 +10637,11 @@ HPresolve::Result HPresolve::removeRowSingletons(
   return Result::kOk;
 }
 
+// The loop tests i < size(), as removeRowSingletons does (upstream HiGHS
+// PR 3139).
 HPresolve::Result HPresolve::presolveColSingletons(
     HighsPostsolveStack& postsolve_stack) {
-  for (size_t i = 0; i != singletonColumns.size(); ++i) {
+  for (size_t i = 0; i < singletonColumns.size(); ++i) {
     // Between two columns no reduction is half applied
     HPRESOLVE_CHECKED_CALL(checkLoopTimeLimit(
         i, kColLoopTimeCheckInterval, "the singleton column loop"));
