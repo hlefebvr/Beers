@@ -134,6 +134,31 @@ synth_gatemix                  2.0
 # solved exactly; leader objective = follower value (zero-sum).
 synth_sdjoint                  0.5
 
+# Gate budget row with an idle column (issue #181).  All four: a gated
+# network (cap rows a_v + y_v <= 1, edge rows a_head - a_tail - x_g <= 0,
+# follower max sum a_v), leader binary with sum y <= 1, leader min sum a_v.
+# _clean (positive control, budget row = the two gates only): chain
+# A1 -> A2 -> A3, gates G2, G3, G2 + G3 <= 1.  Interdicting any one node
+# leaves two nodes the follower can reach with at most one gate (y1: G2 opens
+# A2, A3 follows; y2: A1 free, G3 opens A3; y3: A1, A2 free), so 2; y = 0
+# gives 3.  Optimum 2; the strategy-value cuts fire here.
+# _attract: _clean plus idle C in the budget row (G2 + G3 + C <= 1), C in
+# [0, 1] with follower weight 3.  At y1 = 1 the follower prefers C (3) to the
+# gate G2 (2 more nodes), so a = 0: optimum 0.  Before the fix the cut
+# a1 + a2 + a3 + y1 + y3 >= 2 (regions {A1} and {A3}) removed that point and
+# the solver returned Optimal 1.
+# _forced: _clean plus idle C (weight 0) and the follower row y1 - C <= 0.  At
+# y1 = 1, C = 1 uses the whole budget, a = 0: optimum 0 (was Optimal 1).
+# _lb: star T -> H0, T -> H1, T -> H2 with gates G0, G1, G2 and the budget row
+# G0 + G1 + G2 + C <= 2 with C fixed to [1, 1]: one unit is left for the gates.
+# y_T = 1 leaves one gate, a sum 1; every other choice gives 3 or 4.  Optimum
+# 1; before the fix the cut assumed two gate units and the solver returned
+# Optimal 3.
+synth_gatebud_clean            2.0
+synth_gatebud_attract          0.0
+synth_gatebud_forced           0.0
+synth_gatebud_lb               1.0
+
 # Gated-network interdiction (BOBILib network-interdiction/inter-fire), vendored
 # so the bilevel_sd_exact_row regression net runs without an external checkout. Optima
 # proven by bilevel_sd_exact_row=on (Optimal, primal == dual) and consistent with the

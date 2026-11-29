@@ -183,15 +183,53 @@ detect(Highs& model, const InstanceData& data)
                 continue;
               }
             // budget row  sum of gates (+ possibly idle columns) <= LAM ?
-            if (Cr[r].empty() && rhs[r] > Real(1) - eps)
+            //
+            // An IDLE column c (a non-node, non-gate follower column in
+            // the row) is accepted only if it is dominated by c = 0:
+            // lb(c) = 0, dl(c) <= 0 (MAX convention: never attractive) and
+            // the budget row is its only LL row.  The strategy-value cuts
+            // and the other consumers assume that every one of the
+            // floor(LAM) units is available to gates; an idle column with
+            // lb > 0, a positive weight or a further LL row (one that can
+            // force it up, e.g. through a leader column) can take budget
+            // units away from the gates at a follower optimum, and the cut
+            // then removes bilevel-feasible points (issue #181; ctests
+            // beers_synth_gatebud_*).  Under the three conditions, setting
+            // c = 0 in any follower point keeps it feasible (c sits in no
+            // other LL row, and lowering it only frees budget) and does
+            // not lower the follower objective, so the shield point of
+            // every region packing of cost <= floor(LAM) is feasible with
+            // c = 0 and the minorant argument (docs/sd_capacity_bound.md)
+            // holds.  UL rows containing c do not matter: the minorant
+            // uses only follower optimality, and every bilevel-feasible
+            // point carries a follower-optimal response.
+            if (Cr[r].empty() && rhs[r] > Real(1) - eps &&
+                budget_row == Index(-1))
               {
+                std::vector<int> ll_rows_of_col;  // only for idle columns
                 bool unit = true;
                 for (const auto& e : Dr[r])
                   {
                     if (std::abs(e.second - Real(1)) > eps) unit = false;
                     if (node_id.count(e.first)) unit = false;
+                    if (!unit || is_gate[e.first]) continue;
+                    const Index c = e.first;
+                    if (std::abs(::beers::util::hgs_lb(model, c)) > eps ||
+                        dl[c] > eps)
+                      {
+                        unit = false;
+                        continue;
+                      }
+                    if (ll_rows_of_col.empty())
+                      {
+                        ll_rows_of_col.assign(data.num_primal_vars, 0);
+                        for (Index q = 0; q < n_ll; ++q)
+                          for (const auto& f : Dr[q])
+                            ++ll_rows_of_col[f.first];
+                      }
+                    if (ll_rows_of_col[c] != 1) unit = false;
                   }
-                if (unit && budget_row == Index(-1))
+                if (unit)
                   {
                     budget_row = r;
                     row_kind[r] = 3;
