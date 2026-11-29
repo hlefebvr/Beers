@@ -52,8 +52,10 @@ def asynchronous(out):
     assert re.search(r"^\[parallel\] threads=2 +tree-search=on \(async\)$",
                      out, re.M), out
     assert re.search(r"^  Tree search +parallel$", out, re.M), out
-    assert re.search(r"^  Tree search +parallel, asynchronous, [0-9]+ workers$",
+    # one worker per thread, the number the [async-tree] line states too
+    assert re.search(r"^  Tree search +parallel, asynchronous, 2 workers$",
                      out, re.M), out
+    assert re.search(r"^\[async-tree\] workers=2 ", out, re.M), out
     assert second_worker_busy(out) > 0, out
 
 

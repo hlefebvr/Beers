@@ -4578,7 +4578,7 @@ void HighsMipSolverData::runSetup() {
             : "s",
         HighsInt{highs::parallel::num_threads()},
         HighsInt{static_cast<int>(std::thread::hardware_concurrency())},
-        mipsolver.getMaxNumWorkers(),
+        mipsolver.getNumTreeWorkers(),
         mipsolver.getMaxNumWorkers() > 1 ? "on" : "off");
   } else {
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,

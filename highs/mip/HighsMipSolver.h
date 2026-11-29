@@ -210,6 +210,22 @@ class HighsMipSolver {
     return static_cast<HighsInt>(std::ceil(1.7 * nthreads));
   }
 
+  // The workers the tree search runs at most: the asynchronous tree (pair
+  // models without mip_search_simulate_concurrency) takes one per scheduler
+  // thread, the barrier loop up to getMaxNumWorkers().  The log and the
+  // solving report state this number.
+  HighsInt getNumTreeWorkers() const {
+    const HighsInt max_workers = getMaxNumWorkers();
+    const bool has_pairs =
+        model_ && (!model_->bilevel_.pairs.empty() ||
+                   !model_->bilevel_.row_pairs.empty());
+    if (max_workers > 1 && has_pairs &&
+        !options_mip_->mip_search_simulate_concurrency)
+      return std::min(max_workers,
+                      static_cast<HighsInt>(highs::parallel::num_threads()));
+    return max_workers;
+  }
+
  private:
   // --- run() phase helpers (mechanical extractions from the run() body;
   // same code, same order -- see their definitions) ---
