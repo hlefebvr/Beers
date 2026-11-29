@@ -498,6 +498,20 @@ if(BUILD_BEERS)
     ENVIRONMENT "BEERS_NODE_STACK_CHECK=1"
     PASS_REGULAR_EXPRESSION "Status +Optimal"
     FAIL_REGULAR_EXPRESSION "BEERS_NODE_STACK_CHECK:")
+  # The same check on the asynchronous tree's public queues, which take the
+  # live queues' nodes with their path tree (HighsNodeQueue::absorb): a
+  # -j 2 tree with a frontier of about 2,000 nodes at the node limit.
+  add_test(
+    NAME beers_node_queue_self_check_async
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
+            -r mip-lp -t 120 -j 2 --highs-option mip_max_nodes=5000
+  )
+  set_tests_properties(beers_node_queue_self_check_async PROPERTIES
+    ENVIRONMENT "BEERS_NODE_STACK_CHECK=1;BEERS_ALLOW_MIP_LP=1"
+    PASS_REGULAR_EXPRESSION "Status +Solution limit reached"
+    FAIL_REGULAR_EXPRESSION "BEERS_NODE_STACK_CHECK:"
+    PROCESSORS 2)
 
   # The feature controls (beers/core/feature_controls.h): option records
   # bound to their own object's fields, the retired-environment errors, the

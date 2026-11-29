@@ -357,6 +357,10 @@ class HighsNodeQueue {
 
   void setNumCol(HighsInt numcol);
 
+  // Moves every node of src here, keeping the prefixes its nodes share
+  // (each of src's path-tree segments is copied once); src ends empty.
+  void absorb(HighsNodeQueue& src);
+
   double emplaceNode(std::vector<HighsDomainChange>&& domchgs,
                      std::vector<HighsInt>&& branchings, double lower_bound,
                      double estimate, HighsInt depth,
