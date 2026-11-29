@@ -446,6 +446,12 @@ sums of the edge-row duals where `v` is head or tail.
   `-(1 - y_v) delta + 0 <= 0`. Afterwards one of them is 0, so
   `h_v <= w_v + out_v`. It touches only `h_v` and `mu_lb(a_v)`; in
   particular it never touches `mu_ub(a_v)`, the coordinate C1.d pins.
+  Neither column carries a lower bound above 0 that the move could cross:
+  `detect` refuses the structure when a row touching a node or gate column
+  is not `<=` in the model it reads, whose senses are those after the LL
+  presolve's flips, so no cap row was flipped by C1.b or C1.c, and the
+  lower bound of every dual column is its sign constraint, except the C1.e
+  pin, which needs a row without follower columns.
 * **(ii)-(iii) (proven, G).** A gate column `g` occurs only in its edge rows
   and the budget row (`detect` rejects anything else), so its stationarity
   gives `sum_{e gated by g} q_e <= p + t_g` (`p` the budget dual, `t_g` the
@@ -559,7 +565,7 @@ point `x`, the set `S(x)` of model-feasible tuples (with the restrictions
 above already in the model). Step (i) lowers `h_v` and `mu_lb(a_v)`
 together by their minimum and, to keep the tuple a certificate, sets
 `u_v := h_v (1 - y_v)` with the new `h_v`. The capacity cut is safe after
-the reduction if, at an optimal leader point `x` kept by the reduction,
+the reduction if, at some optimal leader point `x` that the reduction keeps,
 `S(x) ∩ L*(x)` is nonempty and closed under this move at every node.
 Requiring nonemptiness at every `x` would be stronger than needed, and
 false for ordinary dual fixing, which may remove every certificate at a
@@ -571,32 +577,60 @@ survive the reduction. The condition speaks about one order: the reduction
 first, the cut after it.
 
 **Reductions that act on the exact-SD model besides the cut.** Two classes
-meet the condition outright. In both, `S(x)` is every model-feasible tuple
-at an optimal `x` that the reduction keeps; such a set is closed under the
-step (i) move (the move keeps every bound, stationarity, the McCormick rows
-and the SD row), and it meets `L*(x)` because the proven combinations
-supply a model-feasible tuple whose dual lies in `L*(x)`.
+meet the condition outright, relative to the earlier capacity cuts they
+read. In both, `S(x)` is every model-feasible tuple at `x` that satisfies
+the earlier capacity cuts the reduction read; the reduction keeps all of
+them (the cutoff-based class whenever `x` beats the cutoff; below), and
+the proof of the sufficient condition needs no more than a kept set. This set is closed under the step (i) move. The move keeps
+every bound (see step (i)), stationarity, the McCormick rows and the SD
+row, so it maps a model-feasible tuple to a model-feasible one. It changes
+no primal column, so the strategy-value cuts, which involve primal columns
+only, still hold. The lambda-probe pins and C3 need complementarity pairs
+(`HighsLambdaProbe.h`; `complementarityBoundTighten` and
+`complFreeDualUbPass` in HPresolve), which the exact-SD model does not
+register, so they do not act in this class. The image also satisfies
+every earlier capacity cut (see "The two orders at a restart"). So the
+image is again in `S(x)`. The set meets `L*(x)`: the proven combinations
+supply a model-feasible tuple whose dual lies in `L*(x)`, and its step (i)
+image satisfies the earlier capacity cuts as well.
 
 * **Valid for every feasible point** (domain propagation, probing, clique
   fixings, infeasibility conflicts, the strategy-value cuts, the
-  lambda-probe pins and C3). They remove no model-feasible tuple; the strategy-value cuts hold at every
-  bilevel-feasible point, and every model-feasible tuple is one (its `z` is
-  optimal, above).
+  lambda-probe pins and C3). They remove no model-feasible tuple that
+  satisfies the cuts they read. Infeasibility conflicts (dual proofs over
+  every LP row) and, after a restart, propagation of the returned cut rows
+  (propagation on) and the restart presolve's probing can read
+  capacity-cut rows, so they may also remove tuples that an earlier
+  capacity cut removes. The step (i) image satisfies every earlier capacity
+  cut (see "The two orders at a restart"), so the kept set is still closed
+  under the move. The strategy-value cuts hold at every bilevel-feasible
+  point, and every model-feasible tuple is one (its `z` is optimal, above).
 * **Cutoff-based** (reduced-cost fixing, objective propagation, cutoff
-  conflicts). They remove only tuples whose leader objective reaches the
-  cutoff. The capacity path is published only for zero-sum models
-  (`publish_capbound_links` needs `zero_sum_interdiction_certificate().ok`
-  with a positive ratio and no leader objective terms `cu`), so every
-  model-feasible tuple at `x` has leader objective `obj_ratio * phi(x)` (its
-  `z` is optimal). A cutoff therefore removes all tuples at `x` or none.
+  conflicts). They remove no model-feasible tuple that satisfies the cuts
+  they read and whose leader objective is below the cutoff. Reduced-cost
+  fixing and cutoff conflicts use LP duals over every LP row, cut rows
+  included, so, as in the first class, they may also remove tuples that an
+  earlier capacity cut removes. The capacity path is published only for
+  zero-sum models (`publish_capbound_links` needs
+  `zero_sum_interdiction_certificate().ok` with a positive ratio and no
+  leader objective terms `cu`), so every model-feasible tuple at `x` has
+  leader objective `obj_ratio * phi(x)` (its `z` is optimal). Either every
+  tuple at `x` reaches the cutoff (then `x` is no better than the incumbent
+  and losing any of its tuples is harmless, also at equality with the
+  incumbent), or none does and none is removed on objective grounds. In the
+  second case no tuple at `x` that satisfies the cuts they read is removed,
+  so the kept set again contains every model-feasible tuple at `x` that
+  satisfies the earlier capacity cuts, and it is closed under the move as
+  in the first class.
 
 The remaining three classes are existence-based.
 
 * **HiGHS presolve dual reductions** (dual fixing, dominated columns, and
   the dual implied-integer and implied-equation detection of HPresolve:
-  `isImpliedIntegral`, `isImpliedInteger` and the implied-equation
-  conversion read the dual-implied row bounds when
-  `dual_implied_ok = !hasComplementarity()`; the exact-SD model registers
+  `isImpliedIntegral` and `isImpliedInteger` read the dual-implied row
+  bounds only when their local `dual_implied_ok = !hasComplementarity()`
+  holds, and the implied-equation conversion tests `!hasComplementarity()`
+  directly; the exact-SD model registers
   no complementarity pairs, `add_complementarity_pairs` returns early in
   `sd_exact_mode_`, so these rules are active here, and so is the
   dominated-column rule, which stands down under complementarity or when
@@ -642,9 +676,15 @@ The remaining three classes are existence-based.
   rebuilds the cut pool empty, so a capacity cut that is in the pool but
   not in the LP at the restart is dropped. Presolve does not use a cut row
   to declare a column implied free (`updateColImpliedBounds`), but it may
-  tighten a column bound from it. At the end of `HPresolve::run` the
-  surviving cut rows, in their presolved form, leave the matrix and become
-  ordinary cuts of the new pool. After the restart the separator re-emits
+  tighten a column bound from it, and the clique table extracts no cliques
+  from cut rows (`HighsCliqueTable::extractCliques`). Otherwise HPresolve
+  treats a cut row as a model row (equation conversion, substitution pivot,
+  merge into a parallel model row, locks for dual fixing and dominated
+  columns); such effects stay in the model after the cut rows leave it. At
+  the end of `HPresolve::run` the surviving cut rows, in their presolved
+  form, leave the matrix and become ordinary cuts of the new pool, with
+  propagation on (`addCut` there), whereas the separator adds them with
+  propagation off. After the restart the separator re-emits
   its cuts on the links remapped through the restart presolve
   (`HighsMipSolverData::remapCapBoundLinks`, identity-mapped columns only;
   the separator's cache is keyed on the mapping generation), so the
@@ -665,14 +705,21 @@ beyond its validity before the restart. The step (i) image of a kept tuple
 also satisfies the old cuts: at an optimal `x`, steps (i)-(iv) give
 `h_v <= min(m_installed, cap_v)` with `cap_v` evaluated at `phi(x)`, which
 is at most the bound of every cut emitted at an incumbent value
-`Z >= phi(x)` (`cap_v` grows with `Z`), and the move sets
+`Z >= phi(x)` (`cap_v = w_v + Z max(outdeg_v/Lambda, 1)` grows with
+`Z`), and the move sets
 `u_v = h_v (1 - y_v)`. So the old cut rows do not obstruct
 the closure condition for the re-emitted cuts. Those re-emitted cuts are
 then the reduction-before-cut order again, with the restart presolve as
 the reduction. So, beyond the validity of the cuts before it, the restart needs two
-things: the presolve contract (keep an optimum of the model presolve sees), which is HiGHS's
-and is not re-proven here, and the closure condition for the restart
-presolve, which is open like that of the initial presolve.
+things: the presolve contract (it keeps an optimum of the model it sees,
+and the model it returns, without the surviving cut rows, still maps by
+postsolve into the model before the restart, so a returned cut that later
+ages out only relaxes towards that model), and the closure condition for
+the restart presolve, which is open like that of the initial presolve. The
+presolve contract is HiGHS's and is not re-proven here; its second part is
+stock HiGHS behaviour, in particular where a cut row converted to an
+equation is added into a model row (`equalityRowAddition`), and it stays
+inside "sketch, not proven".
 
 **Not proven.** The closure condition is not proven for any of the three
 existence-based classes. It is open in particular where presolve changes
@@ -692,7 +739,9 @@ evidence, not a proof.
   the capacity cut's own steps (i)-(iv) on the gated-network class that
   `detect` accepts since #183, the sufficient condition of the previous
   section, and that reductions valid for every feasible point and
-  cutoff-based reductions meet it.
+  cutoff-based reductions meet it relative to the earlier capacity cuts
+  they read (they keep every model-feasible tuple that satisfies those
+  cuts, and the step (i) image satisfies them).
 * **Sketch, not proven:** the capacity cut composed with the
   existence-based reductions, that is, HiGHS presolve dual reductions,
   symmetry handling and restart presolve. At a restart both orders occur:
