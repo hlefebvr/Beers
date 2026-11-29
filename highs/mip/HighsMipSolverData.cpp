@@ -7213,11 +7213,24 @@ bool HighsMipSolverData::memoryStop() const {
   // engine's checkpoint cache and kept parent states, each shared factor
   // epoch / LP table once; Highs::simplexRetainedBytes, 0 for plain
   // MIP and with bilevel_simplex_solver=highs), recounted at deterministic points.
+  // The asynchronous tree's worker queues count too (async_queue_tally_,
+  // zero outside that loop); a stop a worker saw (asyncTreeMemoryReached)
+  // holds even if the estimate is back below the limit here.
   if (options.mip_max_tree_memory < kHighsInf) {
     double retained = 0;
     for (const HighsMipWorker& w : workers) retained += double(w.getLpRelaxation().retainedBytes());
-    const double est_mb = (nodequeue.estimatedBytes() + retained) / 1048576.0;
-    if (est_mb >= options.mip_max_tree_memory) {
+    double est_mb =
+        (nodequeue.estimatedBytes() +
+         double(async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed)) +
+         retained) /
+        1048576.0;
+    const bool reached = async_memory_reached_.load(std::memory_order_relaxed);
+    if (reached)
+      est_mb = std::max(
+          est_mb,
+          double(async_memory_reached_bytes_.load(std::memory_order_relaxed)) /
+              1048576.0);
+    if (reached || est_mb >= options.mip_max_tree_memory) {
       if (!memory_stop_.exchange(true) &&
           mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
         highsLogUser(options.log_options, HighsLogType::kWarning,
@@ -7256,6 +7269,24 @@ bool HighsMipSolverData::memoryStop() const {
                  r.available_mb, floor_mb, r.rss_mb);
     mipsolver.modelstatus_ = HighsModelStatus::kMemoryStop;
   }
+  return true;
+}
+
+// Worker-side half of the tree memory limit in the asynchronous tree: the
+// worker queues' estimate plus the LP solver state as of the last pause.
+// Lock-free (relaxed atomics); the status and the warning are left to the
+// main thread's memoryStop, which this latch makes see the stop too.
+bool HighsMipSolverData::asyncTreeMemoryReached() const {
+  if (!async_queue_tally_live_) return false;
+  if (async_memory_reached_.load(std::memory_order_relaxed)) return true;
+  const double limit = mipsolver.options_mip_->mip_max_tree_memory;
+  if (!(limit < kHighsInf)) return false;
+  const int64_t bytes =
+      async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed) +
+      async_retained_bytes_.load(std::memory_order_relaxed);
+  if (double(bytes) / 1048576.0 < limit) return false;
+  async_memory_reached_bytes_.store(bytes, std::memory_order_relaxed);
+  async_memory_reached_.store(true, std::memory_order_relaxed);
   return true;
 }
 

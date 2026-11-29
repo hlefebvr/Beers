@@ -9,7 +9,9 @@
 #ifndef HIGHS_NODE_QUEUE_H_
 #define HIGHS_NODE_QUEUE_H_
 
+#include <atomic>
 #include <cassert>
+#include <cstdint>
 #include <functional>
 #include <queue>
 #include <set>
@@ -27,6 +29,24 @@ class HighsLpRelaxation;
 
 class HighsNodeQueue {
  public:
+  // Running totals over several queues that one thread each mutates while
+  // other threads read the totals (the asynchronous tree's worker queues:
+  // the tree memory limit and the solving report).  A queue attached with
+  // setSharedTally adds the change of its estimatedBytes() and its
+  // footprint().bytes to the totals after every mutation, one relaxed
+  // atomic add each, so a reader sees each queue as of its last mutation.
+  struct SharedTally {
+    std::atomic<int64_t> estimatedBytes{0};
+    std::atomic<int64_t> footprintBytes{0};
+    // the largest footprintBytes total seen
+    std::atomic<int64_t> peakFootprintBytes{0};
+  };
+  // Attach (nullptr: detach) the queue to a tally: its current contribution
+  // leaves the old tally and enters the new one.  Only the thread that
+  // mutates the queue may call it.  Detach before the queue is destroyed,
+  // moved or swapped: the attachment moves with the queue's members.
+  void setSharedTally(SharedTally* tally);
+
   // An open node.  While it is queued its stack lives in the queue's path
   // tree (below) and domchgstack and branchings are empty; popBestNode and
   // popBestBoundNode fill them with the node's reduced stack.
@@ -275,6 +295,15 @@ class HighsNodeQueue {
   std::vector<size_t> extUsed_;
   void deduceGlobalBounds(HighsDomain& globaldomain, int64_t anyNode,
                           size_t numopennodes);
+
+  // setSharedTally: the attached tally and what this queue added to it
+  SharedTally* tally_ = nullptr;
+  int64_t tallyEstimated_ = 0;
+  int64_t tallyFootprint_ = 0;
+  void publishTallySlow();
+  void publishTally() {
+    if (tally_ != nullptr) publishTallySlow();
+  }
 
   std::vector<OpenNode> nodes;
   // The stored path-tree entries (see estimatedBytes); the largest

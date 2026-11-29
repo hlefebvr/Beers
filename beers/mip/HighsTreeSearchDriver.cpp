@@ -1232,6 +1232,36 @@ bool HighsTreeSearchDriver::run() {
     // performBounding, and nothing pops them.
     std::swap(*st.pub[0], mipdata_->nodequeue);
     st.pubcount[0] = st.pub[0]->numActiveNodes();
+    // The tree memory accounting: every worker queue, live and public, adds
+    // its storage to the shared tally after each change (lock-free), so the
+    // limit (HighsSearch::checkLocalLimits, memoryStop) and the report see
+    // the frontier the loop holds.  The LP solver state the limit adds is
+    // recounted here and at every pause, with the workers parked.
+    HighsNodeQueue::SharedTally& tally = mipdata_->async_queue_tally_;
+    const double prephase_peak = st.pub[0]->peakFootprintBytes();
+    auto recountRetained = [&]() {
+      double retained = 0;
+      for (const HighsMipWorker& w : W)
+        retained += double(w.getLpRelaxation().retainedBytes());
+      mipdata_->async_retained_bytes_.store(int64_t(retained),
+                                            std::memory_order_relaxed);
+    };
+    for (HighsInt i = 0; i < k; ++i) {
+      st.pub[i]->setSharedTally(&tally);
+      W[i].nodequeue.setSharedTally(&tally);
+    }
+    recountRetained();
+    mipdata_->async_queue_tally_live_ = true;
+    auto detachTally = [&]() {
+      mipdata_->async_peak_footprint_bytes_ = std::max(
+          {mipdata_->async_peak_footprint_bytes_, prephase_peak,
+           double(tally.peakFootprintBytes.load(std::memory_order_relaxed))});
+      mipdata_->async_queue_tally_live_ = false;
+      for (HighsInt i = 0; i < k; ++i) {
+        st.pub[i]->setSharedTally(nullptr);
+        W[i].nodequeue.setSharedTally(nullptr);
+      }
+    };
     // The stock vote runs only where the serial tree's does: restartAllowed()
     // is false on a pure-pair model (and only a restart can make it false
     // later), so on those the loop below is the one without restarts.
@@ -1469,6 +1499,7 @@ bool HighsTreeSearchDriver::run() {
       // bounded, so an incumbent it finds takes effect in this pause.
       if (!submip) mipdata_->runDeferredNodeQueries();
       rebaseWorkerLimits();
+      recountRetained();
       std::vector<HighsInt> all(k);
       std::iota(all.begin(), all.end(), 0);
       syncPools(all);
@@ -1666,6 +1697,8 @@ bool HighsTreeSearchDriver::run() {
       // next driver's constructor (destroyOldWorkers).
       for (HighsInt i = 0; i < k; ++i) st.pub[i]->clear();
       mipdata_->display_open_nodes_override_ = -1;
+      mipdata_->async_frontier_ = HighsNodeQueue::Footprint();
+      detachTally();
       reportAsyncTree(" restart");
       performRestart();
       return true;
@@ -1727,6 +1760,25 @@ bool HighsTreeSearchDriver::run() {
       mipdata_->pruned_treeweight = 1.0;
       lb_pub = kHighsInf;
     }
+    // What the worker queues still hold (only after a limit stop; the other
+    // branches emptied them), for the report's "Open nodes" line, plus the
+    // stacks dropped at the stop, counted as nodes without storage.
+    {
+      HighsNodeQueue::Footprint& f = mipdata_->async_frontier_;
+      f = HighsNodeQueue::Footprint();
+      for (HighsInt i = 0; i < k; ++i) {
+        for (const HighsNodeQueue* q : {st.pub[i].get(), &W[i].nodequeue}) {
+          const HighsNodeQueue::Footprint g = q->footprint();
+          f.nodes += g.nodes;
+          f.domchgs += g.domchgs;
+          f.branchings += g.branchings;
+          f.keys += g.keys;
+          f.bytes += g.bytes;
+        }
+      }
+      if (limit_stop && !tree_infeasible) f.nodes += st.abandoned_open;
+    }
+    detachTally();
     mipdata_->updateLowerBound(std::min(
         {mipdata_->upper_bound, mipdata_->nodequeue.getBestLowerBound(), lb_pub}));
     mipdata_->checkLimits();

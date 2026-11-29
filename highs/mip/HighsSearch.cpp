@@ -2571,6 +2571,9 @@ bool HighsSearch::checkLocalLimits() const {
   if (mipsolver.mipdata_->terminatorActive())
     if (mipsolver.mipdata_->terminatorTerminated()) return true;
 
+  if (!mipsolver.submip && mipsolver.mipdata_->asyncTreeMemoryReached())
+    return true;
+
   if (!mipsolver.submip && mipworker.upper_bound < kHighsInf &&
       mipsolver.options_mip_->objective_target > -kHighsInf) {
     const double internal_target =
