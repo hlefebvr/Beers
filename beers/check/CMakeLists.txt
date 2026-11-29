@@ -1464,6 +1464,23 @@ if(BUILD_BEERS)
   # onto the wrong columns, which is the in-range variant of the same defect.
   add_beers_test(beers_synth_nolink "synthetic/synth_nolink" 30)
 
+  # Joint validity of the representative dual bounds (#182,
+  # docs/sd_capacity_bound.md): a gated network with weights 1-3 where the
+  # exact SD row, the reachability bound, the closed form (2 rows), the C1.d
+  # pins (7) and the lazy capacity cuts all fire on one model.  Optimum 0.5
+  # by brute force over every leader point.  The _capmut0.5 control halves
+  # the capacity bound (BEERS_SD_CAPBOUND_MUT, deliberately unsound) and must
+  # exit 0 with the proven but wrong optimum 2/3, so the case actually
+  # reaches the capacity cut.  It asserts that value rather than WILL_FAIL,
+  # so a crash or a script error does not pass as the expected failure.
+  add_beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30)
+  _beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30 "_capmut0.5"
+              --require-optimal --expect-exit 0
+              --reference-optimum 0.666666666667)
+  set_tests_properties(
+    beers_synth_sdjoint_capmut0.5_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.5")
+
   # ---------------------------------------------------------------------------
   # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays
   # reproducible across the existing vendored instance subset (no new

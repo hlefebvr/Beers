@@ -107,7 +107,10 @@ namespace beers
       // add_exact_sd_row().
       //
       // M_v = W(R(v)) is a valid upper bound on h_v at SOME optimal dual
-      // solution, for every y in the tree.
+      // solution, for every y in the tree -- for ALL v AT ONCE (the
+      // domination shrinks a on the union of the reachable sets), and also
+      // on the follower LP without the bounds C1.d drops, which is what lets
+      // it combine with C1.d, the closed form and the capacity bound (#182).
       // (domination proof: docs/sd_capacity_bound.md)
       // -----------------------------------------------------------------
       std::vector<double>

@@ -56,6 +56,11 @@ git.
   (#108).
 - The objective clique partition is built faster, with the same result
   (#117, #123).
+- `sd_capacity_bound.md` proves that the follower dual bounds the exact
+  strong-duality row combines (reachability, closed form, capacity cut,
+  C1.d pins) hold at one optimal dual together; the capacity cut after
+  presolve dual reductions, symmetry handling and restarts stays an
+  unproven sketch. No change in behaviour (#184).
 
 ### Fixed
 

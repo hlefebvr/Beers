@@ -128,6 +128,12 @@ synth_nolink                  -1.0
 # acceptance changes no optimum.
 synth_gatemix                  2.0
 
+# Gated network where the exact SD row, the reachability and closed-form dual
+# bounds, the C1.d pins and the lazy capacity cuts all fire (#182).  Optimum by
+# brute force: every binary leader point within the leader budget, follower LP
+# solved exactly; leader objective = follower value (zero-sum).
+synth_sdjoint                  0.5
+
 # Gate budget row with an idle column (issue #181).  All four: a gated
 # network (cap rows a_v + y_v <= 1, edge rows a_head - a_tail - x_g <= 0,
 # follower max sum a_v), leader binary with sum y <= 1, leader min sum a_v.
