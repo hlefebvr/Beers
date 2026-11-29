@@ -19,9 +19,30 @@ floor(LAM), at EVERY bilevel-feasible point
     sum_v w_v a_v  >=  sum_i W(R_i) (1 - sum_{v in R_i} y_{p(v)}),
 
 W(R) = sum_{v in R} w_v. (Constructive feasibility of the shield point
-a = 1 - y(R_i) on R_i, 0 elsewhere, x = gates; uses y_p <= 1. Other LL
-columns keep their actual values -- no matched row mixes them with a/gate
-columns.)
+a = 1 - y(R_i) on R_i, 0 elsewhere, x = gates; uses y_p <= 1. Idle
+columns of the budget row are set to 0; every other LL column keeps its
+actual value -- no matched row mixes it with a/gate columns.)
+
+Idle columns of the budget row (issue #181). The detector accepts a
+budget-row column that is neither a node nor a gate only if it is dominated
+by 0: lower bound 0, LL weight <= 0 (MAX convention) and no LL row other
+than the budget row. Then setting it to 0 keeps any follower point
+feasible (lowering it only frees budget) and does not lower the follower
+objective, so the shield point above, with every idle column at 0, is a
+feasible follower point of value sum_i W(R_i) (1 - y(R_i)) and the minorant
+holds at every follower optimum. UL rows containing an idle column do not
+matter: the minorant uses only follower optimality, and every
+bilevel-feasible point carries a follower-optimal response, so such a row
+can only remove points. None of the three conditions can be dropped (the
+rule is conservative, though: a column it refuses can still be harmless):
+an idle column with lb > 0, with a positive weight or forced
+up by a further LL row can take budget units away from the gates at a
+follower optimum, and the cut then removes bilevel-feasible points. The
+ctests `beers_synth_gatebud_attract`, `_forced` and `_lb` are one
+counterexample each; before the fix the solver returned Optimal 1, 1 and 3
+on them, against the true optima 0, 0 and 1. On the vendored instances
+`tree-25_1-3-3_001` and `rndgraph-25_1-3-3_002` the budget row holds 3 and
+6 idle columns, all of them dominated by 0.
 
 ## Reachability bound M_v = W(R(v)): domination proof (from gated_network_structure.h, reachability_bounds())
 

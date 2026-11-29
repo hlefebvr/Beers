@@ -726,6 +726,24 @@ if(BUILD_BEERS)
     beers_synth_gatemix_classicgate_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_SD_GATE_MIX=0")
 
+  # Gate budget row of the gated-network detector (issue #181; derivations
+  # in reference_optima.txt).  _clean is the positive control: a budget row of
+  # gates only, detected, and the strategy-value cuts must fire.  _attract,
+  # _forced and _lb each put an idle column into the budget row that takes
+  # budget from the gates at a follower optimum (positive follower weight,
+  # forced up by a leader-coupled follower row, lower bound 1).  The detector
+  # must refuse those rows; before the fix each run returned a wrong Optimal
+  # (1, 1, 3 against 0, 0, 1), and the --forbid keeps a refused structure
+  # from passing through the cuts again.
+  _beers_test(beers_synth_gatebud_clean "synthetic/synth_gatebud_clean" 30 ""
+            --require-optimal --solver-arg=-V
+            --require "[[]strat-cuts[]] root bound .* with [1-9][0-9]* cuts")
+  foreach(_gb attract forced lb)
+    _beers_test(beers_synth_gatebud_${_gb} "synthetic/synth_gatebud_${_gb}" 30 ""
+              --require-optimal --solver-arg=-V
+              --forbid "[[]strat-cuts[]] consensus structure")
+  endforeach()
+
   # Auxiliary solves at -j >= 2 (beers/mip/HighsAuxiliarySolve.h).  Every case
   # above runs at -j 1, where a private Highs with threads=1 matches the
   # scheduler; at -j >= 2 run() refuses it, and the SD probe (so the EF row)

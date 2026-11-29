@@ -43,7 +43,10 @@ namespace beers
       //   edge rows    a_i - a_j - x_g <= 0          (C-empty, rhs 0)
       //   cap rows     a_v + y_p <= 1                (y_p a leader column)
       //   budget row   sum of gates <= LAM           (single, all coeffs 1)
-      // with a_v in [0,1], gates in [0,>=1], y_p in [0,1].  Every LL row
+      // with a_v in [0,1], gates in [0,>=1], y_p in [0,1].  The budget row
+      // may also hold idle columns (neither node nor gate) that are
+      // dominated by 0: lb 0, LL weight <= 0, no other LL row (issue #181;
+      // see detect()).  Every LL row
       // touching an a- or gate column must be one of the three shapes; the
       // undirected support graph of the edge rows must be a forest for
       // gated subtree regions (whole components need no gate and are used
