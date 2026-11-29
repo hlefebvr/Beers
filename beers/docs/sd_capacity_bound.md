@@ -31,8 +31,11 @@ feasible (lowering it only frees budget) and does not lower the follower
 objective, so the shield point above, with every idle column at 0, is a
 feasible follower point of value sum_i W(R_i) (1 - y(R_i)) and the minorant
 holds at every follower optimum. UL rows containing an idle column do not
-matter, because they do not restrict the follower's choice. Each condition
-is necessary: an idle column with lb > 0, with a positive weight or forced
+matter: the minorant uses only follower optimality, and every
+bilevel-feasible point carries a follower-optimal response, so such a row
+can only remove points. None of the three conditions can be dropped (the
+rule is conservative, though: a column it refuses can still be harmless):
+an idle column with lb > 0, with a positive weight or forced
 up by a further LL row can take budget units away from the gates at a
 follower optimum, and the cut then removes bilevel-feasible points. The
 ctests `beers_synth_gatebud_attract`, `_forced` and `_lb` are one

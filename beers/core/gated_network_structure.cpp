@@ -200,8 +200,9 @@ detect(Highs& model, const InstanceData& data)
             // not lower the follower objective, so the shield point of
             // every region packing of cost <= floor(LAM) is feasible with
             // c = 0 and the minorant argument (docs/sd_capacity_bound.md)
-            // holds.  UL rows containing c do not matter: they do not
-            // restrict the follower's choice.
+            // holds.  UL rows containing c do not matter: the minorant
+            // uses only follower optimality, and every bilevel-feasible
+            // point carries a follower-optimal response.
             if (Cr[r].empty() && rhs[r] > Real(1) - eps &&
                 budget_row == Index(-1))
               {
