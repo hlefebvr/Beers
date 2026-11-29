@@ -61,12 +61,13 @@ git.
   C1.d pins) hold at one optimal dual together; the capacity cut after
   presolve dual reductions, symmetry handling and restarts stays an
   unproven sketch. No change in behaviour (#184).
-- The test `beers_parallel_tree_rule` accepts a two-thread run in which the
-  second worker took no node, as long as it took one in at least one of five
-  runs; under CPU load the scheduler can leave that worker unstarted (#189).
 
 ### Fixed
 
+- At `-j >= 2` every asynchronous tree worker starts under CPU load: the
+  scheduler could leave a worker task queued for the whole tree, which then
+  ran on one worker; the test `beers_parallel_tree_rule` again requires the
+  second worker's nodes in a single two-thread run (#189).
 - At `-j >= 2` the asynchronous tree's worker queues count in the solving
   report's `Open nodes` line and in the tree memory limit
   (`mip_max_tree_memory`), which stops such a run as at one thread (#190).

@@ -10,15 +10,6 @@ CTest helper: which tree a -j 2 run gets.
   * so does a pure-pair model (OR10x100-0.50_10.dat-50 under -r lp-lp);
   * --serial-tree keeps the serial tree.
 
-Whether worker 1 takes a node depends on the scheduler: HiGHS hands a
-spawned worker task to the other thread only if the push finds it on the
-sleeper stack, so under CPU oversubscription the task can stay queued until
-the final taskWait and the tree runs on worker 0 alone (issue #189,
-parallel_tree_search.md, "Termination").  Such a run is correct (Optimal, the
--j 1 optimum, w1=0s).  The fan-out check therefore asks for worker 1's busy
-time in at least one of FANOUT_ATTEMPTS -j 2 runs; every run must still be
-the asynchronous tree at the -j 1 optimum.
-
 usage: check_parallel_tree_rule.py <beers> <instance-root>
 """
 import os
@@ -31,7 +22,6 @@ solver, root = sys.argv[1], Path(sys.argv[2])
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
 # The mixed model runs the internal mip-lp relaxation (solver_options.md).
 ENV["BEERS_ALLOW_MIP_LP"] = "1"
-FANOUT_ATTEMPTS = 5
 REPORT = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations")
 
 
@@ -59,13 +49,12 @@ def second_worker_busy(out):
 
 
 def asynchronous(out):
-    """The asynchronous tree ran; returns worker 1's busy seconds."""
     assert re.search(r"^\[parallel\] threads=2 +tree-search=on \(async\)$",
                      out, re.M), out
     assert re.search(r"^  Tree search +parallel$", out, re.M), out
     assert re.search(r"^  Tree search +parallel, asynchronous, [0-9]+ workers$",
                      out, re.M), out
-    return second_worker_busy(out)
+    assert second_worker_busy(out) > 0, out
 
 
 def same_optimum(reference, actual):
@@ -73,27 +62,12 @@ def same_optimum(reference, actual):
         1.0, abs(float(reference[1]))), (reference, actual)
 
 
-def fans_out(instance, mode, reference):
-    """-j 2 runs until worker 1 processed nodes (at most FANOUT_ATTEMPTS);
-    each one the asynchronous tree at the -j 1 optimum."""
-    outs = []
-    for _ in range(FANOUT_ATTEMPTS):
-        out, actual = run(instance, mode, 2)
-        busy = asynchronous(out)
-        same_optimum(reference, actual)
-        if busy > 0:
-            return actual
-        outs.append(out)
-        print("worker 1 took no node (attempt %d of %d), rerunning"
-              % (len(outs), FANOUT_ATTEMPTS))
-    assert False, ("worker 1 took no node in %d runs" % FANOUT_ATTEMPTS,
-                   outs[-1])
-
-
 # Pairs and integer columns: the asynchronous tree and the -j 1 optimum.
 mixed = "benchmark-interdiction/hp1.dat-100"
 _, reference = run(mixed, "mip-lp", 1)
-actual = fans_out(mixed, "mip-lp", reference)
+out, actual = run(mixed, "mip-lp", 2)
+asynchronous(out)
+same_optimum(reference, actual)
 print("pairs and integer columns, -j 2: asynchronous tree, the -j 1 optimum",
       actual)
 
@@ -108,5 +82,7 @@ print("pairs and integer columns, -j 2 --serial-tree: serial tree")
 # A pure-pair model gets the asynchronous tree too.
 pure = "benchmark-interdiction/OR10x100-0.50_10.dat-50"
 _, reference = run(pure, "lp-lp", 1)
-actual = fans_out(pure, "lp-lp", reference)
+out, actual = run(pure, "lp-lp", 2)
+asynchronous(out)
+same_optimum(reference, actual)
 print("pure-pair model, -j 2: asynchronous tree, same optimum as -j 1")
