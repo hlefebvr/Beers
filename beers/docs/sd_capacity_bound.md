@@ -578,7 +578,9 @@ first, the cut after it.
 
 **Reductions that act on the exact-SD model besides the cut.** Two classes
 meet the condition outright, relative to the earlier capacity cuts they
-read. In both, `S(x)` is every model-feasible tuple at `x` that satisfies
+read, as long as those cuts are in their emitted form (a returned cut row
+that the restart presolve transformed is not covered; see "Not proven").
+In both, `S(x)` is every model-feasible tuple at `x` that satisfies
 the earlier capacity cuts the reduction read; the reduction keeps all of
 them (the cutoff-based class whenever `x` beats the cutoff; below), and
 the proof of the sufficient condition needs no more than a kept set. This set is closed under the step (i) move. The move keeps
@@ -610,8 +612,8 @@ image satisfies the earlier capacity cuts as well.
   (propagation on) and the restart presolve's probing can read
   capacity-cut rows, so they may also remove tuples that an earlier
   capacity cut removes. The step (i) image satisfies every earlier capacity
-  cut (see "The two orders at a restart"), so the kept set is still closed
-  under the move. The strategy-value cuts hold at every bilevel-feasible
+  cut in its emitted form (above), so the kept set is still closed under
+  the move. The strategy-value cuts hold at every bilevel-feasible
   point, and every model-feasible tuple is one (its `z` is optimal, above).
 * **Cutoff-based** (reduced-cost fixing, objective propagation, cutoff
   conflicts). They remove no model-feasible tuple that satisfies the cuts
