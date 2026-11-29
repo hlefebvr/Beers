@@ -128,6 +128,12 @@ synth_nolink                  -1.0
 # acceptance changes no optimum.
 synth_gatemix                  2.0
 
+# Gated network where the exact SD row, the reachability and closed-form dual
+# bounds, the C1.d pins and the lazy capacity cuts all fire (#182).  Optimum by
+# brute force: every binary leader point within the leader budget, follower LP
+# solved exactly; leader objective = follower value (zero-sum).
+synth_sdjoint                  0.5
+
 # Gated-network interdiction (BOBILib network-interdiction/inter-fire), vendored
 # so the bilevel_sd_exact_row regression net runs without an external checkout. Optima
 # proven by bilevel_sd_exact_row=on (Optimal, primal == dual) and consistent with the
