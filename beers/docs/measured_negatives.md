@@ -31,7 +31,9 @@ vertex at restarted roots as a reshuffle (16 against 16 solved, report
 `restart-root-vertex.md`).  The measured mechanism is the cutoff of the
 restarted root's complementarity probe, so the candidates acted on that.
 
-Screening on one binary, motherbase, `-r mip-lp -t 300 -j 1`, seeds 0-5 on
+Screening on two prototype builds (the first three rows on one, the last two
+on the other; with the policy off the two are node-identical), switched by an
+environment variable, motherbase, `-r mip-lp -t 300 -j 1`, seeds 0-5 on
 interKP-400-100-4-4, interKP-400-100-5-5, K5050W15.KNP,
 milp_30_30_30_2310_5_25, BCPIns_10_9_1.txt_trad.txt_K10 and l152lav-0.500000.
 Solved runs of 36:
@@ -39,7 +41,7 @@ Solved runs of 36:
 | variant | solved | where it moved |
 |---|---|---|
 | off (develop) | 17 | -- |
-| a tree restart waits for an incumbent, alone | 19 | interKP-4-4 0 -> 2 of 6 |
+| no tree restart before an incumbent, alone | 19 | interKP-4-4 0 -> 2 of 6 |
 | the tree's first incumbent after a restart without one triggers a restart | 19 | interKP-5-5 3 -> 5 |
 | the incumbent trigger (gap share 0.25, cap 2, tree weight 0.5), not blocked by the stall flag, alone | 25 | interKP-4-4 0 -> 3, interKP-5-5 3 -> 6, K5050W15 2 -> 4 |
 | waiting + that trigger | 28 | interKP-4-4 0 -> 6, interKP-5-5 3 -> 6, K5050W15 2 -> 4 |
