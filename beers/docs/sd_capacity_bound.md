@@ -589,14 +589,18 @@ only, still hold. The lambda-probe pins and C3 need complementarity pairs
 (`HighsLambdaProbe.h`; `complementarityBoundTighten` and
 `complFreeDualUbPass` in HPresolve), which the exact-SD model does not
 register, so they do not act in this class. The image also satisfies
-every earlier capacity cut (see "The two orders at a restart"). So the
-image is again in `S(x)`. The set meets `L*(x)`: the proven combinations
+every earlier capacity cut: at a model-feasible tuple
+`u_v = h_v (1 - y_v)`, so the cut `u_v - h_v + m y_v >= 0` reads
+`y_v (m - h_v) >= 0`, and the move does not raise `h_v` (see also "The two
+orders at a restart"). So the image is again in `S(x)`. The set meets `L*(x)`: the proven combinations
 supply a model-feasible tuple whose dual lies in `L*(x)`, and its step (i)
 image satisfies the earlier capacity cuts as well.
 
-* **Valid for every feasible point** (domain propagation, probing, clique
-  fixings, infeasibility conflicts, the strategy-value cuts, the
-  lambda-probe pins and C3). They remove no model-feasible tuple that
+* **Valid for every feasible point** (domain propagation and probing,
+  whose objective-propagation part belongs to the cutoff-based class,
+  clique fixings, infeasibility conflicts, the generic cut separators, the
+  strategy-value cuts and, vacuously here, the lambda-probe pins and C3).
+  They remove no model-feasible tuple that
   satisfies the cuts they read. Infeasibility conflicts (dual proofs over
   every LP row) and, after a restart, propagation of the returned cut rows
   (propagation on) and the restart presolve's probing can read
@@ -616,7 +620,9 @@ image satisfies the earlier capacity cuts as well.
   leader objective terms `cu`), so every model-feasible tuple at `x` has
   leader objective `obj_ratio * phi(x)` (its `z` is optimal). Either every
   tuple at `x` reaches the cutoff (then `x` is no better than the incumbent
-  and losing any of its tuples is harmless, also at equality with the
+  by more than the cutoff tolerance, where
+  `upper_limit = upper_bound - feastol` for a non-integral objective, and
+  losing any of its tuples is harmless, also at equality with the
   incumbent), or none does and none is removed on objective grounds. In the
   second case no tuple at `x` that satisfies the cuts they read is removed,
   so the kept set again contains every model-feasible tuple at `x` that
@@ -738,10 +744,12 @@ evidence, not a proof.
   form as a downward operator, reachability as a seed that survives C1.d),
   the capacity cut's own steps (i)-(iv) on the gated-network class that
   `detect` accepts since #183, the sufficient condition of the previous
-  section, and that reductions valid for every feasible point and
-  cutoff-based reductions meet it relative to the earlier capacity cuts
-  they read (they keep every model-feasible tuple that satisfies those
-  cuts, and the step (i) image satisfies them).
+  section, and that reductions valid for every feasible point meet it, and
+  cutoff-based reductions meet it whenever an optimal leader point beats
+  the cutoff (otherwise the incumbent is already optimal, up to the cutoff
+  tolerance), both relative to the earlier capacity cuts they read (at a
+  point that beats the cutoff both keep every model-feasible tuple that
+  satisfies those cuts, and the step (i) image satisfies them).
 * **Sketch, not proven:** the capacity cut composed with the
   existence-based reductions, that is, HiGHS presolve dual reductions,
   symmetry handling and restart presolve. At a restart both orders occur:
