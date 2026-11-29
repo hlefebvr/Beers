@@ -66,7 +66,7 @@ git.
 
 - At `-j >= 2` the asynchronous tree's worker queues count in the solving
   report's `Open nodes` line and in the tree memory limit
-  (`mip_max_tree_memory`), which stops such a run as at one thread (#188).
+  (`mip_max_tree_memory`), which stops such a run as at one thread (#190).
 - Strategy-value cuts no longer remove bilevel-feasible points when the
   gate budget row holds a column that can take budget from the gates: the
   gated-network detector accepts such an idle column only with lower bound 0,

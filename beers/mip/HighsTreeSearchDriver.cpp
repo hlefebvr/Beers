@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -1677,14 +1678,25 @@ bool HighsTreeSearchDriver::run() {
     flushPendingQueries();
 
     // -V: one line per asynchronous tree; a tree that ends in a restart
-    // says so.
+    // says so.  queues-peak: the largest footprint of all worker queues
+    // together; live-peak: the largest footprint of one live queue.
     auto reportAsyncTree = [&](const char* tail) {
-      if (!submip && beers::util::beers_env_on("BEERS_VERBOSE", false))
+      if (!submip && beers::util::beers_env_on("BEERS_VERBOSE", false)) {
+        double live_peak = 0;
+        for (HighsInt i = 0; i < k; ++i)
+          live_peak = std::max(live_peak, W[i].nodequeue.peakFootprintBytes());
+        char mem[96];
+        std::snprintf(
+            mem, sizeof(mem), " queues-peak=%.1fMB live-peak=%.1fMB",
+            double(tally.peakFootprintBytes.load(std::memory_order_relaxed)) /
+                1048576.0,
+            live_peak / 1048576.0);
         std::cout << "[async-tree] workers=" << k
                   << " steals=" << st.steals.load()
-                  << " pauses=" << st.pauses.load()
+                  << " pauses=" << st.pauses.load() << mem
                   << " armed-at-node=" << async_armed_at_node
                   << " (min-open " << async_min_open << ")" << tail << "\n";
+      }
     };
     // Final bookkeeping: buffered solutions, leftover nodes back into the
     // global queue (a time limit leaves some), bound and display.
