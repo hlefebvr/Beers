@@ -105,6 +105,21 @@ stop request (time limit, infeasible domain) makes workers leave at their
 next plunge end; the pause waits for `parked >= running`, which also counts
 only entered workers.
 
+**Worker start.**  The loop makes that later push itself (issue #189):
+until every spawned worker has entered, worker 0 pushes an empty task at the
+top of each pass of its loop (once per plunge, or per 200 µs poll while it
+is idle) and joins it at once.  The push hands the oldest queued task -- a
+worker task, since the empty task is the newest -- to every thread on the
+sleeper stack by then.  A thread that missed the spawn's push therefore
+picks its worker up within one worker-0 plunge of going to sleep; without
+this, worker 0 ran the whole tree alone (`steals=0`, `w1=0s` in the `-V`
+lines) in about 1 % of two-thread runs under threefold CPU
+oversubscription on the HiGHS 1.16 line (rarer on 1.15).  Only a tree that ends
+before the thread goes to sleep, or a thread that is busy with another task
+for the whole tree, still leaves a worker unstarted; the count of entered
+workers keeps such a tree's end exact.  Once all workers have entered the
+check is one atomic load per pass.
+
 **Not in this mode:** determinism (who steals what depends on timing --
 measure with several seeds; so does where a tree restart fires, next
 paragraph and "Tree restarts in the asynchronous tree" below).  The heuristic
