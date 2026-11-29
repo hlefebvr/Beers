@@ -389,7 +389,11 @@ namespace beers
       // gives one optimal dual meeting both, whenever the closed form's own
       // guards hold.  absorption_certified() asks for more (that the SHIFTED
       // dual already meets the closed form) and so refuses only pins that
-      // would also be sound; it stays as a conservative guard.
+      // would also be sound.  The argument covers only witness bounds that
+      // the closed form stamps as representative-valid
+      // (witness_ub_representative_valid()); a witness ub that is
+      // representative for any other reason has no such lowering step, so
+      // the guard stays.
       // --------------------------------------------------------------------
       void
       apply_dominated(DualColumnFacts& facts, const InstanceData& data);

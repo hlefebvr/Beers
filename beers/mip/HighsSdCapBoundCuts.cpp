@@ -157,7 +157,9 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     // bound and the C1.d pins at once (#182, docs/sd_capacity_bound.md,
     // "Joint validity of the representative dual bounds").  Step (iv) of
     // the capacity derivation needs every budget-row unit to be available
-    // to the gates, which is the budget-row condition of #181.
+    // to the gates, which is the budget-row condition of #181;
+    // gated_network::detect() enforces it since #183 (idle columns only
+    // with lb 0 and the budget row as their only LL row).
     const double m_new = std::min(lk.m_installed, cap);
     if (!(m_new < emitted_M_[i] - 1e-9 * std::max(1.0, m_new))) continue;
     // A bound at or above the one already in the model buys nothing.
