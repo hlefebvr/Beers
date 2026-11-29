@@ -36,8 +36,10 @@ git.
 
 ### Changed
 
-- Study of how trees after a pair restart depend on the restarted root's
-  optimal vertex (#87; work in progress).
+- Pair models with integer columns (`-r mip-lp`): a tree restart waits for
+  an incumbent, and a large incumbent improvement restarts the solve, so the
+  restarted root's complementarity probe runs under a cutoff
+  (`bilevel_mixed_pair_restarts`, #87).
 - The solver is named Beers: files under `beers/`, binary `beers`,
   environment prefix `BEERS_` (#64).
 - `UPSTREAM_DIFF.md` names every file the fork adds outside `beers/`

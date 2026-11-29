@@ -451,6 +451,22 @@ HighsTreeSearchDriver::RestartVote HighsTreeSearchDriver::checkRestart(const Hig
         doRestart = numHugeTreeEstim + numWorkerVotes >= minHugeTreeEstim;
       }
 
+      // A pair model with integer columns does not restart without an
+      // incumbent: the restarted root's complementarity probe needs a
+      // cutoff, and without one the rebuilt tree draws a new root vertex and
+      // nothing else.  The vote keeps counting as a huge-tree vote, so the
+      // restart follows once an incumbent exists (mixedPairRestartPolicy;
+      // serial tree only, as the incumbent trigger).  Issue #87.
+      if (doRestart && mipdata_->upper_bound == kHighsInf && !async_tree &&
+          max_num_workers == 1 && mipdata_->mixedPairRestartPolicy()) {
+        if (!restart_wait_logged_)
+          highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                       "[pair-restart] tree restart due at node %lld waits "
+                       "for an incumbent\n",
+                       (long long)nNodes);
+        restart_wait_logged_ = true;
+        return RestartVote::kHugeTree;
+      }
       if (doRestart) return RestartVote::kWouldRestart;
       if (hugeTree) return RestartVote::kHugeTree;
       return RestartVote::kNoHugeTree;

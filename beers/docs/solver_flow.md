@@ -306,11 +306,13 @@ At the first node of each plunge, a separation round over the cut pools. Complem
 
 A cut-usefulness detector watches these rounds and stops them once they no longer lift the bound often enough (`bilevel_cut_use_detector`).
 
-### 4.9 Pair restart (pure-pair models, serial tree)
+### 4.9 Pair restart (pair models, serial tree)
 
 Once the incumbent has improved by a quarter of the gap the tree started with, the solve restarts: presolve and the whole root run again with the new incumbent.
 
 At most twice per solve, and not once half of the tree has been pruned (`bilevel_pair_restarts`). The stock restart triggers stay off on pure-pair models.
+
+On pair models with integer columns (`-r mip-lp`) the stock triggers stay on, but a tree restart waits until an incumbent exists, and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`, [restart_policy.md](restart_policy.md)).
 
 ### 4.10 Parallel tree (`-j 2` and above)
 

@@ -385,8 +385,33 @@ if(BUILD_BEERS)
             --require "^[[]padm-root[]] disabled [(]mip-lp with 110 integer leader columns[)]$"
             --forbid  "^  Heuristics +objective"
             --forbid  "enabled under mip-lp")
+  # Restart policy of pair models with integer columns
+  # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
+  # interKP-400-100-4-3 the first stock tree restart falls due at node 2319
+  # before any incumbent and waits for one; after the third restart, whose
+  # rebuild is unchanged (the stall flag is set), the incumbent trigger still
+  # fires, at pruned tree weight 0.000.  The control turns the policy off:
+  # neither line, and the stock restarts still happen, so the --forbid is
+  # not vacuous.  Restarts follow node counts, so the lines do not depend on
+  # the machine's speed (both appear within 5 s here).
+  _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
+            "_miplp_restart_policy"
+            --relaxation mip-lp --threads 1
+            --require "^.pair-restart. tree restart due at node [0-9]+ waits for an incumbent$"
+            --require "^.pair-restart. incumbent trigger at node "
+            --require "^  Solution status +feasible")
+  _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
+            "_miplp_restart_policy_off"
+            --relaxation mip-lp --threads 1
+            --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
+            --require "^.pair-restart. #2 "
+            --forbid  "waits for an incumbent"
+            --forbid  "incumbent trigger")
+
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
+    beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
+    beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb

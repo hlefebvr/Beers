@@ -5,6 +5,9 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## Current policy (2026-10-01): pure-pair models restart only on a large tree improvement
 
+(Pair models with integer columns: see
+[the section on them](#pair-models-with-integer-columns-2026-11-29-issue-87).)
+
 Pure-pair models (no integer columns, complementarity pairs present) never
 take the stock restart triggers (`restartAllowed()` returns false); their one
 restart path is `pairIncumbentRestartDue` (`bilevel_pair_restarts`, default on;
@@ -51,6 +54,80 @@ The August rationale below ("basis lineage") predates the lambda cleanup and
 was refuted by the 2026-08-14 fresh-model oracle (the rebuilt interKP model
 solved standalone, nothing carried, was still ~38x worse: the harm lived in
 the rebuilt model, not in lost state). Both sections are kept as history.
+
+## Pair models with integer columns (2026-11-29, issue #87)
+
+`-r mip-lp` models keep the stock restart triggers (they have integer
+columns), and their pairs bring the cutoff-driven complementarity probe to
+every restarted root.  Issue #87 found that the tree after a restart depends
+on which optimal vertex the restarted root returns: on interKP-400-100-4-4
+one seed solved in 4 s and the others ran to the time limit.  What separates
+the draws is the cutoff the probe gets at a restarted root, not the vertex.
+With a cutoff close to the optimum, the probe decides every side (all 401 on
+interKP-400-100-4-4) and the root closes the run.  Without an incumbent the
+probe does not run at all, and the restart only draws a new vertex.  The
+earlier evidence is in the reports `restart-root-vertex.md`,
+`beers-lp-resolves-campaign-losses.md` and `beers-lp-l152lav.md`.
+
+`bilevel_mixed_pair_restarts` (default on) acts on that mechanism in two
+parts, serial tree only:
+
+* **A stock tree restart waits for an incumbent.**  `checkRestart` returns a
+  huge-tree vote instead of the restart while `upper_bound` is infinite, so
+  the vote keeps counting, and the restart follows at the first check after
+  an incumbent exists.
+* **The incumbent trigger fires on these models too**
+  (`pairIncumbentRestartDue`: a quarter of the tree-start gap, at most 2 per
+  solve).  It also fires after a byte-identical rebuild, because the stall
+  flag guards the level-based stock triggers, while a better incumbent is new
+  input for the probe.  It fires only while under 0.1 of the tree weight is
+  pruned (0.5 on pure-pair models): a mixed tree holds integer fixings and
+  pseudocosts a rebuild throws away.
+
+Measured on motherbase, `-r mip-lp -t 300 -j 1 --seed s`, three
+single-thread jobs at a time, same binary for both arms (the policy switched
+by the option).  Solved counts, and the shifted geometric mean of the time
+(shift 1 s, the time limit counted as 300 s):
+
+| instance | seeds | off: solved, sgeo | on: solved, sgeo |
+|---|---|---|---|
+| interKP-400-100-4-4 | 18 | 1, 237.9 | 18, 14.4 |
+| interKP-400-100-5-5 | 18 | 6, 77.8 | 17, 18.5 |
+| K5050W15.KNP | 18 | 6, 76.4 | 14, 16.9 |
+| milp_30_30_30_2310_5_25 | 18 | 18, 28.3 | 18, 22.7 |
+| BCPIns_10_9_1.txt_trad.txt_K10 | 18 | 18, 1.5 | 18, 1.4 |
+| weish11.dat-50 | 18 | 13, 27.2 | 18, 11.3 |
+| interdiction45-3 | 18 | 16, 126.0 | 11, 189.6 |
+| lectsched-5-obj_0_100 | 17 | 17, 20.1 | 17, 29.9 |
+| mod010-0.100000 | 18 | 18, 36.7 | 18, 38.5 |
+| general20-20-20-20-20-4 | 18 | 18, 98.7 | 18, 99.0 |
+| plusBCPIns_8_9_8 | 18 | 18, 1.3 | 18, 1.4 |
+| l152lav-0.500000 | 6 | 0, 300 | 0, 300 |
+
+The family panel covers 62 instances at seeds 0-5: the 38 of the earlier
+knapsack-interdiction losses panel, 22 instances that restart under
+`-r mip-lp` in a 434 campaign, BCPIns_10_9_1 and l152lav.  Its per-seed
+ratio on the policy (shifted geometric mean, on/off) is 0.985, 0.904, 0.895,
+0.902, 0.881 and 0.881, a geometric mean of 0.907.  Over all paired runs,
+489 of 511 are solved with the policy and 453 without it.  There are no
+objective disagreements beyond the relative gap tolerance; the only
+difference, on milp_30_30_30_2310_5_25, is 2.4e-5 relative, and the policy-off
+arm shows it between seeds as well.
+
+The losses:
+
+* interdiction45-3 (16 -> 11 of 18): the trigger fires at node 30k-205k, after
+  an unchanged rebuild, and the probe under the new cutoff decides 11 sides
+  against 8.  The restart throws away a tree that would have closed.  With
+  the pure-pair cap of 0.5 the loss was 8 of 18; the cap 0.1 was chosen on
+  this instance (every winning trigger fired at 0.04 or less of the tree
+  weight pruned).
+* lectsched-5-obj_0_100 (sgeo 20 -> 30 s, nothing lost): only the waiting
+  fires; the later restarts cost two seeds 3-8x.
+
+`-r lp-lp` is untouched: no model there has pairs and integer columns (a
+binarized leader drops its pairs).  Nine control cells were node-identical.
+The variants that were not shipped are in `measured_negatives.md`.
 
 # Staged: restart policy (from source comments)
 

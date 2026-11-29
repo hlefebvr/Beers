@@ -65,6 +65,8 @@ class HighsTreeSearchDriver {
   int64_t lastLbLeave = 0;
   int64_t numQueueLeaves = 0;
   HighsInt numHugeTreeEstim = 0;
+  // checkRestart logged that a due restart waits for an incumbent.
+  bool restart_wait_logged_ = false;
   int64_t numNodesLastCheck = 0;
   int64_t nextCheck = 0;
   double treeweightLastCheck = 0.0;

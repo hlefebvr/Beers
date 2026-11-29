@@ -5092,18 +5092,37 @@ bool HighsMipSolverData::isPurePairModel() const {
           !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
+bool HighsMipSolverData::mixedPairRestartPolicy() const {
+  return mipsolver.options_mip_->bilevel_mixed_pair_restarts &&
+         !mipsolver.submip && numintegercols > 0 &&
+         (!mipsolver.model_->bilevel_.pairs.empty() ||
+          !mipsolver.model_->bilevel_.row_pairs.empty());
+}
+
 // Pure-pair models never take the stock restart triggers (restartAllowed);
 // their one restart path is this incumbent trigger.  We usually find the
 // optimum at the root, so a ROOT restart has nothing new to work with; a
 // large improvement found in the TREE gives presolve and the cutoff-driven
 // root probe a new cutoff.  bilevel_pair_restarts=off turns it off.
+// Pair models with integer columns take it too under
+// mixedPairRestartPolicy (bilevel_mixed_pair_restarts).
 // (measurements: docs/restart_policy.md)
 bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
                                                  double ref_lb) const {
-  if (!mipsolver.options_mip_->bilevel_pair_restarts || mipsolver.submip ||
-      !isPurePairModel())
+  const bool mixed = mixedPairRestartPolicy();
+  if (mipsolver.submip) return false;
+  if (!(mixed || (mipsolver.options_mip_->bilevel_pair_restarts &&
+                  isPurePairModel())))
     return false;
-  if (!mipsolver.options_mip_->mip_allow_restart || restart_sig_stalled_)
+  // The stall flag (a byte-identical rebuild) guards the level-based stock
+  // triggers, which would re-fire on the unchanged state.  On a model with
+  // integer columns the stock rebuild can come back unchanged while the tree
+  // later finds a far better incumbent: the new cutoff is new material for
+  // the root probe (it runs on any strictly better cutoff), and the cap
+  // below bounds the restarts, so the mixed policy ignores the flag
+  // (interKP-400-100-4-4 -r mip-lp, issue #87).
+  if (!mipsolver.options_mip_->mip_allow_restart ||
+      (restart_sig_stalled_ && !mixed))
     return false;
   if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
   // gapfrac: share of the gap at tree start, ref_ub - ref_lb, the incumbent
@@ -5117,7 +5136,14 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   constexpr double max_treewt = 0.5;
   if (pair_inc_restarts_ >= max_restarts) return false;
   if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
-  if (double(pruned_treeweight) >= max_treewt) return false;
+  // A tree of a model with integer columns holds more than a pair tree does
+  // (integer fixings, pseudocosts), and the cases where the restart pays
+  // fire early: issue #87 measured the winners at <= 0.04 of the tree weight
+  // pruned, the loss on interdiction45-3 at 0.20-0.24 (0.1 there: 11 of 18
+  // seeds solved against 8 of 18 with 0.5).
+  constexpr double max_treewt_mixed = 0.1;
+  if (double(pruned_treeweight) >= (mixed ? max_treewt_mixed : max_treewt))
+    return false;
   const double gap = ref_ub - ref_lb;
   if (!(gap > 0) || gap == kHighsInf) return false;
   return ref_ub - upper_bound >= gapfrac * gap;

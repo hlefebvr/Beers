@@ -21,6 +21,48 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Restarted-root vertex: the variants not shipped (2026-11-29, issue #87)
+
+**Decision: `bilevel_mixed_pair_restarts` ships the two-part policy
+(restart_policy.md); the variants below do not.**  Issue #87: on `-r mip-lp`
+the tree after a restart depends on which optimal vertex the restarted root
+returns.  The earlier round had already measured a "fewest violated pairs"
+vertex at restarted roots as a reshuffle (16 against 16 solved, report
+`restart-root-vertex.md`).  The measured mechanism is the cutoff of the
+restarted root's complementarity probe, so the candidates acted on that.
+
+Screening on one binary, motherbase, `-r mip-lp -t 300 -j 1`, seeds 0-5 on
+interKP-400-100-4-4, interKP-400-100-5-5, K5050W15.KNP,
+milp_30_30_30_2310_5_25, BCPIns_10_9_1.txt_trad.txt_K10 and l152lav-0.500000.
+Solved runs of 36:
+
+| variant | solved | where it moved |
+|---|---|---|
+| off (develop) | 17 | -- |
+| a tree restart waits for an incumbent, alone | 19 | interKP-4-4 0 -> 2 of 6 |
+| the tree's first incumbent after a restart without one triggers a restart | 19 | interKP-5-5 3 -> 5 |
+| the incumbent trigger (gap share 0.25, cap 2, tree weight 0.5), not blocked by the stall flag, alone | 25 | interKP-4-4 0 -> 3, interKP-5-5 3 -> 6, K5050W15 2 -> 4 |
+| waiting + that trigger | 28 | interKP-4-4 0 -> 6, interKP-5-5 3 -> 6, K5050W15 2 -> 4 |
+
+The last row went to the full panel (62 instances, seeds 0-5, plus seeds 6-17
+on the targets).  There it lost interdiction45-3, 16 -> 8 of 18 solved.  A
+tree-weight cap of 0.1 for these models (shipped) gives 11 of 18 and leaves
+every other instance within noise of the 0.5 cap.  A variant that keeps the
+stall flag for the trigger was not run: on interKP-400-100-4-4 the decisive
+trigger comes after an "(unchanged)" rebuild on 11 of 18 seeds, so the flag
+would block it there.
+
+Not tried: several optimal vertices of the restarted root pooled (issue
+candidate 2), a central point of the optimal face (candidate 3), and a probe
+pass inside the tree, without a restart, once the cutoff improves.  The
+probe runs only while the tree is empty.  The last variant would let the
+trigger first ask whether the new cutoff decides anything, which is the
+case interdiction45-3 needs (3 new sides, then a discarded tree).  The
+lp-lp-only cases of the issue were not acted on.  On opm2-z10-s4 and
+drayage-25-23 the pure-pair incumbent restart resolves nothing; l152lav
+`-r lp-lp` was 5 of 6 solved on develop, with times 192-281 s.  Logs:
+motherbase `~/run/issue87-scratch/{screen1,screen2,screen3,full,ext}`.
+
 ### The pure-pair incumbent restart in the asynchronous tree (2026-11-27)
 
 **Decision: not enabled.**  Issue #82 gave the asynchronous parallel tree
