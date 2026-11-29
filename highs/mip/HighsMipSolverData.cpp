@@ -4542,6 +4542,9 @@ void HighsMipSolverData::runSetup() {
                      mipsolver.model_->bilevel_.pairs.empty() &&
                      mipsolver.model_->bilevel_.row_pairs.empty() &&
                      !capacityGuard;
+  if (capacityGuard && numRestarts == 0 && beers::util::beers_verbose())
+    std::printf("[sd-capbound-guard] on: presolve without existence-based "
+                "reductions, symmetry detection off\n");
   numCliqueEntriesAfterPresolve = cliquetable.getNumEntries();
   HighsInt num_col = mipsolver.numCol();
   HighsInt num_general_integer = numintegercols - num_binary;

@@ -1014,6 +1014,31 @@ if(BUILD_BEERS)
             "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
             --require-optimal)
 
+  # The capacity-cut composition guard (bilevel_sd_capacity_reduction_guard,
+  # issue #182, docs/sd_capacity_bound.md): on tree-25 the capacity links
+  # are published, so the guard is active and symmetry detection, which
+  # finds 5 generators there, does not run; the control arm switches the
+  # guard off and detection runs.  Both arms reach the optimum 13.
+  add_test(
+    NAME beers_sd_capacity_guard_tree25
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001"
+            -r lp-lp -t 60 -j 1 -V
+  )
+  set_tests_properties(beers_sd_capacity_guard_tree25 PROPERTIES
+    PASS_REGULAR_EXPRESSION "\\[sd-capbound-guard\\] on.*Status +Optimal\n +Primal bound +13\n"
+    FAIL_REGULAR_EXPRESSION "Found [0-9]+ generator")
+  add_test(
+    NAME beers_sd_capacity_guard_tree25_off
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001"
+            -r lp-lp -t 60 -j 1 -V
+            -o bilevel_sd_capacity_reduction_guard=off
+  )
+  set_tests_properties(beers_sd_capacity_guard_tree25_off PROPERTIES
+    PASS_REGULAR_EXPRESSION "Found [0-9]+ generator.*Status +Optimal\n +Primal bound +13\n"
+    FAIL_REGULAR_EXPRESSION "sd-capbound-guard")
+
   # The probe route (M11): the complementarity probe's warm re-solves
   # (its private LP copy past the first, native solve) on Beers LP,
   # checkpointed at the pass base.  Proven optimum, and the probe backend's
