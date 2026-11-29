@@ -123,10 +123,11 @@ The losses:
   this instance (every winning trigger fired at 0.04 or less of the tree
   weight pruned).
 * lectsched-5-obj_0_100 (sgeo 20 -> 30 s, nothing lost): only the waiting
-  fires; the later restarts cost two seeds 3-8x.
+  fires; four of 17 seeds run 3.5-9x longer.
 
 `-r lp-lp` is untouched: no model there has pairs and integer columns (a
-binarized leader drops its pairs).  Nine control cells were node-identical.
+binarized leader drops its pairs).  Of eight control cells, seven were
+node-identical; the eighth hit the time limit in both arms.
 The variants that were not shipped are in `measured_negatives.md`.
 
 # Staged: restart policy (from source comments)
