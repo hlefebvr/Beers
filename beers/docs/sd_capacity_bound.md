@@ -589,16 +589,20 @@ only, still hold. The lambda-probe pins and C3 need complementarity pairs
 (`HighsLambdaProbe.h`; `complementarityBoundTighten` and
 `complFreeDualUbPass` in HPresolve), which the exact-SD model does not
 register, so they do not act in this class. The image also satisfies
-every earlier capacity cut: at a model-feasible tuple
-`u_v = h_v (1 - y_v)`, so the cut `u_v - h_v + m y_v >= 0` reads
-`y_v (m - h_v) >= 0`, and the move does not raise `h_v` (see also "The two
-orders at a restart"). So the image is again in `S(x)`. The set meets `L*(x)`: the proven combinations
+every earlier capacity cut in its emitted form: at a model-feasible tuple
+`u_v = h_v (1 - y_v)` (for the image by the move's definition), so the cut
+`u_v - h_v + m y_v >= 0` reads `y_v (m - h_v) >= 0`, and the move does not
+raise `h_v` (see also "The two orders at a restart"; a returned cut row
+that the restart presolve transformed falls under "Not proven"). So the
+image is again in `S(x)`. The set meets `L*(x)`: the proven combinations
 supply a model-feasible tuple whose dual lies in `L*(x)`, and its step (i)
 image satisfies the earlier capacity cuts as well.
 
 * **Valid for every feasible point** (domain propagation and probing,
   whose objective-propagation part belongs to the cutoff-based class,
-  clique fixings, infeasibility conflicts, the generic cut separators, the
+  clique fixings, infeasibility conflicts, the generic cut separators (which read the
+  global domain, so cutoff-derived bounds make them cutoff-based as well),
+  the
   strategy-value cuts and, vacuously here, the lambda-probe pins and C3).
   They remove no model-feasible tuple that
   satisfies the cuts they read. Infeasibility conflicts (dual proofs over
@@ -621,7 +625,9 @@ image satisfies the earlier capacity cuts as well.
   leader objective `obj_ratio * phi(x)` (its `z` is optimal). Either every
   tuple at `x` reaches the cutoff (then `x` is no better than the incumbent
   by more than the cutoff tolerance, where
-  `upper_limit = upper_bound - feastol` for a non-integral objective, and
+  `upper_limit = upper_bound - feastol` for a non-integral objective (for an
+  integral objective `floor(s*upper_bound - 0.5)/s + feastol`, which by
+  integrality cuts off no better point), and
   losing any of its tuples is harmless, also at equality with the
   incumbent), or none does and none is removed on objective grounds. In the
   second case no tuple at `x` that satisfies the cuts they read is removed,
@@ -747,7 +753,8 @@ evidence, not a proof.
   section, and that reductions valid for every feasible point meet it, and
   cutoff-based reductions meet it whenever an optimal leader point beats
   the cutoff (otherwise the incumbent is already optimal, up to the cutoff
-  tolerance), both relative to the earlier capacity cuts they read (at a
+  tolerance), both relative to the earlier capacity cuts they read, in
+  their emitted form (at a
   point that beats the cutoff both keep every model-feasible tuple that
   satisfies those cuts, and the step (i) image satisfies them).
 * **Sketch, not proven:** the capacity cut composed with the
