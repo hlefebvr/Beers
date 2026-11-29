@@ -36,6 +36,8 @@ git.
 
 ### Changed
 
+- Study of how trees after a pair restart depend on the restarted root's
+  optimal vertex (#87; work in progress).
 - The solver is named Beers: files under `beers/`, binary `beers`,
   environment prefix `BEERS_` (#64).
 - `UPSTREAM_DIFF.md` names every file the fork adds outside `beers/`
