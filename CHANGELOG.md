@@ -59,6 +59,10 @@ git.
 
 ### Fixed
 
+- Strategy-value cuts no longer remove bilevel-feasible points when the
+  gate budget row holds a column that can take budget from the gates: the
+  gated-network detector accepts such an idle column only with lower bound 0,
+  a follower weight <= 0 and no other follower row (#181).
 - Time limit honoured by the SD extended-formulation LP (#79), the objective
   clique partition (#85), symmetry detection (#133), presolve's
   `singletonCol` and `enumerateSolutions` (#139) and `finaliseProbing`
