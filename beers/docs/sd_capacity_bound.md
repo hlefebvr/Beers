@@ -628,8 +628,8 @@ image satisfies the earlier capacity cuts as well.
   tuple at `x` reaches the cutoff (then `x` is no better than the incumbent
   by more than the cutoff tolerance, where
   `upper_limit = upper_bound - feastol` for a non-integral objective (for an
-  integral objective with integral scale `s`
-  (`objectiveFunction.integralScale()`),
+  integral objective with integral scale
+  `s` = `objectiveFunction.integralScale()`,
   `floor(s*upper_bound - 0.5)/s + feastol`, which by
   integrality cuts off no better point), and
   losing any of its tuples is harmless, also at equality with the
