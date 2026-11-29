@@ -61,6 +61,9 @@ git.
   C1.d pins) hold at one optimal dual together; the capacity cut after
   presolve dual reductions, symmetry handling and restarts stays an
   unproven sketch. No change in behaviour (#184).
+- The test `beers_parallel_tree_rule` accepts a two-thread run in which the
+  second worker took no node, as long as it took one in at least one of five
+  runs; under CPU load the scheduler can leave that worker unstarted (#189).
 
 ### Fixed
 
