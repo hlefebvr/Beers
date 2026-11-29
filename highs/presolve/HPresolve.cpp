@@ -718,8 +718,8 @@ bool HPresolve::capacityGuard() const {
          !mipsolver->orig_model_->bilevel_.sd_capbound.links.empty();
 }
 
-bool HPresolve::isCapLinkHCol(const HighsPostsolveStack& postsolve_stack,
-                              HighsInt col) {
+bool HPresolve::capacityGuardKeepsCol(
+    const HighsPostsolveStack& postsolve_stack, HighsInt col) {
   if (!capacityGuard()) return false;
   if (!capLinkHColsBuilt) {
     capLinkHColsBuilt = true;
@@ -728,7 +728,12 @@ bool HPresolve::isCapLinkHCol(const HighsPostsolveStack& postsolve_stack,
     for (const auto& lk : mipsolver->orig_model_->bilevel_.sd_capbound.links)
       capLinkHCols.insert(lk.h_col);
   }
-  return capLinkHCols.count(postsolve_stack.getOrigColIndex(col)) > 0;
+  const HighsInt orig = postsolve_stack.getOrigColIndex(col);
+  // A transformed column (shifted, scaled or a merge of parallel columns)
+  // is not the image of one original column, so a move of it may move
+  // several original columns; keep it too.
+  return capLinkHCols.count(orig) > 0 ||
+         postsolve_stack.origColTransformed(orig);
 }
 
 bool HPresolve::isDualImpliedFree(HighsInt row) const {
@@ -5372,8 +5377,9 @@ HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
     // no live pair left: fall through to the ordinary rule
   }
   // Capacity guard (see capacityGuard()): an empty h column of a capacity
-  // link is kept rather than fixed by its cost.
-  if (isCapLinkHCol(postsolve_stack, col)) return Result::kOk;
+  // link, or an empty transformed column, is kept rather than fixed by its
+  // cost (capacityGuardKeepsCol).
+  if (capacityGuardKeepsCol(postsolve_stack, col)) return Result::kOk;
   const bool logging_on = analysis_.logging_on_;
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleEmptyCol);
   if ((model->col_cost_[col] > 0 && model->col_lower_[col] == -kHighsInf) ||
@@ -5716,12 +5722,14 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // strengthening stay banned under complementarity.
   //
   // The capacity guard (see capacityGuard()) keeps the same lock-based
-  // fixing for every column except the h column of a capacity link: moving
-  // a column in its lock-free direction leaves the other columns as they
-  // are, and only an h column moved UP could leave the capacity bound.
+  // fixing for every column except the h column of a capacity link and a
+  // transformed column (capacityGuardKeepsCol): moving an untransformed
+  // column in its lock-free direction moves no other original column of
+  // the other block (primal or dual), and only an h column moved UP could
+  // leave the capacity bound.
   bool lockFixOnly = false;
   if (dualReductionsBanned()) {
-    if (isCapLinkHCol(postsolve_stack, col)) return Result::kOk;
+    if (capacityGuardKeepsCol(postsolve_stack, col)) return Result::kOk;
     if (!complDualFixExempt(col)) return Result::kOk;
     lockFixOnly = true;
   }

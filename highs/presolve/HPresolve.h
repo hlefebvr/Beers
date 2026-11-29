@@ -745,12 +745,14 @@ class HPresolve {
   // The lazy capacity cuts are valid only at one representative optimal
   // follower dual, so a reduction that keeps only SOME optimal points by an
   // objective or dual argument could keep none at which the cuts hold.  The
-  // guard switches off exactly those reductions of HPresolve (the dual
-  // reductions that dualReductionsBanned() gates, the dominance cases of the
-  // parallel columns, the dual detection of implied integers, and every
-  // objective-based fix of a link's h column); the reductions that keep
-  // every feasible point stay.  Proof: docs/sd_capacity_bound.md, "The
-  // capacity cut composed with HiGHS reductions".
+  // guard switches off the reductions of HPresolve whose composition with
+  // the cuts is not proven (the dual reductions that dualReductionsBanned()
+  // gates, the dominance cases of the parallel columns, the dual detection
+  // of implied integers, and the objective-based fixing of a link's h
+  // column or of a transformed column).  The reductions valid for every
+  // feasible point and the lock-based fixing of the other columns stay.
+  // Proof: docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
+  // reductions".
   bool capacityGuard() const;
 
   // The blanket ban of dual (existence-based) reductions: under
@@ -759,10 +761,11 @@ class HPresolve {
     return hasComplementarity() || capacityGuard();
   }
 
-  // Under the capacity guard: `col` (a column of the current model) is the
-  // h column of a published capacity link, in original indices.
-  bool isCapLinkHCol(const HighsPostsolveStack& postsolve_stack,
-                     HighsInt col);
+  // Under the capacity guard: the objective-based fixing of `col` (a column
+  // of the current model) is refused, because its original column is the h
+  // column of a published capacity link or presolve transformed it.
+  bool capacityGuardKeepsCol(const HighsPostsolveStack& postsolve_stack,
+                             HighsInt col);
 
   Result presolve(HighsPostsolveStack& postsolve_stack);
 
