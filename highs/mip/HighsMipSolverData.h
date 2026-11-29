@@ -1129,10 +1129,11 @@ struct HighsMipSolverData {
   // pure-pair models, which restart only via pairIncumbentRestartDue.
   bool restartAllowed() const;
   // bilevel_mixed_pair_restarts (default on): the restart policy of a pair
-  // model WITH integer columns (`-r mip-lp`).  A stock tree restart waits
-  // until an incumbent exists, and the incumbent trigger
-  // (pairIncumbentRestartDue) fires on these models too, so the restarted
-  // root's complementarity probe runs under a cutoff.  Serial tree only.
+  // model WITH integer columns (`-r mip-lp`).  No stock tree restart before
+  // an incumbent exists (the restart vote then starts from zero, see
+  // checkRestart), and the incumbent trigger (pairIncumbentRestartDue) fires
+  // on these models too, so the restarted root's complementarity probe runs
+  // under a cutoff.  Serial tree only.
   // (measurements: docs/restart_policy.md, issue #87)
   bool mixedPairRestartPolicy() const;
   // Restart a pure-pair model once the tree has improved the incumbent by a
