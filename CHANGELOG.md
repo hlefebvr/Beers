@@ -64,6 +64,9 @@ git.
 
 ### Fixed
 
+- At `-j >= 2` the log and the solving report state the number of workers the
+  asynchronous tree runs (one per thread); they stated one more, the cap of
+  the barrier loop.
 - At `-j >= 2` every asynchronous tree worker starts under CPU load: the
   scheduler could leave a worker task queued for the whole tree, which then
   ran on one worker; the test `beers_parallel_tree_rule` again requires the

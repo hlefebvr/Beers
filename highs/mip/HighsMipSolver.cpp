@@ -146,7 +146,7 @@ void HighsMipSolver::reportRunBanner() {
     const char* v = std::getenv(n);
     return v ? std::string(v) + "*" : std::string(def);
   };
-  std::cout << "[config] max-workers=" << getMaxNumWorkers() << "\n";
+  std::cout << "[config] max-workers=" << getNumTreeWorkers() << "\n";
   std::cout << "[config] cut-detector window=" << ev("BEERS_CUTUSE_WINDOW", "50")
             << " minfrac=" << ev("BEERS_CUTUSE_MINFRAC", "0.15") << "\n";
   std::cout << "[config] cuts compl="
@@ -331,7 +331,7 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
       // model exists and can only state the rule.
       if (!tree_search_reported_ && highs::parallel::num_threads() > 1) {
         tree_search_reported_ = true;
-        const HighsInt workers = getMaxNumWorkers();
+        const HighsInt workers = getNumTreeWorkers();
         const bool has_pairs = !model_->bilevel_.pairs.empty() ||
                                !model_->bilevel_.row_pairs.empty();
         std::string tree;

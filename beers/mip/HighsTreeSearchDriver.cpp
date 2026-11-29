@@ -1093,9 +1093,7 @@ bool HighsTreeSearchDriver::run() {
       if (async_tree) {
         // One worker per scheduler thread (the main thread is worker 0);
         // they steal, so the queue size does not bound the count.
-        new_max_num_workers = std::min(
-            max_num_workers,
-            static_cast<HighsInt>(highs::parallel::num_threads()));
+        new_max_num_workers = mip_.getNumTreeWorkers();
       }
       mipdata_->getPseudoCost().removeChanged();
       if (num_workers == 1) {
