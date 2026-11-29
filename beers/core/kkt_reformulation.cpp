@@ -647,6 +647,14 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
             // there would change the row, not just a bound. A tighter column
             // bound only shrinks the domain the envelope must be exact over,
             // which is always safe.
+            //
+            // JOINT VALIDITY (#182): both sources are only representative-
+            // valid, so taking their min needs ONE optimal dual meeting both
+            // (and the C1.d pins, and the lazy capacity cuts).  Proven: the
+            // reachability bound holds for all cap rows at once on the C1.d-
+            // reduced follower LP, and the closed form and the capacity
+            // step (i) only LOWER duals from there (docs/sd_capacity_bound.md,
+            // "Joint validity of the representative dual bounds").
             const double Mcol = [&] {
               const double o = lambda_oracle_.ub((int) rt.row);
               return (o >= 0.0 && o < Mv) ? o : Mv;

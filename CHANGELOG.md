@@ -56,6 +56,9 @@ git.
   (#108).
 - The objective clique partition is built faster, with the same result
   (#117, #123).
+- The follower dual bounds the exact strong-duality row combines
+  (reachability, closed form, capacity cut, C1.d pins) are proven to hold
+  at one optimal dual together; no change in behaviour (#184).
 
 ### Fixed
 

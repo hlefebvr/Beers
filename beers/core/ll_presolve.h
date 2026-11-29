@@ -377,15 +377,19 @@ namespace beers
       //
       // THE LAZY CAPACITY BOUND.  bilevel_sd_capacity_bounds is default ON and emits
       // the optimality-valid capacity bound as node cuts, and C1.d is NOT
-      // stood down there.  That is a decision, not an oversight: the
-      // composition is argued (C1.d leaves the follower feasible set and hence
-      // phi(y) untouched, and the capacity derivation never uses the a_v
-      // upper-bound dual) but NOT PROVED, and standing C1.d down on the lazy
-      // path would forfeit its pairs_removed on every interdiction instance.
-      // Do not stand C1.d down on the lazy path without reading
-      // docs/sd_capacity_bound.md, "OPEN (2026-08-26): does the capacity bound
-      // compose with LL presolve's C1.d?", which states exactly what would
-      // have to be shown to close it.
+      // stood down there.  The composition is PROVEN (#182): the capacity
+      // derivation's only dual choice (step (i)) lowers h_v and mu_lb(a_v)
+      // together and never touches the pinned mu_ub(a_v); steps (ii)-(iv)
+      // hold at every optimal dual.  (docs/sd_capacity_bound.md, "Joint
+      // validity of the representative dual bounds", which also closes the
+      // former "OPEN (2026-08-26)" record.)
+      //
+      // THE ABSORPTION TEST IS SUFFICIENT, NOT NECESSARY (#182).  Applying
+      // every C1.d shift first and the closed form's lowering step after it
+      // gives one optimal dual meeting both, whenever the closed form's own
+      // guards hold.  absorption_certified() asks for more (that the SHIFTED
+      // dual already meets the closed form) and so refuses only pins that
+      // would also be sound; it stays as a conservative guard.
       // --------------------------------------------------------------------
       void
       apply_dominated(DualColumnFacts& facts, const InstanceData& data);

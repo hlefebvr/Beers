@@ -150,8 +150,14 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     // a_v's stationarity row reads h_v + in - out + mu_ub = w_v.
     const double cap =
         mut * (lk.node_w + Z * std::max(lk.outdeg / lambda, 1.0));
-    // Never loosen: the static row already carries the globally valid
-    // reachability bound, and a previous emission may already be tighter.
+    // Never loosen: the static row already carries the reachability bound,
+    // and a previous emission may already be tighter.  The reachability
+    // bound is only representative-valid, not globally valid; the min is
+    // still sound because one optimal dual meets both bounds, the column
+    // bound and the C1.d pins at once (#182, docs/sd_capacity_bound.md,
+    // "Joint validity of the representative dual bounds").  Step (iv) of
+    // the capacity derivation needs every budget-row unit to be available
+    // to the gates, which is the budget-row condition of #181.
     const double m_new = std::min(lk.m_installed, cap);
     if (!(m_new < emitted_M_[i] - 1e-9 * std::max(1.0, m_new))) continue;
     // A bound at or above the one already in the model buys nothing.
