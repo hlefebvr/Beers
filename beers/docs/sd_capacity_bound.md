@@ -480,8 +480,29 @@ capacity bound.
 * Harness: a dump of the follower LP after the bilevel presolve, the final
   dual column box of the KKT model and the capacity links, checked with the
   penalty characterisation at sampled leader points (`Z = phi(x)`, the
-  tightest admissible incumbent, for the capacity cut). A 0.7 mutation of the
-  bounds is detected on every tested instance, so the check bites.
-* Census on curated-espresso (155 instances, `-t 10 -j 1 -V`) and random
-  synthetic gated-network and knapsack-interdiction instances: see PR #184
-  for the numbers.
+  tightest admissible incumbent, for the capacity cut). Multiplying every finite
+  dual bound by 0.7 produces violations on 15 of the 20 census instances with
+  checkable points and on both synthetic instances tried, so the check bites.
+* Census on curated-espresso (155 instances, `-t 10 -j 1 -V`): two or more
+  representative sources fire on 18 models -- 7 exact-SD gated networks
+  (reachability + capacity + C1.d, plus the closed form on 4) and 11 pair
+  models (closed form + C1.d). Another 22 carry the closed form alone. Harness
+  at 30 leader points on these 18 plus 4 closed-form-only ones: 0 violations
+  on the 20 instances with checkable points (`neos-950242_50_50`: every
+  sampled point follower-infeasible; `s100_0_100`: no dump within the
+  limit). Switching each source off (`bilevel_sd_capacity_bounds`,
+  `bilevel_ll_dominated_bounds`, `bilevel_sd_exact_row`,
+  `bilevel_derived_dual_bounds`; `-t 120 -j 1`) gives the same optimum
+  wherever two arms solve, and no arm's primal bound beats another arm's
+  proven dual bound.
+* Random synthetic instances: 300 gated networks (exact SD on 244, closed
+  form on 196, capacity cuts emitted on 115, all of them together on 57) and
+  300 knapsack interdictions with up to two closed-form rows per column and
+  C1.d pins: 600 of 600 optima equal the brute force, 0 harness violations.
+* The same generator with an idle budget column fixed at a positive value
+  (strategy-value cuts off, to separate the two defects): 8 of 150 optima
+  wrong with the capacity cut on, all 8 right with
+  `bilevel_sd_capacity_bounds=off` -- the single-source gap of step (iv) above.
+* `synth_sdjoint` (ctest `beers_synth_sdjoint`) is one of the 57 instances
+  where everything fires; its control arm halves the capacity bound and
+  moves the optimum from 0.5 to 0.667.
