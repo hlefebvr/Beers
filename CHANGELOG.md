@@ -61,6 +61,9 @@ git.
   C1.d pins) hold at one optimal dual together; the capacity cut after
   presolve dual reductions, symmetry handling and restarts stays an
   unproven sketch. No change in behaviour (#184).
+- `sd_capacity_bound.md` audits the capacity cut composed with presolve
+  dual reductions, symmetry handling and restart presolve (#182, work in
+  progress).
 
 ### Fixed
 
