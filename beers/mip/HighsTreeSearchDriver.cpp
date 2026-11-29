@@ -1293,21 +1293,17 @@ bool HighsTreeSearchDriver::run() {
       HighsNodeQueue& live = W[i].nodequeue;
       if (live.numNodes() == 0) return;
       std::lock_guard<std::mutex> lk(st.gmx);
-      int64_t moved = 0;
-      while (live.numNodes() > 0) {
-        // Each move re-links the node's whole domain-change stack, so a deep
-        // dive's worth of nodes takes seconds; at a limit (the worker loop
-        // stops right after) keep only their bound, as the flush does.
-        if (moved++ % 32 == 0 && W[i].search_ptr_->checkLocalLimits()) {
-          st.abandoned_lb = std::min(st.abandoned_lb, live.getBestLowerBound());
-          st.abandoned_open += live.numActiveNodes();
-          live.clear();
-          break;
-        }
-        HighsNodeQueue::OpenNode n(live.popBestNode());
-        st.pub[i]->emplaceNode(std::move(n.domchgstack),
-                               std::move(n.branchings), n.lower_bound,
-                               n.estimate, n.depth, std::move(n.start));
+      // At a limit (the worker loop stops right after) keep only their
+      // bound, as the flush does.  Otherwise the live queue's path tree is
+      // copied into the public queue whole, each segment once, so the nodes
+      // keep the prefixes they share (one by one, every node would get a
+      // copy of its whole stack).
+      if (W[i].search_ptr_->checkLocalLimits()) {
+        st.abandoned_lb = std::min(st.abandoned_lb, live.getBestLowerBound());
+        st.abandoned_open += live.numActiveNodes();
+        live.clear();
+      } else {
+        st.pub[i]->absorb(live);
       }
       st.pubcount[i] = st.pub[i]->numActiveNodes();
     };

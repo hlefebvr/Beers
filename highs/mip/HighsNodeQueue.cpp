@@ -192,6 +192,88 @@ void HighsNodeQueue::unlink(int64_t node) {
   publishTally();
 }
 
+// Moves every node of src into this queue with src's path tree: each
+// segment of src is copied once, so nodes that share a prefix in src share
+// it here too (moving them one by one through popBestNode / emplaceNode
+// would give each node a parentless copy of its whole reduced stack).  The
+// copied forest hangs off no segment of this queue.  src is left empty.
+void HighsNodeQueue::absorb(HighsNodeQueue& src) {
+  if (src.numNodes() == 0) return;
+  assert(src.numCol == numCol);
+  // src segment -> segment here; parents first (DFS from src's roots)
+  std::vector<int32_t> map(src.segs_.size(), -1);
+  std::vector<int32_t> order;
+  order.reserve(src.numSegs_);
+  std::vector<int32_t> stack;
+  for (int32_t s = 0; s != (int32_t)src.segs_.size(); ++s) {
+    const Segment& g = src.segs_[s];
+    if (g.uid == 0 || g.parent != -1) continue;  // free, or not a root
+    stack.push_back(s);
+    while (!stack.empty()) {
+      const int32_t x = stack.back();
+      stack.pop_back();
+      order.push_back(x);
+      for (int32_t c = src.segs_[x].firstChild; c != -1; c = src.segs_[c].nextSib)
+        stack.push_back(c);
+    }
+  }
+  for (const int32_t s : order) {
+    const Segment& g = src.segs_[s];
+    const int32_t d = allocSegment(g.parent == -1 ? -1 : map[g.parent]);
+    map[s] = d;
+    segs_[d].entries.reserve(g.entries.size());
+    for (const SegEntry& e : g.entries) {
+      const uint8_t f = e.flags();
+      double predVal = (f & kSegUpper) ? kHighsInf : -kHighsInf;
+      if (!(f & kSegRow))
+        predVal = ((f & kSegUpper) ? src.colUpperRecs_[e.index()]
+                                   : src.colLowerRecs_[e.index()])[e.recPos]
+                      .predVal;
+      const HighsDomainChange chg{
+          e.val, HighsInt(e.index()),
+          (f & kSegUpper) ? HighsBoundType::kUpper : HighsBoundType::kLower,
+          (f & kSegRow) != 0};
+      pushSegEntry(d, chg, (f & kSegChain) != 0, !(f & kSegFirst), predVal,
+                   0);
+    }
+    segs_[d].rawBegin = g.rawBegin;
+    segs_[d].rawEnd = g.rawEnd;
+    assert(segs_[d].redSize == g.redSize);
+  }
+  // the open nodes, with their start tags
+  std::vector<uint8_t> isFree(src.nodes.size(), 0);
+  {
+    auto fs = src.freeslots;
+    while (!fs.empty()) {
+      isFree[fs.top()] = 1;
+      fs.pop();
+    }
+  }
+  for (int64_t n = 0; n != (int64_t)src.nodes.size(); ++n) {
+    if (isFree[n]) continue;
+    OpenNode& o = src.nodes[n];
+    const double estimate = o.estimate == kHighsInf ? o.lower_bound : o.estimate;
+    const int64_t pos = placeNode(o.lower_bound, estimate, o.depth,
+                                  std::move(o.start), o.stackSize);
+    const int32_t seg = src.nodePath_[n].seg;
+    attachNode(pos, seg == -1 ? -1 : map[seg]);
+    if (selfCheck_) {
+      auto it = src.checkRef_.find(n);
+      if (it != src.checkRef_.end()) checkRef_[pos] = std::move(it->second);
+    }
+    link(pos);
+  }
+  // a copied segment with one child and no node of its own (src kept it
+  // apart while a search's cache held it) absorbs its child
+  for (auto it = order.rbegin(); it != order.rend(); ++it) {
+    const int32_t d = map[*it];
+    if (segs_[d].uid != 0) mergeOnlyChild(d);
+  }
+  src.clear();
+  if (selfCheck_) validateIndex();
+  publishTally();
+}
+
 void HighsNodeQueue::publishTallySlow() {
   const int64_t est = int64_t(estimatedBytes());
   const int64_t fp = int64_t(footprint().bytes);
