@@ -50,6 +50,7 @@ namespace beers { namespace core {
     bool bilevel_strategy_value_cuts = true;
     bool bilevel_sd_exact_row = true;
     bool bilevel_sd_capacity_bounds = true;
+    bool bilevel_sd_capacity_reduction_guard = true;
     // Primal heuristics.
     bool bilevel_root_heuristics = true;
     bool bilevel_greedy = true;

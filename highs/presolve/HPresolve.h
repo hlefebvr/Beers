@@ -220,6 +220,10 @@ class HPresolve {
   // poisoned).  Those exact merges are vetoed here -- skipping a reduction
   // is always sound, and everything else about the merge is untouched.
   // State is built lazily on the first candidate; no template => zero cost.
+  // Original h columns of the published capacity links (capacityGuard()),
+  // built on first use.
+  bool capLinkHColsBuilt = false;
+  std::set<HighsInt> capLinkHCols;
   bool sdTplVetoBuilt = false;
   bool sdTplVetoActive = false;
   // original col -> aggregated per-form coefficients (form ids enumerate
@@ -735,6 +739,30 @@ class HPresolve {
     return model != nullptr && (!model->bilevel_.pairs.empty() ||
                                 !model->bilevel_.row_pairs.empty());
   }
+
+  // Capacity-cut guard (bilevel_sd_capacity_reduction_guard, issue #182):
+  // true on the main MIP of a model whose capacity-cut links are published.
+  // The lazy capacity cuts are valid only at one representative optimal
+  // follower dual, so a reduction that keeps only SOME optimal points by an
+  // objective or dual argument could keep none at which the cuts hold.  The
+  // guard switches off exactly those reductions of HPresolve (the dual
+  // reductions that dualReductionsBanned() gates, the dominance cases of the
+  // parallel columns, the dual detection of implied integers, and every
+  // objective-based fix of a link's h column); the reductions that keep
+  // every feasible point stay.  Proof: docs/sd_capacity_bound.md, "The
+  // capacity cut composed with HiGHS reductions".
+  bool capacityGuard() const;
+
+  // The blanket ban of dual (existence-based) reductions: under
+  // complementarity (see hasComplementarity()) and under the capacity guard.
+  bool dualReductionsBanned() const {
+    return hasComplementarity() || capacityGuard();
+  }
+
+  // Under the capacity guard: `col` (a column of the current model) is the
+  // h column of a published capacity link, in original indices.
+  bool isCapLinkHCol(const HighsPostsolveStack& postsolve_stack,
+                     HighsInt col);
 
   Result presolve(HighsPostsolveStack& postsolve_stack);
 

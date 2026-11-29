@@ -711,6 +711,26 @@ bool HPresolve::isUpperImpliedForDual(HighsInt col) const {
   return isUpperImplied(col);
 }
 
+bool HPresolve::capacityGuard() const {
+  return mipsolver != nullptr && !mipsolver->submip &&
+         mipsolver->orig_model_ != nullptr &&
+         options->bilevel_sd_capacity_reduction_guard &&
+         !mipsolver->orig_model_->bilevel_.sd_capbound.links.empty();
+}
+
+bool HPresolve::isCapLinkHCol(const HighsPostsolveStack& postsolve_stack,
+                              HighsInt col) {
+  if (!capacityGuard()) return false;
+  if (!capLinkHColsBuilt) {
+    capLinkHColsBuilt = true;
+    // The links of orig_model_ are in original indices: remapCapBoundLinks
+    // writes the remapped copy into presolvedModel, never into orig_model_.
+    for (const auto& lk : mipsolver->orig_model_->bilevel_.sd_capbound.links)
+      capLinkHCols.insert(lk.h_col);
+  }
+  return capLinkHCols.count(postsolve_stack.getOrigColIndex(col)) > 0;
+}
+
 bool HPresolve::isDualImpliedFree(HighsInt row) const {
   return isEquation(row) ||
          (model->row_upper_[row] != kHighsInf &&
@@ -804,7 +824,7 @@ HPresolve::StatusResult HPresolve::isImpliedIntegral(HighsInt col) {
     // the sharpest of the three: a fractionality mismatch on a merely
     // dual-implied "equation" would return kPrimalInfeasible for the whole
     // model.
-    const bool dual_implied_ok = !hasComplementarity();
+    const bool dual_implied_ok = !dualReductionsBanned();
     double rowLower = (dual_implied_ok && isImpliedEquationAtUpper(nz.index()))
                           ? model->row_upper_[nz.index()]
                           : model->row_lower_[nz.index()];
@@ -887,7 +907,7 @@ HPresolve::StatusResult HPresolve::isImpliedInteger(HighsInt col) const {
     // rowUpper == rowLower below means a GENUINE equation.  Otherwise a
     // continuous column can be declared implied-integer off a tightness that
     // only holds on the LP's optimal face.
-    const bool dual_implied_ok = !hasComplementarity();
+    const bool dual_implied_ok = !dualReductionsBanned();
     double rowLower = (dual_implied_ok && isImpliedEquationAtUpper(nz.index()))
                           ? model->row_upper_[nz.index()]
                           : model->row_lower_[nz.index()];
@@ -908,6 +928,11 @@ HPresolve::StatusResult HPresolve::isImpliedInteger(HighsInt col) const {
       return StatusResult(true);
     }
   }
+
+  // The dual detection below only shows that SOME optimal solution has the
+  // column integral (an existence argument); the capacity guard (#182)
+  // refuses it.
+  if (capacityGuard()) return StatusResult(false);
 
   if (!runDualDetection) return StatusResult(false);
 
@@ -1194,7 +1219,7 @@ bool HPresolve::checkUpdateColImpliedBounds(HighsInt row, double* rowLower,
   // the honest row bounds in place; callers then derive implied column bounds
   // only from sides the primal actually guarantees.
   // (exposure path + measurements: docs/internal/misc.md)
-  const bool dual_implied_ok = !hasComplementarity();
+  const bool dual_implied_ok = !dualReductionsBanned();
   double myRowLower = (dual_implied_ok && isImpliedEquationAtUpper(row))
                           ? model->row_upper_[row]
                           : model->row_lower_[row];
@@ -1714,7 +1739,8 @@ HPresolve::Result HPresolve::dominatedColumns(
   // Dual reduction: unsound when complementarity is enforced outside the LP
   // (see hasComplementarity()). Domination fixes columns from the (leader)
   // objective / column duals, which do not govern the follower/dual columns.
-  if (hasComplementarity()) return Result::kOk;
+  // Also off under the capacity guard (see capacityGuard()).
+  if (dualReductionsBanned()) return Result::kOk;
   // See section 6.4 "Dominated columns", Achterberg et al., Presolve Reductions
   // in Mixed Integer Programming, INFORMS Journal on Computing 32(2):473-506.
   // See also Gamrath, G., Koch, T., Martin, A. et al., Progress in presolving
@@ -4239,7 +4265,7 @@ HPresolve::Result HPresolve::singletonCol(HighsPostsolveStack& postsolve_stack,
   // complementarity is enforced outside the LP relaxation.  See
   // hasComplementarity().
   if (isDualImpliedFree(row) && isImpliedFree(col) && !isComplMember(col) &&
-      !isComplRow(row) && (isEquation(row) || !hasComplementarity()) &&
+      !isComplRow(row) && (isEquation(row) || !dualReductionsBanned()) &&
       analysis_.allow_rule_[kPresolveRuleFreeColSubstitution]) {
     if (model->integrality_[col] == HighsVarType::kInteger) {
       StatusResult impliedIntegral = isImpliedIntegral(col);
@@ -4438,7 +4464,7 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
   // rather than isComplRow(row): the argument rests on the LP optimum, so it
   // is invalid for ANY row of such a model, not only rows carrying a pair.
   // (sibling-site catalog + measurements: docs/internal/misc.md)
-  if (!isEquation(row) && !hasComplementarity()) {
+  if (!isEquation(row) && !dualReductionsBanned()) {
     if (isImpliedEquationAtLower(row)) {
       // Convert to equality constraint (note that currently postsolve will not
       // know about this conversion)
@@ -5345,6 +5371,9 @@ HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
     }
     // no live pair left: fall through to the ordinary rule
   }
+  // Capacity guard (see capacityGuard()): an empty h column of a capacity
+  // link is kept rather than fixed by its cost.
+  if (isCapLinkHCol(postsolve_stack, col)) return Result::kOk;
   const bool logging_on = analysis_.logging_on_;
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleEmptyCol);
   if ((model->col_cost_[col] > 0 && model->col_lower_[col] == -kHighsInf) ||
@@ -5492,8 +5521,9 @@ HPresolve::Result HPresolve::detectDominatedCol(
   if (!analysis_.allow_rule_[kPresolveRuleDominatedCol]) return Result::kOk;
 
   // Dual reduction (dominated / forcing column): unsound when complementarity
-  // is enforced outside the LP relaxation. See hasComplementarity().
-  if (hasComplementarity()) return Result::kOk;
+  // is enforced outside the LP relaxation. See hasComplementarity().  Also
+  // off under the capacity guard (see capacityGuard()).
+  if (dualReductionsBanned()) return Result::kOk;
 
   // get bounds on column dual
   double colDualUpper =
@@ -5684,8 +5714,14 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // decoupled from the follower, which the upper-level presolve used to fix
   // in the front end.  Substitution, the single-equation extension and bound
   // strengthening stay banned under complementarity.
+  //
+  // The capacity guard (see capacityGuard()) keeps the same lock-based
+  // fixing for every column except the h column of a capacity link: moving
+  // a column in its lock-free direction leaves the other columns as they
+  // are, and only an h column moved UP could leave the capacity bound.
   bool lockFixOnly = false;
-  if (hasComplementarity()) {
+  if (dualReductionsBanned()) {
+    if (isCapLinkHCol(postsolve_stack, col)) return Result::kOk;
     if (!complDualFixExempt(col)) return Result::kOk;
     lockFixOnly = true;
   }
@@ -6024,7 +6060,8 @@ HPresolve::Result HPresolve::singletonColStuffing(
 
   // Dual reduction (stuffing argues from the objective): unsound when
   // complementarity is enforced outside the LP. See hasComplementarity().
-  if (hasComplementarity()) return Result::kOk;
+  // Also off under the capacity guard (see capacityGuard()).
+  if (dualReductionsBanned()) return Result::kOk;
 
   // count number of fixed columns
   HighsInt numFixedCols = 0;
@@ -9607,7 +9644,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
         // removeDependentFreeCols is a dual reduction (free columns via dual
         // reasoning); unsound under complementarity. See hasComplementarity().
         if (analysis_.allow_rule_[kPresolveRuleDependentFreeCols] &&
-            !hasComplementarity())
+            !dualReductionsBanned())
         {
           ComplTimeScope s(complTiming.depFreeColT);
           HPRESOLVE_CHECKED_CALL(removeDependentFreeCols(postsolve_stack));
@@ -10381,7 +10418,7 @@ HPresolve::Result HPresolve::aggregator(HighsPostsolveStack& postsolve_stack) {
 
     if (rowDeleted[row] || colDeleted[col] || !isImpliedFree(col) ||
         !isDualImpliedFree(row) || isComplMember(col) || isComplRow(row) ||
-        (hasComplementarity() && !isEquation(row))) {
+        (dualReductionsBanned() && !isEquation(row))) {
       // Complementarity: a complementarity row must never be the pivot (it
       // is branched on and would be deleted), and substitution through a
       // non-equation row rests on implied row-dual bounds from the leader
@@ -11501,6 +11538,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
           reductionCase =
               colScale > 0 ? kDominanceColToUpper : kDominanceColToLower;
       }
+      // The dominance cases keep only some optimal points; the capacity
+      // guard (see capacityGuard()) keeps the merge only.
+      if (reductionCase != kMergeParallelCols && capacityGuard()) continue;
       if (reductionCase == kMergeParallelCols) {
         const bool x_int = model->integrality_[col] == HighsVarType::kInteger;
         const bool y_int =
