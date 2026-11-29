@@ -1470,13 +1470,16 @@ if(BUILD_BEERS)
   # pins (7) and the lazy capacity cuts all fire on one model.  Optimum 0.5
   # by brute force over every leader point.  The _capmut0.5 control halves
   # the capacity bound (BEERS_SD_CAPBOUND_MUT, deliberately unsound) and must
-  # report a different optimum, so the case actually reaches the capacity
-  # cut.
+  # exit 0 with the proven but wrong optimum 2/3, so the case actually
+  # reaches the capacity cut.  It asserts that value rather than WILL_FAIL,
+  # so a crash or a script error does not pass as the expected failure.
   add_beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30)
-  _beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30 "_capmut0.5")
+  _beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30 "_capmut0.5"
+              --require-optimal --expect-exit 0
+              --reference-optimum 0.666666666667)
   set_tests_properties(
     beers_synth_sdjoint_capmut0.5_highs_bnb
-    PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.5" WILL_FAIL TRUE)
+    PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.5")
 
   # ---------------------------------------------------------------------------
   # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays

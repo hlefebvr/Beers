@@ -83,6 +83,10 @@ def parse_args():
     # Known optimum for this run, in place of the reference_optima.txt entry
     # (which holds lp-lp optima): for a -r mip-lp run, whose optimum differs.
     p.add_argument("--reference-optimum", type=float, default=None)
+    # Required solver exit code.  Unset accepts any exit code that is not a
+    # signal; a mutation control that asserts a wrong optimum sets 0 here so
+    # that an error exit cannot pass.
+    p.add_argument("--expect-exit", type=int, default=None)
     return p.parse_args()
 
 
@@ -176,6 +180,12 @@ def main():
     # already have printed a complete, correct solving report.
     if returncode < 0:
         print(f"FAIL: solver killed by signal {-returncode}")
+        print(output[-800:])
+        sys.exit(1)
+
+    if args.expect_exit is not None and returncode != args.expect_exit:
+        print(f"FAIL: solver exit code {returncode}, expected "
+              f"{args.expect_exit}")
         print(output[-800:])
         sys.exit(1)
 
