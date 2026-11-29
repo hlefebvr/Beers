@@ -628,7 +628,9 @@ image satisfies the earlier capacity cuts as well.
   tuple at `x` reaches the cutoff (then `x` is no better than the incumbent
   by more than the cutoff tolerance, where
   `upper_limit = upper_bound - feastol` for a non-integral objective (for an
-  integral objective `floor(s*upper_bound - 0.5)/s + feastol`, which by
+  integral objective with integral scale `s`
+  (`objectiveFunction.integralScale()`),
+  `floor(s*upper_bound - 0.5)/s + feastol`, which by
   integrality cuts off no better point), and
   losing any of its tuples is harmless, also at equality with the
   incumbent), or none does and none is removed on objective grounds. In the
@@ -716,13 +718,16 @@ cuts were valid before the restart, the model with the cut rows keeps an
 optimum of the bilevel problem, so a presolve that keeps an optimum of the model it sees keeps an
 optimum that satisfies the old cuts; nothing about the cut is needed
 beyond its validity before the restart. The step (i) image of a kept tuple
-also satisfies the old cuts: at an optimal `x`, steps (i)-(iv) give
+also satisfies the old cuts in the emitted form in which
+`appendCutsToModel` adds them: at an optimal `x`, steps (i)-(iv) give
 `h_v <= min(m_installed, cap_v)` with `cap_v` evaluated at `phi(x)`, which
 is at most the bound of every cut emitted at an incumbent value
 `Z >= phi(x)` (`cap_v = w_v + Z max(outdeg_v/Lambda, 1)` grows with
 `Z`), and the move sets
-`u_v = h_v (1 - y_v)`. So the old cut rows do not obstruct
-the closure condition for the re-emitted cuts. Those re-emitted cuts are
+`u_v = h_v (1 - y_v)`. So the old cut rows, as appended, do not obstruct
+the closure condition for the re-emitted cuts; a returned cut row that the
+restart presolve transformed is not covered and belongs to the open
+closure condition for the restart presolve (see "Not proven"). Those re-emitted cuts are
 then the reduction-before-cut order again, with the restart presolve as
 the reduction. So, beyond the validity of the cuts before it, the restart needs two
 things: the presolve contract (it keeps an optimum of the model it sees,
@@ -740,7 +745,11 @@ existence-based classes. It is open in particular where presolve changes
 the stationarity rows (substitution or aggregation through them) or drops
 some links: dropping the cut of a link only weakens the model, but for a
 surviving link the step (i) move need not be a move of the reduced model
-once its rows are transformed. The fuzzing (300 gated networks, capacity
+once its rows are transformed. The same holds for a returned cut row
+that the restart presolve transformed: the emitted-form argument (at a
+model-feasible tuple the cut reads `y_v (m - h_v) >= 0`) does not carry
+over to it, so propagation, conflicts and reduced-cost fixing that read
+such a row after the restart are not covered either. The fuzzing (300 gated networks, capacity
 cuts emitted on 115, with presolve, symmetry handling and restarts left at
 their defaults) found no wrong optimum and no harness violation; that is
 evidence, not a proof.
@@ -764,7 +773,8 @@ evidence, not a proof.
   symmetry handling and restart presolve. At a restart both orders occur:
   the cut before the reduction (needs the presolve contract only, which is
   not re-proven here) and the reduction before the re-emitted cut (needs
-  the closure condition, which is open).
+  the closure condition, which is open). This includes the returned cut
+  rows that the restart presolve transformed.
 * **Conditional:** the single-rule certificates of C1.a-C1.e are taken from
   `ll_presolve.h` and `ll_presolve_spec.md` and are not re-proven here.
 
