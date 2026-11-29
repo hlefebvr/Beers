@@ -189,6 +189,38 @@ void HighsNodeQueue::unlink(int64_t node) {
   detachNode(node);
   if (selfCheck_) checkRef_.erase(node);
   freeslots.push(node);
+  publishTally();
+}
+
+void HighsNodeQueue::publishTallySlow() {
+  const int64_t est = int64_t(estimatedBytes());
+  const int64_t fp = int64_t(footprint().bytes);
+  if (est != tallyEstimated_)
+    tally_->estimatedBytes.fetch_add(est - tallyEstimated_,
+                                     std::memory_order_relaxed);
+  if (fp != tallyFootprint_) {
+    const int64_t total =
+        tally_->footprintBytes.fetch_add(fp - tallyFootprint_,
+                                         std::memory_order_relaxed) +
+        (fp - tallyFootprint_);
+    int64_t peak = tally_->peakFootprintBytes.load(std::memory_order_relaxed);
+    while (total > peak && !tally_->peakFootprintBytes.compare_exchange_weak(
+                               peak, total, std::memory_order_relaxed)) {
+    }
+  }
+  tallyEstimated_ = est;
+  tallyFootprint_ = fp;
+}
+
+void HighsNodeQueue::setSharedTally(SharedTally* tally) {
+  if (tally_ != nullptr) {
+    tally_->estimatedBytes.fetch_sub(tallyEstimated_, std::memory_order_relaxed);
+    tally_->footprintBytes.fetch_sub(tallyFootprint_, std::memory_order_relaxed);
+  }
+  tally_ = tally;
+  tallyEstimated_ = 0;
+  tallyFootprint_ = 0;
+  publishTally();
 }
 
 void HighsNodeQueue::setNumCol(HighsInt numCol) {
@@ -388,7 +420,9 @@ double HighsNodeQueue::emplaceNode(std::vector<HighsDomainChange>&& domchgs,
   }
   attachNode(pos, seg);
 
-  return link(pos);
+  const double treeweight = link(pos);
+  publishTally();
+  return treeweight;
 }
 
 HighsNodeQueue::OpenNode&& HighsNodeQueue::popBestNode() {
@@ -472,6 +506,7 @@ void HighsNodeQueue::clear() {
     (*this).rowSideLast_.clear();
     (*this).checkRef_.clear();
   }
+  publishTally();
 }
 
 // ---------------------------------------------------------------------------
@@ -1381,6 +1416,7 @@ double HighsNodeQueue::emplaceLocalNode(HighsDomain& localdom,
       placeNode(lower_bound, estimate, depth, std::move(start), stackSize);
   attachNode(pos, parent);
   const double treeweight = link(pos);
+  publishTally();
 
   if (selfCheck_) {
     // the chain against the stack's own reduction

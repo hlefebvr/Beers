@@ -806,6 +806,15 @@ if(BUILD_BEERS)
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_async_tree_restart.py"
                    stock "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
 
+  # The asynchronous tree's worker queues in the tree memory accounting
+  # (issue #188): at -j 2 the report's "Open nodes" line shows the frontier
+  # the queues hold at a node limit, and mip_max_tree_memory counts them
+  # (the -j 1 run is the control of the memory stop).
+  add_test(NAME beers_async_tree_memory
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_async_tree_memory.py"
+                   "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  set_tests_properties(beers_async_tree_memory PROPERTIES TIMEOUT 600 PROCESSORS 2)
+
   # The heuristic hook's node call point under the parallel tree (issue
   # #102; parallel_tree_search.md, "The node-heuristic hook"): with more
   # than one worker the workers defer their cadence points and the main
