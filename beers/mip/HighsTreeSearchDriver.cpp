@@ -1597,6 +1597,20 @@ bool HighsTreeSearchDriver::run() {
     // lock-gated, sub-MIPs run one worker); this guard turns a future
     // violation into an assert instead of a hang.
     static thread_local bool in_worker_loop = false;
+    // A worker task the scheduler did not hand over at its spawn (the push
+    // found no thread on the sleeper stack: the thread had just started or
+    // was between its last failed steal and going to sleep) stays queued in
+    // the main thread's deque, and worker 0 would run the whole tree alone.
+    // A later push from the same deque hands its oldest queued task to every
+    // thread on the sleeper stack by then, so until every worker has entered,
+    // worker 0 pushes an empty task at the top of each pass of its loop and
+    // joins it at once.  The empty task is the newest, so a sleeper gets a
+    // worker task first (parallel_tree_search.md, "Worker start").
+    auto wakeQueuedWorkers = [&]() {
+      highs::parallel::TaskGroup wake;
+      wake.spawn([] {});
+      wake.taskWait();
+    };
     auto workerLoop = [&](HighsInt i) {
       assert(!in_worker_loop);
       in_worker_loop = true;
@@ -1609,6 +1623,7 @@ bool HighsTreeSearchDriver::run() {
       if (i > 0) st.running.fetch_add(1);
       while (!st.stop.load()) {
         if (i == 0) {
+          if (st.running.load() < k - 1) wakeQueuedWorkers();
           if (st.pause_req.load() > 0 ||
               timer_.read() - last_pause_time >= heartbeat_secs) {
             pauseAndSync();
@@ -1658,9 +1673,10 @@ bool HighsTreeSearchDriver::run() {
     };
 
     mip_.setParallelLock(true);
-    // A spawned worker may start late or only at the taskWait below (then
-    // after the stop, and it leaves at once): the termination test counts
-    // the workers that entered (st.active), never k.
+    // A spawned worker may start late (wakeQueuedWorkers), or, on a tree
+    // that ends first, only at the taskWait below (then after the stop, and
+    // it leaves at once): the termination test counts the workers that
+    // entered (st.active), never k.
     for (HighsInt i = 1; i < k; ++i) tg.spawn([&workerLoop, i] { workerLoop(i); });
     workerLoop(0);
     st.stop.store(true);
