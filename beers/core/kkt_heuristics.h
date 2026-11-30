@@ -1048,8 +1048,6 @@ namespace beers
       // The incumbent as this round STARTS -- what a winning candidate is
       // measured against (see inject_best).
       const Real entry_primal_bound_;
-      // BEERS_HEUR_ROUND_BUDGETED: the polish's suppression arm.
-      const bool round_budgeted_;
       // padm_nopoint_cap, in TOTAL over padm-root + padm-alt.
       const double padm_nopoint_cap_;
       // User-heuristic call-point bits taking part in this round, and the

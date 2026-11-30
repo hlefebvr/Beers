@@ -141,6 +141,9 @@ namespace beers::core
       // guard: the engine answers every probe LP.
       "BEERS_LP_PROBE_GUARD_RATIO", "BEERS_LP_PROBE_GUARD_ITERS",
       "BEERS_LP_PROBE_GUARD_FLOOR_US",
+      // The budgeted arm of the root candidate polish: the polish runs
+      // outside the root-heuristic budget.
+      "BEERS_HEUR_ROUND_BUDGETED",
     };
 
     // What the retired-variable error adds for a variable whose value meant
@@ -742,6 +745,18 @@ namespace beers::core
       if (std::getenv(name.c_str()) && reported.insert(name).second)
         msg += "Error: the environment variable " + name +
                " was removed and its value is fixed in the code; unset it.\n";
+    // BEERS_HEUR_POOL_FRAC is read, but a number <= 0 selected the
+    // root-work heuristic pool, which was removed.
+    if (const char* v = std::getenv("BEERS_HEUR_POOL_FRAC"))
+      {
+        char* end = nullptr;
+        const double x = std::strtod(v, &end);
+        if (end != v && *end == '\0' && x <= 0)
+          msg += std::string("Error: BEERS_HEUR_POOL_FRAC=") + v +
+                 " selected the root-work heuristic pool, which was "
+                 "removed; set a fraction > 0 of the time limit (default "
+                 "0.05) or unset it.\n";
+      }
     // Any other name under an old prefix: the solver reads it only under
     // its new spelling.
 #if defined(_WIN32)
