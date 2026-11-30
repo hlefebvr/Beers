@@ -17,6 +17,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- Models with lazy capacity cuts no longer run the HiGHS presolve
+  reductions and the symmetry handling whose composition with the cuts is
+  not proven; `sd_capacity_bound.md` proves the composition for every
+  reduction that still runs, restarts included (#187).
 - Pair models with integer columns (`-r mip-lp`): a large incumbent
   improvement restarts the solve while under 0.1 of the tree is pruned (a
   cap chosen on the measuring panel), so the restarted root's
@@ -82,10 +86,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
-- Models with lazy capacity cuts no longer run the HiGHS presolve
-  reductions and the symmetry handling whose composition with the cuts is
-  not proven; `sd_capacity_bound.md` proves the composition for every
-  reduction that still runs, restarts included (#187).
 - At `-j >= 2` the log and the solving report state the number of workers the
   asynchronous tree runs (one per thread); they stated one more, the cap of
   the barrier loop (#195).
