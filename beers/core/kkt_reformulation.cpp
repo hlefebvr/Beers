@@ -654,11 +654,11 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
             // reachability bound holds for all cap rows at once on the C1.d-
             // reduced follower LP, and the closed form and the capacity
             // step (i) only LOWER duals from there (docs/sd_capacity_bound.md,
-            // "Joint validity of the representative dual bounds").  This
-            // covers the bounds when the cut is added; the cut after presolve
-            // dual reductions, symmetry handling and restarts is only
-            // sketched (docs/sd_capacity_bound.md, "The capacity cut after
-            // existence-based reductions").
+            // "Joint validity of the representative dual bounds").  The cut
+            // composed with HiGHS presolve, restarts and symmetry handling is
+            // proven for the reductions that bilevel_sd_capacity_reduction_
+            // guard leaves on (docs/sd_capacity_bound.md, "The capacity cut
+            // composed with HiGHS reductions").
             const double Mcol = [&] {
               const double o = lambda_oracle_.ub((int) rt.row);
               return (o >= 0.0 && o < Mv) ? o : Mv;

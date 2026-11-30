@@ -61,12 +61,14 @@ git.
   C1.d pins) hold at one optimal dual together; the capacity cut after
   presolve dual reductions, symmetry handling and restarts stays an
   unproven sketch. No change in behaviour (#184).
-- `sd_capacity_bound.md` audits the capacity cut composed with presolve
-  dual reductions, symmetry handling and restart presolve (#182, work in
-  progress).
 
 ### Fixed
 
+- Models with lazy capacity cuts no longer run HiGHS presolve's
+  existence-based reductions or symmetry handling, whose composition with
+  the cuts is not proven; `sd_capacity_bound.md` proves the composition for
+  what remains, restarts included. Ablation option
+  `bilevel_sd_capacity_reduction_guard` (#187).
 - Strategy-value cuts no longer remove bilevel-feasible points when the
   gate budget row holds a column that can take budget from the gates: the
   gated-network detector accepts such an idle column only with lower bound 0,

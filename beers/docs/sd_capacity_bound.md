@@ -700,12 +700,11 @@ to the pool in presolved form as rows of the new model, and the separator
 re-emits its cuts on the remapped links (reduction before cut, covered by
 (C3) in the next round). ∎
 
-The proof needs, from HiGHS, only that each (V) reduction represents the
-same points or removes none of them (the presolve contract: postsolve maps
-a solution of the reduced model to one of the model it read, and the
-reduced model represents every feasible point of class (V)'s kind), and,
-for (P), that the reduced model keeps an optimal point. These are HiGHS's
-own guarantees and are not re-proven here.
+The proof needs from HiGHS only that each (V) reduction keeps every point
+of the model it reads (a transformation keeps the represented set, and
+postsolve maps every solution of the reduced model to a point of the model
+it read), and, for (P), that the reduced model keeps an optimal point.
+These are HiGHS's presolve contract and are not re-proven here.
 
 ### Which HiGHS reductions are safe
 
@@ -732,14 +731,18 @@ support of the restriction and not by the reasoning behind it:
   of a link. Such a column is the image of one original column `j`. In
   original columns the move changes `j` and the columns that presolve
   substituted out through equations containing `j` (postsolve restores them
-  from the equation). With the implied equations switched off (as under the
-  guard below) every equation of the model is a row over primal columns
-  only or over dual-block columns only: the model's equations are the
-  leader and follower equality rows (primal) and the stationarity rows
-  (dual), substituting a column of one block through an equation of that
-  block changes only rows containing that column, which are equations of
-  the same block or inequalities, and adding an equation to another row
-  (sparsification) needs a common column. So the move of a dual-block `j`
+  from the equation). With the implied equations and the substitution
+  through inequalities switched off (as under the guard below), every
+  substitution pivot is an equation, and every equation of the model is a
+  row over primal columns only or over dual-block columns only: the model's
+  equations are the leader and follower equality rows (primal, including the
+  rows C1.b and C1.c flipped) and the stationarity rows (dual); rounding can
+  turn only an all-integer row, hence a primal one, into an equation;
+  substituting a column of one block through an equation of that block
+  changes only rows containing that column, which are equations of the same
+  block or inequalities; and adding an equation to another row
+  (sparsification) needs a common column. The rows with columns of both
+  blocks (the McCormick rows, the SD row, cut rows) are inequalities. So the move of a dual-block `j`
   changes dual-block columns only, none of them the `h` column of a link in
   `L` (an `h` column substituted out is transformed, and its link is
   dropped), and the move of a primal `j` changes primal columns only.
@@ -755,13 +758,15 @@ support of the restriction and not by the reasoning behind it:
   reductions before it; it is not decided per rule here.
 * **Not shown safe**: the same existence-based rules at an application
   whose restriction involves a dual-block column (`lambda`, `mu`, `u`): a
-  dominated or forcing dual column, an implied equation of a row that contains a dual column
-  (the McCormick rows, the SD row, a cut row at a restart), free-column
+  dominated or forcing dual column, an implied equation of a row that
+  contains a dual column (the McCormick rows, the SD row, a cut row at a
+  restart), free-column
   substitution through such an inequality, dependent free columns, the dual
   detection of an implied integer on a dual column, the dominance cases of
   parallel dual columns, a lock-based or empty-column fixing that moves a
-  link's `h` column up, and a lock-based fixing of a transformed column. Such a restriction may cut into `Q(p)`; whether
-  some point of `Q(p)` always survives it is open. An implied equation of a
+  link's `h` column up, and a lock-based fixing of a transformed column.
+  Such a restriction may cut into `Q(p)`; whether some point of `Q(p)`
+  always survives it is open. An implied equation of a
   McCormick row would be harmful: written as `u_v = h_v - m_v y_v` it forces
   `h_v >= m_v` at `y_v = 1`, against a capacity cut with `m < m_v`. Whether
   HPresolve can derive that equation on this model was not decided; the
@@ -772,8 +777,9 @@ support of the restriction and not by the reasoning behind it:
   stabilizer, all binaries once one of them is fixed in the local domain,
   whether by branching or by propagation (`StabilizerOrbits::orbitalFixing`),
   and propagates orbitopes. These keep an optimum by an argument over the
-  whole tree that HiGHS does not state, and they are not restrictions of
-  class (P) at one moment. What holds: the generators map binaries to
+  whole tree that HiGHS does not state; they are not single restrictions
+  that keep an optimal point of the model they act on, so Lemma 1 does not
+  cover them. What holds: the generators map binaries to
   binaries and keep the objective, so the set of optimal binary parts is
   invariant under them, and by Lemma 2 no other restriction of a round
   removes an optimal binary part. A proof would need HiGHS's symmetry
@@ -813,7 +819,48 @@ code before the guard; the composition is then proven for the (V), (L) and
 (P) reductions and open for the "not shown safe" items and symmetry
 handling.
 
-MEASUREMENT_PLACEHOLDER
+### Measurement (2026-11-29, motherbase, `-t 300 -j 1`, seed 0)
+
+Same binary (branch tip `e7471dbea`), guard `off` (the behaviour before the
+guard) against `on`, one run per cell, one solver job at a time. Logs:
+motherbase `~/run/issue182b-scratch/ab/`. Every cell solved to the same
+optimum in both arms. Capacity links are published on all instances below
+except `synth_gatemix` (guard inactive there, identical runs); cuts are
+counted from the `BEERS_SD_CAPBOUND_DEBUG` emission lines.
+
+| instance | `-r` | nodes off | nodes on | time off (s) | time on (s) | generators off | cuts off / on |
+|---|---|---|---|---|---|---|---|
+| tree-25_1-3-3_001 | lp-lp | 63 | 13 | 0.44 | 0.30 | 5 | 19 / 19 |
+| tree-25_1-3-3_001 | mip-lp | 63 | 13 | 0.37 | 0.23 | 5 | 19 / 19 |
+| rndgraph-25_1-3-3_002 | lp-lp | 9 | 13 | 0.38 | 0.54 | 6 | 0 / 0 |
+| rndgraph-25_1-3-3_002 | mip-lp | 9 | 13 | 0.32 | 0.49 | 6 | 0 / 0 |
+| rndgraph-50_1-3-3_002 | lp-lp | 325 | 306 | 3.11 | 2.48 | 1 | 141 / 94 |
+| rndgraph-50_1-3-3_002 | mip-lp | 361 | 306 | 2.30 | 3.55 | 1 | 94 / 94 |
+| rndgraph-50_1-3-3_007 | lp-lp | 692 | 828 | 3.63 | 3.94 | 4 | 44 / 44 |
+| rndgraph-50_1-3-3_007 | mip-lp | 692 | 828 | 3.39 | 3.72 | 4 | 44 / 44 |
+| rndgraph-50_1-3-3_012 | lp-lp | 258 | 323 | 3.27 | 3.27 | 2 | 94 / 94 |
+| rndgraph-50_1-3-3_012 | mip-lp | 519 | 582 | 3.63 | 4.52 | 2 | 166 / 119 |
+| rndgraph-80_1-3-3_007 | lp-lp | 734 | 734 | 13.84 | 13.79 | 0 | 272 / 272 |
+| rndgraph-80_1-3-3_007 | mip-lp | 734 | 734 | 13.26 | 13.17 | 0 | 272 / 272 |
+| rndgraph-80_3-3-3_002 | lp-lp | 1339 | 1339 | 28.93 | 29.12 | 0 | 293 / 293 |
+| rndgraph-80_3-3-3_002 | mip-lp | 1265 | 1265 | 24.91 | 24.90 | 0 | 324 / 324 |
+| tree-50_1-5-5_007 | lp-lp | 248 | 483 | 2.25 | 2.38 | 6 | 72 / 108 |
+| tree-50_1-5-5_007 | mip-lp | 214 | 360 | 0.92 | 1.05 | 6 | 72 / 72 |
+| tree-80_2-2-2_002 | lp-lp | 7 | 7 | 5.06 | 3.37 | 8 | 0 / 0 |
+| tree-80_2-2-2_002 | mip-lp | 7 | 7 | 4.91 | 3.21 | 8 | 0 / 0 |
+
+The seven espresso instances are the last seven rows (two modes each). All
+seven publish links; six emit capacity cuts, `tree-80_2-2-2_002` emits none
+in either arm. The synthetic ctest instances `synth_sdjoint`,
+`synth_gatebud_clean`, `synth_sdbrute`, `_cont` and `_twobud` solve at the
+root node in both arms with the same optimum (0.5, 2, 1, 1, 1) and times
+below 0.1 s. Where symmetry detection finds no generators and presolve gives
+the same model (`rndgraph-80_*`) the trees are identical. Elsewhere node
+counts move in both directions (tree-25 63 to 13, tree-50 248 to 483); with
+one seed per cell this does not separate the guard from the seed-to-seed
+spread of these trees, and the times are too short to rank. No solved
+instance is lost and no objective changes. A seed panel would be needed to
+call the node cost noise.
 
 ## Status for the paper
 
@@ -824,7 +871,11 @@ MEASUREMENT_PLACEHOLDER
   #183, and the capacity cut composed with every reduction of the classes
   (V), (P) and (L) of the previous section (Lemmas 1 and 2 and the
   Theorem), in both orders at a restart and including the cut rows that a
-  restart presolve transformed. STATUS_GUARD
+  restart presolve transformed. With
+  `bilevel_sd_capacity_reduction_guard` on (the default), every presolve
+  reduction on a model with published capacity links is of these classes
+  and symmetry detection is off, so the composition is proven for the
+  default configuration.
 * **Not proven:** with `bilevel_sd_capacity_reduction_guard=off`, the
   existence-based HiGHS presolve reductions at applications whose
   restriction involves a dual-block column, and symmetry handling (see
