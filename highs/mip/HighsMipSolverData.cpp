@@ -5186,54 +5186,11 @@ bool HighsMipSolverData::restartAllowed() const {
 }
 
 double HighsMipSolverData::percentageInactiveIntegers() const {
-  if (numintegercols == 0) {
-    // Both pair types count: this percentage is the restart machinery's
-    // yield predictor (root gate, checkRestart thresholds), and row-pin
-    // resolutions are baked into a rebuild exactly like column fixings.
-    // Counting only column pairs made a mostly-rows probe pass look like
-    // ~0 yield. (measurements: docs/restart_policy.md)
-    const HighsInt n_pairs =
-        (HighsInt)(mipsolver.model_->bilevel_.pairs.size() +
-                   mipsolver.model_->bilevel_.row_pairs.size());
-    if (n_pairs == 0) return 0.0;
-    const double feastol = mipsolver.options_mip_->mip_feasibility_tolerance;
-    HighsInt n_resolved = 0;
-    for (const auto& pair : mipsolver.model_->bilevel_.pairs) {
-      // s side resolved when the domain pins it AT the pair's reference
-      // bound (bound_val 0 with lower side reduces to the historic
-      // col_upper <= feastol); dual side when pinned at zero.
-      const bool s_resolved =
-          pair.at_upper
-              ? getDomain().col_lower_[pair.first] >=
-                    pair.bound_val - feastol
-              : getDomain().col_upper_[pair.first] <=
-                    pair.bound_val + feastol;
-      if (s_resolved || getDomain().col_upper_[pair.second] <= feastol)
-        ++n_resolved;
-    }
-    // A row pair is resolved when its dual column is pinned to 0, or when
-    // the domain pinned the row active at the pair's reference bound (the
-    // primal-tight pin: the opposite side raised/lowered to bound_val).
-    // Registration rejects equality rows, and the remap drops pairs whose
-    // presolved row is an equality, so a pinned interval here is always the
-    // domain's doing -- the historic model-open guard is subsumed by
-    // testing the pin against bound_val.
-    const HighsLp* model = mipsolver.model_;
-    for (const auto& pair : model->bilevel_.row_pairs) {
-      if (getDomain().col_upper_[pair.second] <= feastol) {
-        ++n_resolved;
-        continue;
-      }
-      const HighsInt row = pair.first;
-      if (row < 0 || row >= (HighsInt)getDomain().row_lower_.size()) continue;
-      const bool pinned_at_bound =
-          pair.at_upper
-              ? getDomain().row_lower_[row] >= pair.bound_val - feastol
-              : getDomain().row_upper_[row] <= pair.bound_val + feastol;
-      if (pinned_at_bound) ++n_resolved;
-    }
-    return 100.0 * static_cast<double>(n_resolved) / n_pairs;
-  }
+  // No integer columns: nothing to fix.  A pure-pair model never reaches
+  // here from a restart trigger (restartAllowed() bans the stock triggers
+  // on it); a model without integer columns and without pairs (the last
+  // pair removed by a restart's presolve) reports 0 rather than 0 / 0.
+  if (numintegercols == 0) return 0.0;
   return 100.0 *
          (1.0 - static_cast<double>(integer_cols.size() -
                                     cliquetable.getSubstitutions().size()) /
@@ -5256,7 +5213,6 @@ void HighsMipSolverData::performRestart() {
                           !mipsolver.model_->bilevel_.row_pairs.empty());
   HighsInt diag_cols0 = 0, diag_rows0 = 0, diag_nnz0 = 0;
   size_t diag_pairs0 = 0, diag_rpairs0 = 0;
-  double diag_pct = 0.0;
   const int64_t diag_nodes = num_nodes;
   if (pair_diag) {
     diag_cols0 = presolvedModel.num_col_;
@@ -5264,7 +5220,6 @@ void HighsMipSolverData::performRestart() {
     diag_nnz0 = presolvedModel.a_matrix_.numNz();
     diag_pairs0 = mipsolver.model_->bilevel_.pairs.size();
     diag_rpairs0 = mipsolver.model_->bilevel_.row_pairs.size();
-    diag_pct = percentageInactiveIntegers();
   }
   num_leaves_before_run = num_leaves;
   num_nodes_before_run = num_nodes;
@@ -5442,9 +5397,9 @@ void HighsMipSolverData::performRestart() {
   if (pair_diag)
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-        "[pair-restart] #%d at node %lld (%.1f%% resolved): cols %d->%d "
+        "[pair-restart] #%d at node %lld: cols %d->%d "
         "rows %d->%d nnz %d->%d pairs %zu->%zu row-pairs %zu->%zu%s\n",
-        (int)numRestarts, (long long)diag_nodes, diag_pct, (int)diag_cols0,
+        (int)numRestarts, (long long)diag_nodes, (int)diag_cols0,
         (int)presolvedModel.num_col_, (int)diag_rows0,
         (int)presolvedModel.num_row_, (int)diag_nnz0,
         (int)presolvedModel.a_matrix_.numNz(), diag_pairs0,
@@ -6642,14 +6597,8 @@ HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
     highs::parallel::TaskGroup& tg, HighsProfiling* profiling,
     double fixingRate, bool check_terminate) {
   tg.cancel();
-  // With no integer columns, percentageInactiveIntegers() reports the
-  // fraction of complementarity pairs resolved by root propagation, so the
-  // stock "integer columns" wording would be misleading -- name it.
-  const bool compl_mode = isPurePairModel();
   highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-               "\n%.1f%% %s, restarting\n", fixingRate,
-               compl_mode ? "complementarities resolved"
-                          : "inactive integer columns");
+               "\n%.1f%% inactive integer columns, restarting\n", fixingRate);
   tg.taskWait();
   profiling->start(kMipClockPerformRestart);
   performRestart();

@@ -1147,9 +1147,8 @@ struct HighsMipSolverData {
   // |scale| of presolved row `row` (1 when unscaled or not an original row).
   double presolvedRowScale(HighsInt row) const;
   // No integer columns, complementarity pairs present: the regime where
-  // percentageInactiveIntegers counts pairs and restart policy diverges
-  // from stock MIP. One definition, so the restart gates and the log
-  // wording that names the regime cannot drift apart.
+  // restart policy diverges from stock MIP. One definition for the restart
+  // gates.
   bool isPurePairModel() const;
   // Permission for the STOCK restart triggers: mip_allow_restart, minus
   // pure-pair models, which restart only via pairIncumbentRestartDue.
