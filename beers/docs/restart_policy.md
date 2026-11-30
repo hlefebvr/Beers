@@ -81,7 +81,8 @@ triggers.  It needs the serial tree: `-j 1`, or `-j >= 2` with
 * It fires only while under 0.1 of the tree weight is pruned (0.5 on
   pure-pair models), because a mixed tree holds integer fixings and
   pseudocosts that a rebuild throws away.  **The cap 0.1 was chosen
-  in-sample**, on interdiction45-3 (8 of 18 solved with 0.5, 11 with 0.1).
+  in-sample**, on interdiction45-3 (8 of 18 solved with 0.5, 11 with 0.1,
+  both measured in the both-parts arm).
 * It never fires without an incumbent, so a model that finds none runs
   exactly as with the option off.
 
@@ -176,8 +177,8 @@ after an unchanged rebuild.  The probe under the new cutoff decides at most
 throws away a tree that would have closed.  The triggers in solved runs fire
 in the same range, up to 0.097; K5050W15 seed 12 (0.041) and weish11 seed
 16 (0.056) turn time limits into solves.  So the 0.1 cap removes only the
-late losses at 0.20-0.24 of the tree weight pruned (nodes 189k and 205k),
-which occur with the 0.5 cap.
+late losses at 0.20-0.24 of the tree weight pruned (seeds 0, 3 and 11,
+nodes 111k-205k), which occur with the 0.5 cap.
 
 **Models that find no incumbent:** exp-1-500-5-5_0_100, p0548-0.500000,
 mine-90-10_0_100, mitre-0.100000 and nursesched-sprint02_0_100, seeds 0-2.

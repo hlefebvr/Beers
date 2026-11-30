@@ -94,7 +94,7 @@ on 10 of 18 seeds (11 with the hold), so the flag would block it there.
 * A probe pass inside the tree, without a restart, once the cutoff improves.
   The probe runs only while the tree is empty.  This variant would let the
   trigger first ask whether the new cutoff decides anything, which is the
-  case interdiction45-3 needs (3 new sides, then a discarded tree).
+  case interdiction45-3 needs (at most 2 new sides, then a discarded tree).
 * The issue's `-r lp-lp`-only cases.  On opm2-z10-s4 and drayage-25-23 the
   pure-pair incumbent restart resolves nothing; l152lav `-r lp-lp` was 5 of 6
   solved on develop, with times 192-281 s.

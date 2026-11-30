@@ -5139,7 +5139,7 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   // A tree of a model with integer columns holds more than a pair tree does
   // (integer fixings, pseudocosts).  Issue #87: the 0.5-cap losses on
   // interdiction45-3 fired at 0.20-0.24 of the tree weight pruned; with 0.1
-  // it solves 11 of 18 seeds against 8, and its remaining losses fire as
+  // it solves 11 of 18 seeds against 8 (both-parts arm), and its remaining losses fire as
   // early as the wins (0.006-0.055 against up to 0.097).  Chosen in-sample.
   constexpr double max_treewt_mixed = 0.1;
   if (double(pruned_treeweight) >= (mixed ? max_treewt_mixed : max_treewt))
@@ -5152,8 +5152,8 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
 bool HighsMipSolverData::restartAllowed() const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
   // A previous restart's rebuild came back byte-identical (pair-carrying
-  // models only): further restarts from this state are provably dry and
-  // the level-based trigger would re-fire them forever.  See
+  // models only): further level-triggered rebuilds from this state are dry
+  // and the level-based trigger would re-fire them forever.  See
   // restart_sig_stalled_ in the header.
   if (restart_sig_stalled_) return false;
   // Pure complementarity model: no stock restart triggers (root fixing-rate
