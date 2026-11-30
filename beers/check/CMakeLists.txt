@@ -880,7 +880,8 @@ if(BUILD_BEERS)
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
                      ${_mode} "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   endforeach()
-  set_tests_properties(beers_node_hook_parallel_async PROPERTIES PROCESSORS 2)
+  set_tests_properties(beers_node_hook_parallel_async
+    beers_node_hook_parallel_barrier PROPERTIES PROCESSORS 2)
 
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in

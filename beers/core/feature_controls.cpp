@@ -382,8 +382,7 @@ namespace beers::core
       // consumer, which the registry cannot express.
       on_off("bilevel_cut_use_detector", &F::bilevel_cut_use_detector,
              "Cut-usefulness detector: decides once from the node separation "
-             "rounds whether they lift the bound; yes shortens the parallel "
-             "tree's plunges (more than one worker), no stops the node cuts",
+             "rounds whether they lift the bound; no stops the node cuts",
              ""),
       on_off("bilevel_node_cut_globalization",
              &F::bilevel_node_cut_globalization,

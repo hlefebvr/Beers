@@ -156,7 +156,7 @@ namespace beers
       /// driver-set value.  The feature controls (feature_controls.h) are
       /// set here; any other option is a measurement passthrough, not a
       /// tuning surface (e.g. mip_search_simulate_concurrency=true runs the
-      /// parallel round structure serially).
+      /// barrier loop's round structure serially on a model without pairs).
       std::vector<std::pair<std::string, std::string>> highs_options_;
       std::vector<char> highs_option_from_preset_;  //< parallel to highs_options_
     };

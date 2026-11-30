@@ -231,8 +231,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   // node's LP bound before the cut round so we can tell at the end whether the
   // round actually lifted it. See recordCutRound() at the return below.  The
   // option bilevel_cut_use_detector=off never measures, so the phase stays
-  // undecided (0): node cuts are never stopped and the parallel plunge keeps
-  // its default length.
+  // undecided (0) and node cuts are never stopped.
   const bool cutuse_measure =
       mipdata.mipsolver.options_mip_->bilevel_cut_use_detector && compl_mode &&
       mipdata.num_nodes != 0 && lp->scaledOptimal(lp->getStatus());

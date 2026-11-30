@@ -186,8 +186,10 @@ for args, threads, parallel, row in (
      "parallel (parallel=on overrides bilevel_parallel_tree=off)"),
     (["--parallel-tree", "-o", "threads=2"], 2, True, "parallel"),
     (["-o", "threads=2", "-o", "parallel=on"], 2, True, "parallel"),
+    # Upstream's replay option does not take a pair model off the
+    # asynchronous tree.
     (["-o", "threads=2", "-o", "mip_search_simulate_concurrency=true"], 2, True,
-     "parallel (barrier loop)"),
+     "parallel"),
 ):
     out = run([*args, "-o", "mip_max_nodes=1"], code=8)
     assert re.search(r"^  Threads +" + str(threads) + r"$", out, re.M), out
@@ -204,8 +206,8 @@ rows = features(run([]))
 assert rows[0] == "all defaults", rows
 assert any(r.startswith("no effect (one thread): ") and
            "bilevel_parallel_tree" in r for r in rows), rows
-# The cut-use detector acts without node cuts at more than one worker, so it
-# is never listed; globalization and bound-product cuts are.
+# The cut-use detector declares no dependency, so it is never listed;
+# globalization and bound-product cuts are.
 needs_node_cuts = [r for r in rows
                    if r.startswith("no effect (needs bilevel_compl_node_cuts): ")]
 assert len(needs_node_cuts) == 1, rows
