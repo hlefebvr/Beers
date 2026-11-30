@@ -631,6 +631,28 @@ struct HighsMipSolverData {
   mutable std::atomic<bool> memory_stop_{false};
   mutable std::atomic<double> memory_next_check_{0.0};
   bool memoryStop() const;
+  // The asynchronous tree's worker queues (live and public), which hold its
+  // open nodes instead of `nodequeue`: the tree driver attaches them to
+  // this tally for the loop's duration, so the tree memory limit sees them
+  // while the workers run (asyncTreeMemoryReached, read by
+  // HighsSearch::checkLocalLimits) and at every check of memoryStop.
+  // async_retained_bytes_: the workers' LP solver state the limit adds,
+  // recounted by the main thread at the loop's start and at every pause.
+  // async_memory_reached_: a worker saw the estimate reach the limit; the
+  // next memoryStop raises the stop even when the frontier the workers
+  // dropped at the stop brought the estimate back below it.
+  HighsNodeQueue::SharedTally async_queue_tally_;
+  bool async_queue_tally_live_ = false;
+  std::atomic<int64_t> async_retained_bytes_{0};
+  mutable std::atomic<bool> async_memory_reached_{false};
+  mutable std::atomic<int64_t> async_memory_reached_bytes_{0};
+  bool asyncTreeMemoryReached() const;
+  // The open nodes the asynchronous tree left in its worker queues at a
+  // limit stop (the solving report's "Open nodes" line adds them to
+  // `nodequeue`; nodes also counts the stacks the workers dropped at the
+  // stop, which hold no storage), and the largest footprint of its queues.
+  HighsNodeQueue::Footprint async_frontier_;
+  double async_peak_footprint_bytes_ = 0.0;
   mutable std::atomic<double> async_upper_limit_{kHighsInf};
   mutable std::atomic<double> async_optimality_limit_{kHighsInf};
   // Whether the atomics above are in use: only the ASYNCHRONOUS tree search

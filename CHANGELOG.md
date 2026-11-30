@@ -69,6 +69,20 @@ git.
 
 ### Fixed
 
+- At `-j >= 2` the log and the solving report state the number of workers the
+  asynchronous tree runs (one per thread); they stated one more, the cap of
+  the barrier loop (#195).
+- At `-j >= 2` every asynchronous tree worker starts under CPU load: the
+  scheduler could leave a worker task queued for the whole tree, which then
+  ran on one worker; the test `beers_parallel_tree_rule` again requires the
+  second worker's nodes in a single two-thread run (#189).
+- At `-j >= 2` the asynchronous tree's worker queues count in the solving
+  report's `Open nodes` line and in the tree memory limit
+  (`mip_max_tree_memory`), which stops such a run as at one thread (#190).
+- At `-j >= 2` the nodes a worker hands to its public queue keep the
+  prefixes they share instead of a private copy of the whole stack each;
+  the asynchronous tree's open-node memory is back to the one-thread
+  figure per node (#191).
 - Strategy-value cuts no longer remove bilevel-feasible points when the
   gate budget row holds a column that can take budget from the gates: the
   gated-network detector accepts such an idle column only with lower bound 0,
