@@ -100,7 +100,11 @@ both parts (the dropped version).
   (`pins/tri-a86d3a5312-nohold`).  That binary is branch a86d3a5312 plus a
   temporary environment switch that skips the restart hold; the switch is
   not in any commit.  Its runs never print the hold's log line.  The
-  shipped code is that binary's code with the hold deleted.
+  shipped code is that binary's code with the hold deleted.  The build of
+  e3d576b5be, which deletes it, gives the same node count on 10 of 10 solved
+  cells (interKP-400-100-4-4 seeds 1, 2 and 8, interKP-400-100-5-5 seed 0,
+  K5050W15 seed 2, BCPIns_10_9_1, milp_30 and weish11 seed 0,
+  interdiction45-3 seed 1, lectsched seed 2).
 * **Off and both parts:** reused runs from the earlier composite of
   prototype builds.  The off arm comes from three prototypes with the
   policy off.  The both-parts arm takes 156 runs with the 0.1 cap and 356
