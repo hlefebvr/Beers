@@ -22,7 +22,10 @@ export const exitCodes = [
   [3, "Last call", "Time limit reached; there may be an incumbent"],
   [4, "Gone flat", "Numerical trouble or another solve error; no result is reported"],
   [7, "Overflowing", "Memory limit; bounds and incumbent stay valid"],
-  [8, "Tab closed", "Node or solution limit; bounds and incumbent stay valid"],
+  [8, "Tab closed", "Node, solution or iteration limit; an incumbent and bound stay valid, a plain LP's iteration limit claims neither"],
+  [9, "Round reached", "Objective target reached; bounds and incumbent stay valid"],
+  [10, "Bottomless glass", "Unbounded relaxation; the bilevel problem is not decided, bound -inf, an incumbent may exist"],
+  [11, "Open tap", "Proven unbounded: a model that solves as a plain LP (lower level resolved by presolve) has a ray; bound -inf, no incumbent"],
   [1, "Wrong bar", "No result: usage error, missing instance, exception"],
 ];
 

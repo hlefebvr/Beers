@@ -57,8 +57,10 @@ instances are vendored in [`beers/check/instances`](beers/check/instances).
 `beers --help` lists the flags — instance, time limit, thread count,
 branching rule, cut mode, PADM mode, presolve mode. Exit status is meaningful: `0` optimal,
 `1` usage/instance/exception error, `2` infeasible, `3` time limit, `4` numerical trouble,
-`7` memory limit, `8` node or solution limit (`5` and `6` are reserved and not produced). `beers --version` prints the
-version (from the `beers-vX.Y.Z` git tags, falling back to [`beers/VERSION`](beers/VERSION)).
+`7` memory limit, `8` node, solution or iteration limit, `9` objective target reached, `10` unbounded
+relaxation (the bilevel problem is not decided), `11` unbounded (a model that solves as a plain LP,
+proven unbounded) (`5` and `6` are reserved and not produced). `beers --version` prints the
+version (from the `beers-vX.Y.Z` and `beers-vX.Y.Z-rcN` git tags, falling back to [`beers/VERSION`](beers/VERSION)).
 
 Every feature switch is a solver option named `bilevel_<feature>`, set with `-o name=value`,
 an `--options-file` or a `--preset`; they are documented with their defaults and measured

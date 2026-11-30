@@ -1571,7 +1571,9 @@ is an LP on its own solver object (`BeersObjectLp::setUpRouted`); with
   fixings on OR5x250; rebase keeps every fixing, probe LP wall 0.39-0.43x
   of native.
 - **No-op rule.** An engine side that needs at most one pivot (the forced
-  basic column leaving) leaves the cap-out run unchanged (2026-10-20).
+  basic column leaving) leaves the cap-out run unchanged (2026-10-20),
+  unless the LP refutes it: a refutation ends the run and the pause
+  however few pivots it took (issue #170, 2026-11-28).
 - **Search-policy rules (class c-semantic, engine route only).**
   The decision-value gate (`kProbeValueGate`): a batch of decisions after
   which the base re-solve ends Optimal at the checkpoint's objective without

@@ -2081,6 +2081,9 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
         const bool capped =
             st == HighsLpRelaxation::Status::kError &&
             lp->currentLpStatus() == LpStatus::kIterationLimit;
+        const bool lp_refuted =
+            st == HighsLpRelaxation::Status::kInfeasible ||
+            (lp->unscaledDualFeasible(st) && lp->getObjective() >= cutoff);
         if (capped) {
           // A retry that caps again (lp_off still set) doubles the pause.
           const bool retry_failed = lp_off;
@@ -2100,18 +2103,18 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                       capout_pause, retry_failed ? "a capping retry" : "consecutive cap-outs",
                       dbg_scanned, out.size());
           }
-        } else if (last_lp_iters <= 1 && lp->lastProbeEngineOutcome() == 1) {
+        } else if (!lp_refuted && last_lp_iters <= 1 &&
+                   lp->lastProbeEngineOutcome() == 1) {
           // An engine side restored from the pass-base checkpoint
           // that needed no pivot (a no-op force) is neither a cap-out nor a
           // converging solve.  Native's warm chain starts such a side from
           // the previous capped state and caps again; counting the no-op as
           // convergence disarms the pause.  One pivot is the same no-op --
           // the forced basic column leaves and the rest of the checkpoint
-          // basis stays optimal.
-        } else if (capout_missrun && capout_run > 0 &&
-                   !(st == HighsLpRelaxation::Status::kInfeasible ||
-                     (lp->unscaledDualFeasible(st) &&
-                      lp->getObjective() >= cutoff))) {
+          // basis stays optimal.  A side the LP refutes is no no-op, however
+          // few pivots it took: the refutation is tested first and resets
+          // the run and the pause below (issue #170).
+        } else if (capout_missrun && capout_run > 0 && !lp_refuted) {
           // The cap-out miss run (capout_missrun): a converged miss keeps
           // the run (and its effort) going; as a retry it pauses again.
           if (lp_off) {
@@ -4575,7 +4578,7 @@ void HighsMipSolverData::runSetup() {
             : "s",
         HighsInt{highs::parallel::num_threads()},
         HighsInt{static_cast<int>(std::thread::hardware_concurrency())},
-        mipsolver.getMaxNumWorkers(),
+        mipsolver.getNumTreeWorkers(),
         mipsolver.getMaxNumWorkers() > 1 ? "on" : "off");
   } else {
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -7210,11 +7213,24 @@ bool HighsMipSolverData::memoryStop() const {
   // engine's checkpoint cache and kept parent states, each shared factor
   // epoch / LP table once; Highs::simplexRetainedBytes, 0 for plain
   // MIP and with bilevel_simplex_solver=highs), recounted at deterministic points.
+  // The asynchronous tree's worker queues count too (async_queue_tally_,
+  // zero outside that loop); a stop a worker saw (asyncTreeMemoryReached)
+  // holds even if the estimate is back below the limit here.
   if (options.mip_max_tree_memory < kHighsInf) {
     double retained = 0;
     for (const HighsMipWorker& w : workers) retained += double(w.getLpRelaxation().retainedBytes());
-    const double est_mb = (nodequeue.estimatedBytes() + retained) / 1048576.0;
-    if (est_mb >= options.mip_max_tree_memory) {
+    double est_mb =
+        (nodequeue.estimatedBytes() +
+         double(async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed)) +
+         retained) /
+        1048576.0;
+    const bool reached = async_memory_reached_.load(std::memory_order_relaxed);
+    if (reached)
+      est_mb = std::max(
+          est_mb,
+          double(async_memory_reached_bytes_.load(std::memory_order_relaxed)) /
+              1048576.0);
+    if (reached || est_mb >= options.mip_max_tree_memory) {
       if (!memory_stop_.exchange(true) &&
           mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
         highsLogUser(options.log_options, HighsLogType::kWarning,
@@ -7256,6 +7272,24 @@ bool HighsMipSolverData::memoryStop() const {
   return true;
 }
 
+// Worker-side half of the tree memory limit in the asynchronous tree: the
+// worker queues' estimate plus the LP solver state as of the last pause.
+// Lock-free (relaxed atomics); the status and the warning are left to the
+// main thread's memoryStop, which this latch makes see the stop too.
+bool HighsMipSolverData::asyncTreeMemoryReached() const {
+  if (!async_queue_tally_live_) return false;
+  if (async_memory_reached_.load(std::memory_order_relaxed)) return true;
+  const double limit = mipsolver.options_mip_->mip_max_tree_memory;
+  if (!(limit < kHighsInf)) return false;
+  const int64_t bytes =
+      async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed) +
+      async_retained_bytes_.load(std::memory_order_relaxed);
+  if (double(bytes) / 1048576.0 < limit) return false;
+  async_memory_reached_bytes_.store(bytes, std::memory_order_relaxed);
+  async_memory_reached_.store(true, std::memory_order_relaxed);
+  return true;
+}
+
 bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
   const HighsOptions& options = *mipsolver.options_mip_;
 
@@ -7280,7 +7314,16 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
   }
   // Possible termination due to objective being at least as good as
   // the target value
+  //
+  // Bilevel models stop only on an ACCEPTED incumbent (finite upper_bound):
+  // solution_objective_ can hold a rejected candidate or an infeasible
+  // start, which cleanupSolve withholds from a pair model, and the run would
+  // then report "Objective target reached" without a solution (issue #156).
+  // Plain MIP keeps the stock test.
+  const bool target_needs_incumbent =
+      mipsolver.orig_model_->bilevel_.from_bilevel_driver();
   if (!mipsolver.submip && mipsolver.solution_objective_ < kHighsInf &&
+      (!target_needs_incumbent || upper_bound < kHighsInf) &&
       options.objective_target > -kHighsInf) {
     // Note:
     //

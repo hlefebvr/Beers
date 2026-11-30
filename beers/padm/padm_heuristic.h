@@ -214,8 +214,8 @@ namespace beers
        *  throw by returning an EMPTY candidate -- so an incumbent already
        *  standing in best_upper_bound_ was silently discarded because the LAST
        *  sub-solve came back with an unlisted status.  hgs_status can produce
-       *  LOADED (kNotset), ITERATION_LIMIT, SOLUTION_LIMIT and USER_OBJ_LIMIT
-       *  (kObjectiveBound / kObjectiveTarget) in addition to the codes named
+       *  LOADED (kNotset), ITERATION_LIMIT, SOLUTION_LIMIT, CUTOFF
+       *  (kObjectiveBound) and USER_OBJ_LIMIT (kObjectiveTarget) in addition to the codes named
        *  below, and none of those is a fault: they all mean "the sub-solver
        *  stopped early without a certified optimum", which is a reason to end
        *  the alternation and KEEP what the run already has.

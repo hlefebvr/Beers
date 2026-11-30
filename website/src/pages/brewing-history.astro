@@ -1,6 +1,8 @@
 ---
 import Base from "../layouts/Base.astro";
 import { loadBench } from "../lib/bench.js";
+// Release notes come from the released sections of CHANGELOG.md (scripts/prepare.mjs).
+import releases from "../generated/releases.json";
 const bench = loadBench();
 const first = bench.sets[0];
 ---
@@ -48,17 +50,22 @@ const first = bench.sets[0];
               <p class="note">One dot per instance, log seconds. Below the diagonal, B is faster. Dots on the edge hit the time limit.</p>
             </div>
           </div>
-
-          <div>
-            <div class="sec-head"><h2>Tasting notes</h2></div>
-            <div class="batches">
-              {[...first.notes].reverse().map((b) => (
-                <div class="batch"><div><div class="tag">Batch {b.tag}</div><div class="date">{b.date}</div></div><ul>{b.notes.map((n) => <li>{n}</li>)}</ul></div>
-              ))}
-            </div>
-          </div>
         </>
       ) : <p class="empty">No batches have been brewed yet.</p>}
+
+      <div>
+        <div class="sec-head"><h2>Tasting notes</h2></div>
+        {releases.length ? (
+          <div class="batches">
+            {releases.map((b) => (
+              <div class="batch">
+                <div><div class="tag">Batch {b.tag}</div><div class="date">{b.date}</div></div>
+                <div>{b.groups.map((g) => (<>{g.name && <div class="group">{g.name}</div>}<ul>{g.items.map((n) => <li>{n}</li>)}</ul></>))}</div>
+              </div>
+            ))}
+          </div>
+        ) : <p class="empty">No release has been tagged yet. The notes of each release come from <code>CHANGELOG.md</code>.</p>}
+      </div>
     </div>
   </section>
   <div class="tip" id="tip" hidden></div>

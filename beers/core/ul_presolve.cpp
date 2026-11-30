@@ -17,10 +17,12 @@ namespace beers
   namespace core
   {
 void
-ULPresolve::run(InstanceData& data, const FeatureControlFields& features)
+ULPresolve::run(InstanceData& data, const FeatureControlFields& features,
+                bool integer_leaders)
       {
         stats_ = UL_Presolve_Stats{};
         enabled_ = features.bilevel_presolve_upper_level;
+        integer_leaders_ = integer_leaders;
         if (!enabled_) return;
         const auto t0 = std::chrono::steady_clock::now();
         // Tightening (or fixing) leader boxes narrows the follower RHS b - Cx
@@ -103,14 +105,25 @@ ULPresolve::fbbt_leader_boxes(InstanceData& data)
                  std::max(Real(1e-7), Real(1e-9) * std::fabs(cur));
         };
 
+        // Integer leader columns whose bounds are rounded (see the header):
+        // the tolerance is the MIP presolve's default integrality tolerance.
+        auto is_integer = [&](Index v) {
+          if (!integer_leaders_) return false;
+          const char t = data.primal_vars.type(v);
+          return t == ::beers::util::hgs_integer() ||
+                 t == ::beers::util::hgs_binary();
+        };
+        const Real int_tol = kDefaultMipTolerance;
+
         // Mark distinct leader vars whose box moves, so the report counts
         // tightened variables (not per-round re-tightening events).
         std::vector<char> touched(n_ul_vars, 0);
+        bool infeasible = false;
         const int kMaxRounds = 4;
-        for (int round = 0; round < kMaxRounds; ++round)
+        for (int round = 0; round < kMaxRounds && !infeasible; ++round)
           {
             bool changed = false;
-            for (Index r = 0; r < n_ul_rows; ++r)
+            for (Index r = 0; r < n_ul_rows && !infeasible; ++r)
               {
                 const char sense = data.constraint_sense[r];
                 // Constraint activity bracket [L, U]:
@@ -178,6 +191,15 @@ ULPresolve::fbbt_leader_boxes(InstanceData& data)
                     // Never loosen; guard a tiny crossing from round-off.
                     newLo = std::max(newLo, l);
                     newUp = std::min(newUp, u);
+                    if (is_integer(v))
+                      {
+                        newLo = std::ceil(newLo - int_tol);
+                        newUp = std::floor(newUp + int_tol);
+                        // A rounded box that crosses is not round-off: no
+                        // integer value is left, so stop (see the header).
+                        if (newLo > newUp) { infeasible = true; break; }
+                        if (newLo == l && newUp == u) continue;
+                      }
                     if (newLo > newUp) newLo = newUp;  // clamp (near-fixed)
 
                     data.primal_vars.add_entry(v, newLo, newUp,

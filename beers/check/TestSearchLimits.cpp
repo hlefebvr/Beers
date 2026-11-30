@@ -3,13 +3,18 @@
 /// @brief  A HiGHS search limit (mip_max_nodes, mip_max_improving_sols) ends
 ///         a solve as a limit with its bounds, through the Solver API and the
 ///         command line (issue #136: both used to report "Numerical
-///         trouble", exit 4, incumbent inf and bound -inf).
+///         trouble", exit 4, incumbent inf and bound -inf).  A stop on
+///         objective_target is reported as "Objective target reached", exit
+///         9, with its bounds (issue #156: the same numerical trouble).
 ///
 ///         beers-test-search-limits <beers binary> <instance> <optimum>
+///                                  <target> [mip-lp]
 ///
 ///         Under -r lp-lp the instance must stay unsolved after kNodeCap
 ///         nodes and after its first improving solution; its optimum is a
-///         minimum.
+///         minimum, and the solve must stop on an incumbent no worse than
+///         <target> before it proves the optimum.  With mip-lp only the
+///         objective-target cases run, under -r mip-lp.
 // -----------------------------------------------------------------------------
 
 #include <beers/core/kkt_reformulation.h>
@@ -33,6 +38,8 @@ constexpr int kNodeCap = 20;
 
 std::string g_beers, g_instance;
 double g_optimum = 0;
+std::string g_target;
+bool g_mip_lp = false;
 
 // A limit run: incumbent and bound finite, on the right sides of the
 // optimum (a minimum).
@@ -45,24 +52,49 @@ void expectBracket(const std::string& what, double incumbent, double bound) {
             std::to_string(incumbent));
 }
 
+// The status a stop on `option` must report, and its exit code.
+bool isTarget(const std::string& option) { return option == "objective_target"; }
+StatusCode expectedStatus(const std::string& option) {
+  return isTarget(option) ? StatusCode::OBJECTIVE_TARGET
+                          : StatusCode::SOLUTION_LIMIT;
+}
+std::string expectedMessage(const std::string& option) {
+  return isTarget(option) ? "Objective target reached"
+                          : "Solution limit reached";
+}
+int expectedExit(const std::string& option) { return isTarget(option) ? 9 : 8; }
+
+// A target stop: the incumbent is no worse than the target (a minimum).
+void expectTarget(const std::string& what, const std::string& option,
+                  double incumbent) {
+  if (!isTarget(option)) return;
+  const double target = std::strtod(g_target.c_str(), nullptr);
+  check(incumbent <= target + 1e-6 * (1.0 + std::fabs(target)),
+        what + ": incumbent " + std::to_string(incumbent) +
+            " no worse than the target " + g_target);
+}
+
 void apiCase(const std::string& option, const std::string& value) {
-  const std::string what = "API, " + option + "=" + value;
+  const std::string what = std::string("API, ") +
+                           (g_mip_lp ? "mip-lp, " : "") + option + "=" + value;
   beers::core::KktReformulation problem(
       beers::util::FileHandling::get_mps_filename(g_instance),
       beers::util::FileHandling::get_aux_filename(g_instance),
-      beers::core::RelaxationMode::LP_LP);
+      g_mip_lp ? beers::core::RelaxationMode::MIP_LP
+               : beers::core::RelaxationMode::LP_LP);
   beers::core::Solver solver(problem);
   beers::core::Options options;
   options.time_limit(120);
   options.threads(1);
   options.add_highs_option(option, value);
   solver.solve(options);
-  check(solver.status() == StatusCode::SOLUTION_LIMIT,
+  check(solver.status() == expectedStatus(option),
         what + ": status " + beers::core::Solver::exit_msg(solver.status()));
   check(beers::core::Solver::exit_msg(solver.status()) ==
-            "Solution limit reached",
+            expectedMessage(option),
         what + ": message matches the solving report");
   expectBracket(what, solver.incumbent(), solver.best_bound());
+  expectTarget(what, option, solver.incumbent());
   if (option == "mip_max_nodes")
     check(solver.nodes_explored() >= kNodeCap,
           what + ": " + std::to_string(solver.nodes_explored()) +
@@ -79,32 +111,45 @@ double reportValue(const std::string& out, const std::string& label) {
 }
 
 void cliCase(const std::string& option, const std::string& value) {
-  const std::string what = "CLI, " + option + "=" + value;
+  const std::string what = std::string("CLI, ") +
+                           (g_mip_lp ? "mip-lp, " : "") + option + "=" + value;
   const std::string out = beers_test::run_capture(
-      "\"" + g_beers + "\" -i \"" + g_instance + "\" -r lp-lp -j 1 -t 120 -o " +
-      option + "=" + value + " 2>&1; echo \"EXIT=$?\"");
+      std::string(g_mip_lp ? "BEERS_ALLOW_MIP_LP=1 " : "") + "\"" + g_beers +
+      "\" -i \"" + g_instance + "\" -r " + (g_mip_lp ? "mip-lp" : "lp-lp") +
+      " -j 1 -t 120 -o " + option + "=" + value + " 2>&1; echo \"EXIT=$?\"");
   const size_t at = out.rfind("EXIT=");
   const int code = at == std::string::npos ? -1 : std::atoi(out.c_str() + at + 5);
-  check(code == 8, what + ": exit code " + std::to_string(code));
-  check(beers_test::report_says(out, "Status", "Solution limit reached"),
+  check(code == expectedExit(option),
+        what + ": exit code " + std::to_string(code));
+  check(beers_test::report_says(out, "Status", expectedMessage(option)),
         what + ": the report's status");
   expectBracket(what, reportValue(out, "Primal bound"),
                 reportValue(out, "Dual bound"));
+  expectTarget(what, option, reportValue(out, "Primal bound"));
   if (beers_test::failures) std::fprintf(stderr, "%s\n", out.c_str());
 }
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: %s <beers> <instance> <optimum>\n", argv[0]);
+  if (argc != 5 && !(argc == 6 && std::string(argv[5]) == "mip-lp")) {
+    std::fprintf(stderr,
+                 "usage: %s <beers> <instance> <optimum> <target> [mip-lp]\n",
+                 argv[0]);
     return 2;
   }
   g_beers = argv[1];
   g_instance = argv[2];
   g_optimum = std::strtod(argv[3], nullptr);
-  apiCase("mip_max_nodes", std::to_string(kNodeCap));
-  apiCase("mip_max_improving_sols", "1");
-  cliCase("mip_max_nodes", std::to_string(kNodeCap));
-  cliCase("mip_max_improving_sols", "1");
+  g_target = argv[4];
+  g_mip_lp = argc == 6;
+  if (g_mip_lp) setenv("BEERS_ALLOW_MIP_LP", "1", 1);
+  if (!g_mip_lp) {
+    apiCase("mip_max_nodes", std::to_string(kNodeCap));
+    apiCase("mip_max_improving_sols", "1");
+    cliCase("mip_max_nodes", std::to_string(kNodeCap));
+    cliCase("mip_max_improving_sols", "1");
+  }
+  apiCase("objective_target", g_target);
+  cliCase("objective_target", g_target);
   return beers_test::failures == 0 ? 0 : 1;
 }

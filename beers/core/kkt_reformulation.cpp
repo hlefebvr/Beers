@@ -97,7 +97,10 @@ KktReformulation::run_bilevel_presolve(const LLPresolveOptions& options)
         // Keep upper-level presolve first: it changes only leader bounds,
         // so D/dl and original follower bounds/senses remain available to
         // the optional recession rule at the start of follower presolve.
-        ul_presolve_.run(data_, features_);
+        // relax_all_vars keeps the leader integrality outside lp-lp, so only
+        // then may the leader FBBT round integer leader bounds.
+        ul_presolve_.run(data_, features_,
+                         relaxation_mode_ != RelaxationMode::LP_LP);
         const auto outcome = ll_presolve_.run(data_, options);
         bilevel_presolve_done_ = true;
         return outcome;
@@ -644,6 +647,18 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
             // there would change the row, not just a bound. A tighter column
             // bound only shrinks the domain the envelope must be exact over,
             // which is always safe.
+            //
+            // JOINT VALIDITY (#182): both sources are only representative-
+            // valid, so taking their min needs ONE optimal dual meeting both
+            // (and the C1.d pins, and the lazy capacity cuts).  Proven: the
+            // reachability bound holds for all cap rows at once on the C1.d-
+            // reduced follower LP, and the closed form and the capacity
+            // step (i) only LOWER duals from there (docs/sd_capacity_bound.md,
+            // "Joint validity of the representative dual bounds").  This
+            // covers the bounds when the cut is added; the cut after presolve
+            // dual reductions, symmetry handling and restarts is only
+            // sketched (docs/sd_capacity_bound.md, "The capacity cut after
+            // existence-based reductions").
             const double Mcol = [&] {
               const double o = lambda_oracle_.ub((int) rt.row);
               return (o >= 0.0 && o < Mv) ? o : Mv;

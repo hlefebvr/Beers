@@ -1,0 +1,126 @@
+# Changelog
+
+Notable changes to Beers. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are the
+`beers-vX.Y.Z` tags.
+
+Every pull request into `develop` adds one line under `Unreleased`, in the
+group that fits (`Added`, `Changed`, `Fixed`, `Removed`). A release renames
+`Unreleased` to its tag and date, `## beers-vX.Y.Z - YYYY-MM-DD`; see
+[RELEASING.md](RELEASING.md). The project website shows each released
+section as the release's notes.
+
+The first release, `beers-v0.1.0`, lists the notable changes merged since
+2026-11-18, one line per pull request; earlier history is in git.
+
+## Unreleased
+
+## beers-v0.1.0 - 2026-11-30
+
+### Added
+
+- Beers LP, the project's own simplex engine, answers the simplex solves of
+  the solver object behind a simplex interface (#135).
+- Restarts in the asynchronous parallel tree search (#126).
+- Node-relaxation interface for the tree search, selected with
+  `bilevel_node_relaxation` (#65).
+- Every feature switch is a `bilevel_*` solver option; retired environment
+  variables stop the run with an error that names the replacement (#63).
+- Project website (#97).
+- Release procedure in `RELEASING.md`, this changelog, and the website's
+  release notes read from it (#167).
+- Unit test of the complementarity probe's cap-out miss run on a hand-built
+  model, independent of any instance's presolve or tree (#168).
+- The version tooling accepts release-candidate tags `beers-vX.Y.Z-rcN`:
+  `beers --version` reports `X.Y.Z-rcN`, and CI's version check compares
+  `X.Y.Z` with `beers/VERSION` (#174).
+
+### Changed
+
+- The solver is named Beers: files under `beers/`, binary `beers`,
+  environment prefix `BEERS_` (#64).
+- `UPSTREAM_DIFF.md` names every file the fork adds outside `beers/`
+  (#179).
+- Solver knobs pruned: dead and duplicate ones deleted, tuning levers folded
+  into constants (#62).
+- The in-tree LP runs untuned; the LP plugin and the CPLEX backend are
+  gone (#60).
+- Queued node stacks share one path tree, which cuts memory on deep trees
+  (#56).
+- Branching and search policy changes, lower propagation and node
+  bookkeeping overhead, retired experiment routes removed (#54, #57).
+- The literature preset uses node branching (#68) and switches presolve
+  complementarity probing off (#84).
+- Shorter default output: the preset expansion, implementation budgets and
+  synthetic ticks are shown only with `-V` (#70).
+- The `mip-lp` relaxation is internal and needs `BEERS_ALLOW_MIP_LP=1`
+  (#108).
+- The objective clique partition is built faster, with the same result
+  (#117, #123).
+- `sd_capacity_bound.md` proves that the follower dual bounds the exact
+  strong-duality row combines (reachability, closed form, capacity cut,
+  C1.d pins) hold at one optimal dual together; the capacity cut after
+  presolve dual reductions, symmetry handling and restarts stays an
+  unproven sketch. No change in behaviour (#184).
+
+### Fixed
+
+- At `-j >= 2` the log and the solving report state the number of workers the
+  asynchronous tree runs (one per thread); they stated one more, the cap of
+  the barrier loop (#195).
+- At `-j >= 2` every asynchronous tree worker starts under CPU load: the
+  scheduler could leave a worker task queued for the whole tree, which then
+  ran on one worker; the test `beers_parallel_tree_rule` again requires the
+  second worker's nodes in a single two-thread run (#189).
+- At `-j >= 2` the asynchronous tree's worker queues count in the solving
+  report's `Open nodes` line and in the tree memory limit
+  (`mip_max_tree_memory`), which stops such a run as at one thread (#190).
+- At `-j >= 2` the nodes a worker hands to its public queue keep the
+  prefixes they share instead of a private copy of the whole stack each;
+  the asynchronous tree's open-node memory is back to the one-thread
+  figure per node (#191).
+- Strategy-value cuts no longer remove bilevel-feasible points when the
+  gate budget row holds a column that can take budget from the gates: the
+  gated-network detector accepts such an idle column only with lower bound 0,
+  a follower weight <= 0 and no other follower row (#181).
+- Time limit honoured by the SD extended-formulation LP (#79), the objective
+  clique partition (#85), symmetry detection (#133), presolve's
+  `singletonCol` and `enumerateSolutions` (#139) and `finaliseProbing`
+  (#159).
+- A node or solution limit is reported as a limit, with bounds (#138).
+- SD root rows survive a restart, and postsolve after a restart no longer
+  overflows (#72, #75).
+- Thread requests are honoured while tick budgets are kept (#73).
+- Parallel tree search: the node-heuristic hook runs (#109), the data races
+  reported by ThreadSanitizer are fixed (#140), root-probe workers stay out
+  of the clique table (#141), each node evaluation uses one upper limit
+  (#162), and the loop ends when a worker task was never started instead of
+  polling until the time limit (#152).
+- Reduced-cost fixing is skipped when the node LP is above the upper limit
+  (#134).
+- The automatic branching point chooses the face point only with an
+  incumbent (#78); the root overlay runs from a root LP of 4 effort seconds
+  (#83).
+- The mip-lp heuristics are gated on integer leader columns (#115).
+- Presolve compares a queued equation re-key with the row's size (#101).
+- `writeSolution` with ranging sets up its profiling (#103).
+- `HighsHashTree::find_common` fix backported from HiGHS 1.16 (#161).
+- Presolve rounds the bounds of integer columns before any reduction reads
+  them, and the leader bound tightening rounds the integer bounds it writes;
+  three instances were wrongly declared infeasible under `mip-lp` (#166).
+- `--help` no longer lists the unreachable exit code 5 (#122).
+- An "infeasible or unbounded" verdict is decided on the relaxation before
+  the report instead of being reported as Infeasible; new statuses
+  "Objective target reached" (exit 9), "Unbounded relaxation" (exit 10)
+  and, for a model that solves as a plain LP, "Unbounded" (exit 11)
+  (#163).
+- Root probe: a forced side the LP refutes within one pivot ends the
+  cap-out run and pause instead of counting as a no-op force (#171).
+- The cap-out unit test sets the MIP's upper limit to its cutoff, so it no
+  longer aborts on a Debug build's assertion (#177).
+- The cap-out unit test removes a census file left by an earlier run, so it
+  passes on a second run in the same build tree (#178).
+
+### Removed
+
+- The inherited Bazel and Meson builds (#69).

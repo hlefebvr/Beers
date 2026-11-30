@@ -83,6 +83,13 @@ namespace beers
     // (gated_network_structure.hpp).  A consumer that needs a bound valid at
     // every bilevel-feasible point must qualify the sources itself; this
     // class only combines what it is given.
+    //
+    // THE MIN OF TWO REPRESENTATIVE SOURCES NEEDS A JOINT ARGUMENT: one
+    // optimal dual must meet both.  The two registered today have one (the
+    // reachability bound is the seed, the closed form only lowers duals
+    // from it; #182, docs/sd_capacity_bound.md, "Joint validity of the
+    // representative dual bounds").  A NEW source must bring its own joint
+    // argument with every existing one before it is registered here.
     // -------------------------------------------------------------------
     class LambdaBoundOracle
     {

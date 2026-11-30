@@ -65,6 +65,28 @@ the HighsDebugSol assert build with the serial optimum as debug solution).
 Anything that reasons over "all open nodes" must aggregate over the public
 queues or not run at all in this mode.
 
+**Memory accounting of the frontier** (issue #188).  The open nodes of
+this loop live in the workers' live and public queues, which the main queue's
+accounting does not see.  For the loop's duration every worker queue is
+attached to one shared tally in `HighsMipSolverData`
+(`HighsNodeQueue::SharedTally`): after each change a queue adds the change of
+its storage estimate and of its footprint to the tally, one relaxed atomic add
+each, by the thread that owns the queue at that moment (the worker for its
+live queue, the holder of the public-queue mutex for a public queue).  The
+tree memory limit (`mip_max_tree_memory`) adds the tally to the main queue's
+estimate: `HighsSearch::checkLocalLimits` compares the tally plus the LP
+solver state recounted at the last pause with the limit, a worker that sees
+it reached latches the stop and leaves at its next limit check, and
+`memoryStop` on the main thread then sets `Memory limit reached` and prints
+the one-thread warning, also when the stacks the workers dropped at the stop
+brought the estimate back below the limit.  At a limit stop the frontier
+stays in the public queues; the solving report's `Open nodes` line adds their
+footprint (and the dropped stacks as nodes without storage) to the main
+queue's, and its peak is the largest tally seen.  The handed-over nodes are
+stored unshared (`HighsNodeQueue::emplaceNode` gives each public node a
+parentless chain of its whole reduced stack), so per open node they hold
+several times what the one-thread queue holds on a deep pair tree.
+
 **Termination** is exact: a worker that finds nothing to pop or steal marks
 itself idle under the same mutex; when every worker inside the loop is idle
 and every public queue is empty the tree is exhausted (nothing can be pushed
@@ -82,6 +104,21 @@ not entered holds no node; one that enters after the stop leaves at once.  A
 stop request (time limit, infeasible domain) makes workers leave at their
 next plunge end; the pause waits for `parked >= running`, which also counts
 only entered workers.
+
+**Worker start.**  The loop makes that later push itself (issue #189):
+until every spawned worker has entered, worker 0 pushes an empty task at the
+top of each pass of its loop (once per plunge, or per 200 µs poll while it
+is idle) and joins it at once.  The push hands the oldest queued task -- a
+worker task, since the empty task is the newest -- to every thread on the
+sleeper stack by then.  A thread that missed the spawn's push therefore
+picks its worker up within one worker-0 plunge of going to sleep; without
+this, worker 0 ran the whole tree alone (`steals=0`, `w1=0s` in the `-V`
+lines) in about 1 % of two-thread runs under threefold CPU
+oversubscription on the HiGHS 1.16 line (rarer on 1.15).  Only a tree that ends
+before the thread goes to sleep, or a thread that is busy with another task
+for the whole tree, still leaves a worker unstarted; the count of entered
+workers keeps such a tree's end exact.  Once all workers have entered the
+check is one atomic load per pass.
 
 **Not in this mode:** determinism (who steals what depends on timing --
 measure with several seeds; so does where a tree restart fires, next

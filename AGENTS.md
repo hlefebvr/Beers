@@ -19,9 +19,10 @@ operating procedure. Later explicit user instructions take precedence.
 
 ## Branches and shared work
 
-The integration branch is `main`. Start a separate feature branch from
-fresh `origin/main` in a git worktree. Use conventional branch names:
-`<type>/<short-kebab-topic>`, for example `fix/pair-remapping` or
+The integration branch is `develop`; `main` is the stable branch and
+moves only at a release ([RELEASING.md](RELEASING.md)). Start a separate
+feature branch from fresh `origin/develop` in a git worktree. Use
+conventional branch names: `<type>/<short-kebab-topic>`, for example `fix/pair-remapping` or
 `chore/agent-guidance`. Choose the type for the change (`feat`, `fix`,
 `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`);
 do not add an agent-name prefix.
@@ -30,13 +31,17 @@ and worktrees first; leave other agents' checkouts, edits, branches and
 build directories alone. Do not stash, reset or clean a shared checkout to
 make room for your work. Keep unrelated fixes on separate branches.
 
-Commit and push the feature branch; open the PR against `main`. Use
+Commit and push the feature branch; open the PR against `develop` (a fix
+during a release targets its `release/0.Y` or `hotfix/0.Y.Z` branch
+instead, as RELEASING.md describes). Use
 Conventional Commit style PR titles: `type(scope): imperative summary`,
 with scope optional, for example `fix(presolve): preserve pair bounds` or
-`chore: consolidate agent guidance`. Merge or push directly to `main`
-only on the owner's explicit instruction. Use `area: imperative summary`
-commit subjects, one logical change per commit. Review and required checks
-precede merging.
+`chore: consolidate agent guidance`. Use `area: imperative summary`
+commit subjects, one logical change per commit. Every PR adds one line
+under `Unreleased` in [CHANGELOG.md](CHANGELOG.md). Review and required
+checks precede merging; once both are done, an agent may merge its PR into
+`develop`. Agents never merge or push into `main` and never create, move or
+delete tags; those steps of a release are the owner's.
 
 ## Bilevel implementation
 
