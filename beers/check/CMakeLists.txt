@@ -404,14 +404,16 @@ if(BUILD_BEERS)
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
-  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
-  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seed 0,
-  # where it does not fire, and the option off give the same value).
+  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 2
+  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seeds 0
+  # and 1, where it does not fire, and the option off give the same value).
+  # Seed 1 fired it until dual proofs kept tiny terms on big domains
+  # (upstream HiGHS #3223), which changes this tree.
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4562
-            --solver-arg=--seed --solver-arg=1
+            --solver-arg=--seed --solver-arg=2
             --require "^.pair-restart. incumbent trigger at node ")
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
@@ -913,8 +915,10 @@ if(BUILD_BEERS)
   # addIncumbent, trySolution, the shared profiler) is counted, and the
   # pass's BEERS_PROBE_TRACE line prints the count, which must be 0 on every
   # pass.  Each arm also requires the path that used to touch it:
-  # -r lp-lp: the side workers' proofs (12-20 per pass at -j 4; the pre-sniff
-  #   copies on the side threads ran the shared profiler);
+  # -r lp-lp: the side workers' proofs (2-7 per pass at -j 4 since dual
+  #   proofs keep tiny terms on unbounded columns and refuse those proofs,
+  #   upstream HiGHS #3223; 7-15 before; the pre-sniff copies on the side
+  #   threads ran the shared profiler);
   # -r mip-lp: the incumbent candidates of the side workers' pre-sniff
   #   copies, now buffered for the main thread (180 at the first root on
   #   every run), and the pass after the restart at node 723 (serial tree,
@@ -924,7 +928,7 @@ if(BUILD_BEERS)
   _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 30
             "_lplp_j4_probe_side_threads"
             --threads 4
-            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, ([3-9]|[1-9][0-9]+) side-worker proofs, 0 side-thread shared accesses"
+            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, [1-9][0-9]* side-worker proofs, 0 side-thread shared accesses"
             --forbid  ", [1-9][0-9]* side-thread shared accesses"
             --forbid  "shared state touched on a side thread")
   _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 60
