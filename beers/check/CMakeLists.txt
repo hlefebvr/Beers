@@ -1843,6 +1843,15 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  # Conflict propagation through the watched literals (upstream HiGHS
+  # #3571): a stored conflict propagates when a later bound change activates
+  # a watched literal, not only at the moment it is added, and the second
+  # watch of a conflict added with one open literal is an active literal.
+  add_executable(beers-test-conflict-watch TestConflictWatch.cpp)
+  target_link_libraries(beers-test-conflict-watch PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-conflict-watch PRIVATE cxx_std_17)
+  set_target_properties(beers-test-conflict-watch PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_conflict_watch COMMAND beers-test-conflict-watch)
   # The objective clique partition: a greedy partition by objective weight
   # that walks an index of each pivot's cliques when that is cheaper than
   # querying the remaining variables (issue #86) and keeps the remaining
