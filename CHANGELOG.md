@@ -17,15 +17,20 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- The release procedure reads the website's hand-written pages against
-  the release; the website and `solver_flow.md` now describe Beers LP, the
-  `--simplex` flag and its options, and the restarts of the parallel tree
-  (#199).
 - Pair models with integer columns (`-r mip-lp`): a large incumbent
   improvement restarts the solve while under 0.1 of the tree is pruned (a
   cap chosen on the measuring panel), so the restarted root's
   complementarity probe runs under the new cutoff
   (`bilevel_mixed_pair_restarts`, #186).
+
+## beers-v0.1.1 - 2026-11-30
+
+### Changed
+
+- The release procedure reads the website's hand-written pages against
+  the release; the website and `solver_flow.md` now describe Beers LP, the
+  `--simplex` flag and its options, and the restarts of the parallel tree
+  (#199). No solver source changes.
 
 ## beers-v0.1.0 - 2026-11-30
 
