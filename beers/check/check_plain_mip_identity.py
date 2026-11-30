@@ -26,13 +26,15 @@ import subprocess
 import sys
 import tempfile
 
-# instance: (objective, nodes, LP iterations) of the in-tree (untuned) LP side
+# instance: (objective, nodes, LP iterations) of the in-tree (untuned) LP side;
+# bell5, dcmulti and rgn changed when stored conflicts began to propagate
+# through their watched literals (upstream HiGHS #3571)
 REFERENCE = {
-    "bell5": (8966406.49152, 863, 3675),
-    "dcmulti": (188182.0, 15, 9131),
+    "bell5": (8966406.49152, 1254, 4077),
+    "dcmulti": (188182.0, 15, 8979),
     "egout": (568.1007, 1, 39),
     "p0548": (8691.0, 0, 330),
-    "rgn": (82.19999924, 1, 1555),
+    "rgn": (82.19999924, 1, 1495),
 }
 
 
