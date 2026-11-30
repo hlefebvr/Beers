@@ -8,10 +8,13 @@
 
 #include "mip/HighsLpAggregator.h"
 
+#include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"
+#include "util/HighsUtils.h"
 
-HighsLpAggregator::HighsLpAggregator(const HighsLpRelaxation& lprelaxation)
-    : lprelaxation(lprelaxation) {
+HighsLpAggregator::HighsLpAggregator(const HighsLpRelaxation& lprelaxation,
+                                     const HighsDomain& globaldom)
+    : lprelaxation(lprelaxation), globaldom_(globaldom) {
   vectorsum.setDimension(lprelaxation.numRows() +
                          lprelaxation.numCols());
 }
@@ -33,14 +36,15 @@ void HighsLpAggregator::getCurrentAggregation(std::vector<HighsInt>& inds,
   const double droptol =
       lprelaxation.getMipSolver().options_mip_->small_matrix_value;
   const HighsInt numCol = lprelaxation.numCols();
-  vectorsum.cleanup([droptol, numCol](HighsInt col, double val) {
+  vectorsum.cleanup([&](const HighsInt col, const double val) {
     // only drop values for columns and not for slack variables of rows as the
     // former are the only ones which might be subject to numerical error. The
     // values for row slack variables are exact copies of the weights used
     // (assuming that separators only add each row once). Also all the
     // separators will only allow rows that do have meaningful coefficient
     // contributions with the used weight
-    return col < numCol && std::fabs(val) <= droptol;
+    return col < numCol && termIsZero(val, globaldom_.col_lower_[col],
+                                      globaldom_.col_upper_[col], droptol);
   });
 
   inds = vectorsum.getNonzeros();

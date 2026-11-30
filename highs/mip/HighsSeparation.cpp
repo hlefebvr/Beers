@@ -305,7 +305,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     recordCutRound(/*forceImproved=*/true);
     return 0;
   }
-  HighsLpAggregator lpAggregator(*lp);
+  HighsLpAggregator lpAggregator(*lp, mipworker_.getGlobalDomain());
 
   for (const std::unique_ptr<HighsSeparator>& separator : separators) {
     separator->run(*lp, lpAggregator, transLp, mipworker_.getCutPool());
