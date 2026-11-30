@@ -736,6 +736,35 @@ class HPresolve {
                                 !model->bilevel_.row_pairs.empty());
   }
 
+  // Capacity-cut guard (issue #182): true on the main MIP of a model whose
+  // capacity-cut links are published; there is no switch.
+  // The lazy capacity cuts are valid only at one representative optimal
+  // follower dual, so a reduction that keeps only SOME optimal points by an
+  // objective or dual argument could keep none at which the cuts hold.  The
+  // guard switches off the reductions of HPresolve whose composition with
+  // the cuts is not shown safe (the dual reductions that dualReductionsBanned()
+  // gates, the dominance cases of the parallel columns, the dual detection
+  // of implied integers, and the objective-based fixing of any column but
+  // an untransformed primal one).  The reductions valid for every feasible
+  // point and the lock-based fixing of untransformed primal columns stay.
+  // Lifting for probing (mip_lifting_for_probing >= 0, off by default) is
+  // neither switched off nor covered.  Proof, under the assumptions stated
+  // there: docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
+  // reductions".
+  bool capacityGuard() const;
+
+  // The blanket ban of dual (existence-based) reductions: under
+  // complementarity (see hasComplementarity()) and under the capacity guard.
+  bool dualReductionsBanned() const {
+    return hasComplementarity() || capacityGuard();
+  }
+
+  // Under the capacity guard: the objective-based fixing (lock-based dual
+  // fixing, empty column) of `col`, a column of the current model, is
+  // refused unless it is an untransformed primal column.
+  bool capacityGuardKeepsCol(const HighsPostsolveStack& postsolve_stack,
+                             HighsInt col) const;
+
   Result presolve(HighsPostsolveStack& postsolve_stack);
 
   Result removeSlacks(HighsPostsolveStack& postsolve_stack);
