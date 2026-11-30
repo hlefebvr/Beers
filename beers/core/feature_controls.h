@@ -79,6 +79,7 @@ namespace beers { namespace core {
     HighsInt bilevel_reduced_cost_tightening = 3;
     bool bilevel_dual_cleanup = true;
     bool bilevel_pair_restarts = true;
+    bool bilevel_mixed_pair_restarts = true;
     bool bilevel_root_lp_race = true;
     bool bilevel_parallel_tree = true;
     // Simplex solver: "beers-lp" (the Beers LP engine) or "highs" (the

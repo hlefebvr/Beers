@@ -326,6 +326,12 @@ namespace beers::core
              "Restart on a large tree improvement of the incumbent "
              "(pure-pair models; needs mip_allow_restart and presolve)",
              "HBS_PAIR_RESTART"),
+      on_off("bilevel_mixed_pair_restarts", &F::bilevel_mixed_pair_restarts,
+             "Restart on a large tree improvement of the incumbent on "
+             "pair models with integer columns (-r mip-lp, serial tree), "
+             "while under 0.1 of the tree weight is pruned (cap chosen on "
+             "the issue #87 panel)",
+             ""),
       on_off("bilevel_root_lp_race", &F::bilevel_root_lp_race,
              "Race the first root LP's dual simplex against IPX / HiPO lanes "
              "on spare threads",
