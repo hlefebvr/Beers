@@ -21,6 +21,86 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
+
+**Decision: `bilevel_mixed_pair_restarts` ships the incumbent trigger alone
+(restart_policy.md).  The restart hold and the other variants below do not
+ship.**  Issue #87: on `-r mip-lp`, the tree after a restart depends on which
+optimal vertex the restarted root returns.  The earlier round had already
+measured a "fewest violated pairs" vertex at restarted roots as a reshuffle
+(16 against 16 solved, report `restart-root-vertex.md`).  The measured
+mechanism is the cutoff of the restarted root's complementarity probe, so
+the candidates acted on that.
+
+Screening ran on two prototype builds, switched by an environment variable:
+the first three rows on one, the last two on the other; with the policy off
+the two are node-identical.  Motherbase, `-r mip-lp -t 300 -j 1`, seeds 0-5
+on interKP-400-100-4-4, interKP-400-100-5-5, K5050W15.KNP,
+milp_30_30_30_2310_5_25, BCPIns_10_9_1.txt_trad.txt_K10 and
+l152lav-0.500000.  Solved runs of 36:
+
+| variant | solved | where it moved |
+|---|---|---|
+| off (develop) | 17 | -- |
+| restart hold: no stock tree restart before an incumbent, alone | 19 | interKP-4-4 0 -> 2 of 6 |
+| the tree's first incumbent after a restart without one triggers a restart | 19 | interKP-5-5 3 -> 5 |
+| the incumbent trigger (gap share 0.25, cap 2, tree weight 0.5), not blocked by the stall flag, alone | 25 | interKP-4-4 0 -> 3, interKP-5-5 3 -> 6, K5050W15 2 -> 4 |
+| restart hold + that trigger | 28 | interKP-4-4 0 -> 6, interKP-5-5 3 -> 6, K5050W15 2 -> 4 |
+
+**The tree-weight cap.**  The hold + trigger version went to the full panel
+(62 instances at seeds 0-5, plus seeds 6-17 on the targets).  There it lost
+interdiction45-3, 16 -> 8 of 18 solved.  A tree-weight cap of 0.1 for these
+models (shipped) gives 11 of 18 and leaves every other instance within noise
+of the 0.5 cap.
+
+**The restart hold, measured with the 0.1-cap trigger and dropped** (owner
+decision 2026-11-30, because of its cost on late- and no-incumbent models).
+The hold made a due stock tree restart wait until an incumbent existed; the
+restart vote then started from zero.
+
+* With the trigger it solves 483 of 504 paired runs, against 476 for the
+  trigger alone and 447 off.  The gain is interKP-400-100-4-4 (18 against 11
+  of 18) and milp_30 (sgeo 22.7 against 29.2 s).  Per-seed family ratio
+  hold + trigger / trigger alone (shifted geometric mean, shift 1 s): 0.905-1.019
+  (geometric mean 0.971).
+* lectsched-5-obj_0_100, 18 seeds: sgeo 20.8 s off and 20.6 s with the
+  trigger alone, but 32.2 s with the hold (1.55x).  Six seeds run 2.9-9x
+  longer.  The model finds its first incumbent late, and its early restarts
+  pay: on seed 7, restarts #1 and #2 shrink it (nnz 102064 -> 100808 ->
+  100805), and the run solves in 24 s.  With the hold it waits from node
+  1185 to about 220 s.
+* Five `mip-lp` models that find no incumbent (seeds 0-2, PR-tip build
+  0997d5644e, 300 s; all time-limited).  With the hold no run restarts:
+
+| instance | off: restarts, incumbents, dual bound | hold + trigger: dual bound |
+|---|---|---|
+| exp-1-500-5-5_0_100 | 9 each; 2 of 3 seeds; 508807 / 519309 / 515106 | no incumbent; 431231 / 438278 / 449272 |
+| p0548-0.500000 | 2-3; none; 18691 / 19599 / 19579 | 17164 / 17148 / 17132 |
+| mine-90-10_0_100 | 3-5; 1 of 3 seeds; -792.62e6 / -792.84e6 / -792.63e6 | no incumbent; -792.53e6 / -792.57e6 / -792.56e6 |
+| mitre-0.100000 | 3-4; none; 115118.8 / 115133.8 / 115133.8 | 115118.1 / 115133.8 / 115133.8 |
+| nursesched-sprint02_0_100 | 3-4; none; 1090 on all | 1090 on all |
+
+  The hold costs exp-1-500-5-5 its incumbents and 13-17 % of the dual bound,
+  and p0548 8-12 %.  The trigger alone equals off on all five.
+
+**Variants not run.**  A trigger that keeps the stall flag was not run: on
+interKP-400-100-4-4 the decisive trigger comes after an "(unchanged)" rebuild
+on 10 of 18 seeds (11 with the hold), so the flag would block it there.
+
+**Not tried:**
+
+* Several optimal vertices of the restarted root, pooled (issue candidate 2).
+* A central point of the optimal face (candidate 3).
+* A probe pass inside the tree, without a restart, once the cutoff improves.
+  The probe runs only while the tree is empty.  This variant would let the
+  trigger first ask whether the new cutoff decides anything, which is the
+  case interdiction45-3 needs (at most 2 new sides, then a discarded tree).
+* The issue's `-r lp-lp`-only cases.  On opm2-z10-s4 and drayage-25-23 the
+  pure-pair incumbent restart resolves nothing; l152lav `-r lp-lp` was 5 of 6
+  solved on develop, with times 192-281 s.
+
+Logs: motherbase `~/run/issue87-scratch/{screen1,screen2,screen3,full,ext,tip,tri}`.
+
 ### The pure-pair incumbent restart in the asynchronous tree (2026-11-27)
 
 **Decision: not enabled.**  Issue #82 gave the asynchronous parallel tree

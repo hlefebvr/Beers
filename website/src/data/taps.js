@@ -206,6 +206,10 @@ export const taps = {
     group: "Beers LP",
     what: "Beers LP solves the repair LP of a new integer-feasible point.",
   },
+  bilevel_mixed_pair_restarts: {
+    group: "Tree",
+    what: "The same incumbent restart on pair models with integer columns, while under a tenth of the tree is pruned.",
+  },
 };
 
 export const groups = ["Presolve", "Bounds", "Cuts", "Propagation", "Heuristics", "Tree", "Beers LP", "More taps"];

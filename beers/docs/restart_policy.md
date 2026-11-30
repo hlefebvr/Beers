@@ -5,6 +5,9 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 ## Current policy (2026-10-01): pure-pair models restart only on a large tree improvement
 
+(Pair models with integer columns: see
+[the section on them](#pair-models-with-integer-columns-2026-11-30-issue-87).)
+
 Pure-pair models (no integer columns, complementarity pairs present) never
 take the stock restart triggers (`restartAllowed()` returns false); their one
 restart path is `pairIncumbentRestartDue` (`bilevel_pair_restarts`, default on;
@@ -51,6 +54,147 @@ The August rationale below ("basis lineage") predates the lambda cleanup and
 was refuted by the 2026-08-14 fresh-model oracle (the rebuilt interKP model
 solved standalone, nothing carried, was still ~38x worse: the harm lived in
 the rebuilt model, not in lost state). Both sections are kept as history.
+
+## Pair models with integer columns (2026-11-30, issue #87)
+
+`-r mip-lp` models keep the stock restart triggers (they have integer
+columns), and their pairs bring the cutoff-driven complementarity probe to
+every restarted root.  Issue #87 found that the tree after a restart depends
+on which optimal vertex the restarted root returns: on interKP-400-100-4-4
+one seed solved in 4 s and the others ran to the time limit.  What separates
+the draws is the cutoff the probe gets at a restarted root, not the vertex.
+With a cutoff close to the optimum, the probe decides every side (all 401 on
+interKP-400-100-4-4) and the root closes the run.  The earlier evidence is in
+the reports `restart-root-vertex.md`, `beers-lp-resolves-campaign-losses.md`
+and `beers-lp-l152lav.md`.
+
+`bilevel_mixed_pair_restarts` (default on) lets the incumbent trigger of the
+pure-pair models (`pairIncumbentRestartDue`: a quarter of the tree-start
+gap, at most 2 per solve) fire on these models too, next to the stock
+triggers.  It needs the serial tree: `-j 1`, or `-j >= 2` with
+`--serial-tree` (`bilevel_parallel_tree=off`).  Only `-j 1` was measured.
+
+* It also fires after a byte-identical rebuild.  The stall flag guards the
+  level-based stock triggers, while a better incumbent is new input for the
+  probe.  On interKP-400-100-4-4 the decisive trigger comes after an
+  unchanged rebuild on 10 of 18 seeds (11 of 18 in the both-parts arm).
+* It fires only while under 0.1 of the tree weight is pruned (0.5 on
+  pure-pair models), because a mixed tree holds integer fixings and
+  pseudocosts that a rebuild throws away.  **The cap 0.1 was chosen
+  in-sample**, on interdiction45-3 (8 of 18 solved with 0.5, 11 with 0.1,
+  both measured in the both-parts arm).
+* It never fires without an incumbent, so a model that finds none runs
+  exactly as with the option off.
+
+A first version also held back every stock tree restart until an incumbent
+existed.  It solved more interKP-400-100-4-4 seeds, but cost on models that
+find their incumbent late or never, and was dropped (owner decision,
+2026-11-30; numbers in `measured_negatives.md`).
+
+### Panel
+
+Motherbase, `-r mip-lp -t 300 -j 1 --seed s`, at most three single-thread
+solver jobs on the machine.  Three arms: off, trigger only (shipped), and
+both parts (the dropped version).
+
+* **Trigger only:** every run is fresh, from one pinned binary
+  (`pins/tri-a86d3a5312-nohold`).  That binary is branch a86d3a5312 plus a
+  temporary environment switch that skips the restart hold; the switch is
+  not in any commit.  Its runs never print the hold's log line.  The
+  shipped code is that binary's code with the hold deleted.  The build of
+  e3d576b5be, which deletes it, gives the same node count on 10 of 10 solved
+  cells (interKP-400-100-4-4 seeds 1, 2 and 8, interKP-400-100-5-5 seed 0,
+  K5050W15 seed 2, BCPIns_10_9_1, milp_30 and weish11 seed 0,
+  interdiction45-3 seed 1, lectsched seed 2).
+* **Off and both parts:** reused runs from the earlier composite of
+  prototype builds.  The off arm comes from three prototypes with the
+  policy off.  The both-parts arm's 504 `mip-lp` runs are 156 with the
+  0.1 cap and 348 stand-ins with the 0.5 cap; no `mip-lp` stand-in fired the
+  trigger at 0.1-0.5 pruned.  (The 8 `-r lp-lp` control runs are 0.5-cap
+  stand-ins too, which is the pure-pair cap anyway.)  The PR-tip build 0997d5644e matched the composite node
+  for node on 68 solved runs.
+* **Identity of the reused runs with the pinned binary:** the pinned binary
+  ran off and both parts on 8 cells each.  Every solved cell has the
+  composite's node count (15 cells); the 16th hit the time limit in both
+  builds.
+* **No-incumbent models:** the 15 off and 15 both-parts runs are the PR-tip
+  build's 300 s runs (0997d5644e, the real option).
+
+Solved counts, and the shifted geometric mean of the time (shift 1 s, the
+time limit counted as 300 s), 18 seeds unless shown:
+
+| instance | off | trigger only | both parts |
+|---|---|---|---|
+| interKP-400-100-4-4 | 1, 237.9 | 11, 46.7 | 18, 14.4 |
+| interKP-400-100-5-5 | 6, 77.8 | 17, 18.6 | 17, 18.5 |
+| K5050W15.KNP | 6, 76.4 | 14, 17.0 | 14, 16.9 |
+| milp_30_30_30_2310_5_25 | 18, 28.3 | 18, 29.2 | 18, 22.7 |
+| BCPIns_10_9_1.txt_trad.txt_K10 | 18, 1.5 | 18, 1.1 | 18, 1.4 |
+| weish11.dat-50 | 13, 27.2 | 18, 11.3 | 18, 11.3 |
+| interdiction45-3 | 16, 126.0 | 11, 190.8 | 11, 189.6 |
+| lectsched-5-obj_0_100 | 18, 20.8 | 18, 20.6 | 18, 32.2 |
+| mod010-0.100000 | 18, 36.7 | 18, 39.0 | 18, 38.5 |
+| general20-20-20-20-20-4 | 18, 98.7 | 18, 98.4 | 18, 99.0 |
+| plusBCPIns_8_9_8 | 18, 1.3 | 18, 1.4 | 18, 1.4 |
+| l152lav-0.500000 (6 seeds) | 0, 300 | 0, 300 | 0, 300 |
+
+The family part covers 62 `mip-lp` instances at seeds 0-5.  They are the 38
+of the earlier knapsack-interdiction losses panel, 22 instances that restart
+under `-r mip-lp` in a 434 campaign, BCPIns_10_9_1 and l152lav.
+
+Ratios of the shifted geometric mean per seed, sgeo(t) = exp(mean ln(t +
+1)) - 1 with t in seconds and a time limit counted as 300 s, the same
+definition as the per-instance columns above:
+
+| seed | trigger only / off | trigger only / both parts | both parts / off |
+|---|---|---|---|
+| 0 | 1.036 | 1.055 | 0.982 |
+| 1 | 0.888 | 1.005 | 0.883 |
+| 2 | 0.854 | 0.981 | 0.871 |
+| 3 | 0.911 | 1.041 | 0.875 |
+| 4 | 0.942 | 1.105 | 0.853 |
+| 5 | 0.852 | 0.996 | 0.856 |
+| geometric mean | 0.912 | 1.030 | 0.885 |
+
+* Seed 0's 1.036 comes mostly from plusBCPIns_8_9_8, 1 s to 29 s, a cost
+  both versions share.
+* Solved, of the 504 paired `mip-lp` runs: off 447, trigger only 476, both
+  parts 483.  The trigger alone gets 29 of the 36 extra solved runs.  It
+  gives up 7 on interKP-400-100-4-4, and the both-parts version's gain on
+  milp_30 (28.3 -> 22.7 s).
+* Optimal values: 476 cells end Optimal in at least two arms.  The only
+  differences are milp_30_30_30_2310_5_25 seeds 9 and 12, 2.4e-5 relative,
+  where trigger only equals off.  Across seeds, the optimal values of
+  general20-20-20-20-20-8 (7.5e-5), general20-30-10-20-20-3 (4e-5), milp_30
+  (2.4e-5) and weish10.dat-100 (1.3e-5) vary in every arm alike.  All of
+  these are below the relative gap tolerance of 1e-4.
+
+**The loss:** interdiction45-3, 16 -> 11 of 18, accepted by the owner
+(2026-11-30).  On the five seeds lost against off (4, 6, 8, 10, 14) the
+trigger fires at node 15k-55k, at 0.006-0.055 of the tree weight pruned,
+after an unchanged rebuild.  The probe under the new cutoff decides at most
+2 more sides (9 -> 11, 10 -> 12, 17 -> 19, 9 -> 11, 10 -> 12).  The restart
+throws away a tree that would have closed.  The triggers in solved runs fire
+in the same range, up to 0.097; K5050W15 seed 12 (0.041) and weish11 seed
+16 (0.056) turn time limits into solves.  So the 0.1 cap removes only the
+late losses at 0.20-0.24 of the tree weight pruned (seeds 0, 3 and 11,
+nodes 111k-205k), which occur with the 0.5 cap.
+
+**Models that find no incumbent:** exp-1-500-5-5_0_100, p0548-0.500000,
+mine-90-10_0_100, mitre-0.100000 and nursesched-sprint02_0_100, seeds 0-2.
+They are `mip-lp` time-limit instances without an incumbent in a 434
+campaign that restart there.  No infeasible `mip-lp` instance of the 434
+restarts at all, so none was run.
+
+* At a node limit of 20000, trigger only and off are identical on all 15
+  cells: nodes, dual bound and primal bound, with no trigger line.
+* At 300 s both arms restart equally often and find the same incumbents
+  (exp-1-500-5-5 on seeds 0 and 1, mine-90-10 on seed 2).  The dual bounds
+  differ by 1e-4 relative or less, which is time-limit timing.
+
+`-r lp-lp` is untouched: no model there has pairs and integer columns (a
+binarized leader drops its pairs).  Of eight control cells, seven were
+node-identical; the eighth hit the time limit in both arms.
 
 # Staged: restart policy (from source comments)
 
@@ -152,5 +296,8 @@ trigger re-fires forever -- measured on cclw/interdiction45-1 -r mip-lp as 7
 byte-identical restarts (same rows/cols/nz/pairs) straight into the time
 limit. Once set (byte-identical rebuild signature, the same signature the
 compl_probe_rearm_ decision uses), restartAllowed() returns false: a restart
-that provably changed nothing has demonstrated that further rebuilds from
-this state are dry. Pair-free models keep stock behavior.
+that changed nothing shows that further level-triggered rebuilds from this
+state are dry. A better incumbent does change the state (a new cutoff for
+the probe), so the incumbent trigger of pair models with integer columns
+restarts past the flag (bilevel_mixed_pair_restarts). Pair-free models keep
+stock behavior.
