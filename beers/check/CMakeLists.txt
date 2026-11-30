@@ -1852,6 +1852,16 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-conflict-watch PRIVATE cxx_std_17)
   set_target_properties(beers-test-conflict-watch PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_conflict_watch COMMAND beers-test-conflict-watch)
+  # Tiny coefficients on big domains (upstream HiGHS #3507 with #3223): the
+  # LP aggregator drops a term only when it is negligible over the column's
+  # global domain; issue-3478.lp had a wrong optimum from invalid cuts.
+  add_executable(beers-test-tiny-coefficients TestTinyCoefficients.cpp)
+  target_link_libraries(beers-test-tiny-coefficients PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-tiny-coefficients PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-tiny-coefficients PRIVATE
+    BEERS_ISSUE3478_LP="${PROJECT_SOURCE_DIR}/check/instances/issue-3478.lp")
+  set_target_properties(beers-test-tiny-coefficients PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_tiny_coefficients COMMAND beers-test-tiny-coefficients)
   # The objective clique partition: a greedy partition by objective weight
   # that walks an index of each pivot's cliques when that is cheaper than
   # querying the remaining variables (issue #86) and keeps the remaining
