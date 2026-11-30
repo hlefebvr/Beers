@@ -109,6 +109,22 @@ commit in the release pull request.
       repository's tooling; see the evaluation repository.
 - [ ] Build the website (`npm ci && npm run build` in `website/`) and check
       that Brewing history shows the new release and its notes.
+- [ ] Read the website's hand-written content against the release; the
+      build does not check it. The table in
+      [`website/README.md`](website/README.md) names the source of every
+      page.
+      - How it's brewed (`src/data/brewed.js`) against
+        `beers/docs/solver_flow.md`, and `solver_flow.md` against the
+        release's `CHANGELOG.md` section.
+      - Flags and exit codes (`src/data/site.js`) against `beers --help`.
+      - The home page's quick start and the design decisions against the
+        build instructions and the release's behaviour.
+      - Tap list: every option the release adds has a note with a group
+        in `src/data/taps.js`; the build prints how many options have one
+        ("N options, M curated").
+      Corrections go into a pull request into `develop` like any other
+      change. If the release needs one, it needs a fix period: use the
+      regular release, or fix on `develop` and ask for the next `-rc` tag.
 - [ ] Draft the GitHub release text: the version, the date, the
       `CHANGELOG.md` section of the release, and the acceptance ratios.
       Put it in the release pull request.

@@ -54,7 +54,7 @@ export const phases = [
     steps: [
       {
         name: "Root LP",
-        gist: "Dual simplex; from two threads up, a race against the interior-point solvers when the dual takes longer than a second.",
+        gist: "Dual simplex, by default Beers LP, the project's own simplex solver, which answers every simplex solve of the run (<code>bilevel_simplex_solver</code>). From two threads up, a race against the interior-point solvers when the dual takes longer than a second.",
       },
       {
         name: "Find a first solution",
@@ -65,7 +65,7 @@ export const phases = [
         gist: "Once a cutoff exists, a probe fixes pair sides the cutoff refutes. Rounds of complementarity intersection cuts follow until the bound stops moving.",
       },
     ],
-    docs: [doc("Solver flow, section 3", "solver_flow.md", "#3-root-node"), doc("Heuristics", "heuristics.md"), doc("Intersection cuts", "intersection_cuts.md")],
+    docs: [doc("Solver flow, section 3", "solver_flow.md", "#3-root-node"), doc("Beers LP", "beers_lp.md"), doc("Heuristics", "heuristics.md"), doc("Intersection cuts", "intersection_cuts.md")],
   },
   {
     id: "fermenting",
@@ -82,7 +82,7 @@ export const phases = [
       },
       {
         name: "Restart or go parallel",
-        gist: "A pure-pair model restarts once the incumbent has improved by a quarter of the gap the tree started with (at most twice, serial tree only). From two threads up, the search hands over to asynchronous workers once enough nodes are open.",
+        gist: "A pure-pair model restarts once the incumbent has improved by a quarter of the gap the tree started with (at most twice, serial tree only). From two threads up, the search hands over to asynchronous workers once enough nodes are open; there only the stock huge-tree restart can fire.",
       },
     ],
     docs: [doc("Solver flow, section 4", "solver_flow.md", "#4-tree-search"), doc("Pair branching", "branching_policies.md"), doc("Parallel tree", "parallel_tree_search.md")],
