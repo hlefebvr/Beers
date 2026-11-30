@@ -141,6 +141,11 @@ Four, worth knowing before reading any of the code:
 The full list, with the tests that pin each one, is in
 [`beers/README.md`](beers/README.md).
 
+## Getting help
+
+Beer gone flat? [Report an issue](https://github.com/thkleinert/Beers/issues/new/choose). For
+anything that should not be public, write to cheers@beers-solver.com.
+
 ## Licence and attribution
 
 MIT, as upstream HiGHS. Beers is by Thomas Kleinert, Henri Lefebvre and Martin Schmidt.

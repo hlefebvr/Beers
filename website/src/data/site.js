@@ -48,6 +48,8 @@ cmake --build build -j
 // The documents worth pointing a reader or an agent at, in the order to read them.
 const docs = "https://github.com/thkleinert/Beers/blob/main/";
 export const repoUrl = "https://github.com/thkleinert/Beers";
+export const issueUrl = `${repoUrl}/issues/new/choose`;
+export const contactEmail = "cheers@beers-solver.com";
 export const readingList = [
   ["AGENTS.md", `${docs}AGENTS.md`, "how to build, test and change the code"],
   ["solver_flow.md", `${docs}beers/docs/solver_flow.md`, "what runs, in order, with every rule and threshold"],
