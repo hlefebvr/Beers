@@ -58,9 +58,49 @@ void checkIssue3433() {
   }
   highs.resetGlobalScheduler(true);
 }
+
+// max x0 + x1  s.t.  -x0 + x2 >= 0,  -x1 + 1000 x3 >= 0,  x1 + x3 <= 12,
+// x0, x1 >= 0,  x2 <= 1 (free below),  x3 in {0, 1}.  Maximum 12.
+void checkIssue3273() {
+  HighsLp lp;
+  lp.num_col_ = 4;
+  lp.num_row_ = 3;
+  lp.sense_ = ObjSense::kMaximize;
+  lp.col_cost_ = {1, 1, 0, 0};
+  lp.col_lower_ = {0, 0, -kHighsInf, 0};
+  lp.col_upper_ = {kHighsInf, kHighsInf, 1, 1};
+  lp.row_lower_ = {0, 0, -kHighsInf};
+  lp.row_upper_ = {kHighsInf, kHighsInf, 12};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 1, 3, 4, 6};
+  lp.a_matrix_.index_ = {0, 1, 2, 0, 1, 2};
+  lp.a_matrix_.value_ = {-1, -1, 1, 1, 1000, 1};
+  lp.integrality_ = {HighsVarType::kContinuous, HighsVarType::kContinuous,
+                     HighsVarType::kContinuous, HighsVarType::kInteger};
+  for (const char* presolve : {"off", "on"}) {
+    Highs highs;
+    highs.setOptionValue("output_flag", false);
+    highs.setOptionValue("presolve", std::string(presolve));
+    if (highs.passModel(lp) != HighsStatus::kOk) {
+      beers_test::check(false, "pass the issue-3273 model");
+      return;
+    }
+    highs.run();
+    const double obj = highs.getInfo().objective_function_value;
+    std::printf("issue-3273 presolve %s: %s, objective %g\n", presolve,
+                highs.modelStatusToString(highs.getModelStatus()).c_str(),
+                obj);
+    beers_test::check(highs.getModelStatus() == HighsModelStatus::kOptimal &&
+                          beers_test::near(obj, 12.0, kTol),
+                      std::string("issue-3273 reaches 12 with presolve ") +
+                          presolve);
+    highs.resetGlobalScheduler(true);
+  }
+}
 }  // namespace
 
 int main() {
   checkIssue3433();
+  checkIssue3273();
   return beers_test::failures ? 1 : 0;
 }
