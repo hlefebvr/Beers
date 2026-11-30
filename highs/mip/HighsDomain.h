@@ -1181,6 +1181,17 @@ class HighsDomain {
 
   double feastol() const;
 
+  // Walk the prevboundval_ chain from pos to the first position whose
+  // previous bound value is strictly past the target in the given direction
+  // (+1: walk while the previous lower bound is >= target, -1: walk while the
+  // previous upper bound is <= target). Returns false if the chain ends.
+  bool walkBoundChain(HighsInt& pos, double target, HighsInt direction) const {
+    while (pos != -1 &&
+           direction * prevboundval_[pos].first >= direction * target)
+      pos = prevboundval_[pos].second;
+    return pos != -1;
+  }
+
   // Forwarder so HighsConflictPool can validate a clause as stored; the pool
   // has no route to the debug solution of its own.  Compiles away entirely
   // outside HIGHS_DEBUGSOL builds.
