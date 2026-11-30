@@ -1071,8 +1071,12 @@ if(BUILD_BEERS)
 
   # The capacity-cut composition guard (HPresolve::capacityGuard, issue #182,
   # docs/sd_capacity_bound.md): on tree-25 the capacity links are published,
-  # so the guard is active and symmetry detection does not run; the optimum
-  # is 13.  Control: the same instance with bilevel_sd_capacity_bounds=off
+  # so the guard is active: symmetry detection does not run (runSetup side),
+  # and presolve keeps the dual-block columns the guard protects, which pins
+  # the presolved size at 152 rows / 219 cols (HPresolve side; the unguarded
+  # presolve of origin/develop gives 149 / 213 on this instance, 2026-11-30).
+  # The optimum is 13.  A presolve change elsewhere can move the pinned
+  # size; re-derive it then, with the guard's effect, before updating it.  Control: the same instance with bilevel_sd_capacity_bounds=off
   # publishes no links, so the guard stays off and symmetry detection runs
   # and finds generators (5 at the time of writing).
   add_test(
@@ -1082,7 +1086,7 @@ if(BUILD_BEERS)
             -r lp-lp -t 60 -j 1 -V
   )
   set_tests_properties(beers_sd_capacity_guard_tree25 PROPERTIES
-    PASS_REGULAR_EXPRESSION "\\[sd-capbound-guard\\] on.*Status +Optimal\n +Primal bound +13\n"
+    PASS_REGULAR_EXPRESSION "Presolve +152 rows, 219 cols.*\\[sd-capbound-guard\\] on.*Status +Optimal\n +Primal bound +13\n"
     FAIL_REGULAR_EXPRESSION "Found [0-9]+ generator")
   add_test(
     NAME beers_sd_capacity_guard_tree25_nolinks
