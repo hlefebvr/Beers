@@ -527,7 +527,7 @@ penalty characterisation gives an optimal dual of `P'(x)` with
 | any + C1.a, C1.b, C1.c, C1.e pins | facts table | **proven** (universal, downward or independent, given each rule's own certificate) |
 | any + lambda-probe pins, C3 and C5 in HPresolve, HiGHS propagation | tree, presolve | **proven**, for two different reasons. The lambda-probe pins, C3 and propagation are valid for every feasible point of the current model, so they hold at the constructed certificate. C5 is an existence argument (it maps every feasible point of the model it runs on to one with the released `lambda` at 0); it is sound here because of the order: it runs in HPresolve on the model that already carries every restriction above, so the image of a certificate still satisfies them. C5 needs complementarity pairs, so it does not run on the exact-SD model and never meets the capacity cut |
 | any + strategy-value cuts | root and tree cuts | **proven**: they involve primal columns only and hold at every bilevel-feasible point (given #181) |
-| capacity cut + HiGHS reductions on the exact-SD model (presolve dual reductions, symmetry handling, restart presolve) | presolve, tree, restarts | **proven** for every reduction that runs, under the assumptions of "Status for the paper": the capacity-cut guard leaves only presolve reductions of the classes (V) and (P), and the tree-side restrictions are of the kinds listed; the rest is switched off on this class, not proven: see the next section |
+| capacity cut + HiGHS reductions on the exact-SD model (presolve dual reductions, symmetry handling, restart presolve) | presolve, tree, restarts | **proven** for every reduction that runs, under the assumptions of "Status for the paper": at the default `mip_lifting_for_probing=-1` the capacity-cut guard leaves only presolve reductions of the classes (V) and (P), and the tree-side restrictions are of the kinds listed; the rest is switched off on this class, not proven: see the next section |
 
 The verdicts are conditional on each rule's own single-source certificate
 (C1.a-C1.e as stated in `ll_presolve.h` and `ll_presolve_spec.md`), which #182
@@ -790,10 +790,11 @@ and not by the reasoning behind it:
   of all-integer rows; implied integrality from an equation; probing
   and enumeration. (Lifting for probing is off by default,
   `mip_lifting_for_probing=-1`, and is not covered: a lifted row is
-  equivalent to the original one only together with the clique table.) A probing substitution of a dual column writes
-  the binary into the dual rows, and a parallel-row merge can make an
-  equation of two inequalities over both blocks; neither removes a point,
-  and the argument below does not need equations to stay within one block.
+  equivalent to the original one only together with the clique table.)
+  A probing substitution of a dual column writes the binary into the dual
+  rows, and a parallel-row merge can make an equation of two inequalities
+  over both blocks; neither removes a point, and the argument below does
+  not need equations to stay within one block.
 * **Lock-based fixing of an untransformed primal column (P)**: the
   lock-based part of `dualFixing` at a finite bound, and `emptyCol`, for a
   column of the current model that presolve has not transformed
@@ -985,9 +986,9 @@ For the shipped solver:
   stays in an open node, so the solver ends with an incumbent within the
   MIP gap tolerances (`mip_rel_gap`, `mip_abs_gap`) and the feasibility
   tolerance of the bilevel optimum, its usual guarantee. On a model with
-  published capacity links the capacity-cut guard leaves only presolve
-  reductions of these classes and switches symmetry handling off on the
-  main MIP; sub-MIPs act on the main search only through their solutions.
+  published capacity links, at the default `mip_lifting_for_probing=-1`,
+  the capacity-cut guard leaves only presolve reductions of these classes
+  and switches symmetry handling off on the main MIP; sub-MIPs act on the main search only through their solutions.
 * **Switched off, not proven:** on this class, the existence-based HiGHS
   presolve reductions at applications whose restriction involves a
   dual-block column, the objective-based fixing of a dual-block or
@@ -997,6 +998,9 @@ For the shipped solver:
   McCormick row, would contradict every capacity cut with `m < m_v` at
   `y_v = 1`; whether HPresolve can derive that equation on this model is
   not decided. The cost is in "Cost of the guard" above.
+* **Not covered, not switched off:** lifting for probing
+  (`mip_lifting_for_probing >= 0`, an advanced HiGHS option, off by
+  default). The guard does not disable it.
 * **Assumptions** (none re-proven here):
   * (A1) exact arithmetic; HiGHS's tolerances are not modelled;
   * (A2) HiGHS's presolve contract: each (V) reduction keeps every point of
