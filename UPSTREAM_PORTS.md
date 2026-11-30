@@ -67,7 +67,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3179 | cuts | Path-aggregation cuts use the same bound substitution for a column in every aggregated row | yes | port | | Invalid path cuts possible; about 60 lines, the fork only renamed APIs there |
 | #3181 | heuristics | Repair LP retries without presolve after a solve error | partly | open | | The fork rewrote the repair LP; count failed repair solves first |
 | #3182 | domain | Symmetry detection rolls back its search state when a refinement aborts | yes | port | | Corrupted state or crash in symmetry detection (pairless); 12 lines |
-| #3184 | domain | Activity contributions (coefficient times bound) in double-double precision during propagation | yes | open | | Rounding error of one product per row entry; changes trees; measured, see the survey |
+| #3184 | domain | Activity contributions (coefficient times bound) in double-double precision during propagation | yes | skip | | Measured on develop: no tree change on inter-fire, lp-lp 1.02 (cost of the extra arithmetic), mip-lp 1.15 on the 8 of 55 instances whose trees change (3 seeds); revisit only if a numerical failure traces back to it |
 | #3185 | ipx | IPX honours the time limit while building its first basis and in LU factorisation | yes | port | | IPX runs the analytic centre and the root race; the fork never changed `highs/ipm`, clean apply |
 | #3186 | lp | Scale the objective offset with user cost/bound scaling | yes | skip | | Beers does not use user scaling |
 | #3192 | search | Parallel MIP redesign; in `backtrackPlunge`, no longer postpone the deepest ancestor's sibling | | ported: ports branch | #206 | Only the plunge hunk, for solves that never had pairs: inter-fire branch-and-bound time 0.906 of develop; the worker redesign is replaced by the fork's tree |
@@ -76,7 +76,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3208 | lp | Run data and dispatch when presolve is off | yes | skip | | Reporting; the fork rewrote the dispatch |
 | #3209 | domain | Keep probing implications across restarts | | open | | Pays only on models that restart; about 400 lines |
 | #3212 | presolve | Two new techniques: dual fixing inside probing, generalised dual fixing | | open | | Unsound under complementarity unless gated; superseded by #3244 |
-| #3213 | search | Strong-branching budget divided by four until the third restart | | open | | Changes trees wherever integers are branched on; measured, see the survey |
+| #3213 | search | Strong-branching budget divided by four until the third restart | | port | | Measured on develop: inter-fire branch-and-bound time 0.965 (15 instances, 3 seeds), lp-lp trees unchanged, mip-lp one tree of 55 changes (mod010, mixed over seeds); 1 line |
 | #3220 | domain | Fix the last free member of an equality clique before removing the clique | yes | port | | Wrong-result bug (the equality is lost) on every model with binary equality rows; about 15 lines |
 | #3223 | cuts | Drop tiny coefficients from dual proofs and cuts only when coefficient times bound is negligible; double-double in clique extraction and propagation | yes | port | | Invalid proofs and cuts on columns with huge bounds, which KKT reformulations have; about 80 lines, port with #3507 |
 | #3224 | presolve | Floor three scaled presolve tolerances at machine epsilon | yes | port | | Zero tolerances on huge coefficients; 8 lines |
