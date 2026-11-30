@@ -4528,9 +4528,22 @@ void HighsMipSolverData::runSetup() {
   // misread as columns for row-active branches).  Pure LP-LP models never
   // reach this anyway (no binaries), but a mixed model with binaries AND
   // pairs must not run pair-blind symmetry.
+  // Also off under the capacity-cut guard (issue #182; HPresolve::
+  // capacityGuard is the presolve side): orbital fixing keeps only some
+  // optimal points, and its composition with the lazy capacity cuts, which
+  // hold only at one representative follower dual, is not proven
+  // (docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
+  // reductions").
+  const bool capacityGuard =
+      !mipsolver.submip &&
+      !mipsolver.orig_model_->bilevel_.sd_capbound.links.empty();
   detectSymmetries = detectSymmetries && num_binary > 0 &&
                      mipsolver.model_->bilevel_.pairs.empty() &&
-                     mipsolver.model_->bilevel_.row_pairs.empty();
+                     mipsolver.model_->bilevel_.row_pairs.empty() &&
+                     !capacityGuard;
+  if (capacityGuard && numRestarts == 0 && beers::util::beers_verbose())
+    std::printf("[sd-capbound-guard] on: presolve without existence-based "
+                "reductions, symmetry detection off\n");
   numCliqueEntriesAfterPresolve = cliquetable.getNumEntries();
   HighsInt num_col = mipsolver.numCol();
   HighsInt num_general_integer = numintegercols - num_binary;
@@ -7482,6 +7495,7 @@ void HighsMipSolverData::remapCapBoundLinks() {
   // (incident history: docs/presolve_raw_index_contract.md)
   dst = src;
   dst.links.clear();
+  dst.orig_first_dual_col = -1;  // original-space only, see HighsLp.h
   if (src.links.empty()) {
     dst.clear();
     return;

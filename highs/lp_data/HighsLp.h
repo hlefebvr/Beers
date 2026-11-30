@@ -113,6 +113,12 @@ class HighsLp {
     // separator seeing a stale generation refuses to fire, since restarts
     // re-derive the mapping from scratch.
     HighsInt mapped_generation = -1;
+    // First column of the follower dual block (every lambda, mu and McCormick
+    // u column lies at or above it; every leader and follower primal column
+    // below it) in the PUBLISHER's column space.  Read only from orig_model_
+    // (HPresolve::capacityGuardKeepsCol); remapCapBoundLinks() clears it in
+    // the presolved copy, which has no such block boundary.
+    HighsInt orig_first_dual_col = -1;
 
     bool empty() const { return links.empty(); }
     void clear() {
@@ -121,6 +127,7 @@ class HighsLp {
       obj_ratio = 1.0;
       published_num_col = -1;
       mapped_generation = -1;
+      orig_first_dual_col = -1;
     }
   };
 

@@ -577,6 +577,9 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         capbound.obj_ratio = double(zs.ratio);
         capbound.published_num_col =
           HighsInt(::beers::util::hgs_num_vars(model_));
+        // The dual block (duals, then the u columns of add_exact_sd_row)
+        // starts here; every column below is a leader or follower primal.
+        capbound.orig_first_dual_col = HighsInt(first_dual_var_idx_);
         model_.setSdCapBound(capbound);
         if (::beers::util::beers_verbose())
           std::cout << "[sd-capbound-lazy] published " << links.size()
@@ -654,11 +657,13 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
             // reachability bound holds for all cap rows at once on the C1.d-
             // reduced follower LP, and the closed form and the capacity
             // step (i) only LOWER duals from there (docs/sd_capacity_bound.md,
-            // "Joint validity of the representative dual bounds").  This
-            // covers the bounds when the cut is added; the cut after presolve
-            // dual reductions, symmetry handling and restarts is only
-            // sketched (docs/sd_capacity_bound.md, "The capacity cut after
-            // existence-based reductions").
+            // "Joint validity of the representative dual bounds").  At the
+            // default mip_lifting_for_probing=-1, the cut composed with
+            // HiGHS presolve and restarts is proven for the reductions that
+            // the capacity-cut guard leaves on, under the assumptions of
+            // docs/sd_capacity_bound.md, "Status for the paper"; symmetry
+            // handling is off under the guard (HPresolve::capacityGuard;
+            // "The capacity cut composed with HiGHS reductions").
             const double Mcol = [&] {
               const double o = lambda_oracle_.ub((int) rt.row);
               return (o >= 0.0 && o < Mv) ? o : Mv;
