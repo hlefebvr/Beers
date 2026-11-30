@@ -4703,16 +4703,12 @@ static std::unique_ptr<BeersObjectLp> newRepairLp(
     const HighsMipSolver& mipsolver, const std::vector<double>& col_lower,
     const std::vector<double>& col_upper, const std::vector<double>& row_lower,
     const std::vector<double>& row_upper) {
-  // With the cold route (bilevel_node_lp_cold_solves) or the repair route
-  // (bilevel_node_lp_repair_lps) on, the repair LP is a routed LP: its cold
-  // solve carries the cold hint, its re-solves the auxiliary hint
+  // The repair LP is a routed LP: its cold solve carries the cold hint
+  // (with bilevel_node_lp_cold_solves), its re-solves the auxiliary hint
   // (solve_repair), tallied in the repair row.
   const HighsOptions& options = *mipsolver.options_mip_;
   std::unique_ptr<BeersObjectLp> lp(new BeersObjectLp());
-  if (options.bilevel_node_lp_cold_solves || options.bilevel_node_lp_repair_lps)
-    lp->setUpRouted(options);
-  else
-    lp->selectSimplexSolver(options);
+  lp->setUpRouted(options);
   // The node route alone: the repair LP carries no cleanup hint.
   lp->setAuxiliaryRoutes(LpRouteClass::kRepair);
   // The MIP's minimal solve entry (optimizeLp) and the profiling target it
@@ -4880,8 +4876,7 @@ try_again:
         if (mipsolver.options_mip_->bilevel_node_lp_cold_solves &&
             lp.routesHints(kLpHintColdStart))
           request.hints = kLpHintColdStart;
-      } else if (mipsolver.options_mip_->bilevel_node_lp_repair_lps &&
-                 lp.routesHints(kLpHintAuxiliary)) {
+      } else if (lp.routesHints(kLpHintAuxiliary)) {
         request.hints = kLpHintAuxiliary;
       }
       LpSolveResult result;

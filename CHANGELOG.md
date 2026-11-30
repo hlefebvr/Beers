@@ -17,8 +17,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Removed
 
-- Superseded switches and code paths (#211): the HiGHS option
-  `presolve_rule_off_allow_all`. Default behaviour is unchanged.
+- Superseded switches and code paths (#211, #214): the route controls
+  `bilevel_node_lp_cleanup_lane`, `_face_lane`, `_root_resolves`,
+  `_mip_trees`, `_dives`, `_heuristic_lps`, `_strategy_cut_lps`,
+  `_follower_check`, `_user_duals` and `_repair_lps` (their routes are
+  unconditional under `beers-lp`), the HiGHS option
+  `presolve_rule_off_allow_all`, and the environment variable
+  `BEERS_HEUR_ROUND_BUDGETED`, which now stops the run with an error, as
+  does `BEERS_HEUR_POOL_FRAC` <= 0. Default behaviour is unchanged.
 
 ## beers-v0.2.0 - 2026-11-30
 

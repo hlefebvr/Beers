@@ -1,9 +1,9 @@
 // Tests of the auxiliary LPs of the primal heuristics on the node-LP engine
-// composite (kLpHintAuxiliary, bilevel_node_lp_heuristic_lps): the first
+// composite (kLpHintAuxiliary): the first
 // solve without a basis (with and without LP presolve), warm re-solves
 // after cost, bound and row-side edits, a re-solve from an installed
 // basis with tableau reads, work limits, an unbounded answer, a crossed
-// bound, the tally class of the LP's owner and the factory's control.
+// bound, the tally class of the LP's owner and the factory.
 // Each answer is compared with the object's own solve on the same LP.
 // Available under the MIT License; see LICENSE.
 #include <algorithm>
@@ -498,7 +498,7 @@ void statuses() {
         "barrier request: counted as not taken");
 }
 
-// The factory: the control and the engine switch decide the instance.
+// The factory: the engine switch decides the instance.
 void factory() {
   using namespace beers::util;
   const LpSettings settings = aux_lp_settings(1, true);
@@ -528,16 +528,6 @@ void factory() {
     check(delta(before, row(LpRouteClass::kPolish)).answered == 1,
           "factory: owner row");
   }
-  check(host.setOptionValue("bilevel_node_lp_heuristic_lps", false) ==
-            HighsStatus::kOk,
-        "factory: the control is an option");
-  {
-    auto lp = make_aux_lp(settings, host, AuxLpOwner::kPolish);
-    check(lp && routesOf(lp.get()) == nullptr,
-          "factory: control off is the solver object alone");
-    check(aux_lp_hints(*lp) == uint32_t(kLpHintNone), "factory: no hint");
-  }
-  host.setOptionValue("bilevel_node_lp_heuristic_lps", true);
   host.setOptionValue("bilevel_simplex_solver", "highs");
   {
     auto lp = make_aux_lp(settings, host, AuxLpOwner::kDvs);

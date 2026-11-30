@@ -1,12 +1,10 @@
 // Tests of the auxiliary LPs of the model build on the node-LP engine
 // composite (kLpHintAuxiliary): the Kelley LP of the strategy-value root
-// cuts (bilevel_node_lp_strategy_cut_lps), the direction LP of the
-// follower unboundedness check (bilevel_node_lp_follower_check) and the
-// dual completion LP of the user-heuristic services
-// (bilevel_node_lp_user_duals).  Each
-// case runs the request sequence of its site on the engine and on the
-// object's own solve and compares the answers, and checks the factory's
-// control and the tally row of the owner.
+// cuts, the direction LP of the follower unboundedness check and the dual
+// completion LP of the user-heuristic services.  Each case runs the request
+// sequence of its site on the engine and on the object's own solve (an LP
+// built without routes) and compares the answers, and checks the factory
+// and the tally row of the owner.
 // Available under the MIT License; see LICENSE.
 #include <algorithm>
 #include <cmath>
@@ -70,8 +68,6 @@ LpSolveResult solve(BeersObjectLp& lp, LpSolveRequest r) {
 void strategyCuts() {
   using namespace beers::util;
   beers::core::FeatureControlFields on;
-  beers::core::FeatureControlFields off;
-  off.bilevel_node_lp_strategy_cut_lps = false;
   int rounds = 0, answered = 0;
   for (const char* name : {"afiro", "adlittle", "sctest", "e226", "israel",
                            "scrs8", "25fv47", "stair", "shell"}) {
@@ -79,7 +75,7 @@ void strategyCuts() {
     check(readCheckLp(name, m), std::string(name) + ": read");
     const LpSettings settings = aux_lp_settings(1, /*presolve_off=*/true);
     auto engine = make_aux_lp(settings, on, AuxLpOwner::kStrategyCuts);
-    auto reference = make_aux_lp(settings, off, AuxLpOwner::kStrategyCuts);
+    auto reference = make_aux_lp(settings);
     check(engine && routesOf(engine.get()) &&
               aux_lp_hints(*engine) == uint32_t(kLpHintAuxiliary),
           std::string(name) + ": routed instance");
@@ -144,13 +140,11 @@ void strategyCuts() {
 // bound replaced by -1 or 1) maximised over the box, presolve on, dual
 // simplex, `threads` fixed; and LPs over bounds alone (no rows), bounded
 // and unbounded.  The engine (make_owned_lp with the control on) and the
-// object's own solve (control off) must agree on status, objective and the
+// object's own solve (an LP without routes) must agree on status, objective and the
 // optimal values' objective.
 void followerCheck() {
   using namespace beers::util;
   beers::core::FeatureControlFields on;
-  beers::core::FeatureControlFields off;
-  off.bilevel_node_lp_follower_check = false;
   LpSettings settings;
   settings.output = LpToggle::kOff;
   settings.presolve = LpToggle::kOn;
@@ -195,7 +189,8 @@ void followerCheck() {
   for (size_t k = 0; k < models.size(); ++k) {
     const std::string label = "model " + std::to_string(k);
     auto engine = make_owned_lp(on, AuxLpOwner::kFollowerCheck);
-    auto reference = make_owned_lp(off, AuxLpOwner::kFollowerCheck);
+    std::unique_ptr<BeersObjectLp> reference(new BeersObjectLp());
+    reference->selectSimplexSolver(on);
     check(engine && routesOf(engine.get()) &&
               reference && !routesOf(reference.get()),
           label + ": instances");
@@ -242,12 +237,8 @@ void followerCheck() {
 // keep the fixed columns and the rows.
 void userDuals() {
   using namespace beers::util;
-  Highs on, off;
+  Highs on;
   on.setOptionValue("output_flag", false);
-  off.setOptionValue("output_flag", false);
-  check(off.setOptionValue("bilevel_node_lp_user_duals", false) ==
-            HighsStatus::kOk,
-        "user duals: the control is an option");
   int answered = 0, solves = 0, optimal = 0;
   for (const char* name : {"afiro", "adlittle", "sctest", "e226", "israel",
                            "scrs8", "stair", "shell", "standata"}) {
@@ -264,7 +255,7 @@ void userDuals() {
     z.offset = 0.0;
     const LpSettings settings = aux_lp_settings(1, /*presolve_off=*/true);
     auto engine = make_aux_lp(settings, on, AuxLpOwner::kUserDuals);
-    auto reference = make_aux_lp(settings, off, AuxLpOwner::kUserDuals);
+    auto reference = make_aux_lp(settings);
     check(engine && routesOf(engine.get()) && reference &&
               !routesOf(reference.get()),
           std::string(name) + ": instances");
@@ -344,8 +335,8 @@ void userDuals() {
         "user duals class name");
 }
 
-// The factory: the owner's control and the engine switch decide the
-// instance; the class name of the tally row.
+// The factory: the engine switch decides the instance; the class name of
+// the tally row.
 void factory() {
   using namespace beers::util;
   const LpSettings settings = aux_lp_settings(1, true);
@@ -357,40 +348,17 @@ void factory() {
           "factory: default is the composite without the cleanup lane");
     check(lp->workClock() == BeersLpWorkClock::kAuxiliary,
           "factory: auxiliary work clock");
-    // The heuristic control does not route this owner's LP.
-    controls.bilevel_node_lp_heuristic_lps = false;
-    auto still = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
-    check(still && routesOf(still.get()) != nullptr,
-          "factory: the owner's control alone decides");
-    controls.bilevel_node_lp_heuristic_lps = true;
   }
-  controls.bilevel_node_lp_strategy_cut_lps = false;
-  {
-    auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
-    check(lp && routesOf(lp.get()) == nullptr &&
-              aux_lp_hints(*lp) == uint32_t(kLpHintNone),
-          "factory: control off is the solver object alone");
-    auto dvs = make_aux_lp(settings, controls, AuxLpOwner::kDvs);
-    check(dvs && routesOf(dvs.get()) != nullptr,
-          "factory: the heuristic LPs keep their own control");
-  }
-  controls.bilevel_node_lp_strategy_cut_lps = true;
   controls.bilevel_simplex_solver = "highs";
   {
     auto lp = make_aux_lp(settings, controls, AuxLpOwner::kStrategyCuts);
     check(lp && routesOf(lp.get()) == nullptr,
           "factory: the HiGHS simplex is the solver object alone");
   }
-  Highs host;
-  host.setOptionValue("output_flag", false);
-  check(host.setOptionValue("bilevel_node_lp_strategy_cut_lps", false) ==
-            HighsStatus::kOk,
-        "factory: the control is an option");
   check(std::string(lpRouteClassName(LpRouteClass::kStrategyCuts)) ==
             "strategy cuts",
         "class name");
-  // The follower check's factory instance: unconfigured, routed by its own
-  // control.
+  // The follower check's factory instance: unconfigured, routed.
   beers::core::FeatureControlFields defaults;
   {
     auto lp = make_owned_lp(defaults, AuxLpOwner::kFollowerCheck);
@@ -400,16 +368,6 @@ void factory() {
     check(lp->workClock() == BeersLpWorkClock::kTicks,
           "factory: the follower check's LP keeps the tick clock");
   }
-  defaults.bilevel_node_lp_follower_check = false;
-  {
-    auto lp = make_owned_lp(defaults, AuxLpOwner::kFollowerCheck);
-    check(lp && routesOf(lp.get()) == nullptr &&
-              aux_lp_hints(*lp) == uint32_t(kLpHintNone),
-          "factory: follower check control off");
-  }
-  check(host.setOptionValue("bilevel_node_lp_follower_check", false) ==
-            HighsStatus::kOk,
-        "factory: the follower check control is an option");
   check(std::string(lpRouteClassName(LpRouteClass::kFollowerCheck)) ==
             "follower check",
         "follower check class name");

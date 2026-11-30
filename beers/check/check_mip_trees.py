@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """
-CTest helper: the integer-tree route (bilevel_node_lp_mip_trees).  The
-instance is solved twice, with the route on and off (its default), with the
-same reformulation and extra options.  Both arms must prove the same status
-and objective (and, under -r lp-lp, the reference optimum when
-reference_optima.txt knows the instance; its optima are the lp-lp ones).  The ON arm must have answered tree node LPs on the engine: the
-`mip` row of the solving report's LP routes block with answered > 0 and a
-BEERS_LP_NODE_MIP_TREE line; the OFF arm must have no mip row.
+CTest helper: the integer-tree route.  The instance is solved with the
+given reformulation and extra options.  The run must prove an optimum
+(under -r lp-lp the reference optimum when reference_optima.txt knows the
+instance; its optima are the lp-lp ones) and must have answered tree node
+LPs on the engine: the `mip` row of the solving report's LP routes block
+with answered > 0 and a BEERS_LP_NODE_MIP_TREE line.
 
   --submip   the ON arm must have answered node LPs of a sub-MIP tree
              (a BEERS_LP_NODE_MIP_TREE line with level >= 1, accepted > 0);
@@ -14,7 +13,7 @@ BEERS_LP_NODE_MIP_TREE line; the OFF arm must have no mip row.
   --restart  ... and restarted the search (Restarting search from the root
              node), with the main tree's route rebuilt after it (loads >= 2
              on a level-0 line);
-  --threads  run both arms at this many threads in wall-clock mode
+  --threads  run at this many threads in wall-clock mode
              (BEERS_DETERMINISTIC=0), where the search and the heuristics'
              sub-MIPs run on worker threads with their own LP copies.
 
@@ -29,7 +28,6 @@ import re
 import subprocess
 import sys
 
-REL_TOL = 1e-6
 REF_TOL = 1e-4
 REF_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "reference_optima.txt")
@@ -100,10 +98,9 @@ def main():
     ap.add_argument("--restart", action="store_true")
     ap.add_argument("-o", dest="options", action="append", default=[])
     args = ap.parse_args()
-    on = run(args, args.options + ["bilevel_node_lp_mip_trees=on"])
-    off = run(args, args.options + ["bilevel_node_lp_mip_trees=off"])
+    on = run(args, args.options)
     ok = True
-    for name, r in (("ON", on), ("OFF", off)):
+    for name, r in (("ON", on),):
         print(f"{name}: status={r['status']} objective={r['objective']} "
               f"mip={r['mip_row']} lines={r['lines']} "
               f"submip_accepted={r['submip_accepted']} "
@@ -115,9 +112,6 @@ def main():
             ok = False
     if not on["mip_row"] or on["mip_row"][1] <= 0 or on["lines"] == 0:
         print("FAIL: the ON arm answered no tree node LP on the engine (vacuous)")
-        ok = False
-    if off["mip_row"] is not None or off["lines"] != 0:
-        print("FAIL: the OFF arm has a mip row")
         ok = False
     if args.submip and on["submip_accepted"] <= 0:
         print("FAIL: the ON arm answered no sub-MIP node LP on the engine")
@@ -132,18 +126,14 @@ def main():
         if on["main_loads"] < 2:
             print("FAIL: the ON arm did not rebuild the route after the restart")
             ok = False
-    if ok and abs(on["objective"] - off["objective"]) > REL_TOL * max(1.0, abs(off["objective"])):
-        print(f"FAIL: objectives differ: ON {on['objective']!r} OFF {off['objective']!r}")
-        ok = False
     ref = reference(args.instance) if args.reformulation == "lp-lp" else None
     if ok and ref is not None:
-        for name, r in (("ON", on), ("OFF", off)):
+        for name, r in (("ON", on),):
             if abs(r["objective"] - ref) > REF_TOL * max(1.0, abs(ref)):
                 print(f"FAIL: {name} objective {r['objective']!r} != reference {ref!r}")
                 ok = False
     if not ok:
         print("---- ON output tail ----\n" + "\n".join(on["out"].splitlines()[-40:]))
-        print("---- OFF output tail ----\n" + "\n".join(off["out"].splitlines()[-40:]))
     print("PASS" if ok else "FAILED")
     return 0 if ok else 1
 

@@ -85,18 +85,8 @@ namespace beers { namespace core {
     // Simplex solver: "beers-lp" (the Beers LP engine) or "highs" (the
     // built-in HiGHS simplex alone).
     std::string bilevel_simplex_solver = "beers-lp";
-    bool bilevel_node_lp_cleanup_lane = true;
-    bool bilevel_node_lp_face_lane = true;
-    bool bilevel_node_lp_root_resolves = true;
-    bool bilevel_node_lp_mip_trees = true;
-    bool bilevel_node_lp_dives = true;
     bool bilevel_node_lp_cold_solves = true;
-    bool bilevel_node_lp_heuristic_lps = true;
     bool bilevel_node_lp_padm_blocks = true;
-    bool bilevel_node_lp_strategy_cut_lps = true;
-    bool bilevel_node_lp_follower_check = true;
-    bool bilevel_node_lp_user_duals = true;
-    bool bilevel_node_lp_repair_lps = true;
     std::string bilevel_node_relaxation = "default";
     // Cuts.
     bool bilevel_compl_root_cuts = true;

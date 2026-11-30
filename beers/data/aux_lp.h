@@ -56,14 +56,11 @@ namespace beers
     std::unique_ptr<BeersObjectLp> make_aux_lp(const LpSettings& settings);
 
     // The auxiliary LPs the node-LP engine answers, by owner: the owner of
-    // an LP selects the control that routes it and its row in the LP-route
-    // tally.  The three primal heuristics share
-    // bilevel_node_lp_heuristic_lps; the Kelley LP of the strategy-value
-    // root cuts has bilevel_node_lp_strategy_cut_lps, the direction LP of
-    // the follower unboundedness check bilevel_node_lp_follower_check, the
-    // dual completion LP of the user-heuristic services
-    // bilevel_node_lp_user_duals.  (PADM's block LPs have a control and a
-    // factory of their own: make_lp_from.)
+    // an LP selects its row in the LP-route tally (the three primal
+    // heuristics, the Kelley LP of the strategy-value root cuts, the
+    // direction LP of the follower unboundedness check, the dual completion
+    // LP of the user-heuristic services).  (PADM's block LPs have a control
+    // and a factory of their own: make_lp_from.)
     enum class AuxLpOwner
     {
       kDvs,
@@ -74,7 +71,7 @@ namespace beers
       kUserDuals
     };
     // make_aux_lp for an LP of `owner` in a solve whose feature controls
-    // are `controls`: with the node-LP engine and the owner's control on,
+    // are `controls`: with the node-LP engine selected,
     // the instance takes the engine's routes (same preset, same work
     // clock), and every solve of it carries aux_lp_hints.  Otherwise
     // make_aux_lp(settings).
@@ -84,8 +81,8 @@ namespace beers
         AuxLpOwner owner);
     // An unconfigured LP of `owner` that is not built with the auxiliary
     // preset (the site configures it): with the engine's routes (no cleanup
-    // lane, the owner's tally class) when the node-LP engine and the
-    // owner's control are on in `controls`, the plain LP otherwise.  Solves
+    // lane, the owner's tally class) when the node-LP engine is selected in
+    // `controls`, the plain LP otherwise.  Solves
     // carry aux_lp_hints.
     std::unique_ptr<BeersObjectLp> make_owned_lp(
         const ::beers::core::FeatureControlFields& controls,

@@ -341,7 +341,6 @@ void BeersObjectLp::setUpRouted(const HighsOptions& host) {
     lp_.setOptionValue("infinite_bound", kLpInfiniteBound);
   if (beers::core::beers_lp_selected(host)) {
     takeEngineRoutes();
-    if (!host.bilevel_node_lp_cleanup_lane) enableCleanupLane(false);
   }
   selectSimplexSolver(host);
 }

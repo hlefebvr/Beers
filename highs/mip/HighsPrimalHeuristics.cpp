@@ -647,7 +647,7 @@ retry:
   }
 
   // The aging re-solve on the search's LP copy takes the dive route of the
-  // search's node LPs (bilevel_node_lp_dives).
+  // search's node LPs.
   heurlp.setBeersLpDiveContext(true);
   heurlp.removeObsoleteRows(false);
   heurlp.setBeersLpDiveContext(false);
@@ -968,7 +968,7 @@ retry:
   }
 
   // The aging re-solve on the search's LP copy takes the dive route of the
-  // search's node LPs (bilevel_node_lp_dives).
+  // search's node LPs.
   heurlp.setBeersLpDiveContext(true);
   heurlp.removeObsoleteRows(false);
   heurlp.setBeersLpDiveContext(false);

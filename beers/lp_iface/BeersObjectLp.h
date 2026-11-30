@@ -121,8 +121,8 @@ class BeersObjectLp {
   // ---- Set-up ------------------------------------------------------------
   // Silent, bounds of magnitude kLpInfiniteBound and above infinite; with
   // the engine selected in `host`, the class of an LP with routes (the
-  // node route's states and, unless bilevel_node_lp_cleanup_lane is off,
-  // the cleanup lane); and the host's simplex solver.
+  // node route's states and the cleanup lane); and the host's simplex
+  // solver.
   void setUpRouted(const HighsOptions& host);
   // The host's simplex solver (bilevel_simplex_solver), written only when
   // it differs: under "highs" no object of the run builds the engine,

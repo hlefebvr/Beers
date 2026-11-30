@@ -345,72 +345,21 @@ namespace beers::core
       // Simplex solver.
       choice("bilevel_simplex_solver", &F::bilevel_simplex_solver,
              "Simplex solver: \"beers-lp\" (the Beers LP engine, a sparse "
-             "dual simplex, answers the pair-tree node LPs, the root probe's "
-             "LPs and the LP classes of the bilevel_node_lp_* controls, "
-             "beside the HiGHS LP solver) or \"highs\" (every LP goes to "
-             "the built-in HiGHS simplex alone)",
+             "dual simplex, answers every simplex solve, with the routes of "
+             "the node, root, probe, cleanup, dive, heuristic and PADM-block "
+             "LPs) or \"highs\" (every LP goes to the built-in HiGHS "
+             "simplex alone)",
              &simplex_solvers),
-      on_off("bilevel_node_lp_cleanup_lane",
-             &F::bilevel_node_lp_cleanup_lane,
-             "Node-LP engine: the cleanup lane answers the dual clean-up's "
-             "LPs (and the face LP of the face branching point)",
-             "", kNeedsBeersLp),
-      on_off("bilevel_node_lp_face_lane", &F::bilevel_node_lp_face_lane,
-             "Node-LP engine: the face LP of the face and auto branching "
-             "points goes to the cleanup lane",
-             "",
-             "bilevel_simplex_solver=beers-lp bilevel_node_lp_cleanup_lane"),
-      on_off("bilevel_node_lp_root_resolves",
-             &F::bilevel_node_lp_root_resolves,
-             "Node-LP engine: the root LP's warm re-solves after its first "
-             "solve (separation rounds, cut aging, bound tightening) go to "
-             "the engine on pure-pair models",
-             "", kNeedsBeersLp),
-      on_off("bilevel_node_lp_mip_trees", &F::bilevel_node_lp_mip_trees,
-             "Node-LP engine: the tree node LPs of models with integer "
-             "columns or without complementarity pairs, of sub-MIP trees, "
-             "and their strong-branching trials go to the engine",
-             "", kNeedsBeersLp),
-      on_off("bilevel_node_lp_dives", &F::bilevel_node_lp_dives,
-             "Node-LP engine: the node LPs of heuristic searches on LP "
-             "copies (complementarity neighbourhood search, heuristic "
-             "dives) go to the engine, within their work budget",
-             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_cold_solves",
              &F::bilevel_node_lp_cold_solves,
              "Node-LP engine: the first solve of the main MIP's root LP "
              "after a model load goes to the engine, behind the LP presolve "
              "when the solve runs with it",
              "", kNeedsBeersLp),
-      on_off("bilevel_node_lp_heuristic_lps",
-             &F::bilevel_node_lp_heuristic_lps,
-             "Node-LP engine: the auxiliary LPs of the dual vertex search, "
-             "the completion and the polish heuristic go to the engine",
-             "", kNeedsBeersLp),
       on_off("bilevel_node_lp_padm_blocks",
              &F::bilevel_node_lp_padm_blocks,
              "Node-LP engine: the continuous linear block LPs of the PADM "
              "heuristic go to the engine",
-             "", kNeedsBeersLp),
-      on_off("bilevel_node_lp_strategy_cut_lps",
-             &F::bilevel_node_lp_strategy_cut_lps,
-             "Node-LP engine: the Kelley LP of the strategy-value root cuts "
-             "goes to the engine",
-             "", kNeedsBeersLp),
-      on_off("bilevel_node_lp_follower_check",
-             &F::bilevel_node_lp_follower_check,
-             "Node-LP engine: the direction LP of the follower unboundedness "
-             "check goes to the engine",
-             "", kNeedsBeersLp),
-      on_off("bilevel_node_lp_user_duals",
-             &F::bilevel_node_lp_user_duals,
-             "Node-LP engine: the dual completion LP of the user-heuristic "
-             "services goes to the engine",
-             "", kNeedsBeersLp),
-      on_off("bilevel_node_lp_repair_lps",
-             &F::bilevel_node_lp_repair_lps,
-             "Node-LP engine: the re-solves of the repair LP of a rejected "
-             "incumbent candidate go to the engine",
              "", kNeedsBeersLp),
       selector("bilevel_node_relaxation", &F::bilevel_node_relaxation,
                "Node relaxation of the tree search: a name registered with "
