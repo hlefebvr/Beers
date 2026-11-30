@@ -5137,10 +5137,10 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   if (pair_inc_restarts_ >= max_restarts) return false;
   if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
   // A tree of a model with integer columns holds more than a pair tree does
-  // (integer fixings, pseudocosts), and the cases where the restart pays
-  // fire early: issue #87 measured the winners at <= 0.04 of the tree weight
-  // pruned, the loss on interdiction45-3 at 0.20-0.24 (0.1 there: 11 of 18
-  // seeds solved against 8 of 18 with 0.5).
+  // (integer fixings, pseudocosts).  Issue #87: the 0.5-cap losses on
+  // interdiction45-3 fired at 0.20-0.24 of the tree weight pruned; with 0.1
+  // it solves 11 of 18 seeds against 8, and its remaining losses fire as
+  // early as the wins (0.006-0.055 against up to 0.097).  Chosen in-sample.
   constexpr double max_treewt_mixed = 0.1;
   if (double(pruned_treeweight) >= (mixed ? max_treewt_mixed : max_treewt))
     return false;

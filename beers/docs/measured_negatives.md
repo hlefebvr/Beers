@@ -61,7 +61,8 @@ restart vote then started from zero.
 * With the trigger it solves 483 of 504 paired runs, against 476 for the
   trigger alone and 447 off.  The gain is interKP-400-100-4-4 (18 against 11
   of 18) and milp_30 (sgeo 22.7 against 29.2 s).  Per-seed family ratio
-  hold + trigger / trigger alone: 0.924-1.015 (geometric mean 0.978).
+  hold + trigger / trigger alone (shifted geometric mean, shift 1 s): 0.905-1.019
+  (geometric mean 0.971).
 * lectsched-5-obj_0_100, 18 seeds: sgeo 20.8 s off and 20.6 s with the
   trigger alone, but 32.2 s with the hold (1.55x).  Six seeds run 2.9-9x
   longer.  The model finds its first incumbent late, and its early restarts
@@ -84,7 +85,7 @@ restart vote then started from zero.
 
 **Variants not run.**  A trigger that keeps the stall flag was not run: on
 interKP-400-100-4-4 the decisive trigger comes after an "(unchanged)" rebuild
-on 11 of 18 seeds, so the flag would block it there.
+on 10 of 18 seeds (11 with the hold), so the flag would block it there.
 
 **Not tried:**
 

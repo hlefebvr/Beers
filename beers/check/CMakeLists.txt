@@ -388,16 +388,15 @@ if(BUILD_BEERS)
   # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
   # interKP-400-100-4-3 the second stock restart's rebuild is unchanged (the
-  # stall flag is set, required below), and the incumbent trigger still fires
-  # after it, at node 10428 and pruned tree weight 0.000.  The control turns
-  # the option off: no trigger, and the stock restarts still happen, so the
+  # stall flag is set), and the incumbent trigger still fires after it, at
+  # node 10428 and pruned tree weight 0.000; the first --require checks that
+  # order.  The control turns the option off: no trigger, and the stock restarts still happen, so the
   # --forbid is not vacuous.  Restarts follow node counts, so the lines do
   # not depend on the machine's speed (all appear within 5 s here).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
-            --require "^.pair-restart. #[0-9]+ at node .*[(]unchanged[)]$"
-            --require "^.pair-restart. incumbent trigger at node "
+            --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node "
             --require "^  Solution status +feasible")
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy_off"
