@@ -76,7 +76,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3208 | lp | Run data and dispatch when presolve is off | yes | skip | | Reporting; the fork rewrote the dispatch |
 | #3209 | domain | Keep probing implications across restarts | | open | | Pays only on models that restart; about 400 lines |
 | #3212 | presolve | Two new techniques: dual fixing inside probing, generalised dual fixing | | open | | Unsound under complementarity unless gated; superseded by #3244 |
-| #3213 | search | Strong-branching budget divided by four until the third restart | | port | | Measured on develop: inter-fire branch-and-bound time 0.965 (15 instances, 3 seeds), lp-lp trees unchanged, mip-lp one tree of 55 changes (mod010, mixed over seeds); 1 line |
+| #3213 | search | Strong-branching budget divided by four until the third restart | | ported: ports branch | #215 | Measured on develop: inter-fire branch-and-bound time 0.965 (15 instances, 3 seeds), lp-lp trees unchanged, mip-lp one tree of 55 changes (mod010, mixed over seeds); 1 line |
 | #3220 | domain | Fix the last free member of an equality clique before removing the clique | yes | port | | Wrong-result bug (the equality is lost) on every model with binary equality rows; about 15 lines |
 | #3223 | cuts | Drop tiny coefficients from dual proofs and cuts only when coefficient times bound is negligible; double-double in clique extraction and propagation | yes | port | | Invalid proofs and cuts on columns with huge bounds, which KKT reformulations have; about 80 lines, port with #3507 |
 | #3224 | presolve | Floor three scaled presolve tolerances at machine epsilon | yes | port | | Zero tolerances on huge coefficients; 8 lines |
@@ -187,7 +187,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3556 | lp | MIP-start completion does not fix integers outside their bounds | yes | port | | Port the 2-line check, also in the fork's copy in `beers/padm` |
 | #3562 | presolve | Tighten bounds from variable bounds before aggregating implications | no | not applicable | | Code from #3264 |
 | #3566 | presolve | Doubleton-equation loop continues from a copy of the key | yes | port | | Iterator used after erase; 4 lines |
-| #3571 | domain | Conflict watch lists: set the list head when the list is empty | yes | port | | On develop no conflict is ever watched, so stored conflicts propagate only when added; 7 lines. Measured on develop: inter-fire time 0.998 (every tree changes), pair models' trees unchanged except three mip-lp cells that lose all pairs at a restart |
+| #3571 | domain | Conflict watch lists: set the list head when the list is empty | yes | ported: ports branch | #216 | On develop no conflict is ever watched, so stored conflicts propagate only when added; 7 lines. Measured on develop: inter-fire time 0.998 (every tree changes), pair models' trees unchanged except three mip-lp cells that lose all pairs at a restart |
 | #3574 | cuts | Cut pool age limit 0 writes past the histogram | yes | port | | 2 lines |
 | #3575 | domain | Consistent rounding in redundancy and infeasibility tests | yes | open | | Count disagreements first |
 | #3576 | lp | Inward integer rounding asserts allow the tolerance | yes | port | | Debug builds; 2 lines |
