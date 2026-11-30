@@ -31,6 +31,10 @@ The build fails if `src/data/taps.js` has a note for an option that
 on the tap list automatically, with the first sentence of its documentation;
 add a note in `taps.js` to give it a group and a plain description.
 
+Everything else in the table is hand-written and not checked by the build. A
+release reads it against the solver; see step 4 of
+[`RELEASING.md`](../RELEASING.md).
+
 Until `data/runs/` holds real results, the build writes synthetic ones and the
 Brewing history page says so.
 

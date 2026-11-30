@@ -8,7 +8,7 @@ export const decisions = [
 ];
 
 export const spills = [
-  { t: "Pair strong branching", v: "nodes −26%, wall +21%", p: "Depth-gated strong branching over the top residual-product candidates cut nodes substantially on interdiction, but the benchmark solves in under a second and the trial LPs are pure overhead.", l: "Strong branching mostly agrees with max-product's ranking, which confirms the rule. Kept as opt-in." },
+  { t: "Pair strong branching", v: "nodes −26%, wall +21%", p: "Depth-gated strong branching over the top residual-product candidates cut nodes substantially on interdiction, but the benchmark solves in under a second and the trial LPs are pure overhead.", l: "Strong branching mostly agrees with max-product's ranking, which confirms the rule. Never merged." },
   { t: "Other branching scores", v: "worse", p: "Pseudocost, probe-seeded pseudocost and max-min violation all lost to max-product on interdiction and general instances, with rough parity on bmilplib.", l: "The literature on pair branching lands on the same product rule independently." },
   { t: "Anchored strong-branching trials", v: "nodes −26%, no wall win, 2 of 49 trees exploded", p: "Reusing an anchor basis across trials gave identical trial gains, but the per-trial cost is real simplex work, not restore cost.", l: "Any change to post-episode LP state can blow up trees on plateau-sensitive instances." },
   { t: "Re-deriving SD rows at restarts", v: "not shipped", p: "Rebuilding the strong-duality rows after a MIP restart was measured in gated, first-only and unconditional variants.", l: "None of the variants made it onto the tap list." },
@@ -36,6 +36,7 @@ export const flags = [
   ["-C <mode>", "root", "Complementarity cuts: none, root, node, both"],
   ["-j <N>", "1", "Threads; at 2 or more the root probe, the root LP race and, once enough nodes are open, the tree run in parallel"],
   ["-P <mode>", "improve", "PADM stopping mode, or off"],
+  ["--simplex <s>", "beers-lp", "Simplex solver: beers-lp, the project's own dual simplex, or highs, the built-in HiGHS simplex"],
   ["-o name=value", "", "Any bilevel_* option from the tap list, or a HiGHS option"],
   ["--preset <name>", "none", "A house blend, applied before your own settings"],
 ];
