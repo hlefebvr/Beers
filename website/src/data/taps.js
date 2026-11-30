@@ -5,7 +5,6 @@
 // fails the build (scripts/prepare.mjs).
 //
 // group: Presolve | Bounds | Cuts | Propagation | Heuristics | Tree
-// evidence: optional, one line, measured result that justifies the default.
 export const taps = {
   bilevel_presolve_lower_level: {
     group: "Presolve",
@@ -23,7 +22,6 @@ export const taps = {
   bilevel_presolve_compl_probing: {
     group: "Presolve",
     what: "Tentatively fixes each pair side to zero inside presolve and keeps the bounds valid in both branches.",
-    evidence: "434 set: 351 solved with it, 347 without; no wrong results.",
   },
   bilevel_presolve_compl_tightening: {
     group: "Presolve",
@@ -51,7 +49,6 @@ export const taps = {
   bilevel_lambda_probing: {
     group: "Propagation",
     what: "At each node, probes the dual-side child of every violated pair by propagation alone and pins what it refutes.",
-    evidence: "Seed-paired against the same build with it off: wall time 0.69× on lift, 0.90× on OR and interKP, neutral elsewhere.",
   },
   bilevel_root_probing: {
     group: "Propagation",
