@@ -22,6 +22,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   depth-first, as upstream HiGHS 1.16 does: about 9 % less branch-and-bound
   time on the inter-fire family at one thread; solves that start with pairs
   keep their search (#206).
+- The strong-branching iteration budget is a quarter of the former one until
+  the third restart, as in upstream HiGHS 1.16 (#3213): inter-fire
+  branch-and-bound time 0.895 at one thread; pair-model trees unchanged
+  except a few mip-lp cells (#215).
 
 ## beers-v0.2.0 - 2026-11-30
 
