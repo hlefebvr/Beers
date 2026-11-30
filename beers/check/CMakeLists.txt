@@ -1076,9 +1076,10 @@ if(BUILD_BEERS)
   # the presolved size at 152 rows / 219 cols (HPresolve side; the unguarded
   # presolve of origin/develop gives 149 / 213 on this instance, 2026-11-30).
   # The optimum is 13.  A presolve change elsewhere can move the pinned
-  # size; re-derive it then, with the guard's effect, before updating it.  Control: the same instance with bilevel_sd_capacity_bounds=off
-  # publishes no links, so the guard stays off and symmetry detection runs
-  # and finds generators (5 at the time of writing).
+  # size; re-derive it then, with the guard's effect, before updating it.
+  # Control: the same instance with bilevel_sd_capacity_bounds=off publishes
+  # no links, so the guard stays off and symmetry detection runs and finds
+  # generators (5 at the time of writing).
   add_test(
     NAME beers_sd_capacity_guard_tree25
     COMMAND $<TARGET_FILE:beers>

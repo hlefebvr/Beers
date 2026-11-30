@@ -11849,6 +11849,15 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
         ++rowBucketLen;
       }
 
+      // Capacity guard (see capacityGuard()): a restart presolve must not let
+      // a cut row absorb or replace a model row, nor become an equation that
+      // could then be added into a model row or make one dependent, because
+      // the cut rows leave the model again at the end of the presolve.  The
+      // surviving row of a pair is the candidate, so a cut-row candidate is
+      // skipped; a cut row i may still tighten a model-row candidate.
+      if (capacityGuard() && postsolve_stack.isCutRow(parallelRowCand))
+        continue;
+
       const HighsInt numSingletonCandidate = getNumSingletons(parallelRowCand);
 
 #if !ENABLE_SPARSIFY_FOR_LP

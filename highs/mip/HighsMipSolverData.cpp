@@ -4529,9 +4529,9 @@ void HighsMipSolverData::runSetup() {
   // reach this anyway (no binaries), but a mixed model with binaries AND
   // pairs must not run pair-blind symmetry.
   // Also off under the capacity-cut guard (issue #182; HPresolve::
-  // capacityGuard is the presolve side): orbital fixing keeps only some optimal points, and
-  // its composition with the lazy capacity cuts, which hold only at one
-  // representative follower dual, is not proven
+  // capacityGuard is the presolve side): orbital fixing keeps only some
+  // optimal points, and its composition with the lazy capacity cuts, which
+  // hold only at one representative follower dual, is not proven
   // (docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
   // reductions").
   const bool capacityGuard =
