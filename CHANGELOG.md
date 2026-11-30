@@ -15,6 +15,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Removed
+
+- Superseded switches and code paths (#211): the HiGHS option
+  `presolve_rule_off_allow_all`. Default behaviour is unchanged.
+
 ## beers-v0.2.0 - 2026-11-30
 
 ### Changed

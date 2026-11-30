@@ -449,7 +449,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   HighsInt restart_presolve_reduction_limit;
   HighsInt presolve_substitution_maxfillin;
   HighsInt presolve_rule_off;
-  bool presolve_rule_off_allow_all;
   HighsInt presolve_rule_test;
   bool presolve_rule_logging;
   bool presolve_remove_slacks;
@@ -628,7 +627,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         restart_presolve_reduction_limit(0),
         presolve_substitution_maxfillin(0),
         presolve_rule_off(0),
-        presolve_rule_off_allow_all(false),
         presolve_rule_test(0),
         presolve_rule_logging(false),
         presolve_remove_slacks(false),
@@ -1732,14 +1730,6 @@ class HighsOptions : public HighsOptionsStruct {
         "presolve_rule_off", "Bit mask of presolve rules that are not allowed",
         advanced, &presolve_rule_off, 0, 0, kHighsIInf);
     records.push_back(record_int);
-
-    record_bool = new OptionRecordBool(
-        "presolve_rule_off_allow_all",
-        "Let presolve_rule_off also switch off the normally always-on rules "
-        "(EmptyCol, DominatedCol, ...). Needed to make presolve objective-"
-        "independent for reduced models re-solved with changing objectives.",
-        advanced, &presolve_rule_off_allow_all, false);
-    records.push_back(record_bool);
 
     record_int = new OptionRecordInt(
         "presolve_rule_test", "Presolve rule to test - DEV only!", advanced,
