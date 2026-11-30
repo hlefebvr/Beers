@@ -149,6 +149,8 @@ bool HighsPrimalHeuristics::solveSubMip(
   // Create HighsMipSolver instance for sub-MIP
   HighsMipSolver submipsolver(*mipsolver.callback_, submipoptions, submip,
                               solution, true, mipsolver.submip_level + 1);
+  submipsolver.pair_lineage =
+      submipsolver.pair_lineage || mipsolver.pair_lineage;
   // Initialise termination_status_ and propagate any terminator to
   // the sub-MIP
   submipsolver.initialiseTerminator(mipsolver);

@@ -2312,7 +2312,17 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     // we check if switching to the other branch of an ancestor yields a higher
     // additive branch score than staying in this node and if so we postpone the
     // node and put it to the queue to backtrack further.
-    if (!nodeToQueue) {
+    // Solves that never had complementarity pairs (plain MIPs, bilevel
+    // models whose pairs the bilevel presolve removed, and their sub-MIPs)
+    // skip this check and plunge depth-first, as upstream HiGHS does from
+    // 1.16 (ERGO-Code/HiGHS#3192).  The postponement ends plunges early, and
+    // each new plunge runs the heuristics again; inside sub-MIPs that means
+    // more nested sub-MIPs.  A solve that started with pairs keeps the check
+    // for good, also after a restart that removes every pair.
+    const bool pair_model = mipsolver.pair_lineage ||
+                            !mipsolver.model_->bilevel_.pairs.empty() ||
+                            !mipsolver.model_->bilevel_.row_pairs.empty();
+    if (!nodeToQueue && pair_model) {
       for (HighsInt i = nodestack.size() - 2; i >= 0; --i) {
         if (nodestack[i].opensubtrees == 0) continue;
         // Row-active branching stores a ROW index in .column (see

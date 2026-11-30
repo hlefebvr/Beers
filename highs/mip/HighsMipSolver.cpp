@@ -69,6 +69,8 @@ HighsMipSolver::HighsMipSolver(HighsCallback& callback,
       solution_objective_(kHighsInf),
       submip(submip),
       submip_level(submip_level),
+      pair_lineage(!lp.bilevel_.pairs.empty() ||
+                   !lp.bilevel_.row_pairs.empty()),
       rootbasis(nullptr),
       pscostinit(nullptr),
       clqtableinit(nullptr),
