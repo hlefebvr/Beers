@@ -207,7 +207,6 @@ td.num { font-variant-numeric: tabular-nums; font-family: var(--f-mono); }
 .tap .what { grid-column: 1 / -1; color: var(--muted); font-size: 0.94rem; }
 .tap .meta { font-family: var(--f-mono); font-size: 0.8rem; color: var(--muted); text-align: right; }
 .tap .meta b { color: var(--ink); }
-.tap .ev { grid-column: 1 / -1; font-size: 0.86rem; color: var(--good); }
 .empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
 
 /* ---------- history ---------- */

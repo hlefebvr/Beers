@@ -4,8 +4,7 @@
 // first sentence of its documentation. A note for an option the docs no longer list
 // fails the build (scripts/prepare.mjs).
 //
-// group: Presolve | Bounds | Cuts | Propagation | Heuristics | Tree
-// evidence: optional, one line, measured result that justifies the default.
+// group: Presolve | Bounds | Cuts | Propagation | Heuristics | Tree | Beers LP
 export const taps = {
   bilevel_presolve_lower_level: {
     group: "Presolve",
@@ -23,7 +22,6 @@ export const taps = {
   bilevel_presolve_compl_probing: {
     group: "Presolve",
     what: "Tentatively fixes each pair side to zero inside presolve and keeps the bounds valid in both branches.",
-    evidence: "434 set: 351 solved with it, 347 without; no wrong results.",
   },
   bilevel_presolve_compl_tightening: {
     group: "Presolve",
@@ -51,7 +49,6 @@ export const taps = {
   bilevel_lambda_probing: {
     group: "Propagation",
     what: "At each node, probes the dual-side child of every violated pair by propagation alone and pins what it refutes.",
-    evidence: "Seed-paired against the same build with it off: wall time 0.69× on lift, 0.90× on OR and interKP, neutral elsewhere.",
   },
   bilevel_root_probing: {
     group: "Propagation",
@@ -157,6 +154,62 @@ export const taps = {
     group: "Heuristics",
     what: "Re-derives the duals of a rejected user solution at its primal part and certifies it again.",
   },
+  bilevel_simplex_solver: {
+    group: "Beers LP",
+    what: "Which simplex solver answers the LPs: beers-lp, the project's own dual simplex, or highs, the built-in HiGHS simplex.",
+  },
+  bilevel_node_lp_cleanup_lane: {
+    group: "Beers LP",
+    what: "Beers LP solves the λ-cleanup LPs before branching.",
+  },
+  bilevel_node_lp_face_lane: {
+    group: "Beers LP",
+    what: "Beers LP solves the face LP of the face-canonical branching point.",
+  },
+  bilevel_node_lp_root_resolves: {
+    group: "Beers LP",
+    what: "Beers LP solves the root LP's warm re-solves, for example after cuts and propagation.",
+  },
+  bilevel_node_lp_mip_trees: {
+    group: "Beers LP",
+    what: "Beers LP solves the node LPs of trees with integer columns or without pairs, and of sub-MIP trees.",
+  },
+  bilevel_node_lp_dives: {
+    group: "Beers LP",
+    what: "Beers LP solves the node LPs of heuristic searches such as complementarity RINS.",
+  },
+  bilevel_node_lp_cold_solves: {
+    group: "Beers LP",
+    what: "Beers LP solves the LPs that start without a basis: the root LP and the strong-duality block LPs.",
+  },
+  bilevel_node_lp_heuristic_lps: {
+    group: "Beers LP",
+    what: "Beers LP solves the auxiliary LPs of dual-vertex search, completion and polish.",
+  },
+  bilevel_node_lp_padm_blocks: {
+    group: "Beers LP",
+    what: "Beers LP solves PADM's continuous block LPs.",
+  },
+  bilevel_node_lp_strategy_cut_lps: {
+    group: "Beers LP",
+    what: "Beers LP solves the LP behind the strategy-value root cuts.",
+  },
+  bilevel_node_lp_follower_check: {
+    group: "Beers LP",
+    what: "Beers LP solves the recession LP of the follower-unboundedness check.",
+  },
+  bilevel_node_lp_user_duals: {
+    group: "Beers LP",
+    what: "Beers LP solves the LPs that complete or repair the duals of a user heuristic's point.",
+  },
+  bilevel_node_lp_repair_lps: {
+    group: "Beers LP",
+    what: "Beers LP solves the repair LP of a new integer-feasible point.",
+  },
+  bilevel_mixed_pair_restarts: {
+    group: "Tree",
+    what: "The same incumbent restart on pair models with integer columns, while under a tenth of the tree is pruned.",
+  },
 };
 
-export const groups = ["Presolve", "Bounds", "Cuts", "Propagation", "Heuristics", "Tree", "More taps"];
+export const groups = ["Presolve", "Bounds", "Cuts", "Propagation", "Heuristics", "Tree", "Beers LP", "More taps"];
