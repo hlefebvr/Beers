@@ -3374,11 +3374,11 @@ HighsCDouble HighsLpRelaxation::lpObjectiveSum(
   for (HighsInt i = 0; i != num_col; ++i) finite &= (x[i] - x[i] == 0.0);
   HighsCDouble sum = 0;
   if (finite) {
-    for (HighsInt i : objNonzeroCols_) sum += x[i] * cost[i];
+    for (HighsInt i : objNonzeroCols_) sum += static_cast<HighsCDouble>(x[i]) * cost[i];
     if (std::isfinite(double(sum))) return sum;
     sum = 0;
   }
-  for (HighsInt i = 0; i != num_col; ++i) sum += x[i] * cost[i];
+  for (HighsInt i = 0; i != num_col; ++i) sum += static_cast<HighsCDouble>(x[i]) * cost[i];
   return sum;
 }
 
@@ -3616,7 +3616,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
           }
 
           for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
-            objsum += roundsol[i] * mipsolver.colCost(i);
+            objsum +=
+                static_cast<HighsCDouble>(roundsol[i]) * mipsolver.colCost(i);
 
           if (deferred_solutions_) {
             deferred_solutions_->push_back({roundsol, static_cast<double>(objsum),
