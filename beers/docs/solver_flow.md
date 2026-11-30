@@ -168,6 +168,8 @@ The stock MIP heuristics cannot produce complementarity-feasible points, so on m
 
 Dual simplex on the model with its strong-duality rows; primal simplex when every presolved cost is zero, since dual simplex then has nothing to steer by.
 
+The simplex solver of this and every other LP of the run is Beers LP, the project's own dual simplex, by default (`bilevel_simplex_solver=beers-lp`, [beers_lp.md](beers_lp.md)); `bilevel_simplex_solver=highs` selects the built-in HiGHS simplex instead. The interior-point solvers of the race below are not affected.
+
 When the strong-duality block was found vacuous, the LP is warm-started from that basis instead.
 
 At `-j 2` and above, the first cold root solve of a model up to 50 million nonzeros is a race, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex runs alone for a 1 s grace period, which most roots finish inside. If it is still running, IPX starts on a private copy, and HiPO from `-j 3` when built in. The first lane to finish wins; the others are interrupted.
@@ -320,7 +322,7 @@ The search runs exactly as at `-j 1` until the queue holds 8 open nodes per thre
 
 Each worker has its own queue; every tenth refill takes the best-bound node across all queues, and an idle worker steals from the fullest. The incumbent value is shared without locks. Workers pause on a new solution or every 5 s to synchronise solutions, cut pools and domains.
 
-The parallel tree does not restart and is not deterministic. A model without pairs (the exact strong-duality formulation) runs the stock parallel loop instead, which keeps its restarts.
+The parallel tree is not deterministic. The incumbent restart of 4.9 does not fire in it; the stock huge-tree restart does ([restart_policy.md](restart_policy.md)). A model without pairs (the exact strong-duality formulation) runs the stock parallel loop instead, which keeps its restarts.
 
 ## 5. Finish
 
@@ -348,6 +350,7 @@ The time limit is wall clock for the whole run; the MIP solver gets it minus the
 | Pair branching rules | [branching_policies.md](branching_policies.md) |
 | λ probing with pins | [lambda_probe_propagation.md](lambda_probe_propagation.md) |
 | Node relaxation interface | [node_relaxation.md](node_relaxation.md) |
+| Beers LP, the simplex solver | [beers_lp.md](beers_lp.md) |
 | Restarts | [restart_policy.md](restart_policy.md) |
 | Parallel tree search | [parallel_tree_search.md](parallel_tree_search.md) |
 | Determinism and work budgets | [determinism.md](determinism.md) |
