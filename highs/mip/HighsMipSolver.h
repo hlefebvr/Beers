@@ -73,6 +73,10 @@ class HighsMipSolver {
 
   bool submip;
   HighsInt submip_level;
+  // The solve started from a model with complementarity pairs, or is a
+  // sub-MIP of such a solve.  It holds for the whole solve: a restart whose
+  // presolve removes every pair does not clear it.
+  bool pair_lineage;
   HighsInt max_submip_level;
   const HighsBasis* rootbasis;
   const HighsPseudocostInitialization* pscostinit;
