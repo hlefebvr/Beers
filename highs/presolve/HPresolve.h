@@ -740,8 +740,8 @@ class HPresolve {
                                 !model->bilevel_.row_pairs.empty());
   }
 
-  // Capacity-cut guard (bilevel_sd_capacity_reduction_guard, issue #182):
-  // true on the main MIP of a model whose capacity-cut links are published.
+  // Capacity-cut guard (issue #182): true on the main MIP of a model whose
+  // capacity-cut links are published; there is no switch.
   // The lazy capacity cuts are valid only at one representative optimal
   // follower dual, so a reduction that keeps only SOME optimal points by an
   // objective or dual argument could keep none at which the cuts hold.  The

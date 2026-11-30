@@ -527,7 +527,7 @@ penalty characterisation gives an optimal dual of `P'(x)` with
 | any + C1.a, C1.b, C1.c, C1.e pins | facts table | **proven** (universal, downward or independent, given each rule's own certificate) |
 | any + lambda-probe pins, C3 and C5 in HPresolve, HiGHS propagation | tree, presolve | **proven**, for two different reasons. The lambda-probe pins, C3 and propagation are valid for every feasible point of the current model, so they hold at the constructed certificate. C5 is an existence argument (it maps every feasible point of the model it runs on to one with the released `lambda` at 0); it is sound here because of the order: it runs in HPresolve on the model that already carries every restriction above, so the image of a certificate still satisfies them. C5 needs complementarity pairs, so it does not run on the exact-SD model and never meets the capacity cut |
 | any + strategy-value cuts | root and tree cuts | **proven**: they involve primal columns only and hold at every bilevel-feasible point (given #181) |
-| capacity cut + HiGHS reductions on the exact-SD model (presolve dual reductions, symmetry handling, restart presolve) | presolve, tree, restarts | **proven** for the reductions of the classes (V), (P), (L), which are all that run under `bilevel_sd_capacity_reduction_guard`; **not proven** for the rest with the guard off: see the next section |
+| capacity cut + HiGHS reductions on the exact-SD model (presolve dual reductions, symmetry handling, restart presolve) | presolve, tree, restarts | **proven** for every reduction that runs: the capacity-cut guard leaves only reductions of the classes (V), (P) and (L); the rest is switched off on this class, not proven: see the next section |
 
 The verdicts are conditional on each rule's own single-source certificate
 (C1.a-C1.e as stated in `ll_presolve.h` and `ll_presolve_spec.md`), which #182
@@ -752,10 +752,12 @@ support of the restriction and not by the reasoning behind it:
   implied equations, dual-implied bound tightening, dual detection of
   implied integers) at an application whose restriction, in original
   columns, involves primal columns only. Safe by Lemma 1 whatever the
-  argument. Without the guard, implied equations can make an inequality
-  with columns of both blocks (the SD row, a McCormick row) a substitution
+  argument. Where implied equations run (models without capacity links),
+  they can make an inequality with columns of both blocks a substitution
   pivot, so whether a given application is of this kind depends on the
-  reductions before it; it is not decided per rule here.
+  reductions before it; it is not decided per rule here. On models with
+  capacity links the guard below switches all of these rules off, the
+  proven (P) applications included.
 * **Not shown safe**: the same existence-based rules at an application
   whose restriction involves a dual-block column (`lambda`, `mu`, `u`): a
   dominated or forcing dual column, an implied equation of a row that
@@ -788,10 +790,10 @@ support of the restriction and not by the reasoning behind it:
   another (`cap_v` depends on `(w_v, outdeg_v, M_v, Z, Lambda)`, and nothing
   forces a generator to respect it).
 
-### The guard: `bilevel_sd_capacity_reduction_guard`
+### The capacity-cut guard
 
 Where capacity links are published (main MIP only, not sub-MIPs), the guard
-switches off every reduction of the "not shown safe" items and symmetry
+(`HPresolve::capacityGuard`, always on; there is no option) switches off every reduction of the "not shown safe" items and symmetry
 detection; what remains is (V), (L) and the lock-based (P), so the
 Theorem applies. In the code (`HPresolve::capacityGuard`):
 
@@ -814,76 +816,99 @@ The guard is coarser than the open items: it also switches off
 applications of class (P), which are proven safe, because the ban sites do
 not distinguish primal from dual columns.
 
-With `bilevel_sd_capacity_reduction_guard=off` the behaviour is that of the
-code before the guard; the composition is then proven for the (V), (L) and
-(P) reductions and open for the "not shown safe" items and symmetry
-handling.
+Why these and not more: the "not shown safe" items are the reductions the
+proof does not cover. One of them is a concrete risk direction, the implied
+equation of a McCormick row (see above); whether HPresolve can derive it on
+this model is not decided. Models without published capacity links (every
+plain MIP, every pair model, an exact-SD model with
+`bilevel_sd_capacity_bounds=off`) are not affected: `capacityGuard` and the
+symmetry gate test `orig_model_->bilevel_.sd_capbound.links`, which only
+`publish_capbound_links` fills.
 
-### Measurement (2026-11-29, motherbase, `-t 300 -j 1`, seed 0)
+### Cost of the guard (2026-11-30, metalgearray)
 
-Same binary (branch tip `e7471dbea`), guard `off` (the behaviour before the
-guard) against `on`, one run per cell, one solver job at a time. Logs:
-motherbase `~/run/issue182b-scratch/ab/`. Every cell solved to the same
-optimum in both arms. Capacity links are published on all instances below
-except `synth_gatemix` (guard inactive there, identical runs); cuts are
-counted from the `BEERS_SD_CAPBOUND_DEBUG` emission lines.
+Panel: binary of commit `7c393f2fcc` (the guard still had a switch then; it
+was removed afterwards, which changes no code path with the guard on),
+copied with its library into a separate directory and run with
+`LD_LIBRARY_PATH` on it. Guard off (the behaviour before the guard) against
+guard on; 9 gated-network instances (the vendored `tree-25_1-3-3_001` and
+`rndgraph-25_1-3-3_002`, and the seven curated-espresso instances where the
+capacity path publishes links), `-r lp-lp` and `-r mip-lp`
+(`BEERS_ALLOW_MIP_LP=1`), `random_seed` 0-5, `-t 300 -j 1`, 6 jobs at a
+time, each pinned to one of the CPUs 0, 3, 6, 9, 12, 18 with `taskset`; the
+off and on runs of one cell ran next to each other. 216 runs, logs in
+`~/run/issue182b-scratch/panel/` on metalgearray. Nodes and time are
+shifted geometric means over the six seeds (shift 10 nodes, 1 s, the shift
+subtracted again); "generators" is the number HiGHS's symmetry detection
+reports in the off arm at seed 0 (with the guard on, detection does not
+run).
 
-| instance | `-r` | nodes off | nodes on | time off (s) | time on (s) | generators off | cuts off / on |
-|---|---|---|---|---|---|---|---|
-| tree-25_1-3-3_001 | lp-lp | 63 | 13 | 0.44 | 0.30 | 5 | 19 / 19 |
-| tree-25_1-3-3_001 | mip-lp | 63 | 13 | 0.37 | 0.23 | 5 | 19 / 19 |
-| rndgraph-25_1-3-3_002 | lp-lp | 9 | 13 | 0.38 | 0.54 | 6 | 0 / 0 |
-| rndgraph-25_1-3-3_002 | mip-lp | 9 | 13 | 0.32 | 0.49 | 6 | 0 / 0 |
-| rndgraph-50_1-3-3_002 | lp-lp | 325 | 306 | 3.11 | 2.48 | 1 | 141 / 94 |
-| rndgraph-50_1-3-3_002 | mip-lp | 361 | 306 | 2.30 | 3.55 | 1 | 94 / 94 |
-| rndgraph-50_1-3-3_007 | lp-lp | 692 | 828 | 3.63 | 3.94 | 4 | 44 / 44 |
-| rndgraph-50_1-3-3_007 | mip-lp | 692 | 828 | 3.39 | 3.72 | 4 | 44 / 44 |
-| rndgraph-50_1-3-3_012 | lp-lp | 258 | 323 | 3.27 | 3.27 | 2 | 94 / 94 |
-| rndgraph-50_1-3-3_012 | mip-lp | 519 | 582 | 3.63 | 4.52 | 2 | 166 / 119 |
-| rndgraph-80_1-3-3_007 | lp-lp | 734 | 734 | 13.84 | 13.79 | 0 | 272 / 272 |
-| rndgraph-80_1-3-3_007 | mip-lp | 734 | 734 | 13.26 | 13.17 | 0 | 272 / 272 |
-| rndgraph-80_3-3-3_002 | lp-lp | 1339 | 1339 | 28.93 | 29.12 | 0 | 293 / 293 |
-| rndgraph-80_3-3-3_002 | mip-lp | 1265 | 1265 | 24.91 | 24.90 | 0 | 324 / 324 |
-| tree-50_1-5-5_007 | lp-lp | 248 | 483 | 2.25 | 2.38 | 6 | 72 / 108 |
-| tree-50_1-5-5_007 | mip-lp | 214 | 360 | 0.92 | 1.05 | 6 | 72 / 72 |
-| tree-80_2-2-2_002 | lp-lp | 7 | 7 | 5.06 | 3.37 | 8 | 0 / 0 |
-| tree-80_2-2-2_002 | mip-lp | 7 | 7 | 4.91 | 3.21 | 8 | 0 / 0 |
+| instance | mode | solved off/on | obj agree | nodes sgm off/on | time sgm off/on (s) | generators (off, seed 0) |
+|---|---|---|---|---|---|---|
+| rndgraph-25_1-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 10 / 11 | 0.40 / 0.49 | 6 |
+| rndgraph-25_1-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 10 / 11 | 0.32 / 0.42 | 6 |
+| rndgraph-50_1-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 266 / 429 | 3.25 / 3.49 | 1 |
+| rndgraph-50_1-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 367 / 409 | 3.54 / 4.30 | 1 |
+| rndgraph-50_1-3-3_007 | lp-lp | 6/6 , 6/6 | yes | 723 / 803 | 4.88 / 4.75 | 4 |
+| rndgraph-50_1-3-3_007 | mip-lp | 6/6 , 6/6 | yes | 723 / 803 | 4.63 / 4.51 | 4 |
+| rndgraph-50_1-3-3_012 | lp-lp | 6/6 , 6/6 | yes | 284 / 280 | 4.61 / 4.77 | 2 |
+| rndgraph-50_1-3-3_012 | mip-lp | 6/6 , 6/6 | yes | 568 / 535 | 5.40 / 5.41 | 2 |
+| rndgraph-80_1-3-3_007 | lp-lp | 6/6 , 6/6 | yes | 814 / 811 | 16.58 / 15.65 | 0 |
+| rndgraph-80_1-3-3_007 | mip-lp | 6/6 , 6/6 | yes | 754 / 753 | 14.24 / 14.70 | 0 |
+| rndgraph-80_3-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 1368 / 1372 | 26.85 / 27.37 | 0 |
+| rndgraph-80_3-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 1589 / 1591 | 30.39 / 30.31 | 0 |
+| tree-25_1-3-3_001 | lp-lp | 6/6 , 6/6 | yes | 49 / 51 | 0.51 / 0.57 | 5 |
+| tree-25_1-3-3_001 | mip-lp | 6/6 , 6/6 | yes | 52 / 53 | 0.44 / 0.48 | 5 |
+| tree-50_1-5-5_007 | lp-lp | 6/6 , 6/6 | yes | 227 / 236 | 2.09 / 2.11 | 6 |
+| tree-50_1-5-5_007 | mip-lp | 6/6 , 6/6 | yes | 251 / 230 | 1.80 / 1.78 | 6 |
+| tree-80_2-2-2_002 | lp-lp | 6/6 , 6/6 | yes | 6 / 5 | 4.02 / 4.11 | 8 |
+| tree-80_2-2-2_002 | mip-lp | 6/6 , 6/6 | yes | 6 / 5 | 3.82 / 3.92 | 8 |
 
-The seven espresso instances are the last seven rows (two modes each). All
-seven publish links; six emit capacity cuts, `tree-80_2-2-2_002` emits none
-in either arm. The synthetic ctest instances `synth_sdjoint`,
-`synth_gatebud_clean`, `synth_sdbrute`, `_cont` and `_twobud` solve at the
-root node in both arms with the same optimum (0.5, 2, 1, 1, 1) and times
-below 0.1 s. Where symmetry detection finds no generators and presolve gives
-the same model (`rndgraph-80_*`) the trees are identical. Elsewhere node
-counts move in both directions (tree-25 63 to 13, tree-50 248 to 483); with
-one seed per cell this does not separate the guard from the seed-to-seed
-spread of these trees, and the times are too short to rank. No solved
-instance is lost and no objective changes. A seed panel would be needed to
-call the node cost noise.
+Every one of the 216 runs ends Optimal, and within each instance all runs
+of both arms report the same objective. Over all 108 cells per arm the
+shifted geometric mean is 191.6 nodes off and 199.8 on (ratio 1.043), and
+4.05 s off and 4.17 s on (ratio 1.029). The largest per-instance change is
+`rndgraph-50_1-3-3_002` under `lp-lp`, 266 to 429 nodes. All runs take
+at most about 30 s, so the time ratios mostly measure short runs.
+
+What the guard switched off on these instances, from the seed-0 logs (there
+is no cheap per-rule counter for the MIP presolve: `presolve_rule_logging`
+reports only on LP presolve): symmetry detection found generators on 7 of
+the 9 instances (1 to 8; none on the two `rndgraph-80` instances); the
+presolved model is smaller without the guard on 6 of the 9 instances, by 2
+to 6 rows and the same number of columns, and identical on
+`rndgraph-80_1-3-3_007`, `rndgraph-80_3-3-3_002` and `tree-50_1-5-5_007`.
+So the banned reductions fire on these instances, but the panel does not
+show whether any of them would have removed every representative optimum.
 
 ## Status for the paper
 
-* **Proven:** every combination in the table of representative dual bounds
-  (penalty characterisation, composition lemma, closed form as a downward
-  operator, reachability as a seed that survives C1.d), the capacity cut's
-  own steps (i)-(iv) on the gated-network class that `detect` accepts since
-  #183, and the capacity cut composed with every reduction of the classes
-  (V), (P) and (L) of the previous section (Lemmas 1 and 2 and the
-  Theorem), in both orders at a restart and including the cut rows that a
-  restart presolve transformed. With
-  `bilevel_sd_capacity_reduction_guard` on (the default), every presolve
-  reduction on a model with published capacity links is of these classes
-  and symmetry detection is off, so the composition is proven for the
-  default configuration.
-* **Not proven:** with `bilevel_sd_capacity_reduction_guard=off`, the
-  existence-based HiGHS presolve reductions at applications whose
-  restriction involves a dual-block column, and symmetry handling (see
-  "Which HiGHS reductions are safe").
-* **Conditional:** the single-rule certificates of C1.a-C1.e are taken from
-  `ll_presolve.h` and `ll_presolve_spec.md` and are not re-proven here; the
-  (V) reductions and the optimum-keeping of the (P) reductions are HiGHS's
-  presolve contract and are not re-proven here.
+For the shipped solver:
+
+* **Proven, for every reduction that runs:** every combination in the
+  table of representative dual bounds (penalty characterisation,
+  composition lemma, closed form as a downward operator, reachability as a
+  seed that survives C1.d); the capacity cut's own steps (i)-(iv) on the
+  gated-network class that `detect` accepts since #183; and the capacity
+  cut composed with every reduction of the classes (V), (P) and (L)
+  (Lemmas 1 and 2 and the Theorem), in both orders at a restart and
+  including the cut rows that a restart presolve transformed. On a model
+  with published capacity links the capacity-cut guard leaves only
+  reductions of these classes, so the composition holds for every
+  reduction the solver applies there.
+* **Switched off, not proven:** on this class, the existence-based HiGHS
+  presolve reductions at applications whose restriction involves a
+  dual-block column, and symmetry handling (see "Which HiGHS reductions
+  are safe"). The reason they are off rather than kept: the proof does not
+  cover them, and one of them, the implied equation of a McCormick row,
+  would contradict every capacity cut with `m < m_v` at `y_v = 1`; whether
+  HPresolve can derive that equation on this model is not decided. The
+  cost is in "Cost of the guard" above.
+* **Assumptions:** exact arithmetic (HiGHS's tolerances are not modelled);
+  HiGHS's presolve contract for the (V) reductions and for the
+  optimum-keeping of the (P) reductions; the single-rule certificates of
+  C1.a-C1.e as stated in `ll_presolve.h` and `ll_presolve_spec.md`. None of
+  these is re-proven here.
 
 ## Evidence (2026-11-29, temporary instruments, not committed)
 

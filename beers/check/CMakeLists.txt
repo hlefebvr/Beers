@@ -1069,11 +1069,12 @@ if(BUILD_BEERS)
             "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
             --require-optimal)
 
-  # The capacity-cut composition guard (bilevel_sd_capacity_reduction_guard,
-  # issue #182, docs/sd_capacity_bound.md): on tree-25 the capacity links
-  # are published, so the guard is active and symmetry detection, which
-  # finds 5 generators there, does not run; the control arm switches the
-  # guard off and detection runs.  Both arms reach the optimum 13.
+  # The capacity-cut composition guard (HPresolve::capacityGuard, issue #182,
+  # docs/sd_capacity_bound.md): on tree-25 the capacity links are published,
+  # so the guard is active and symmetry detection does not run; the optimum
+  # is 13.  Control: the same instance with bilevel_sd_capacity_bounds=off
+  # publishes no links, so the guard stays off and symmetry detection runs
+  # and finds generators (5 at the time of writing).
   add_test(
     NAME beers_sd_capacity_guard_tree25
     COMMAND $<TARGET_FILE:beers>
@@ -1084,13 +1085,13 @@ if(BUILD_BEERS)
     PASS_REGULAR_EXPRESSION "\\[sd-capbound-guard\\] on.*Status +Optimal\n +Primal bound +13\n"
     FAIL_REGULAR_EXPRESSION "Found [0-9]+ generator")
   add_test(
-    NAME beers_sd_capacity_guard_tree25_off
+    NAME beers_sd_capacity_guard_tree25_nolinks
     COMMAND $<TARGET_FILE:beers>
             -i "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001"
             -r lp-lp -t 60 -j 1 -V
-            -o bilevel_sd_capacity_reduction_guard=off
+            -o bilevel_sd_capacity_bounds=off
   )
-  set_tests_properties(beers_sd_capacity_guard_tree25_off PROPERTIES
+  set_tests_properties(beers_sd_capacity_guard_tree25_nolinks PROPERTIES
     PASS_REGULAR_EXPRESSION "Found [0-9]+ generator.*Status +Optimal\n +Primal bound +13\n"
     FAIL_REGULAR_EXPRESSION "sd-capbound-guard")
 

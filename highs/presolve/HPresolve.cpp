@@ -714,7 +714,6 @@ bool HPresolve::isUpperImpliedForDual(HighsInt col) const {
 bool HPresolve::capacityGuard() const {
   return mipsolver != nullptr && !mipsolver->submip &&
          mipsolver->orig_model_ != nullptr &&
-         options->bilevel_sd_capacity_reduction_guard &&
          !mipsolver->orig_model_->bilevel_.sd_capbound.links.empty();
 }
 

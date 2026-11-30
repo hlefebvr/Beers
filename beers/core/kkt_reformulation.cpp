@@ -656,8 +656,8 @@ KktReformulation::add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::
             // step (i) only LOWER duals from there (docs/sd_capacity_bound.md,
             // "Joint validity of the representative dual bounds").  The cut
             // composed with HiGHS presolve, restarts and symmetry handling is
-            // proven for the reductions that bilevel_sd_capacity_reduction_
-            // guard leaves on (docs/sd_capacity_bound.md, "The capacity cut
+            // proven for the reductions that the capacity-cut guard leaves
+            // on (HPresolve::capacityGuard; docs/sd_capacity_bound.md, "The capacity cut
             // composed with HiGHS reductions").
             const double Mcol = [&] {
               const double o = lambda_oracle_.ub((int) rt.row);

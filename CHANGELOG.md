@@ -69,11 +69,10 @@ git.
 
 ### Fixed
 
-- Models with lazy capacity cuts no longer run HiGHS presolve's
-  existence-based reductions or symmetry handling, whose composition with
-  the cuts is not proven; `sd_capacity_bound.md` proves the composition for
-  what remains, restarts included. Ablation option
-  `bilevel_sd_capacity_reduction_guard` (#187).
+- Models with lazy capacity cuts no longer run the HiGHS presolve
+  reductions and the symmetry handling whose composition with the cuts is
+  not proven; `sd_capacity_bound.md` proves the composition for every
+  reduction that still runs, restarts included (#187).
 - At `-j >= 2` the log and the solving report state the number of workers the
   asynchronous tree runs (one per thread); they stated one more, the cap of
   the barrier loop (#195).

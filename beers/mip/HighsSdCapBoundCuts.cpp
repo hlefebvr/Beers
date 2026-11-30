@@ -161,8 +161,8 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     // gated_network::detect() enforces it since #183 (idle columns only
     // with lb 0 and the budget row as their only LL row).  The cut composed
     // with HiGHS presolve, restarts and symmetry handling is proven for the
-    // reductions that bilevel_sd_capacity_reduction_guard leaves on
-    // (docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
+    // reductions that the capacity-cut guard leaves on (HPresolve::
+    // capacityGuard; docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
     // reductions").
     const double m_new = std::min(lk.m_installed, cap);
     if (!(m_new < emitted_M_[i] - 1e-9 * std::max(1.0, m_new))) continue;

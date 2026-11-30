@@ -212,13 +212,6 @@ namespace beers::core
              "Lazy capacity-bound tightening of the exact strong-duality "
              "row's McCormick rows",
              "HBS_SD_CAPBOUND_LAZY", "bilevel_sd_exact_row"),
-      on_off("bilevel_sd_capacity_reduction_guard",
-             &F::bilevel_sd_capacity_reduction_guard,
-             "Where capacity cuts are published: presolve keeps only the "
-             "reductions valid for every feasible point (plus lock-based "
-             "fixing of every column except a link's h column), and "
-             "symmetry handling is off",
-             "", "bilevel_sd_capacity_bounds"),
       // Primal heuristics.
       on_off("bilevel_root_heuristics", &F::bilevel_root_heuristics,
              "Every built-in bilevel root heuristic (greedy, rounding, root "

@@ -4528,15 +4528,14 @@ void HighsMipSolverData::runSetup() {
   // misread as columns for row-active branches).  Pure LP-LP models never
   // reach this anyway (no binaries), but a mixed model with binaries AND
   // pairs must not run pair-blind symmetry.
-  // Also off under the capacity-cut guard (bilevel_sd_capacity_reduction_
-  // guard, issue #182): orbital fixing keeps only some optimal points, and
+  // Also off under the capacity-cut guard (issue #182; HPresolve::
+  // capacityGuard is the presolve side): orbital fixing keeps only some optimal points, and
   // its composition with the lazy capacity cuts, which hold only at one
   // representative follower dual, is not proven
   // (docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
   // reductions").
   const bool capacityGuard =
       !mipsolver.submip &&
-      mipsolver.options_mip_->bilevel_sd_capacity_reduction_guard &&
       !mipsolver.orig_model_->bilevel_.sd_capbound.links.empty();
   detectSymmetries = detectSymmetries && num_binary > 0 &&
                      mipsolver.model_->bilevel_.pairs.empty() &&
