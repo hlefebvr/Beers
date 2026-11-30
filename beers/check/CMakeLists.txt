@@ -1852,6 +1852,17 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-conflict-watch PRIVATE cxx_std_17)
   set_target_properties(beers-test-conflict-watch PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_conflict_watch COMMAND beers-test-conflict-watch)
+  # Validity of learned conflicts (upstream HiGHS #3443, #3275, #3439): the
+  # conflict frontier keeps the stronger of two relaxed bounds, objective
+  # explanations with infinite contributions are refused, and an empty last
+  # conflict synchronises between pools.
+  add_executable(beers-test-conflict-validity TestConflictValidity.cpp)
+  target_link_libraries(beers-test-conflict-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-conflict-validity PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-conflict-validity PRIVATE
+    BEERS_ISSUE3433_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3433.mps")
+  set_target_properties(beers-test-conflict-validity PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_conflict_validity COMMAND beers-test-conflict-validity)
   # The objective clique partition: a greedy partition by objective weight
   # that walks an index of each pivot's cliques when that is cheaper than
   # querying the remaining variables (issue #86) and keeps the remaining
