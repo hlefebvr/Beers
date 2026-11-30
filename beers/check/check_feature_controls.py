@@ -267,14 +267,17 @@ quiet = run(["-o", "bilevel_node_cut_globalization=on"], verbose=False)
 assert re.search(r"^  Notice +bilevel_node_cut_globalization=on has no effect", quiet, re.M), quiet
 quiet = run(["-b", "pseudocost"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, automatic point$", quiet, re.M), quiet
-quiet = run(["-b", "pseudocost", "-o", "mip_complementarity_branching_rule=0"],
+quiet = run(["-b", "pseudocost", "-o", "mip_complementarity_branching_policy=max-product"],
             verbose=False)
 assert re.search(r"^  Branching +max-product, automatic point$", quiet, re.M), quiet
-quiet = run(["-o", "mip_complementarity_branching_rule=1",
+quiet = run(["-o", "mip_complementarity_branching_policy=pseudocost",
              "-o", "mip_complementarity_branching_point=node", "--memory-limit", "1"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, node solution$", quiet, re.M), quiet
 assert re.search(r"^  Tree memory limit +1 GB$", quiet, re.M), quiet
-assert "mip_complementarity_branching_rule=" not in quiet, quiet
+assert "mip_complementarity_branching_policy=" not in quiet, quiet
+# The removed integer selector stops the run and names its replacement.
+bad = run(["-o", "mip_complementarity_branching_rule=1"], code=1)
+assert "mip_complementarity_branching_rule was removed; use mip_complementarity_branching_policy" in bad, bad
 quiet = run(["--preset", "literature", "-o", "bilevel_lambda_probing=off"], verbose=False)
 assert "Overrides" not in quiet, quiet
 quiet = run(["-o", "mip_detect_symmetry=true"], verbose=False)

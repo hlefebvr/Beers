@@ -95,11 +95,9 @@
  * SELECTION OF THE ACTIVE POLICY
  * ------------------------------
  * mip_complementarity_branching_policy (string, default "") names a
- * registered policy.  Empty means "use the int option
- * mip_complementarity_branching_rule": 0 -> "max-product", 1 -> "pseudocost",
- * 2 -> "probe", 3 -> "maxminviolation".  An unknown name falls back to the int
- * rule; HighsMipSolver::run warns about it once per solve at set-up
- * (complementarityBranchingCheckOptions).
+ * registered policy.  Empty means "max-product".  An unknown name falls back
+ * to "max-product"; HighsMipSolver::run warns about it once per solve at
+ * set-up (complementarityBranchingCheckOptions).
  *
  * LIFETIME AND STATE
  * ------------------
@@ -473,11 +471,9 @@ class ComplementarityBranchingPointRegistry {
 std::string complementarityBranchingPointName(const HighsOptions& options,
                                               bool* unknown = nullptr);
 
-// Built-in name of an int rule (0..3); "max-product" for anything else.
-const char* complementarityBranchingRuleName(HighsInt rule);
 // The policy the options select (see SELECTION OF THE ACTIVE POLICY).  An
-// unknown mip_complementarity_branching_policy resolves to the int rule's
-// name; `unknown`, when given, is set in that case.
+// unknown mip_complementarity_branching_policy resolves to "max-product";
+// `unknown`, when given, is set in that case.
 std::string complementarityBranchingPolicyName(const HighsOptions& options,
                                                bool* unknown = nullptr);
 // Whether the root probe should seed pseudocosts for the selected policy.

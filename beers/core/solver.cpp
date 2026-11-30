@@ -240,13 +240,14 @@ Solver::build_reformulation(const Options& options,
         // that is the primary user-facing output and is independent of -V.
         // Verbosity (-V) instead controls the AUXILIARY logging -- the PADM /
         // separation / probing LP solves -- which stay silent by default.
-        // The -b branching rule goes in FRONT of the option list, so an
+        // The -b branching policy goes in FRONT of the option list, so an
         // explicit setting of the same option overrides it like any other
         // driver-set value.
         auto highs_options = options.highs_options();
-        highs_options.insert(highs_options.begin(),
-                             {"mip_complementarity_branching_rule",
-                              std::to_string(options.branching_rule())});
+        if (!options.branching_policy().empty())
+          highs_options.insert(highs_options.begin(),
+                               {"mip_complementarity_branching_policy",
+                                options.branching_policy()});
         if (options.memory_limit_gb() > 0.0)
           highs_options.emplace_back(
             "mip_max_tree_memory",
@@ -449,8 +450,9 @@ resolved_options(const Options& options, TreeScheduling* tree = nullptr)
         Highs probe;
         probe.setOptionValue("output_flag", false);
         probe.setOptionValue("threads", HighsInt(options.threads()));
-        probe.setOptionValue("mip_complementarity_branching_rule",
-                             HighsInt(options.branching_rule()));
+        if (!options.branching_policy().empty())
+          probe.setOptionValue("mip_complementarity_branching_policy",
+                               options.branching_policy());
         const TreeScheduling scheduling =
             apply_run_options(probe, options.highs_options(), /*strict=*/false);
         if (tree) *tree = scheduling;
@@ -531,7 +533,15 @@ Solver::usage_error(const Options& options)
           Highs probe;
           probe.setOptionValue("output_flag", false);
           for (const auto& kv : options.highs_options())
-            if (probe.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
+            if (kv.first == "mip_complementarity_branching_rule")
+              // Removed: it only selected one of the four built-in policies
+              // by number.
+              msg += "Error: option: mip_complementarity_branching_rule was "
+                     "removed; use mip_complementarity_branching_policy="
+                     "max-product | pseudocost | probe | maxminviolation "
+                     "(rules 0 to 3), or -b.\n";
+            else if (probe.setOptionValue(kv.first, kv.second) !=
+                     HighsStatus::kOk)
               msg += "Error: option: HiGHS rejected '" + kv.first + "=" +
                      kv.second + "' (unknown option name or invalid value).\n";
         }
@@ -768,7 +778,6 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
                     std::cout << lg::log_row("Overrides", name + "=" + value);
                   }
                 else if (!same_option_value(actual, preset, name) &&
-                         name != "mip_complementarity_branching_rule" &&
                          name != "mip_complementarity_branching_policy" &&
                          name != "mip_complementarity_branching_point" &&
                          name != "threads" && name != "mip_max_tree_memory")

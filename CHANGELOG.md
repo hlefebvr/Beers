@@ -21,8 +21,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `bilevel_node_lp_cleanup_lane`, `_face_lane`, `_root_resolves`,
   `_mip_trees`, `_dives`, `_heuristic_lps`, `_strategy_cut_lps`,
   `_follower_check`, `_user_duals` and `_repair_lps` (their routes are
-  unconditional under `beers-lp`), the HiGHS option
-  `presolve_rule_off_allow_all`, and the environment variable
+  unconditional under `beers-lp`), the HiGHS options
+  `presolve_rule_off_allow_all` and `mip_complementarity_branching_rule`
+  (the integer selector of the four built-in branching policies; use
+  `mip_complementarity_branching_policy` or `-b`, and setting the old name
+  stops the run with an error naming them), and the environment variable
   `BEERS_HEUR_ROUND_BUDGETED`, which now stops the run with an error, as
   does `BEERS_HEUR_POOL_FRAC` <= 0. Default behaviour is unchanged.
 

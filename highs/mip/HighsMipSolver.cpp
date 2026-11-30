@@ -155,8 +155,6 @@ void HighsMipSolver::reportRunBanner() {
             << beers::core::compl_root_cuts_lane(*options_mip_)
             << " node="
             << beers::core::compl_node_cuts_lane(*options_mip_)
-            << " branch-rule="
-            << options_mip_->mip_complementarity_branching_rule
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)
             << " point=" << complementarityBranchingPointName(*options_mip_)
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
