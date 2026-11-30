@@ -97,10 +97,29 @@ void checkIssue3273() {
     highs.resetGlobalScheduler(true);
   }
 }
+
+void checkEmptyConflictSync() {
+  HighsConflictPool workerPool(10, 100);
+  HighsConflictPool globalPool(10, 100);
+  HighsDomainChange domchg{1.0, 0, HighsBoundType::kLower};
+  workerPool.addConflictFromOtherPool(&domchg, 1);
+  workerPool.addConflictFromOtherPool(nullptr, 0);
+  beers_test::check(workerPool.getNumConflicts() == 2,
+                    "the worker pool holds a conflict and an empty conflict");
+  workerPool.syncConflictPool(globalPool);
+  const auto& ranges = globalPool.getConflictRanges();
+  beers_test::check(workerPool.getNumConflicts() == 0 &&
+                        globalPool.getNumConflicts() == 2 &&
+                        ranges.size() >= 2 &&
+                        ranges[0].second - ranges[0].first == 1 &&
+                        ranges[1].second - ranges[1].first == 0,
+                    "both conflicts, the empty one last, reach the global pool");
+}
 }  // namespace
 
 int main() {
   checkIssue3433();
   checkIssue3273();
+  checkEmptyConflictSync();
   return beers_test::failures ? 1 : 0;
 }
