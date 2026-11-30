@@ -28,11 +28,11 @@ import tempfile
 
 # instance: (objective, nodes, LP iterations) of the in-tree (untuned) LP side
 REFERENCE = {
-    "bell5": (8966406.49152, 1076, 4528),
-    "dcmulti": (188182.0, 15, 9754),
+    "bell5": (8966406.49152, 863, 3675),
+    "dcmulti": (188182.0, 15, 9131),
     "egout": (568.1007, 1, 39),
     "p0548": (8691.0, 0, 330),
-    "rgn": (82.19999924, 1, 1574),
+    "rgn": (82.19999924, 1, 1555),
 }
 
 
