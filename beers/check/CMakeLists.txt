@@ -1852,6 +1852,17 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-conflict-watch PRIVATE cxx_std_17)
   set_target_properties(beers-test-conflict-watch PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_conflict_watch COMMAND beers-test-conflict-watch)
+  # Built-in simplex and HFactor fixes (upstream HiGHS #3353, #3352 + #3354)
+  # under bilevel_simplex_solver=highs: dual phase 1 does not use phase 2's
+  # free-variable list, and a column's minimum pivot respects the absolute
+  # pivot tolerance.
+  add_executable(beers-test-builtin-simplex-fixes TestBuiltinSimplexFixes.cpp)
+  target_link_libraries(beers-test-builtin-simplex-fixes PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-builtin-simplex-fixes PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-builtin-simplex-fixes PRIVATE
+    BEERS_ISSUE2300_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-2300.mps")
+  set_target_properties(beers-test-builtin-simplex-fixes PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_builtin_simplex_fixes COMMAND beers-test-builtin-simplex-fixes)
   # The objective clique partition: a greedy partition by objective weight
   # that walks an index of each pivot's cliques when that is cheaper than
   # querying the remaining variables (issue #86) and keeps the remaining
