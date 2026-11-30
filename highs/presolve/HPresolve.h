@@ -742,12 +742,14 @@ class HPresolve {
   // follower dual, so a reduction that keeps only SOME optimal points by an
   // objective or dual argument could keep none at which the cuts hold.  The
   // guard switches off the reductions of HPresolve whose composition with
-  // the cuts is not proven (the dual reductions that dualReductionsBanned()
+  // the cuts is not shown safe (the dual reductions that dualReductionsBanned()
   // gates, the dominance cases of the parallel columns, the dual detection
   // of implied integers, and the objective-based fixing of any column but
   // an untransformed primal one).  The reductions valid for every feasible
   // point and the lock-based fixing of untransformed primal columns stay.
-  // Proof: docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
+  // Lifting for probing (mip_lifting_for_probing >= 0, off by default) is
+  // neither switched off nor covered.  Proof, under the assumptions stated
+  // there: docs/sd_capacity_bound.md, "The capacity cut composed with HiGHS
   // reductions".
   bool capacityGuard() const;
 

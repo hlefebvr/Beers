@@ -159,11 +159,13 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     // the capacity derivation needs every budget-row unit to be available
     // to the gates, which is the budget-row condition of #181;
     // gated_network::detect() enforces it since #183 (idle columns only
-    // with lb 0 and the budget row as their only LL row).  The cut composed
-    // with HiGHS presolve, restarts and symmetry handling is proven for the
-    // reductions that the capacity-cut guard leaves on
-    // (HPresolve::capacityGuard; docs/sd_capacity_bound.md, "The capacity
-    // cut composed with HiGHS reductions").
+    // with lb 0 and the budget row as their only LL row).  At the default
+    // mip_lifting_for_probing=-1, the cut composed with HiGHS presolve and
+    // restarts is proven for the reductions that the capacity-cut guard
+    // leaves on, under the assumptions of docs/sd_capacity_bound.md,
+    // "Status for the paper"; symmetry handling is off under the guard
+    // (HPresolve::capacityGuard; "The capacity cut composed with HiGHS
+    // reductions").
     const double m_new = std::min(lk.m_installed, cap);
     if (!(m_new < emitted_M_[i] - 1e-9 * std::max(1.0, m_new))) continue;
     // A bound at or above the one already in the model buys nothing.
