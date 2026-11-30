@@ -862,59 +862,66 @@ fixing rate of the next sub-MIP. No other export path was found in
 
 ### Cost of the guard (2026-11-30, metalgearray)
 
-Panel: binary of commit `7c393f2fcc` (the guard still had a switch then; it
-was removed afterwards, which changes no code path with the guard on),
-copied with its library into a separate directory and run with
-`LD_LIBRARY_PATH` on it. Guard off (the behaviour before the guard) against
-guard on; 9 gated-network instances (the vendored `tree-25_1-3-3_001` and
+Panel, two binaries built the same day, each copied with its libraries into
+its own directory and run with `LD_LIBRARY_PATH` on it: "off" is
+`origin/develop` at `1f15caf9b6` (no guard), "on" is this branch at
+`86ad98f445` (the guard as shipped; the next commit changes only a test).
+Instances: 9 gated networks (the vendored `tree-25_1-3-3_001` and
 `rndgraph-25_1-3-3_002`, and the seven curated-espresso instances where the
-capacity path publishes links), `-r lp-lp` and `-r mip-lp`
-(`BEERS_ALLOW_MIP_LP=1`), `random_seed` 0-5, `-t 300 -j 1`, 6 jobs at a
-time, each pinned to one of the CPUs 0, 3, 6, 9, 12, 18 with `taskset`; the
-off and on runs of one cell ran next to each other. 216 runs, logs in
-`~/run/issue182b-scratch/panel/` on metalgearray. Nodes and time are
-shifted geometric means over the six seeds (shift 10 nodes, 1 s, the shift
+capacity path publishes links). Runs: `-r lp-lp` and `-r mip-lp`
+(`BEERS_ALLOW_MIP_LP=1`), `-o random_seed=` 0-5, `-t 300 -j 1 -V`,
+`BEERS_SD_CAPBOUND_DEBUG=1`, each under `timeout 400`; 216 runs, logs in
+`~/run/issue182b-scratch/panel2/` on metalgearray. Six runs at a time, each
+pinned with `taskset` to one of the CPUs 0, 3, 6, 9, 12, 18, with the off
+and on runs of one cell started next to each other. AGENTS.md allows at
+most three concurrent jobs for timing comparisons, so the times are coarse;
+node counts and solved status are the evidence. Nodes and time are shifted
+geometric means over the six seeds (shift 10 nodes, 1 s, the shift
 subtracted again); "generators" is the number HiGHS's symmetry detection
-reports in the off arm at seed 0 (with the guard on, detection does not
-run).
+reports in the off arm at seed 0 (in the on arm detection does not run, and
+no on-arm log reports generators).
 
 | instance | mode | solved off/on | obj agree | nodes sgm off/on | time sgm off/on (s) | generators (off, seed 0) |
 |---|---|---|---|---|---|---|
-| rndgraph-25_1-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 10 / 11 | 0.40 / 0.49 | 6 |
-| rndgraph-25_1-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 10 / 11 | 0.32 / 0.42 | 6 |
-| rndgraph-50_1-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 266 / 429 | 3.25 / 3.49 | 1 |
-| rndgraph-50_1-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 367 / 409 | 3.54 / 4.30 | 1 |
-| rndgraph-50_1-3-3_007 | lp-lp | 6/6 , 6/6 | yes | 723 / 803 | 4.88 / 4.75 | 4 |
-| rndgraph-50_1-3-3_007 | mip-lp | 6/6 , 6/6 | yes | 723 / 803 | 4.63 / 4.51 | 4 |
-| rndgraph-50_1-3-3_012 | lp-lp | 6/6 , 6/6 | yes | 284 / 280 | 4.61 / 4.77 | 2 |
-| rndgraph-50_1-3-3_012 | mip-lp | 6/6 , 6/6 | yes | 568 / 535 | 5.40 / 5.41 | 2 |
-| rndgraph-80_1-3-3_007 | lp-lp | 6/6 , 6/6 | yes | 814 / 811 | 16.58 / 15.65 | 0 |
-| rndgraph-80_1-3-3_007 | mip-lp | 6/6 , 6/6 | yes | 754 / 753 | 14.24 / 14.70 | 0 |
-| rndgraph-80_3-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 1368 / 1372 | 26.85 / 27.37 | 0 |
-| rndgraph-80_3-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 1589 / 1591 | 30.39 / 30.31 | 0 |
-| tree-25_1-3-3_001 | lp-lp | 6/6 , 6/6 | yes | 49 / 51 | 0.51 / 0.57 | 5 |
-| tree-25_1-3-3_001 | mip-lp | 6/6 , 6/6 | yes | 52 / 53 | 0.44 / 0.48 | 5 |
-| tree-50_1-5-5_007 | lp-lp | 6/6 , 6/6 | yes | 227 / 236 | 2.09 / 2.11 | 6 |
+| rndgraph-25_1-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 10 / 11 | 0.40 / 0.50 | 6 |
+| rndgraph-25_1-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 10 / 11 | 0.32 / 0.43 | 6 |
+| rndgraph-50_1-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 266 / 371 | 3.25 / 3.56 | 1 |
+| rndgraph-50_1-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 367 / 444 | 3.54 / 3.70 | 1 |
+| rndgraph-50_1-3-3_007 | lp-lp | 6/6 , 6/6 | yes | 723 / 681 | 4.89 / 4.23 | 4 |
+| rndgraph-50_1-3-3_007 | mip-lp | 6/6 , 6/6 | yes | 723 / 681 | 4.62 / 3.98 | 4 |
+| rndgraph-50_1-3-3_012 | lp-lp | 6/6 , 6/6 | yes | 284 / 344 | 4.62 / 4.71 | 2 |
+| rndgraph-50_1-3-3_012 | mip-lp | 6/6 , 6/6 | yes | 568 / 547 | 5.38 / 5.23 | 2 |
+| rndgraph-80_1-3-3_007 | lp-lp | 6/6 , 6/6 | yes | 814 / 812 | 16.67 / 15.59 | 0 |
+| rndgraph-80_1-3-3_007 | mip-lp | 6/6 , 6/6 | yes | 754 / 754 | 14.25 / 14.60 | 0 |
+| rndgraph-80_3-3-3_002 | lp-lp | 6/6 , 6/6 | yes | 1368 / 1372 | 26.96 / 27.44 | 0 |
+| rndgraph-80_3-3-3_002 | mip-lp | 6/6 , 6/6 | yes | 1589 / 1591 | 30.39 / 30.46 | 0 |
+| tree-25_1-3-3_001 | lp-lp | 6/6 , 6/6 | yes | 49 / 70 | 0.51 / 0.49 | 5 |
+| tree-25_1-3-3_001 | mip-lp | 6/6 , 6/6 | yes | 52 / 70 | 0.45 / 0.42 | 5 |
+| tree-50_1-5-5_007 | lp-lp | 6/6 , 6/6 | yes | 227 / 236 | 2.10 / 2.11 | 6 |
 | tree-50_1-5-5_007 | mip-lp | 6/6 , 6/6 | yes | 251 / 230 | 1.80 / 1.78 | 6 |
-| tree-80_2-2-2_002 | lp-lp | 6/6 , 6/6 | yes | 6 / 5 | 4.02 / 4.11 | 8 |
-| tree-80_2-2-2_002 | mip-lp | 6/6 , 6/6 | yes | 6 / 5 | 3.82 / 3.92 | 8 |
+| tree-80_2-2-2_002 | lp-lp | 6/6 , 6/6 | yes | 6 / 5 | 4.03 / 3.87 | 8 |
+| tree-80_2-2-2_002 | mip-lp | 6/6 , 6/6 | yes | 6 / 5 | 3.84 / 3.64 | 8 |
 
 Every one of the 216 runs ends Optimal, and within each instance all runs
 of both arms report the same objective. Over all 108 cells per arm the
-shifted geometric mean is 191.6 nodes off and 199.8 on (ratio 1.043), and
-4.05 s off and 4.17 s on (ratio 1.029). The largest per-instance change is
-`rndgraph-50_1-3-3_002` under `lp-lp`, 266 to 429 nodes. All runs take
-at most about 30 s, so the time ratios mostly measure short runs.
+shifted geometric mean is 191.6 nodes off and 204.0 on (ratio 1.065), and
+4.05 s off and 4.02 s on (ratio 0.992). The largest per-instance change is
+`rndgraph-50_1-3-3_002` under `lp-lp`, 266 to 371 nodes. All runs take at
+most about 30 s. Restarts are exercised: 32 on-arm runs (on five of the
+nine instances) and 28 off-arm runs restart at least once
+(`[root-timing] restart=1`).
 
-What the guard switched off on these instances, from the seed-0 logs (there
-is no cheap per-rule counter for the MIP presolve: `presolve_rule_logging`
-reports only on LP presolve): symmetry detection found generators on 7 of
-the 9 instances (1 to 8; none on the two `rndgraph-80` instances); the
-presolved model is smaller without the guard on 6 of the 9 instances, by 2
-to 6 rows and the same number of columns, and identical on
-`rndgraph-80_1-3-3_007`, `rndgraph-80_3-3-3_002` and `tree-50_1-5-5_007`.
-So the banned reductions fire on these instances, but the panel does not
-show whether any of them would have removed every representative optimum.
+What the guard switches off on these instances, from the seed-0 `lp-lp`
+logs (there is no cheap per-rule counter for the MIP presolve:
+`presolve_rule_logging` reports only on LP presolve): symmetry detection
+finds generators on 7 of the 9 instances in the off arm (1 to 8; none on
+the two `rndgraph-80` instances); the presolved model of the on arm is
+larger on 6 of the 9 instances, by 2 to 6 rows and 4 to 12 columns (for
+example `tree-25_1-3-3_001`, 149 rows / 213 cols off, 152 / 219 on), and
+identical on `rndgraph-80_1-3-3_007`, `rndgraph-80_3-3-3_002` and
+`tree-50_1-5-5_007`. So the switched-off reductions fire on these
+instances; the panel does not show whether any of them would have removed
+every representative optimum.
 
 ## Status for the paper
 
