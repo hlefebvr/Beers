@@ -101,6 +101,8 @@ commit in the release pull request.
 - [ ] Rename the `Unreleased` heading of `CHANGELOG.md` to
       `beers-v0.Y.0 - YYYY-MM-DD`, with the date you expect the tag, and
       add a new, empty `Unreleased` section above it.
+- [ ] Set `version` and `date-released` in [`CITATION.cff`](CITATION.cff) to
+      the release and the date you expect the tag.
 - [ ] Add the benchmark data for the website: one file per instance set at
       `website/data/runs/<set>/beers-v0.Y.0.json`, in the format of
       [`website/data/README.md`](website/data/README.md). The runs must use
@@ -129,7 +131,7 @@ commit in the release pull request.
       `CHANGELOG.md` section of the release, and the acceptance ratios.
       Put it in the release pull request.
 - [ ] Check that the solver sources are unchanged since the benchmarked
-      commit: `git diff --stat <benchmarked commit> -- . ':!CHANGELOG.md' ':!website'`
+      commit: `git diff --stat <benchmarked commit> -- . ':!CHANGELOG.md' ':!CITATION.cff' ':!website'`
       prints nothing. If it prints anything, test and benchmark again.
 - [ ] Mark the release pull request ready for review.
 
