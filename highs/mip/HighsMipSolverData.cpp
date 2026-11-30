@@ -7495,6 +7495,7 @@ void HighsMipSolverData::remapCapBoundLinks() {
   // (incident history: docs/presolve_raw_index_contract.md)
   dst = src;
   dst.links.clear();
+  dst.orig_first_dual_col = -1;  // original-space only, see HighsLp.h
   if (src.links.empty()) {
     dst.clear();
     return;

@@ -577,6 +577,9 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         capbound.obj_ratio = double(zs.ratio);
         capbound.published_num_col =
           HighsInt(::beers::util::hgs_num_vars(model_));
+        // The dual block (duals, then the u columns of add_exact_sd_row)
+        // starts here; every column below is a leader or follower primal.
+        capbound.orig_first_dual_col = HighsInt(first_dual_var_idx_);
         model_.setSdCapBound(capbound);
         if (::beers::util::beers_verbose())
           std::cout << "[sd-capbound-lazy] published " << links.size()

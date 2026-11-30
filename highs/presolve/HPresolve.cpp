@@ -718,20 +718,18 @@ bool HPresolve::capacityGuard() const {
 }
 
 bool HPresolve::capacityGuardKeepsCol(
-    const HighsPostsolveStack& postsolve_stack, HighsInt col) {
+    const HighsPostsolveStack& postsolve_stack, HighsInt col) const {
   if (!capacityGuard()) return false;
-  if (!capLinkHColsBuilt) {
-    capLinkHColsBuilt = true;
-    // The links of orig_model_ are in original indices: remapCapBoundLinks
-    // writes the remapped copy into presolvedModel, never into orig_model_.
-    for (const auto& lk : mipsolver->orig_model_->bilevel_.sd_capbound.links)
-      capLinkHCols.insert(lk.h_col);
-  }
   const HighsInt orig = postsolve_stack.getOrigColIndex(col);
-  // A transformed column (shifted, scaled or a merge of parallel columns)
-  // is not the image of one original column, so a move of it may move
-  // several original columns; keep it too.
-  return capLinkHCols.count(orig) > 0 ||
+  const HighsInt firstDual =
+      mipsolver->orig_model_->bilevel_.sd_capbound.orig_first_dual_col;
+  // Only an untransformed PRIMAL column (leader or follower primal) may be
+  // fixed by an objective argument: fixing it restricts primal columns only
+  // (docs/sd_capacity_bound.md, class (P)).  A dual-block column (which
+  // includes every link's h and u), a transformed column (shifted, scaled
+  // or a merge of parallel columns, possibly of both blocks) and any column
+  // when the block boundary is unknown are kept.
+  return firstDual < 0 || orig < 0 || orig >= firstDual ||
          postsolve_stack.origColTransformed(orig);
 }
 
@@ -5375,9 +5373,9 @@ HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
     }
     // no live pair left: fall through to the ordinary rule
   }
-  // Capacity guard (see capacityGuard()): an empty h column of a capacity
-  // link, or an empty transformed column, is kept rather than fixed by its
-  // cost (capacityGuardKeepsCol).
+  // Capacity guard (see capacityGuard()): an empty column that is not an
+  // untransformed primal column is kept rather than fixed by its cost
+  // (capacityGuardKeepsCol).
   if (capacityGuardKeepsCol(postsolve_stack, col)) return Result::kOk;
   const bool logging_on = analysis_.logging_on_;
   if (logging_on) analysis_.startPresolveRuleLog(kPresolveRuleEmptyCol);
@@ -5721,11 +5719,10 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
   // strengthening stay banned under complementarity.
   //
   // The capacity guard (see capacityGuard()) keeps the same lock-based
-  // fixing for every column except the h column of a capacity link and a
-  // transformed column (capacityGuardKeepsCol): moving an untransformed
-  // column in its lock-free direction moves no other original column of
-  // the other block (primal or dual), and only an h column moved UP could
-  // leave the capacity bound.
+  // fixing for untransformed primal columns only (capacityGuardKeepsCol):
+  // fixing such a column is a restriction on that primal column, whatever
+  // presolve has substituted in terms of it, and keeps an optimal point
+  // (docs/sd_capacity_bound.md, class (P)).
   bool lockFixOnly = false;
   if (dualReductionsBanned()) {
     if (capacityGuardKeepsCol(postsolve_stack, col)) return Result::kOk;
