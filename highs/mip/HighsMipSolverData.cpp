@@ -5139,8 +5139,9 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   // A tree of a model with integer columns holds more than a pair tree does
   // (integer fixings, pseudocosts).  Issue #87: the 0.5-cap losses on
   // interdiction45-3 fired at 0.20-0.24 of the tree weight pruned; with 0.1
-  // it solves 11 of 18 seeds against 8 (both-parts arm), and its remaining losses fire as
-  // early as the wins (0.006-0.055 against up to 0.097).  Chosen in-sample.
+  // it solves 11 of 18 seeds against 8 (both-parts arm), and its remaining
+  // losses fire as early as the wins (0.006-0.055 against up to 0.097).
+  // Chosen in-sample.
   constexpr double max_treewt_mixed = 0.1;
   if (double(pruned_treeweight) >= (mixed ? max_treewt_mixed : max_treewt))
     return false;
