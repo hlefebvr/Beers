@@ -312,7 +312,7 @@ Once the incumbent has improved by a quarter of the gap the tree started with, t
 
 At most twice per solve, and not once half of the tree has been pruned (`bilevel_pair_restarts`). The stock restart triggers stay off on pure-pair models.
 
-On pair models with integer columns (`-r mip-lp`) the stock triggers stay on, but no tree restart happens before an incumbent exists (the restart vote then starts from zero), and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`, [restart_policy.md](restart_policy.md)).
+On pair models with integer columns (`-r mip-lp`) the stock triggers stay on, and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`, [restart_policy.md](restart_policy.md)).
 
 ### 4.10 Parallel tree (`-j 2` and above)
 

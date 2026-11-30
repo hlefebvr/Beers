@@ -36,10 +36,10 @@ git.
 
 ### Changed
 
-- Pair models with integer columns (`-r mip-lp`): no tree restart before an
-  incumbent, and a large incumbent improvement restarts the solve while
-  under 0.1 of the tree is pruned (a cap chosen on the measuring panel), so
-  the restarted root's complementarity probe runs under a cutoff
+- Pair models with integer columns (`-r mip-lp`): a large incumbent
+  improvement restarts the solve while under 0.1 of the tree is pruned (a
+  cap chosen on the measuring panel), so the restarted root's
+  complementarity probe runs under the new cutoff
   (`bilevel_mixed_pair_restarts`, #186).
 - The solver is named Beers: files under `beers/`, binary `beers`,
   environment prefix `BEERS_` (#64).

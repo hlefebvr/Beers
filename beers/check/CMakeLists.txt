@@ -385,21 +385,17 @@ if(BUILD_BEERS)
             --require "^[[]padm-root[]] disabled [(]mip-lp with 110 integer leader columns[)]$"
             --forbid  "^  Heuristics +objective"
             --forbid  "enabled under mip-lp")
-  # Restart policy of pair models with integer columns
+  # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
-  # interKP-400-100-4-3 the first stock tree restart falls due at node 2319
-  # before any incumbent and is held back (the vote then starts again from
-  # zero once there is one: restart #1 comes at node 4437).  The third
-  # restart's rebuild is unchanged (the stall flag is set, required below),
-  # and the incumbent trigger still fires after it, at pruned tree weight
-  # 0.000.  The control turns the policy off:
-  # neither line, and the stock restarts still happen, so the --forbid is
-  # not vacuous.  Restarts follow node counts, so the lines do not depend on
-  # the machine's speed (both appear within 5 s here).
+  # interKP-400-100-4-3 the second stock restart's rebuild is unchanged (the
+  # stall flag is set, required below), and the incumbent trigger still fires
+  # after it, at node 10428 and pruned tree weight 0.000.  The control turns
+  # the option off: no trigger, and the stock restarts still happen, so the
+  # --forbid is not vacuous.  Restarts follow node counts, so the lines do
+  # not depend on the machine's speed (all appear within 5 s here).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
-            --require "^.pair-restart. tree restart due at node [0-9]+ waits for an incumbent$"
             --require "^.pair-restart. #[0-9]+ at node .*[(]unchanged[)]$"
             --require "^.pair-restart. incumbent trigger at node "
             --require "^  Solution status +feasible")
@@ -408,11 +404,10 @@ if(BUILD_BEERS)
             --relaxation mip-lp --threads 1
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
-            --forbid  "waits for an incumbent"
             --forbid  "incumbent trigger")
   # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
   # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seed 0,
-  # where it does not fire, and the policy off give the same value).
+  # where it does not fire, and the option off give the same value).
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
