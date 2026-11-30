@@ -4592,7 +4592,7 @@ void HighsMipSolverData::runSetup() {
             : "s",
         HighsInt{highs::parallel::num_threads()},
         HighsInt{static_cast<int>(std::thread::hardware_concurrency())},
-        mipsolver.getMaxNumWorkers(),
+        mipsolver.getNumTreeWorkers(),
         mipsolver.getMaxNumWorkers() > 1 ? "on" : "off");
   } else {
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
@@ -5106,18 +5106,37 @@ bool HighsMipSolverData::isPurePairModel() const {
           !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
+bool HighsMipSolverData::mixedPairRestartPolicy() const {
+  return mipsolver.options_mip_->bilevel_mixed_pair_restarts &&
+         !mipsolver.submip && numintegercols > 0 &&
+         (!mipsolver.model_->bilevel_.pairs.empty() ||
+          !mipsolver.model_->bilevel_.row_pairs.empty());
+}
+
 // Pure-pair models never take the stock restart triggers (restartAllowed);
 // their one restart path is this incumbent trigger.  We usually find the
 // optimum at the root, so a ROOT restart has nothing new to work with; a
 // large improvement found in the TREE gives presolve and the cutoff-driven
 // root probe a new cutoff.  bilevel_pair_restarts=off turns it off.
+// Pair models with integer columns take it too under
+// mixedPairRestartPolicy (bilevel_mixed_pair_restarts).
 // (measurements: docs/restart_policy.md)
 bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
                                                  double ref_lb) const {
-  if (!mipsolver.options_mip_->bilevel_pair_restarts || mipsolver.submip ||
-      !isPurePairModel())
+  const bool mixed = mixedPairRestartPolicy();
+  if (mipsolver.submip) return false;
+  if (!(mixed || (mipsolver.options_mip_->bilevel_pair_restarts &&
+                  isPurePairModel())))
     return false;
-  if (!mipsolver.options_mip_->mip_allow_restart || restart_sig_stalled_)
+  // The stall flag (a byte-identical rebuild) guards the level-based stock
+  // triggers, which would re-fire on the unchanged state.  On a model with
+  // integer columns the stock rebuild can come back unchanged while the tree
+  // later finds a far better incumbent: the new cutoff is new material for
+  // the root probe (it runs on any strictly better cutoff), and the cap
+  // below bounds the restarts, so the mixed policy ignores the flag
+  // (interKP-400-100-4-4 -r mip-lp, issue #87).
+  if (!mipsolver.options_mip_->mip_allow_restart ||
+      (restart_sig_stalled_ && !mixed))
     return false;
   if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
   // gapfrac: share of the gap at tree start, ref_ub - ref_lb, the incumbent
@@ -5131,7 +5150,15 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   constexpr double max_treewt = 0.5;
   if (pair_inc_restarts_ >= max_restarts) return false;
   if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
-  if (double(pruned_treeweight) >= max_treewt) return false;
+  // A tree of a model with integer columns holds more than a pair tree does
+  // (integer fixings, pseudocosts).  Issue #87: the 0.5-cap losses on
+  // interdiction45-3 fired at 0.20-0.24 of the tree weight pruned; with 0.1
+  // it solves 11 of 18 seeds against 8 (both-parts arm), and its remaining
+  // losses fire as early as the wins (0.006-0.055 against up to 0.097).
+  // Chosen in-sample.
+  constexpr double max_treewt_mixed = 0.1;
+  if (double(pruned_treeweight) >= (mixed ? max_treewt_mixed : max_treewt))
+    return false;
   const double gap = ref_ub - ref_lb;
   if (!(gap > 0) || gap == kHighsInf) return false;
   return ref_ub - upper_bound >= gapfrac * gap;
@@ -5140,8 +5167,8 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
 bool HighsMipSolverData::restartAllowed() const {
   if (!mipsolver.options_mip_->mip_allow_restart) return false;
   // A previous restart's rebuild came back byte-identical (pair-carrying
-  // models only): further restarts from this state are provably dry and
-  // the level-based trigger would re-fire them forever.  See
+  // models only): further level-triggered rebuilds from this state are dry
+  // and the level-based trigger would re-fire them forever.  See
   // restart_sig_stalled_ in the header.
   if (restart_sig_stalled_) return false;
   // Pure complementarity model: no stock restart triggers (root fixing-rate
@@ -7227,11 +7254,24 @@ bool HighsMipSolverData::memoryStop() const {
   // engine's checkpoint cache and kept parent states, each shared factor
   // epoch / LP table once; Highs::simplexRetainedBytes, 0 for plain
   // MIP and with bilevel_simplex_solver=highs), recounted at deterministic points.
+  // The asynchronous tree's worker queues count too (async_queue_tally_,
+  // zero outside that loop); a stop a worker saw (asyncTreeMemoryReached)
+  // holds even if the estimate is back below the limit here.
   if (options.mip_max_tree_memory < kHighsInf) {
     double retained = 0;
     for (const HighsMipWorker& w : workers) retained += double(w.getLpRelaxation().retainedBytes());
-    const double est_mb = (nodequeue.estimatedBytes() + retained) / 1048576.0;
-    if (est_mb >= options.mip_max_tree_memory) {
+    double est_mb =
+        (nodequeue.estimatedBytes() +
+         double(async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed)) +
+         retained) /
+        1048576.0;
+    const bool reached = async_memory_reached_.load(std::memory_order_relaxed);
+    if (reached)
+      est_mb = std::max(
+          est_mb,
+          double(async_memory_reached_bytes_.load(std::memory_order_relaxed)) /
+              1048576.0);
+    if (reached || est_mb >= options.mip_max_tree_memory) {
       if (!memory_stop_.exchange(true) &&
           mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
         highsLogUser(options.log_options, HighsLogType::kWarning,
@@ -7270,6 +7310,24 @@ bool HighsMipSolverData::memoryStop() const {
                  r.available_mb, floor_mb, r.rss_mb);
     mipsolver.modelstatus_ = HighsModelStatus::kMemoryStop;
   }
+  return true;
+}
+
+// Worker-side half of the tree memory limit in the asynchronous tree: the
+// worker queues' estimate plus the LP solver state as of the last pause.
+// Lock-free (relaxed atomics); the status and the warning are left to the
+// main thread's memoryStop, which this latch makes see the stop too.
+bool HighsMipSolverData::asyncTreeMemoryReached() const {
+  if (!async_queue_tally_live_) return false;
+  if (async_memory_reached_.load(std::memory_order_relaxed)) return true;
+  const double limit = mipsolver.options_mip_->mip_max_tree_memory;
+  if (!(limit < kHighsInf)) return false;
+  const int64_t bytes =
+      async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed) +
+      async_retained_bytes_.load(std::memory_order_relaxed);
+  if (double(bytes) / 1048576.0 < limit) return false;
+  async_memory_reached_bytes_.store(bytes, std::memory_order_relaxed);
+  async_memory_reached_.store(true, std::memory_order_relaxed);
   return true;
 }
 

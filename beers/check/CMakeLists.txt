@@ -385,8 +385,40 @@ if(BUILD_BEERS)
             --require "^[[]padm-root[]] disabled [(]mip-lp with 110 integer leader columns[)]$"
             --forbid  "^  Heuristics +objective"
             --forbid  "enabled under mip-lp")
+  # Incumbent restarts of pair models with integer columns
+  # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
+  # interKP-400-100-4-3 the second stock restart's rebuild is unchanged (the
+  # stall flag is set), and the incumbent trigger still fires after it, at
+  # node 10428 and pruned tree weight 0.000; the first --require checks that
+  # order.  The control turns the option off: no trigger, and the stock restarts still happen, so the
+  # --forbid is not vacuous.  Restarts follow node counts, so the lines do
+  # not depend on the machine's speed (all appear within 5 s here).
+  _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
+            "_miplp_restart_policy"
+            --relaxation mip-lp --threads 1
+            --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node "
+            --require "^  Solution status +feasible")
+  _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
+            "_miplp_restart_policy_off"
+            --relaxation mip-lp --threads 1
+            --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
+            --require "^.pair-restart. #2 "
+            --forbid  "incumbent trigger")
+  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
+  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seed 0,
+  # where it does not fire, and the option off give the same value).
+  _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
+            "_miplp_incumbent_restart"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 4562
+            --solver-arg=--seed --solver-arg=1
+            --require "^.pair-restart. incumbent trigger at node ")
+
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
+    beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
+    beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
+    beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
@@ -498,6 +530,20 @@ if(BUILD_BEERS)
     ENVIRONMENT "BEERS_NODE_STACK_CHECK=1"
     PASS_REGULAR_EXPRESSION "Status +Optimal"
     FAIL_REGULAR_EXPRESSION "BEERS_NODE_STACK_CHECK:")
+  # The same check on the asynchronous tree's public queues, which take the
+  # live queues' nodes with their path tree (HighsNodeQueue::absorb): a
+  # -j 2 tree with a frontier of about 2,000 nodes at the node limit.
+  add_test(
+    NAME beers_node_queue_self_check_async
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
+            -r mip-lp -t 120 -j 2 --highs-option mip_max_nodes=5000
+  )
+  set_tests_properties(beers_node_queue_self_check_async PROPERTIES
+    ENVIRONMENT "BEERS_NODE_STACK_CHECK=1;BEERS_ALLOW_MIP_LP=1"
+    PASS_REGULAR_EXPRESSION "Status +Solution limit reached"
+    FAIL_REGULAR_EXPRESSION "BEERS_NODE_STACK_CHECK:"
+    PROCESSORS 2)
 
   # The feature controls (beers/core/feature_controls.h): option records
   # bound to their own object's fields, the retired-environment errors, the
@@ -805,6 +851,15 @@ if(BUILD_BEERS)
   add_test(NAME beers_async_tree_restart_stock
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_async_tree_restart.py"
                    stock "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+
+  # The asynchronous tree's worker queues in the tree memory accounting
+  # (issue #188): at -j 2 the report's "Open nodes" line shows the frontier
+  # the queues hold at a node limit, and mip_max_tree_memory counts them
+  # (the -j 1 run is the control of the memory stop).
+  add_test(NAME beers_async_tree_memory
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_async_tree_memory.py"
+                   "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  set_tests_properties(beers_async_tree_memory PROPERTIES TIMEOUT 600 PROCESSORS 2)
 
   # The heuristic hook's node call point under the parallel tree (issue
   # #102; parallel_tree_search.md, "The node-heuristic hook"): with more

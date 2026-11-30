@@ -53,6 +53,7 @@ namespace beers::app
           {"bilevel_strategy_value_cuts",     "off"},
           // Restarts.
           {"bilevel_pair_restarts",           "off"},
+          {"bilevel_mixed_pair_restarts",     "off"},
           // Paper 1 uses the node LP vertex, not the Beers face selector.
           {"mip_complementarity_branching_point", "node"},
           // Complementarity intersection cuts off, as -C none (measured
