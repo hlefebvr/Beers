@@ -691,7 +691,10 @@ the limit is above the optimum. So the search does not end before its
 incumbent is within the gap tolerances (and the feasibility tolerance) of
 the bilevel optimum: the solver's usual guarantee, not exact optimality
 when the gap tolerances are positive. This holds with the capacity cuts in
-both orders at a restart.
+both orders at a restart. The limit never increases, because the incumbent
+only improves; so a restriction valid under an earlier limit stays valid
+under every later one. Once the limit is at or below the optimum, the
+incumbent is already within the tolerances; nothing more is claimed.
 
 *Proof.* Write `B_k`, `W_k` for `B`, `W` of round `k`. The claim is that
 every round starts with (N') `W_k` nonempty and (E') every `p` in `Opt` with
@@ -728,8 +731,11 @@ let `p` in `Opt` have a point of `B_{k+1}` above it. `B_{k+1}` lies in
 (E'), a point `q` of `Q(p)` in `W_k`. `p` satisfies the (P) restrictions of
 the restart presolve, because they are bounds of `B_{k+1}` and `p` has a
 point there; so `q` lies in `W''`. Hence `q` satisfies the rows and bounds
-of `B_{k+1}`, the returned cuts (rows of `T''`), and every constraint
-carried over from round `k`; so `q` lies in `W_{k+1}` (the points of the
+of `B_{k+1}`, the returned cuts (rows of `T''`), every constraint
+carried over from round `k`, and the cliques and implications that the
+restart presolve adds itself, which are derived from what it read (class
+(V) on `W''`; the cutoff-based ones while the limit is above the optimum,
+as in round 0); so `q` lies in `W_{k+1}` (the points of the
 sets `Q(p)` that satisfy what is in force at the start of round `k+1`),
 which gives (E') for round `k+1`. (N') follows from (E') and the optimal
 point that `T''`, and hence `B_{k+1}`, contains. After the restart the
@@ -759,7 +765,7 @@ every feature that needs pairs does not act.
 | strategy-value cuts | root cuts of the bilevel layer | valid at every bilevel-feasible point |
 | complementarity cuts, bound-product cuts, node-cut globalization, lambda probing, pair probing and pair reduced-cost tightening, complementarity propagation, dual clean-up, pair restarts | `bilevel_*` features | need complementarity pairs; do not act |
 | symmetry handling | `HighsSymmetries` | off on this class (guard) |
-| primal heuristics (HiGHS's rounding, diving, feasibility jump, RENS/RINS sub-MIPs; the bilevel greedy, rounding, PADM, dual-vertex searches, root overlay) | `HighsPrimalHeuristics`, `beers/core` | submit solutions through `trySolution`, which change the incumbent and so the limit; the dives and neighbourhood searches also add conflicts from infeasible local domains to the worker conflict pool (conflict analysis, valid for every point); `rootReducedCost` applies lurking reduced-cost bounds in a local copy of the global domain and, when propagation refutes one at cutoff value `c`, adds the conflict and raises the global lower bound on the objective to `c` (cutoff-based: no point below `c` satisfies the lurking bound); it changes no global column bound. A search for global-domain bound changes in `highs/mip` and `beers` found no other in the heuristics |
+| primal heuristics (HiGHS's rounding, diving, feasibility jump, RENS/RINS sub-MIPs; the bilevel greedy, rounding, PADM, dual-vertex searches, root overlay) | `HighsPrimalHeuristics`, `beers/core` | submit solutions through `trySolution`, which change the incumbent and so the limit; the dives and neighbourhood searches also add conflicts from infeasible local domains to the worker conflict pool (conflict analysis, valid for every point); `rootReducedCost` applies lurking reduced-cost bounds in a local copy of the global domain and, when propagation refutes the lurking bounds applied so far at cutoff value `c`, adds the conflict and raises the global lower bound on the objective to `c`: every point with objective below `c` satisfies those bounds, so no such point exists (valid for every point of the system read; cutoff-based where propagation uses the limit). It changes no global column bound. A search for global-domain bound changes in `highs/mip` and `beers` found no other in the heuristics |
 | sub-MIPs | `HighsPrimalHeuristics::solveSubMip` | see "Sub-MIPs" below |
 | parallel tree (`-j > 1`): worker global-domain changes merged into the global domain | `HighsTreeSearchDriver::syncGlobalDomain` | each change comes from one of the kinds above in a worker; not audited separately |
 
@@ -781,8 +787,10 @@ and not by the reasoning behind it:
   dependent equations; parallel rows; the merge of parallel columns;
   sparsification and equality-row addition; coefficient strengthening
   (`strengthenInequalities`); rounding of integer bounds and of the sides
-  of all-integer rows; implied integrality from an equation; probing,
-  lifting and enumeration. A probing substitution of a dual column writes
+  of all-integer rows; implied integrality from an equation; probing
+  and enumeration. (Lifting for probing is off by default,
+  `mip_lifting_for_probing=-1`, and is not covered: a lifted row is
+  equivalent to the original one only together with the clique table.) A probing substitution of a dual column writes
   the binary into the dual rows, and a parallel-row merge can make an
   equation of two inequalities over both blocks; neither removes a point,
   and the argument below does not need equations to stay within one block.
@@ -1004,7 +1012,8 @@ For the shipped solver:
     is never a substitution pivot or an added equation, because it never
     becomes an equation (the implied-equation conversion is off under the
     guard, and the parallel-row reduction skips a cut-row candidate, the
-    only other site found that gives a one-sided row a second side); so
+    only other site found that gives a one-sided row a second side, the
+    complementarity-row pins aside, which need pairs); so
     `equalityRowAddition`, `sparsify`, `removeDependentEquations` and the
     doubleton and singleton substitutions never use one. A cut row may
     tighten a model row (a parallel-row merge into a model-row candidate),
