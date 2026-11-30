@@ -852,8 +852,10 @@ and not by the reasoning behind it:
 Where capacity links are published, the guard (`HPresolve::capacityGuard`
 and a gate in `HighsMipSolverData::runSetup`; always on, there is no
 option) switches off every reduction of the "not shown safe" items and
-symmetry detection, on the main MIP. What remains is (V) and the lock-based
-(P), so the Theorem applies. In the code:
+symmetry detection, on the main MIP. At the default
+`mip_lifting_for_probing=-1`, what remains is (V) and the lock-based (P),
+so the Theorem applies; lifting for probing, if a user switches it on, is
+not covered (see "Status for the paper"). In the code:
 
 * the fork's dual-reduction ban (`HPresolve::dualReductionsBanned`, the
   sites the complementarity ban uses): `detectDominatedCol` (dominated,
@@ -988,7 +990,8 @@ For the shipped solver:
   tolerance of the bilevel optimum, its usual guarantee. On a model with
   published capacity links, at the default `mip_lifting_for_probing=-1`,
   the capacity-cut guard leaves only presolve reductions of these classes
-  and switches symmetry handling off on the main MIP; sub-MIPs act on the main search only through their solutions.
+  and switches symmetry handling off on the main MIP; sub-MIPs act on the
+  main search only through their solutions.
 * **Switched off, not proven:** on this class, the existence-based HiGHS
   presolve reductions at applications whose restriction involves a
   dual-block column, the objective-based fixing of a dual-block or
