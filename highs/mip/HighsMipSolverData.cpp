@@ -3822,13 +3822,8 @@ void HighsMipSolverData::runMipPresolve(
     // carried onto presolvedModel holds ORIGINAL indices, so drop it rather
     // than leave stale indices on the presolved model.
     presolvedModel.bilevel_.follower_free_duals.clear();
-    // A mapped column-list template is pushed through the affine postsolve
-    // map, which keeps it usable WITH presolve on, at the root and at tree
-    // nodes.  Legacy column-list
-    // templates are only CLEARED off the presolve copy: presolve transforms
-    // away ~half the SD base-form columns, so that representation cannot
-    // survive (measured); its path runs presolve off and reads
-    // orig_model_'s template directly.
+    // The template is pushed through the affine postsolve map, which keeps
+    // it usable WITH presolve on, at the root and at tree nodes.
     // LIVENESS, NOT LINK COUNT.  This gate used to read
     //   !links.empty()
     // which silently skipped the remap for a template that is live but has
@@ -7748,7 +7743,6 @@ void safeIntersect(double plb, double pub, double qlb, double qub, double& olb,
 // part rides as u_scale.  Any link that fits none of these disables the
 // WHOLE template -- an incomplete sum is not a valid inequality.
 void SdTemplateRemapper::mapBaseForm() {
-  out.presolve_transform = true;
   out.aggregate_root = src.aggregate_root;
   usable = transformForm(src.base_index, src.base_value, out.base_index,
                          out.base_value, base_cst);
@@ -8125,8 +8119,7 @@ void HighsMipSolverData::remapSdTemplate() {
   const auto& src = mipsolver.orig_model_->bilevel_.sd_template;
   auto& dst = presolvedModel.bilevel_.sd_template;
 
-  // Mapped column-list template (presolve_transform): push the ORIGINAL
-  // forms through the affine postsolve map into presolved-space column
+  // Push the ORIGINAL template's forms through the affine postsolve map into presolved-space column
   // lists.  x_orig = P(z) is affine per column (except ForcingColumn /
   // DuplicateColumn recoveries -- poisoned, dropped conservatively), so
   //   a'x_orig = (composed)'z + constant
@@ -8146,7 +8139,7 @@ void HighsMipSolverData::remapSdTemplate() {
   // ORIGINAL-space version of any such field in place on the failure path --
   // trading a missing-scalar bug for a stale-index bug, which is the far worse
   // of the two. Fresh-build plus explicit assignment of every scalar
-  // (presolve_transform, base_const) is the right idiom for this one.
+  // (aggregate_root, base_const) is the right idiom for this one.
   // Same liveness rule as the call-site gate in runMipPresolve: a template
   // with a base form but no links still has to be pushed through the affine
   // map, because its base_index is exactly what the root delivery appends.
@@ -8155,8 +8148,7 @@ void HighsMipSolverData::remapSdTemplate() {
   // threw away a perfectly mappable row, and it left the ACTUAL hazard in
   // place whenever the call-site gate had already let such a template
   // through unmapped.
-  if (src.presolve_transform &&
-      (!src.links.empty() || !src.base_index.empty())) {
+  if (!src.links.empty() || !src.base_index.empty()) {
     dst = HighsLp::HighsSdTemplate();
     SdTemplateRemapper remap(src);
     if (!remap.buildAffineMap(postSolveStack)) {
@@ -8177,14 +8169,14 @@ void HighsMipSolverData::remapSdTemplate() {
     return;
   }
 
-  // Fell through: a column-list template that is not presolve_transform, or
-  // one whose affine transform above bailed out.  Nothing sound can be
-  // salvaged per-link -- dropping a link whose columns were transformed drops
-  // a bilinear TERM, and an incomplete sum is not a valid inequality -- so
-  // clear the presolved copy and consume nothing.  Template consumers
-  // read the SOLVING model only and have no fallback to orig_model_, so an
-  // empty template here means they stay silent rather than reverting to
-  // original-space indices.
+  // Fell through: a template with neither links nor a base form (the -R
+  // carrier before anything is filled in).  There is nothing to map, so the
+  // presolved copy is empty.  (A failed affine transform above also leaves
+  // it empty: nothing sound can be salvaged per-link -- dropping a link
+  // whose columns were transformed drops a bilinear TERM, and an incomplete
+  // sum is not a valid inequality.)  Template consumers read the SOLVING
+  // model only and have no fallback to orig_model_, so an empty template
+  // means they stay silent rather than reverting to original-space indices.
   dst = HighsLp::HighsSdTemplate();
 }
 
@@ -8439,12 +8431,6 @@ void HighsMipSolverData::computeEffectiveOrigBounds() {
   const HighsInt n = orig.num_col_;
   const double t_start = mipsolver.timer_.read();
   std::vector<double> lo = orig.col_lower_, hi = orig.col_upper_;
-  if (mipsolver.model_ == mipsolver.orig_model_) {
-    // presolve off: the solving model IS the original model
-    eff_orig_col_lower_ = std::move(lo);
-    eff_orig_col_upper_ = std::move(hi);
-    return;
-  }
   std::vector<HighsInt> cols(n);
   for (HighsInt j = 0; j < n; ++j) cols[j] = j;
   HighsInt n_chosen = 0, n_const_forced = 0, n_const_lower = 0,

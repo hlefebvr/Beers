@@ -185,6 +185,8 @@ effectively dead: `setup_lazy_sd_projected`'s `!row_carried` branch builds the
 the remap switched off, and presolve and restarts disabled for the whole solve"
 — the A/B baseline that justified writing `remapSdTemplate`, never a
 configuration worth shipping. Deleted, along with `sd_template_legacy_installed_`.
+The `presolve_transform` flag, which every template set from then on, was
+removed later: every template is remapped.
 
 Its consumer-side fallback in `HighsSdProjectedCuts` went with it, and that was
 the genuinely unsound half: it read the template from `orig_model_` whenever the

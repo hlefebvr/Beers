@@ -201,14 +201,12 @@ class HighsLp {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)
     std::vector<double> base_value;
     double base_const = 0.0;
-    // Column-list mode with presolve ON: remapSdTemplate pushes the
-    // original-space forms through the affine postsolve map
-    // (HighsPostsolveStack::buildAffinePrimalMap) into presolved-space
-    // column lists, with the affine constants folded into base_const /
-    // expr_shift.  No carrier rows, no presolve interference -- links
-    // supported on non-affine recoveries (ForcingColumn/DuplicateColumn)
+    // remapSdTemplate pushes the original-space forms through the affine
+    // postsolve map (HighsPostsolveStack::buildAffinePrimalMap) into
+    // presolved-space column lists, with the affine constants folded into
+    // base_const / expr_shift.  No carrier rows, no presolve interference --
+    // links supported on non-affine recoveries (ForcingColumn/DuplicateColumn)
     // are dropped conservatively.
-    bool presolve_transform = false;
     // Root-aggregation carrier (the -R default): the template is
     // installed purely as post-presolve bookkeeping for the one-shot root
     // EF-LP aggregation (HighsSdRootAggregate; EF = the extended

@@ -11001,8 +11001,8 @@ void HPresolve::ensureSdTplVetoIndex() {
     // installed, and still reaches the root whenever presolve happens to
     // leave it mappable (6 of the 45 such espresso templates got a root
     // block that way).
-    if (t.aggregate_root && t.presolve_transform &&
-        !t.links.empty() && sdTemplateCoveredOnStoredBoxes(t)) {
+    if (t.aggregate_root && !t.links.empty() &&
+        sdTemplateCoveredOnStoredBoxes(t)) {
       sdTplVetoActive = true;
       HighsInt form = 0;
       auto addForm = [&](const std::vector<HighsInt>& idx,
