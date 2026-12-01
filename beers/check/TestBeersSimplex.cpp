@@ -980,6 +980,39 @@ TEST_CASE("beers-simplex-ray-is-no-basis-row", "[beers_simplex]") {
   }
 }
 
+// A feasible, badly scaled LP (issue #223; entries from 1 to 1e13, every
+// feasible point has x1 >= 1e6) is answered Optimal by the engine, with
+// presolve off and on; the engine's own test has the mechanism
+// (TestBeersLpDualSimplex, testScaledNearDependentFeasible)
+TEST_CASE("beers-simplex-scaled-near-dependent-feasible", "[beers_simplex]") {
+  HighsLp lp;
+  lp.num_col_ = 4;
+  lp.num_row_ = 5;
+  lp.col_cost_ = {0, 0, 0, 0};
+  lp.col_lower_ = {0, 0, 0, -kHighsInf};
+  lp.col_upper_ = {kHighsInf, kHighsInf, kHighsInf, kHighsInf};
+  lp.row_lower_ = {-kHighsInf, -kHighsInf, -kHighsInf, -kHighsInf,
+                   -kHighsInf};
+  lp.row_upper_ = {0, 0, 0, 0, -1};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 4, 8, 11, 14};
+  lp.a_matrix_.index_ = {0, 2, 3, 4, 0, 2, 3, 4, 0, 1, 4, 1, 2, 4};
+  lp.a_matrix_.value_ = {2, -1, 3e6, -1, -1e13, 1, -3000001,
+                         1, 1, 1, -2, 1e7, -1e7, 1};
+  for (const char* presolve : {"off", "on"}) {
+    INFO("presolve " << presolve);
+    Highs h;
+    select(h, "beers-lp");
+    h.setOptionValue("solver", "simplex");
+    h.setOptionValue("presolve", presolve);
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    h.run();
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getInfo().num_primal_infeasibilities == 0);
+    REQUIRE(h.getSolution().col_value[1] >= 1e5);
+  }
+}
+
 // A ray describes the answer it came with: after an infeasible answer, a
 // reload (tolerance change) and an optimal answer there is no ray
 TEST_CASE("beers-simplex-no-stale-ray", "[beers_simplex]") {

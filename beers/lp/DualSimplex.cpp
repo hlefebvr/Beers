@@ -2534,6 +2534,19 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
   const auto start = solveStart_;
   const double workStop = workStop_;
   LpCount used = res.iterations;
+  // An attempt's request: the iterations, work and time the solve has left.
+  auto attemptRequest = [&]() {
+    Request r = request;
+    r.method = Method::kAuto;
+    r.perturbColdEntry = false;
+    if (request.iterationLimit < kLpCountInf) r.iterationLimit = std::max<LpCount>(0, request.iterationLimit - used);
+    if (request.workLimit < kLpInf) r.workLimit = std::max(0.0, workStop - factor_.iterationWork());
+    if (request.timeLimit < kLpInf)
+      r.timeLimit = std::max(
+          0.0, request.timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    return r;
+  };
+  smallPivotStart_.valid = false;
   for (int step = int(Recovery::kFreshBasis); step < kRecoveryCount; ++step) {
     LpBasis& basis = recoveryBasis_;
     const bool standalone = step == int(Recovery::kStandalone);
@@ -2552,14 +2565,7 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     } else {
       continue;
     }
-    Request r = request;
-    r.method = Method::kAuto;
-    r.perturbColdEntry = false;
-    if (request.iterationLimit < kLpCountInf) r.iterationLimit = std::max<LpCount>(0, request.iterationLimit - used);
-    if (request.workLimit < kLpInf) r.workLimit = std::max(0.0, workStop - factor_.iterationWork());
-    if (request.timeLimit < kLpInf)
-      r.timeLimit = std::max(
-          0.0, request.timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    const Request r = attemptRequest();
     ++counters_.recoveryTried[step][int(first)];
     // The perturbation magnitudes depend on the standalone setting.
     const bool keepStandalone = cfg_.standalone, keepPerturb = cfg_.entryPerturb;
@@ -2589,6 +2595,53 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     res = next;
     return;
   }
+  // The basis step 3 reached, for the tolerance claim below.
+  const uint8_t* stepStatus = state_.status.data();
+  const bool claimable = tolClaim_.valid && cfg_.toleranceClaim && int(state_.status.size()) == n_ + m_;
+  if (smallPivotStart_.valid) {
+    // The standalone step met a leaving row without a ratio-test candidate
+    // from a fresh factor whose tableau row has an entry below the
+    // candidate tolerance in the scaled LP but not in the LP's own units
+    // (noteSmallPivotStart).  Once more from the basis that pivots it in,
+    // installed afresh with column floors in the factor: such a basis
+    // holds a column whose entries are all small next to the largest
+    // entry of the basis, which the default absolute pivot tolerance
+    // declares dependent.  A standalone attempt as step 3, without the
+    // tolerance claim and without a further restart.  It looks for the
+    // point a tolerance claim would exclude: when it ends Infeasible and
+    // step 3 has a claim, the claim answers as without the attempt, from
+    // the basis step 3 reached.
+    smallPivotStart_.valid = false;
+    if (claimable) {
+      claimStatus_.assign(state_.status.begin(), state_.status.end());
+      stepStatus = claimStatus_.data();
+    }
+    LpBasis& basis = recoveryBasis_;
+    basisFromStatus(smallPivotStart_.status.data(), basis);
+    const Request r = attemptRequest();
+    const bool keepStandalone = cfg_.standalone, keepPerturb = cfg_.entryPerturb;
+    cfg_.standalone = true;
+    cfg_.entryPerturb = true;
+    perturbMagValid_ = false;
+    factor_.setColumnPivotFloor(true);
+    ++counters_.smallPivotStarts;
+    Result next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
+    factor_.setColumnPivotFloor(false);
+    cfg_.standalone = keepStandalone;
+    cfg_.entryPerturb = keepPerturb;
+    perturbMagValid_ = false;
+    used += next.iterations;
+    counters_.recoveryIterations[int(Recovery::kStandalone)] += next.iterations;
+    if (next.status != Status::kUnreliable && !(next.status == Status::kInfeasible && claimable)) {
+      ++counters_.smallPivotAnswered;
+      next.iterations = used;
+      next.recovery = Recovery::kStandalone;
+      next.recoveredFrom = first;
+      next.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      res = next;
+      return;
+    }
+  }
   res.iterations = used;
   // Last resort after the chain: the standalone step met a leaving row with
   // no ratio-test candidate from a fresh factor that passed the tolerance
@@ -2596,8 +2649,7 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
   // the basis the step ended at; that basis is installed afresh, so the
   // answer leaves a live state as any other (the declined step left none).
   LpBasis& reached = recoveryBasis_;
-  if (tolClaim_.valid && cfg_.toleranceClaim && int(state_.status.size()) == n_ + m_ &&
-      (basisFromStatus(state_.status.data(), reached), installBasis(reached, WeightMode::kExactIfSmall))) {
+  if (claimable && (basisFromStatus(stepStatus, reached), installBasis(reached, WeightMode::kExactIfSmall))) {
     tolClaim_.valid = false;
     rayIndex_.swap(tolClaim_.index);
     rayValue_.swap(tolClaim_.value);
@@ -4636,6 +4688,45 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
   return 0;
 }
 
+// A leaving row (basic variable p, sign as in the ratio test) without a
+// ratio-test candidate from a fresh factor in the standalone step, before
+// any rule decides it.  The candidate tolerance is absolute in the scaled
+// LP, where alpha'_pj = alpha_pj scale_j / scale_p; the scaling balances
+// rows and columns as a whole and can leave one row whose only entering
+// column there is far below the tolerance while it is not in the LP's own
+// units.  The issue's model: a column with entries 1 and 1e13 is scaled
+// by 2^-6, the leaving row by 2^-26, and the column's entry of the row
+// 1.00 is 2.3e-10 scaled; every feasible basis holds that column.  Of the
+// nonbasic columns that would move p towards its bound along an unbounded
+// side (the boxed ones flipped already), the one with the largest
+// |alpha_pj| in original units, if that is at least the candidate
+// tolerance, is kept with the basis that pivots it in for p (recover()).
+// It is only a start basis: the attempt from it decides.
+void DualSimplex::noteSmallPivotStart(int p, double sign) {
+  const DualState& s = state_;
+  const double* const av = alphaRow_.values();
+  int q = -1;
+  double best = 0;
+  for (int j = 0; j < n_ + m_; ++j) {
+    const double a = av[j];
+    if (a == 0 || std::fabs(a) == kCancelled) continue;
+    const uint8_t st = s.status[size_t(j)];
+    if (!varEligible(st) || s.upper[size_t(j)] - s.lower[size_t(j)] < kLpInf) continue;
+    const double ahat = sign * a;
+    if ((st == kVarLower && !(ahat > 0)) || (st == kVarUpper && !(ahat < 0))) continue;
+    const double original = std::fabs(a) * scale_[size_t(p)] / scale_[size_t(j)];
+    if (original >= tol_.candidate && original > best) {
+      best = original;
+      q = j;
+    }
+  }
+  if (q < 0) return;
+  smallPivotStart_.valid = true;
+  smallPivotStart_.status.assign(s.status.begin(), s.status.end());
+  smallPivotStart_.status[size_t(q)] = kVarBasic;
+  smallPivotStart_.status[size_t(p)] = sign > 0 ? kVarUpper : kVarLower;
+}
+
 // The tolerance test of a leaving row r (basic variable p) that has no
 // ratio-test candidate from a fresh factor and no exact proof (the
 // standalone step of the recovery chain only).  The multiplier vector the
@@ -5884,6 +5975,8 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       finish(res, Status::kInfeasible, Decline::kNone);
       return LoopStep::kReturn;
     }
+    if (lastResort_ && artCount_ == 0 && infeasRetried && factor_.numUpdates() == 0 && !smallPivotStart_.valid)
+      noteSmallPivotStart(p, sign);
     rho_.clear();
     alphaRow_.clear();
     // The absolute rule (the native dual simplex's infeasibility proof

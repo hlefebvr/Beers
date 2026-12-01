@@ -479,6 +479,33 @@ again on the iterations and the time the request has left:
      optimum: the passed-over row is the safer rule.
    Every one of them acts only in a solve that the two basis restarts left
    Unreliable, so a run whose solves never reach the step is unchanged.
+4. **A pivot small only in the scaled LP** (after step 3, counted under
+   it; `Counters::smallPivotStarts` / `smallPivotAnswered`). The candidate
+   tolerance (1e-9) is absolute in the scaled LP, where the tableau entry
+   is alpha'_pj = alpha_pj scale_j / scale_p, and the factor's absolute
+   pivot tolerance is 1e-11 max(1, max|A11|) for the whole basis minor.
+   The scaling balances rows and columns as a whole and can leave both
+   far below the LP's own magnitudes. The first leaving row of step 3
+   without a candidate from a fresh factor (before any rule decides it)
+   records, of the nonbasic columns that would move it towards its bound
+   along an unbounded side, the one with the largest |alpha_pj| in
+   original units if that is at least 1e-9, with the basis that pivots it
+   in for the leaving variable (`DualSimplex::noteSmallPivotStart`). When
+   step 3 ends Unreliable, that basis is installed afresh and solved as
+   step 3 (standalone, entry perturbation, no tolerance claim of its own),
+   with column floors in the factor: each column's absolute pivot
+   tolerance is 1e-11 max(1, its largest entry)
+   (`BasisFactor::setColumnPivotFloor`). Its answer stands unless it is
+   Infeasible while step 3 has a tolerance claim: then the claim answers
+   as without the attempt, from the basis step 3 reached. The LP of issue
+   #223 (4 columns, 5 rows, entries 1 to 1e13, every feasible point has
+   x1 >= 1e6): x1 is scaled by 2^-6, its row by 2^-26, so its entry 1.0
+   is 2.3e-10 scaled; x0 and x1 are near-dependent in three rows and every
+   feasible basis holds both, so x1's pivot left after x0's is 1.6e-10
+   against a minor tolerance of 2.4e-8 and the factor declared it
+   dependent. Step 3 declined and the tolerance claim answered Infeasible
+   (beers_lp.md 4.7); from the recorded basis the attempt answers Optimal
+   at once, presolve off and on.
 
 After the last step (with `Config::toleranceClaim`, on by default; the
 λ-cleanup lane clears it at its own primal tolerance): a solve no step

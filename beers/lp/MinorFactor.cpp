@@ -66,7 +66,8 @@ inline int findIndex(const int32_t* p, int n, int32_t v) {
 // Elimination state machine for one build.
 class MinorBuilder {
  public:
-  MinorBuilder(MinorFactor& f, MinorWorkspace& w, const Tolerances& tol, double u) : f_(f), w_(w), tol_(tol), u_(u) {}
+  MinorBuilder(MinorFactor& f, MinorWorkspace& w, const Tolerances& tol, double u, bool columnFloor)
+      : f_(f), w_(w), tol_(tol), u_(u), columnFloor_(columnFloor) {}
 
   bool run(int k, const int32_t* cbeg, const int32_t* cend, const int32_t* ri, const double* va, const int32_t* rowMap,
            MinorFactor::Spill* spill);
@@ -230,7 +231,10 @@ class MinorBuilder {
   int64_t nnzActive_ = 0;
   size_t nl_ = 0, nu_ = 0;  // L / U entries emitted
   double absTol_ = 0;
+  const bool columnFloor_;
   bool phaseA_ = false;
+  // The absolute pivot tolerance of column c (MinorFactor::build).
+  double absTolOf(int c) const { return columnFloor_ ? w_.colFloor[size_t(c)] : absTol_; }
 };
 
 void MinorBuilder::compactCols(size_t extra) {
@@ -464,7 +468,7 @@ int MinorBuilder::search(int& br, int& bs) {
     for (int c = w_.colHead[size_t(cnt)]; c >= 0; c = w_.colNext[c]) {
       if (best >= 0 && examined >= limit) break;
       const double cm = colMax(c);
-      if (cm < absTol_) {
+      if (cm < absTolOf(c)) {
         killCol(c);
         return 0;
       }
@@ -474,7 +478,7 @@ int MinorBuilder::search(int& br, int& bs) {
       double ba = 0;
       for (int q = 0; q < cnt; ++q) {
         const double a = std::fabs(w_.colVal[s0 + size_t(q)]);
-        if (a < thr || a < absTol_) continue;
+        if (a < thr || a < absTolOf(c)) continue;
         const int i = w_.colIdx[s0 + size_t(q)];
         const int len = w_.rowLen[i];
         if (bi < 0 || len < bl || (len == bl && a > ba)) {
@@ -515,7 +519,7 @@ int MinorBuilder::search(int& br, int& bs) {
         if (cnt == 1 && w_.rowFailCol[r] == s && w_.rowFailVersion[r] == w_.colVersion[s]) continue;
         const int p = findIndex(&w_.colIdx[size_t(w_.colStart[s])], len, r);
         const double a = std::fabs(w_.colVal[size_t(w_.colStart[s]) + size_t(p)]);
-        if (a < absTol_ || a < u_ * colMax(s)) {
+        if (a < absTolOf(s) || a < u_ * colMax(s)) {
           if (cnt == 1) {
             w_.rowFailCol[r] = s;
             w_.rowFailVersion[r] = w_.colVersion[s];
@@ -584,7 +588,7 @@ void MinorBuilder::denseTail() {
     }
     w_.colState[c] = kDependent;  // overwritten below when pivoted
     colUnlink(c);
-    if (pr < 0 || pa < absTol_) continue;
+    if (pr < 0 || pa < absTolOf(c)) continue;
     const int r = w_.denseRows[size_t(pr)];
     const double piv = col[pr];
     const int t = next_++;
@@ -761,6 +765,7 @@ void MinorBuilder::loadInput(const int32_t* cbeg, const int32_t* cend, const int
     w_.colVal.resize(2 * need);
   }
   double maxAbs = 0;
+  if (columnFloor_) w_.colFloor.assign(size_t(k), 0.0);
   f.inputNnz_ = 0;
   int32_t* spillTarget = nullptr;
   double* spillValue = nullptr;
@@ -807,6 +812,7 @@ void MinorBuilder::loadInput(const int32_t* cbeg, const int32_t* cend, const int
         ++p;
         ++rlen[i];
         maxAbs = std::max(maxAbs, std::fabs(v));
+        if (columnFloor_) w_.colFloor[size_t(c)] = std::max(w_.colFloor[size_t(c)], std::fabs(v));
       }
       w_.colLen[size_t(c)] = int32_t(p - end);
       f.inputNnz_ += int64_t(p - end);
@@ -822,6 +828,8 @@ void MinorBuilder::loadInput(const int32_t* cbeg, const int32_t* cend, const int
   }
   absTol_ = tol_.absPivotRelative * std::max(1.0, maxAbs);
   f.absPivotTol_ = absTol_;
+  if (columnFloor_)
+    for (int c = 0; c < k; ++c) w_.colFloor[size_t(c)] = tol_.absPivotRelative * std::max(1.0, w_.colFloor[size_t(c)]);
   size_t rneed = 0;
   for (int i = 0; i < k; ++i) rneed += size_t(w_.rowLen[size_t(i)]) * 3 / 2 + 4;
   if (w_.rowIdx.size() < 2 * rneed) w_.rowIdx.resize(2 * rneed);
@@ -978,7 +986,7 @@ void MinorBuilder::phaseSingletons() {
             break;
           }
         }
-        if (std::fabs(a) < absTol) {
+        if (std::fabs(a) < (columnFloor_ ? w_.colFloor[size_t(c)] : absTol)) {
           colState[c] = kDependent;
           --activeCols;
           if (r >= 0) dropRowCount(r);
@@ -1016,7 +1024,7 @@ void MinorBuilder::phaseSingletons() {
         double cm = 0;
         for (int32_t q = s0; q < se; ++q)
           if (rowState[colIdx[q]] == kActive) cm = std::max(cm, std::fabs(colVal[q]));
-        if (std::fabs(a) < absTol || std::fabs(a) < u * cm) continue;
+        if (std::fabs(a) < (columnFloor_ ? w_.colFloor[size_t(sc)] : absTol) || std::fabs(a) < u * cm) continue;
         newPivot(r, sc, a);
         // L column: the other active entries of column sc over the pivot.
         const double inv = 1.0 / a;
@@ -1158,8 +1166,8 @@ bool MinorBuilder::run(int k, const int32_t* cbeg, const int32_t* cend, const in
 
 bool MinorFactor::build(int k, const int32_t* colBegin, const int32_t* colEnd, const int32_t* rowIndex,
                         const double* value, const int32_t* rowMap, const Tolerances& tol, double threshold,
-                        MinorWorkspace& ws, Spill* spill) {
-  MinorBuilder b(*this, ws, tol, threshold);
+                        MinorWorkspace& ws, Spill* spill, bool columnFloor) {
+  MinorBuilder b(*this, ws, tol, threshold, columnFloor);
   return b.run(k, colBegin, colEnd, rowIndex, value, rowMap, spill);
 }
 

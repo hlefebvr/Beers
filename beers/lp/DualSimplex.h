@@ -377,6 +377,11 @@ struct Counters {
   // unbounded side that the certified rule had refused).
   int64_t toleranceCandidates = 0;
   int64_t toleranceClaims = 0;
+  // Restarts of the chain from the basis that pivots in an entry below
+  // the candidate tolerance only in the scaled LP (noteSmallPivotStart),
+  // and the solves they answered.
+  int64_t smallPivotStarts = 0;
+  int64_t smallPivotAnswered = 0;
   // Of the candidates, those that passed only with the small multipliers
   // of rows with a finite side kept (toleranceCandidate's second pass), and
   // those that passed only after rows of B^{-1} moved the unbounded mass
@@ -1404,6 +1409,14 @@ class DualSimplex {
     std::vector<double> value;
   } tolClaim_;
   void toleranceCandidate(int p, double sign);
+  // The standalone step's restart basis (noteSmallPivotStart, recover()).
+  struct {
+    bool valid = false;
+    std::vector<uint8_t> status;
+  } smallPivotStart_;
+  void noteSmallPivotStart(int p, double sign);
+  // The basis step 3 reached, kept across that restart for the claim.
+  std::vector<uint8_t> claimStatus_;
   bool toleranceTest(int p, double sign, bool relativeDrop, double& gap, double& err, double& mu);
   // The nonbasic variables that carried the last tolerance test's
   // unbounded mass (structurals on an infinite side above tau_j, logicals
