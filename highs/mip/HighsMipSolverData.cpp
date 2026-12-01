@@ -8807,7 +8807,12 @@ void HighsMipSolverData::queryExternalSolution(
       if (!certifyUserSolution(callback->data_in.user_solution)) return;
       const bool print_display_line = true;
       const bool is_user_solution = true;
-      const double user_solution_objective_value = user_solution_cert_.objective;
+      // The certified objective is in the original space; the incumbent's
+      // objective is in the current (presolved) model, without its offset.
+      const double user_solution_objective_value =
+          double(HighsInt(mipsolver.orig_model_->sense_)) *
+              user_solution_cert_.objective -
+          mipsolver.model_->offset_;
       const double repair_residual = user_solution_cert_.repair_residual;
       // The lane the callback named, or the generic user-solution source
       // when it named none (every non-bilevel callback, and any bilevel lane
