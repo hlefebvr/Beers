@@ -1669,13 +1669,16 @@ if(BUILD_BEERS)
   # polish off the completion has to hold the optimum at the root itself
   # (without the second seed the root incumbent is PADM's -19 and the solve
   # needs a tree past the limit); the [leader-lift] line shows the twins were
-  # found.  About 2 s.
+  # found, and the starred Heuristics row that the lifted completion's point
+  # is the one injected (PADM reaching -20 instead would not pass).  About
+  # 2 s.
   add_test(
     NAME beers_leader_lift_root
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
             --kkt-solver "$<TARGET_FILE:beers>"
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/satellites1-25_0_100"
             --expect-tag "[leader-lift]" --root-opt -20
+            --expect-line "^ +\\* Completion \\(lift\\) "
             "--solver-arg=-o" "--solver-arg=bilevel_rounding=off"
   )
   set_tests_properties(beers_leader_lift_root
