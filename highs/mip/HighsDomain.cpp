@@ -49,29 +49,35 @@ static bool debugActivitiesAgree(const HighsCDouble& incremental,
 }
 #endif
 
-static double activityContributionMin(double coef, const double& lb,
-                                      const double& ub) {
+// The product of a coefficient and a bound is formed in double-double
+// precision, like the bound-change deltas of computeDelta. A product rounded
+// to double loses up to half an ulp of its magnitude, which on huge bounds is
+// far above the feasibility tolerance: a recomputed activity then disagrees
+// with the incrementally updated one, and the error survives once the bound
+// is tightened, so propagation can declare a feasible node infeasible.
+static HighsCDouble activityContributionMin(double coef, const double& lb,
+                                            const double& ub) {
   if (coef < 0) {
     if (ub == kHighsInf) return -kHighsInf;
 
-    return coef * ub;
+    return coef * static_cast<HighsCDouble>(ub);
   } else {
     if (lb == -kHighsInf) return -kHighsInf;
 
-    return coef * lb;
+    return coef * static_cast<HighsCDouble>(lb);
   }
 }
 
-static double activityContributionMax(double coef, const double& lb,
-                                      const double& ub) {
+static HighsCDouble activityContributionMax(double coef, const double& lb,
+                                            const double& ub) {
   if (coef < 0) {
     if (lb == -kHighsInf) return kHighsInf;
 
-    return coef * lb;
+    return coef * static_cast<HighsCDouble>(lb);
   } else {
     if (ub == kHighsInf) return kHighsInf;
 
-    return coef * ub;
+    return coef * static_cast<HighsCDouble>(ub);
   }
 }
 
@@ -1356,7 +1362,7 @@ void HighsDomain::computeMinActivity(HighsInt start, HighsInt end,
       HighsInt tmp;
       double lb = getColLowerPos(col, infeasible_pos - 1, tmp);
       double ub = getColUpperPos(col, infeasible_pos - 1, tmp);
-      double contributionmin = activityContributionMin(val, lb, ub);
+      HighsCDouble contributionmin = activityContributionMin(val, lb, ub);
 
       if (contributionmin == -kHighsInf)
         ++ninfmin;
@@ -1373,7 +1379,7 @@ void HighsDomain::computeMinActivity(HighsInt start, HighsInt end,
 
       assert(col < int(col_lower_.size()));
 
-      double contributionmin =
+      HighsCDouble contributionmin =
           activityContributionMin(val, col_lower_[col], col_upper_[col]);
 
       if (contributionmin == -kHighsInf)
@@ -1401,7 +1407,7 @@ void HighsDomain::computeMaxActivity(HighsInt start, HighsInt end,
       HighsInt tmp;
       double lb = getColLowerPos(col, infeasible_pos - 1, tmp);
       double ub = getColUpperPos(col, infeasible_pos - 1, tmp);
-      double contributionmin = activityContributionMax(val, lb, ub);
+      HighsCDouble contributionmin = activityContributionMax(val, lb, ub);
 
       if (contributionmin == kHighsInf)
         ++ninfmax;
@@ -1417,7 +1423,7 @@ void HighsDomain::computeMaxActivity(HighsInt start, HighsInt end,
 
       assert(col < int(col_lower_.size()));
 
-      double contributionmin =
+      HighsCDouble contributionmin =
           activityContributionMax(val, col_lower_[col], col_upper_[col]);
 
       if (contributionmin == kHighsInf)
@@ -1695,7 +1701,7 @@ HighsInt HighsDomain::propagateRowUpper(const HighsInt* Rindex,
     }
     const HighsInt numchgsbefore = numchgs;
     HighsCDouble minresact;
-    double actcontribution = activityContributionMin(
+    HighsCDouble actcontribution = activityContributionMin(
         Rvalue[i], col_lower_[Rindex[i]], col_upper_[Rindex[i]]);
     bool infskiptest = false;
     if (ninfmin == 1) {
@@ -1797,7 +1803,7 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
     }
     const HighsInt numchgsbefore = numchgs;
     HighsCDouble maxresact;
-    double actcontribution = activityContributionMax(
+    HighsCDouble actcontribution = activityContributionMax(
         Rvalue[i], col_lower_[Rindex[i]], col_upper_[Rindex[i]]);
     bool infskiptest = false;
     if (ninfmax == 1) {
@@ -1906,7 +1912,7 @@ void HighsDomain::propagateRowBoth(
     // upper side (propagateRowUpper's loop body)
     if (!(skipup && propRowEntryCannotTighten(val, lb, ub, integral, upslack,
                                               upmargin, skipeps))) {
-      const double actcontribution = activityContributionMin(val, lb, ub);
+      const HighsCDouble actcontribution = activityContributionMin(val, lb, ub);
       bool take = true;
       HighsCDouble minresact;
       if (ninfmin == 1) {
@@ -1937,7 +1943,7 @@ void HighsDomain::propagateRowBoth(
     // lower side (propagateRowLower's loop body)
     if (!(skiplo && propRowEntryCannotTighten(val, lb, ub, integral, loslack,
                                               lomargin, skipeps))) {
-      const double actcontribution = activityContributionMax(val, lb, ub);
+      const HighsCDouble actcontribution = activityContributionMax(val, lb, ub);
       bool take = true;
       HighsCDouble maxresact;
       if (ninfmax == 1) {
