@@ -22,6 +22,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   depth-first, as upstream HiGHS 1.16 does: about 9 % less branch-and-bound
   time on the inter-fire family at one thread; solves that start with pairs
   keep their search (#206).
+- A solve whose restart leaves a model without complementarity pairs plunges
+  depth-first from that restart on, with its sub-MIPs: branch-and-bound time
+  0.968 on the 309 affected collection instances (mip-lp, knapsack
+  interdiction 0.943); other solves keep identical trees (#235).
 - The strong-branching iteration budget is a quarter of the former one until
   the third restart, as in upstream HiGHS 1.16 (#3213): inter-fire
   branch-and-bound time 0.895 at one thread; pair-model trees unchanged
