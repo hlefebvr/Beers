@@ -48,6 +48,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   walks stop at the chain's end, a reason is dropped only while the
   explanation stays valid, and an empty last conflict syncs between pools;
   two wrong optima of upstream's regression models are gone (#218).
+- MIP starts, user solutions, analytic-centre fixings, feasibility jump and
+  IPX follow upstream HiGHS 1.16 (#3135, #3492, #3523, #3556, #3408, #3456,
+  #3522, #3269, #3310, #3182, #3185, #3319, #3427, IPX parts of #3513, and
+  #3228, #3375, #3428, #3430, #3475, #3576): a feasible start of a model
+  presolve calls infeasible closes the gap, the start's objective and user
+  solutions are compared in the presolved model (a wrong optimum of
+  upstream's issue-3510 model is gone), analytic-centre fixings need a
+  centred IPX point, and feasibility jump minimises the objective; mip-lp
+  branch-and-bound time 0.98 (#228).
 
 ## beers-v0.2.0 - 2026-11-30
 
