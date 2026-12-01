@@ -1,0 +1,61 @@
+name: Flat beer (bug report)
+description: A wrong answer, a crash, a slow solve or a build problem.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Do not attach confidential instances here.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went flat?
+      options:
+        - Wrong answer
+        - Crash or hang
+        - Slow solve
+        - Build problem
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a wrong answer, include the value you expect and how you know it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The output of `beers --version`, or the commit you are building.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and compiler
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      description: Include every option and any environment variable you set.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Full log
+      render: text
+  - type: textarea
+    id: instance
+    attributes:
+      label: Instance
+      description: >-
+        Attach the model and its `.aux` file as a zip, or name the public instance.
+        Required for a wrong answer; we cannot check it otherwise. Write "none" for a build problem.
+    validations:
+      required: true
