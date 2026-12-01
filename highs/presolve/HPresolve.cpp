@@ -12033,6 +12033,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
         HPRESOLVE_CHECKED_CALL(equalityRowAddition(
             postsolve_stack, i, parallelRowCand, -rowScale, getStoredRow()));
         delRow = parallelRowCand;
+        // the row presolve of the changed row can change row i and the
+        // stored row positions, stop scanning
+        break;
       } else if (isEquation(parallelRowCand)) {
         // printf(
         //    "nearly parallel case with %" HIGHSINT_FORMAT " singletons in eq
@@ -12043,7 +12046,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
             postsolve_stack, parallelRowCand, i,
             -rowMax[i].first / rowMax[parallelRowCand].first,
             getRowVector(parallelRowCand)));
+        // row i has changed or has been deleted, stop scanning
         delRow = i;
+        break;
       } else {
         assert(numSingleton == 1);
         assert(numSingletonCandidate == 1);
