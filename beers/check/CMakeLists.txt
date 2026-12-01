@@ -1852,6 +1852,17 @@ if(BUILD_BEERS)
     BEERS_ISSUE2300_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-2300.mps")
   set_target_properties(beers-test-builtin-simplex-fixes PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_builtin_simplex_fixes COMMAND beers-test-builtin-simplex-fixes)
+  # Presolve robustness fixes (upstream HiGHS #3232, #3261, #3270, #3367,
+  # #3385, #3392, #3472, #3566, #3580): upstream's regression models
+  # must presolve fully, reach the right status and not read stale data.
+  add_executable(beers-test-presolve-robustness TestPresolveRobustness.cpp)
+  target_link_libraries(beers-test-presolve-robustness PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-presolve-robustness PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-presolve-robustness PRIVATE
+    BEERS_ISSUE3359_MPS="${PROJECT_SOURCE_DIR}/check/instances/3359.mps"
+    BEERS_DOMINATED_COLS_MPS="${PROJECT_SOURCE_DIR}/check/instances/dominated-cols-container-overflow.mps")
+  set_target_properties(beers-test-presolve-robustness PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_presolve_robustness COMMAND beers-test-presolve-robustness)
   # The lambda-probe gates' work unit (HighsDomain::getScanWork)
   add_executable(beers-test-scan-work TestScanWork.cpp)
   target_link_libraries(beers-test-scan-work PRIVATE ${PROJECT_NAMESPACE}::highs)
