@@ -34,8 +34,7 @@ one row per pull request below and move the "Examined up to" line.
 
 | Status | Meaning |
 |---|---|
-| `ported: ports branch` | Ported; on `feat/upstream-1.16-ports` (#210), not yet on `develop` |
-| `ported: develop` | Ported and on `develop` |
+| `ported` | Ported; in this branch |
 | `port` | Worth porting; not started |
 | `open` | Needs a measurement before deciding |
 | `present` | `develop` already has the change or its own fix of the same defect |
@@ -58,65 +57,65 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | Upstream | Area | What it does | Bug on develop | Status | Fork PR | Reason |
 |---|---|---|---|---|---|---|
 | #2962 | presolve | New rule: remove a zero-cost continuous singleton column from a ranged row | | open | | Needs a pair guard; count where it would fire first |
-| #3135 | search | Keep a feasible MIP start when presolve declares the model infeasible | yes | ported: ports branch | #228 | Beers passes MIP starts (KKT MIP, PADM blocks); about 40 lines in heavily patched files |
+| #3135 | search | Keep a feasible MIP start when presolve declares the model infeasible | yes | ported | #228 | Beers passes MIP starts (KKT MIP, PADM blocks); about 40 lines in heavily patched files |
 | #3139 | presolve | Singleton-list loops cannot run past a shrinking list | no | present | | Already on develop (#166) |
-| #3149 | domain | Conflict analysis keeps a bound in an explanation unless the explanation stays valid without it; extended precision in several sums | yes | ported: ports branch | #218 | Invalid conflicts can cut off optimal solutions, on every model; about 60 lines of the diff matter |
+| #3149 | domain | Conflict analysis keeps a bound in an explanation unless the explanation stays valid without it; extended precision in several sums | yes | ported | #218 | Invalid conflicts can cut off optimal solutions, on every model; about 60 lines of the diff matter |
 | #3162 | lp | Quotes in an option error message | yes | skip | | Message text only |
 | #3169 | lp | Drop tiny values before the duplicate-entry test of an input matrix | yes | skip | | User-supplied matrices only |
-| #3177 | cuts | Cut transformation stops using a variable bound that was just found redundant | yes | ported: ports branch | #225 | Invalid cuts possible on any model with variable bounds; about 10 lines |
-| #3179 | cuts | Path-aggregation cuts use the same bound substitution for a column in every aggregated row | yes | ported: ports branch | #225 | Invalid path cuts possible; about 60 lines, the fork only renamed APIs there |
+| #3177 | cuts | Cut transformation stops using a variable bound that was just found redundant | yes | ported | #225 | Invalid cuts possible on any model with variable bounds; about 10 lines |
+| #3179 | cuts | Path-aggregation cuts use the same bound substitution for a column in every aggregated row | yes | ported | #225 | Invalid path cuts possible; about 60 lines, the fork only renamed APIs there |
 | #3181 | heuristics | Repair LP retries without presolve after a solve error | partly | open | | The fork rewrote the repair LP; count failed repair solves first |
-| #3182 | domain | Symmetry detection rolls back its search state when a refinement aborts | yes | ported: ports branch | #228 | Corrupted state or crash in symmetry detection (pairless); 12 lines |
-| #3184 | domain | Activity contributions (coefficient times bound) in double-double precision during propagation | yes | ported: ports branch | #231 | Rounded products on bounds near 4e18 left errors of hundreds in recomputed activities, and propagation cut off the optimum of upstream's large-int-bounds model (Optimal 1499 instead of 9). Measured on the ports branch: inter-fire trees identical, lp-lp 0.963 and mip-lp 1.000 with 8 and 12 of the runs' trees changed (3 seeds). An earlier measurement on develop had shown mip-lp 1.15 on the instances whose trees change |
-| #3185 | ipx | IPX honours the time limit while building its first basis and in LU factorisation | yes | ported: ports branch | #228 | IPX runs the analytic centre and the root race; the fork never changed `highs/ipm`, clean apply |
+| #3182 | domain | Symmetry detection rolls back its search state when a refinement aborts | yes | ported | #228 | Corrupted state or crash in symmetry detection (pairless); 12 lines |
+| #3184 | domain | Activity contributions (coefficient times bound) in double-double precision during propagation | yes | ported | #231 | Rounded products on bounds near 4e18 left errors of hundreds in recomputed activities, and propagation cut off the optimum of upstream's large-int-bounds model (Optimal 1499 instead of 9). Measured on the ports branch: inter-fire trees identical, lp-lp 0.963 and mip-lp 1.000 with 8 and 12 of the runs' trees changed (3 seeds). An earlier measurement on develop had shown mip-lp 1.15 on the instances whose trees change |
+| #3185 | ipx | IPX honours the time limit while building its first basis and in LU factorisation | yes | ported | #228 | IPX runs the analytic centre and the root race; the fork never changed `highs/ipm`, clean apply |
 | #3186 | lp | Scale the objective offset with user cost/bound scaling | yes | skip | | Beers does not use user scaling |
-| #3192 | search | Parallel MIP redesign; in `backtrackPlunge`, no longer postpone the deepest ancestor's sibling | | ported: ports branch | #206 | Only the plunge hunk, for solves that never had pairs: inter-fire branch-and-bound time 0.906 of develop; the worker redesign is replaced by the fork's tree |
-| #3196 | domain | Conflict analysis stops at the end of a bound-change chain instead of reading position -1 | yes | ported: ports branch | #218 | Out-of-bounds read or hang; about 40 lines |
+| #3192 | search | Parallel MIP redesign; in `backtrackPlunge`, no longer postpone the deepest ancestor's sibling | | ported | #206, #235 | Only the plunge hunk, for solves that never had pairs: inter-fire branch-and-bound time 0.906 of develop; the worker redesign is replaced by the fork's tree |
+| #3196 | domain | Conflict analysis stops at the end of a bound-change chain instead of reading position -1 | yes | ported | #218 | Out-of-bounds read or hang; about 40 lines |
 | #3202 | lp | Record solve time in run data when presolve does nothing | yes | skip | | Reporting only |
 | #3208 | lp | Run data and dispatch when presolve is off | yes | skip | | Reporting; the fork rewrote the dispatch |
 | #3209 | domain | Keep probing implications across restarts | | open | | Pays only on models that restart; about 400 lines |
 | #3212 | presolve | Two new techniques: dual fixing inside probing, generalised dual fixing | | open | | Unsound under complementarity unless gated; superseded by #3244 |
-| #3213 | search | Strong-branching budget divided by four until the third restart | | ported: ports branch | #215 | Measured on develop: inter-fire branch-and-bound time 0.965 (15 instances, 3 seeds), lp-lp trees unchanged, mip-lp one tree of 55 changes (mod010, mixed over seeds); 1 line |
-| #3220 | domain | Fix the last free member of an equality clique before removing the clique | yes | ported: ports branch | #225 | Wrong-result bug (the equality is lost) on every model with binary equality rows; about 15 lines |
-| #3223 | cuts | Drop tiny coefficients from dual proofs and cuts only when coefficient times bound is negligible; double-double in clique extraction and propagation | yes | ported: ports branch | #219 | Invalid proofs and cuts on columns with huge bounds, which KKT reformulations have; about 80 lines, port with #3507 |
-| #3224 | presolve | Floor three scaled presolve tolerances at machine epsilon | yes | ported: ports branch | #227 | Zero tolerances on huge coefficients; 8 lines |
+| #3213 | search | Strong-branching budget divided by four until the third restart | | ported | #215 | Measured on develop: inter-fire branch-and-bound time 0.965 (15 instances, 3 seeds), lp-lp trees unchanged, mip-lp one tree of 55 changes (mod010, mixed over seeds); 1 line |
+| #3220 | domain | Fix the last free member of an equality clique before removing the clique | yes | ported | #225 | Wrong-result bug (the equality is lost) on every model with binary equality rows; about 15 lines |
+| #3223 | cuts | Drop tiny coefficients from dual proofs and cuts only when coefficient times bound is negligible; double-double in clique extraction and propagation | yes | ported | #219 | Invalid proofs and cuts on columns with huge bounds, which KKT reformulations have; about 80 lines, port with #3507 |
+| #3224 | presolve | Floor three scaled presolve tolerances at machine epsilon | yes | ported | #227 | Zero tolerances on huge coefficients; 8 lines |
 | #3226 | simplex | Cost perturbation of a zero-cost LP when output is off | yes | skip | | Every built-in simplex solve in Beers runs with output off, so the inconsistency never shows; measured on its own branch: literature preset neutral, 30 instances with `bilevel_simplex_solver=highs` 1.044 slower and one solve lost |
-| #3228 | search | Worker destructor out of the header (Xcode 26.6) | yes | ported: ports branch | #228 | Build fix for macOS; 6 lines |
-| #3232 | presolve | Re-check single-equation dual fixing when a column of the row changes | yes | ported: ports branch | #227 | 1.15.1 regression: reductions not found (pairless); 2 lines |
-| #3234 | presolve | Inequality strengthening in extended precision | yes | ported: ports branch | #226 | Wrong optimum upstream; same code on develop |
+| #3228 | search | Worker destructor out of the header (Xcode 26.6) | yes | ported | #228 | Build fix for macOS; 6 lines |
+| #3232 | presolve | Re-check single-equation dual fixing when a column of the row changes | yes | ported | #227 | 1.15.1 regression: reductions not found (pairless); 2 lines |
+| #3234 | presolve | Inequality strengthening in extended precision | yes | ported | #226 | Wrong optimum upstream; same code on develop |
 | #3237 | heuristics | RENS/RINS retry checks limits in parallel workers | no | not applicable | | Needs upstream's worker loop (#3124) |
-| #3241 | domain | Reduced-cost lurking bounds without stalls or overflow on huge integer bounds | yes | ported: ports branch | #225 | Port with #3474 and #3481 as the 1.16 function; file untouched by the fork |
+| #3241 | domain | Reduced-cost lurking bounds without stalls or overflow on huge integer bounds | yes | ported | #225 | Port with #3474 and #3481 as the 1.16 function; file untouched by the fork |
 | #3244 | presolve | Dual fixing embedded in presolve probing (includes #3212) | | open | | Needs a pair gate; measure on pairless models and sub-MIPs |
-| #3248 | postsolve | Negate row duals too after postsolve of a maximisation LP | yes | ported: ports branch | #226 | Wrong row duals after postsolve of a max LP |
+| #3248 | postsolve | Negate row duals too after postsolve of a maximisation LP | yes | ported | #226 | Wrong row duals after postsolve of a max LP |
 | #3250 | presolve | Parallel-row detection never lets a cut absorb a model row | no | not applicable | | Needs 1.16's appended-row layout; on develop cuts are always the last rows |
 | #3252 | lp | Option error messages | yes | skip | | Message text only |
 | #3255 | presolve | Fourier-Motzkin elimination of continuous columns | | open | | Pair rows and members must be excluded; low priority |
-| #3260 | presolve | Simple-probing substitutions use the implied bounds that justified them | yes | ported: ports branch | #226 | Invalid substitutions in MIP presolve |
-| #3261 | presolve | Skip a parallel-column merge that postsolve refuses | yes | ported: ports branch | #227 | The merge happens unrecorded unless debug reporting is on; 5 lines |
+| #3260 | presolve | Simple-probing substitutions use the implied bounds that justified them | yes | ported | #226 | Invalid substitutions in MIP presolve |
+| #3261 | presolve | Skip a parallel-column merge that postsolve refuses | yes | ported | #227 | The merge happens unrecorded unless debug reporting is on; 5 lines |
 | #3264 | presolve | Aggregate variable-bound rows whose binaries form a clique | | open | | New reduction; needs a pair gate and a count of where it fires |
-| #3267 | cuts | Reject cut rows and explanations with activity above 2^52 | yes | ported: ports branch | #225 | Only at huge magnitudes; about 15 lines |
-| #3268 | presolve | Substituting an integer column by an implied-integer one makes the latter integer | yes | ported: ports branch | #226 | Lost integrality; develop guards only the doubleton path |
-| #3269 | heuristics | Feasibility jump stops instead of using an invalid index | yes | ported: ports branch | #228 | Crash in release builds (pairless); port with #3310 |
-| #3270 | presolve | Reset row-dual implied bounds when an inequality becomes an equation | yes | ported: ports branch | #227 | Missed unboundedness in LP presolve (pairless); port the core, about 20 lines |
+| #3267 | cuts | Reject cut rows and explanations with activity above 2^52 | yes | ported | #225 | Only at huge magnitudes; about 15 lines |
+| #3268 | presolve | Substituting an integer column by an implied-integer one makes the latter integer | yes | ported | #226 | Lost integrality; develop guards only the doubleton path |
+| #3269 | heuristics | Feasibility jump stops instead of using an invalid index | yes | ported | #228 | Crash in release builds (pairless); port with #3310 |
+| #3270 | presolve | Reset row-dual implied bounds when an inequality becomes an equation | yes | ported | #227 | Missed unboundedness in LP presolve (pairless); port the core, about 20 lines |
 | #3272 | presolve | Round integer bounds and check trivial infeasibility before presolve | no | present | | Core fix on develop (#166); the reduced-to-empty status guard is an optional follow-up |
-| #3275 | domain | No objective explanation when two or more contributions are infinite | yes | ported: ports branch | #218 | Invalid conflicts in release builds; 3 lines |
-| #3276 | presolve | Tighten to implied bounds before rounding when a column becomes implied integer | yes | ported: ports branch | #226 | Wrong result upstream |
+| #3275 | domain | No objective explanation when two or more contributions are infinite | yes | ported | #218 | Invalid conflicts in release builds; 3 lines |
+| #3276 | presolve | Tighten to implied bounds before rounding when a column becomes implied integer | yes | ported | #226 | Wrong result upstream |
 | #3284 | ipx | Keep HiPO's status if IPX refinement fails | | not applicable | | HiPO is not built by default |
-| #3285 | presolve | Dominated columns ignore infinite bounds; duplicate-column postsolve rounds integers the right way | yes | ported: ports branch | #226 | Wrong bounds and wrong postsolved values; port with #3290 |
+| #3285 | presolve | Dominated columns ignore infinite bounds; duplicate-column postsolve rounds integers the right way | yes | ported | #226 | Wrong bounds and wrong postsolved values; port with #3290 |
 | #3286 | presolve | Stronger clique extraction from rows | | open | | Rewrites rows; pair rows must be excluded |
-| #3290 | presolve | Dominated-column analysis returns after fixing the column | yes | ported: ports branch | #226 | Double fixing corrupts presolve |
+| #3290 | presolve | Dominated-column analysis returns after fixing the column | yes | ported | #226 | Double fixing corrupts presolve |
 | #3291 | lp | C API errors when no solution or basis exists | yes | skip | | C API only |
 | #3306 | postsolve | Thread-safe aliases in zero-cost-singleton undo | | not applicable | | Code from #2962 |
-| #3310 | heuristics | Feasibility jump: objective sign, ranges for negative coefficients, equality bounds | yes | ported: ports branch | #228 | Feasibility jump pushed the objective the wrong way (pairless); about 30 lines |
+| #3310 | heuristics | Feasibility jump: objective sign, ranges for negative coefficients, equality bounds | yes | ported | #228 | Feasibility jump pushed the objective the wrong way (pairless); about 30 lines |
 | #3312 | domain | Keep the clique table consistent through presolve | | open | | Large overlap with fork patches; measure clique-heavy sub-MIPs |
-| #3313 | postsolve | Dual value and basis status of a removed duplicate row; original indices for equation additions | yes | ported: ports branch | #226 | Used by the reduce/expand route of Beers LP; about 25 lines |
+| #3313 | postsolve | Dual value and basis status of a removed duplicate row; original indices for equation additions | yes | ported | #226 | Used by the reduce/expand route of Beers LP; about 25 lines |
 | #3318 | presolve | Implied-bound bookkeeping on coefficient changes | no | not applicable | | Fixes code from #3270 and #3286 |
-| #3319 | ipx | IPX with free rows: mapped slack indices, no read past the end | yes | ported: ports branch | #228 | Wrong model handed to IPX; 3 lines |
-| #3320 | domain | Round new bounds of integer columns | yes | ported: ports branch | #225 | Fractional integer bounds; about 6 lines in a hot function |
+| #3319 | ipx | IPX with free rows: mapped slack indices, no read past the end | yes | ported | #228 | Wrong model handed to IPX; 3 lines |
+| #3320 | domain | Round new bounds of integer columns | yes | ported | #225 | Fractional integer bounds; about 6 lines in a hot function |
 | #3324 | postsolve | Sparsify records original row indices for dual postsolve | yes | skip | | Only LPs solved by IPM or PDLP without crossover, which Beers never postsolves |
 | #3325 | qp | Convex QPs no longer reported non-convex | yes | skip | | Beers solves no QPs |
 | #3327 | domain | Hash tree `findCommonInLeaf` misses common elements | no | present | | Backported on develop |
-| #3332 | presolve | Clear implied row-dual bounds when a column bound changes | yes | ported: ports branch | #226 | Wrong optimum upstream (pairless); about 60 lines |
+| #3332 | presolve | Clear implied row-dual bounds when a column bound changes | yes | ported | #226 | Wrong optimum upstream (pairless); about 60 lines |
 | #3336 | search | Cap a dive at 10000 nodes; faster reduction of long domain stacks | | open | | Stack part superseded by the fork; measure dive lengths first |
 | #3342 | presolve | No dual fixing when an LP needs primal-dual postsolve | yes | skip | | Path Beers never takes |
 | #3343 | io | LP reader rejects some invalid files | yes | skip | | Beers reads MPS only |
@@ -124,75 +123,75 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3349 | cuts | 64-bit hash in the cut-pool duplicate check | no | skip | | 64-bit builds only |
 | #3350 | lp | Basis consistency check after LP postsolve | yes | skip | | Detection only, on a path Beers does not use |
 | #3351 | simplex | Log string for the "excessive primal value" rebuild | yes | skip | | Debug builds of the built-in simplex only |
-| #3352 | factor | Minimum pivot of a column is at least the absolute pivot tolerance | yes | ported: ports branch | #220 | False rank deficiency in `HFactor` (presolve, basis repair, built-in simplex); port with #3354 |
-| #3353 | simplex | Clear the free-variable list when the built-in dual simplex enters phase 1 | yes | ported: ports branch | #220 | Stale list; 3 lines; changes the literature arm |
-| #3354 | factor | Companion of #3352 in `colFixMax` and the `zeroCol` assert | yes | ported: ports branch | #220 | With #3352, about 15 lines |
+| #3352 | factor | Minimum pivot of a column is at least the absolute pivot tolerance | yes | ported | #220 | False rank deficiency in `HFactor` (presolve, basis repair, built-in simplex); port with #3354 |
+| #3353 | simplex | Clear the free-variable list when the built-in dual simplex enters phase 1 | yes | ported | #220 | Stale list; 3 lines; changes the literature arm |
+| #3354 | factor | Companion of #3352 in `colFixMax` and the `zeroCol` assert | yes | ported | #220 | With #3352, about 15 lines |
 | #3357 | domain | With symmetry, keep redundant branching changes as reasons | yes | open | | Pairless only; no failing case upstream; measure |
-| #3358 | presolve | Stop the parallel-row scan after a row addition | yes | ported: ports branch | #227 | Stale row data; runs on pair models; 2 lines, with #3367 |
+| #3358 | presolve | Stop the parallel-row scan after a row addition | yes | ported | #227 | Stale row data; runs on pair models; 2 lines, with #3367 |
 | #3363 | domain | Build the first relaxation and domain in place | no | not applicable | | Dangling pointer of dual-fix probing (#3244) |
-| #3367 | presolve | Re-key the equation set and skip deleted candidates after a row addition | yes | ported: ports branch | #227 | Port the small fixes (about 30 lines), not the singleton counter |
+| #3367 | presolve | Re-key the equation set and skip deleted candidates after a row addition | yes | ported | #227 | Port the small fixes (about 30 lines), not the singleton counter |
 | #3370 | lp | Feasibility relaxation minimises violation for max models | yes | skip | | Beers never calls it |
 | #3371 | domain | Set the solver pointer of dual-fix probing propagation | | not applicable | | Code from #3244 |
-| #3375 | lp | Remove `HighsOptions` move constructor that leaves dangling records | yes | ported: ports branch | #228 | Latent; no caller moves options today |
+| #3375 | lp | Remove `HighsOptions` move constructor that leaves dangling records | yes | ported | #228 | Latent; no caller moves options today |
 | #3376 | ipx | HiPO slack values of empty rows | | not applicable | | HiPO is not built by default |
 | #3379 | io | LP writer checks the file can be opened | yes | skip | | LP writing only |
 | #3380 | io | LP writer handles semi-integer variables | yes | skip | | No semi-variables in Beers |
 | #3382 | lp | Matrix assessment independent of entry order | no | not applicable | | Order dependence came with #3169 |
 | #3384 | io | Fix a merge mistake in #3379 | no | not applicable | | Repairs 1.16 code |
-| #3385 | presolve | A row with an infinite side is not an implied equation | yes | ported: ports branch | #227 | Assert only in release builds (pairless) |
+| #3385 | presolve | A row with an infinite side is not an implied equation | yes | ported | #227 | Assert only in release builds (pairless) |
 | #3386 | lp | No partial model change when added data is rejected | yes | skip | | Error path Beers treats as fatal |
 | #3390 | io | MPS writer and semi-variables with equal bounds | yes | skip | | No semi-variables |
-| #3392 | presolve | Row presolve detects dual infeasibility | yes | ported: ports branch | #227 | Must be gated off for pair models; about 15 lines |
+| #3392 | presolve | Row presolve detects dual infeasibility | yes | ported | #227 | Must be gated off for pair models; about 15 lines |
 | #3401 | ipx | IPX detects stalled long steps | yes | open | | Changes IPX iterations on every LP; measure analytic centre and root race |
 | #3404 | presolve | Row-size caps of 1000 in column stuffing and dual-fixing substitution | | open | | Pairless only; measure presolve time on long rows |
-| #3408 | domain | Analytic-centre fixings use a tighter tolerance, none with presolve off | yes | ported: ports branch | #228 | Port with #3456 and #3522 |
-| #3411 | presolve | Round implied and worst-case integer bounds with a scaled tolerance | yes | ported: ports branch | #226 | Wrong optimum upstream (pairless) |
+| #3408 | domain | Analytic-centre fixings use a tighter tolerance, none with presolve off | yes | ported | #228 | Port with #3456 and #3522 |
+| #3411 | presolve | Round implied and worst-case integer bounds with a scaled tolerance | yes | ported | #226 | Wrong optimum upstream (pairless) |
 | #3421 | lp | Return "unbounded or infeasible" when the follow-up simplex hits a limit | no | present | | The fork fixed the same assert itself |
-| #3427 | ipx | IPX gap test without the objective offset | yes | ported: ports branch | #228 | Early stop on LPs with a large offset; 1 line |
-| #3428 | lp | Faster opposite-format matrices; transpose counts non-zeros from the start array | yes | ported: ports branch | #228 | Port only the one-line latent fix |
-| #3430 | lp | Initialise three members read before they are set | yes | ported: ports branch | #228 | Uninitialised reads; 3 one-word changes |
+| #3427 | ipx | IPX gap test without the objective offset | yes | ported | #228 | Early stop on LPs with a large offset; 1 line |
+| #3428 | lp | Faster opposite-format matrices; transpose counts non-zeros from the start array | yes | ported | #228 | Port only the one-line latent fix |
+| #3430 | lp | Initialise three members read before they are set | yes | ported | #228 | Uninitialised reads; 3 one-word changes |
 | #3435 | lp | Ray computation re-solves with simplex under an IPM option | yes | skip | | Beers uses a different ray path |
 | #3437 | presolve | Ranged rows can become dual-implied free | | open | | Pairless only; measure reductions and time |
-| #3439 | domain | Conflict-pool sync of an empty last conflict reads past the end | yes | ported: ports branch | #218 | Used by the parallel tree at two or more threads; 1 line |
+| #3439 | domain | Conflict-pool sync of an empty last conflict reads past the end | yes | ported | #218 | Used by the parallel tree at two or more threads; 1 line |
 | #3442 | presolve | Initial sweep does not take an address past the matrix end | no | not applicable | | Initial sweep is 1.16 code (#3300) |
-| #3443 | domain | Conflict frontier keeps the stronger of two bounds | yes | ported: ports branch | #218 | Invalid conflict, wrong optimum upstream; about 30 lines |
+| #3443 | domain | Conflict frontier keeps the stronger of two bounds | yes | ported | #218 | Invalid conflict, wrong optimum upstream; about 30 lines |
 | #3445 | heuristics | Node limit of 1000 in the RENS/RINS depth-first search | | open | | Pairless and sub-MIPs. Measured on develop: no tree changed on inter-fire or the pair-model panel (no search reached 1000 nodes); try other pairless families |
 | #3448 | ipx | Small HiPO fixes | | not applicable | | HiPO is not built by default |
 | #3450 | pdlp | cuPDLP-C uses the remaining time limit | yes | skip | | Beers never selects PDLP |
-| #3456 | domain | Analytic-centre fixings only from a centred IPX point | yes | ported: ports branch | #228 | Fixings at an uncentred point gave wrong optima upstream; applies to pair models; with #3408 and #3522 |
+| #3456 | domain | Analytic-centre fixings only from a centred IPX point | yes | ported | #228 | Fixings at an uncentred point gave wrong optima upstream; applies to pair models; with #3408 and #3522 |
 | #3458 | qp | QP factor resize for row-less QPs | yes | skip | | Beers solves no QPs |
-| #3468 | presolve | Coefficient strengthening keeps small terms instead of dropping them | yes | ported: ports branch | #226 | Invalid coefficient, wrong optimum upstream; runs on non-pair rows of pair models; about 45 lines |
+| #3468 | presolve | Coefficient strengthening keeps small terms instead of dropping them | yes | ported | #226 | Invalid coefficient, wrong optimum upstream; runs on non-pair rows of pair models; about 45 lines |
 | #3469 | pdlp | HiPDLP handles maximisation | yes | skip | | PDLP unused |
-| #3472 | presolve | Dominated-column row check without the shared buffer a fix can overwrite | yes | ported: ports branch | #227 | Memory-safety bug (pairless); about 15 lines |
-| #3474 | domain | Sanitizer fixes, including lurking-bound arithmetic | yes | ported: ports branch | #225 | Only the reduced-cost part, with #3241 |
-| #3475 | scheduler | Binary semaphore acquire ordering | yes | ported: ports branch | #228 | Data race on ARM (macOS); 8 lines |
-| #3481 | domain | Lurking-bound computation robust to huge bounds | yes | ported: ports branch | #225 | With #3241 |
-| #3492 | search | User and heuristic solutions compared in the presolved objective space | yes | ported: ports branch | #228 | Improving KKT-heuristic seeds can be rejected with an offset or a max model; about 5 lines |
+| #3472 | presolve | Dominated-column row check without the shared buffer a fix can overwrite | yes | ported | #227 | Memory-safety bug (pairless); about 15 lines |
+| #3474 | domain | Sanitizer fixes, including lurking-bound arithmetic | yes | ported | #225 | Only the reduced-cost part, with #3241 |
+| #3475 | scheduler | Binary semaphore acquire ordering | yes | ported | #228 | Data race on ARM (macOS); 8 lines |
+| #3481 | domain | Lurking-bound computation robust to huge bounds | yes | ported | #225 | With #3241 |
+| #3492 | search | User and heuristic solutions compared in the presolved objective space | yes | ported | #228 | Improving KKT-heuristic seeds can be rejected with an offset or a max model; about 5 lines |
 | #3498 | presolve | Zero-cost-singleton rule off when dual postsolve may be needed | no | not applicable | | Code from #2962 and 1.16's rule gating; needed if #2962 is ported for LPs |
 | #3504 | io | Truncated solution file returns an error | yes | skip | | Beers reads no solution files |
 | #3505 | search | Debug-solution prune check accepts ties with the cutoff | yes | open | | Debug builds only; port if false alarms appear |
-| #3507 | cuts | Keep small terms on big domains in the LP aggregator | yes | ported: ports branch | #219 | With #3223 |
-| #3513 | ipx | IPX does not claim infeasible or unbounded while residuals are small | yes | ported: ports branch | #228 | False claims; port the IPX parts only (about 90 lines), not the global objective precision change |
+| #3507 | cuts | Keep small terms on big domains in the LP aggregator | yes | ported | #219 | With #3223 |
+| #3513 | ipx | IPX does not claim infeasible or unbounded while residuals are small | yes | ported | #228 | False claims; port the IPX parts only (about 90 lines), not the global objective precision change |
 | #3515 | simplex | Debug-level gate on a simplex check | no | present | | The fork has its own gate |
-| #3520 | presolve | Parallel-row merge keeps a slightly ranged row | yes | ported: ports branch | #227 | Runs on pair models; 2 lines |
+| #3520 | presolve | Parallel-row merge keeps a slightly ranged row | yes | ported | #227 | Runs on pair models; 2 lines |
 | #3521 | search | Primal-dual integral bounded by the solve time | no | skip | | Reporting only |
-| #3522 | domain | Analytic centre always by IPX | yes | ported: ports branch | #228 | Only with `mip_ipm_solver=hipo`; with #3456 |
-| #3523 | search | MIP-start objective taken from the presolved incumbent | yes | ported: ports branch | #228 | Upper bound can be set below the incumbent's value; about 40 lines |
-| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported: ports branch | #225 | Rows that could bound free duals are not propagated; changes pair-model trees |
+| #3522 | domain | Analytic centre always by IPX | yes | ported | #228 | Only with `mip_ipm_solver=hipo`; with #3456 |
+| #3523 | search | MIP-start objective taken from the presolved incumbent | yes | ported | #228 | Upper bound can be set below the incumbent's value; about 40 lines |
+| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225 | Rows that could bound free duals are not propagated; changes pair-model trees |
 | #3529 | presolve | 64-bit signatures and a tighter filter in enumeration presolve | | open | | Same results; measure presolve time |
 | #3535 | domain | Symmetry detection stops at the time limit | no | present | | The fork has its own stop check |
-| #3540 | domain | Removing one of two identical two-cliques keeps the other's edge | yes | ported: ports branch | #225 | Lost implications; about 60 lines |
+| #3540 | domain | Removing one of two identical two-cliques keeps the other's edge | yes | ported | #225 | Lost implications; about 60 lines |
 | #3548 | presolve | Initial sweep adds an empty column's cost to the offset | no | not applicable | | Initial sweep is 1.16 code (#3300) |
-| #3554 | presolve | Precision order in the column-stuffing test | yes | ported: ports branch | #227 | Pairless; 2 lines |
-| #3556 | lp | MIP-start completion does not fix integers outside their bounds | yes | ported: ports branch | #228 | Port the 2-line check, also in the fork's copy in `beers/padm` |
+| #3554 | presolve | Precision order in the column-stuffing test | yes | ported | #227 | Pairless; 2 lines |
+| #3556 | lp | MIP-start completion does not fix integers outside their bounds | yes | ported | #228 | Port the 2-line check, also in the fork's copy in `beers/padm` |
 | #3562 | presolve | Tighten bounds from variable bounds before aggregating implications | no | not applicable | | Code from #3264 |
-| #3566 | presolve | Doubleton-equation loop continues from a copy of the key | yes | ported: ports branch | #227 | Iterator used after erase; 4 lines |
-| #3571 | domain | Conflict watch lists: set the list head when the list is empty | yes | ported: ports branch | #216 | On develop no conflict is ever watched, so stored conflicts propagate only when added; 7 lines. Measured on develop: inter-fire time 0.998 (every tree changes), pair models' trees unchanged except three mip-lp cells that lose all pairs at a restart |
-| #3574 | cuts | Cut pool age limit 0 writes past the histogram | yes | ported: ports branch | #225 | 2 lines |
+| #3566 | presolve | Doubleton-equation loop continues from a copy of the key | yes | ported | #227 | Iterator used after erase; 4 lines |
+| #3571 | domain | Conflict watch lists: set the list head when the list is empty | yes | ported | #216 | On develop no conflict is ever watched, so stored conflicts propagate only when added; 7 lines. Measured on develop: inter-fire time 0.998 (every tree changes), pair models' trees unchanged except three mip-lp cells that lose all pairs at a restart |
+| #3574 | cuts | Cut pool age limit 0 writes past the histogram | yes | ported | #225 | 2 lines |
 | #3575 | domain | Consistent rounding in redundancy and infeasibility tests | yes | open | | Count disagreements first |
-| #3576 | lp | Inward integer rounding asserts allow the tolerance | yes | ported: ports branch | #228 | Debug builds; 2 lines |
+| #3576 | lp | Inward integer rounding asserts allow the tolerance | yes | ported | #228 | Debug builds; 2 lines |
 | #3578 | presolve | Row-wise matrix may keep small values | no | not applicable | | The assert came with #3372 |
-| #3580 | postsolve | Duplicate-column basis postsolve warns instead of `assert(111 == 679)` | yes | ported: ports branch | #227 | Aborts assert builds; 4 lines |
+| #3580 | postsolve | Duplicate-column basis postsolve warns instead of `assert(111 == 679)` | yes | ported | #227 | Aborts assert builds; 4 lines |
 | #3591 | cuts | Machine-scheduling separator merges coefficients | | not applicable | | Separator from #2990 |
 | #3592 | ipx | HiPO log output | | not applicable | | HiPO is not built by default |
 | #3596 | presolve | Variable-bound cliques only for sides with an origin row | no | not applicable | | Code from #3264 |
