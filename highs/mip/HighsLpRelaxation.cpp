@@ -1881,14 +1881,14 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
     if (row_dual[i] > 0) {
       if (lp.row_lower[i] != -kHighsInf)
         // @FlipRowDual += became -=
-        upper -= row_dual[i] * lp.row_lower[i];
+        upper -= static_cast<HighsCDouble>(row_dual[i]) * lp.row_lower[i];
       else
         row_dual[i] = 0;
       // @FlipRowDual row_dual[i] > 0 became row_dual[i] < 0
     } else if (row_dual[i] < 0) {
       if (lp.row_upper[i] != kHighsInf)
         // @FlipRowDual += became -=
-        upper -= row_dual[i] * lp.row_upper[i];
+        upper -= static_cast<HighsCDouble>(row_dual[i]) * lp.row_upper[i];
       else
         row_dual[i] = 0;
     }
@@ -1903,17 +1903,20 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
     HighsInt start = a.start[i];
     HighsInt end = a.start[i + 1];
 
-    HighsCDouble sum = lp.col_cost[i];
+    HighsCDouble exactVal = lp.col_cost[i];
 
     for (HighsInt j = start; j != end; ++j) {
       if (row_dual[a.index[j]] == 0) continue;
       // @FlipRowDual += became -=
-      sum -= a.value[j] * row_dual[a.index[j]];
+      exactVal -=
+          static_cast<HighsCDouble>(a.value[j]) * row_dual[a.index[j]];
     }
 
-    double val = double(sum);
+    double val = static_cast<double>(exactVal);
 
-    if (std::fabs(val) <= mipsolver.options_mip_->small_matrix_value) continue;
+    if (termIsZero(val, globaldomain.col_lower_[i], globaldomain.col_upper_[i],
+                   mipsolver.mipdata_->epsilon))
+      continue;
 
     bool removeValue = std::fabs(val) <= mipsolver.mipdata_->feastol;
 
@@ -1931,11 +1934,11 @@ bool HighsLpRelaxation::computeDualProof(const HighsDomain& globaldomain,
     if (removeValue) {
       if (val < 0) {
         if (globaldomain.col_upper_[i] == kHighsInf) return false;
-        upper -= val * globaldomain.col_upper_[i];
+        upper -= exactVal * globaldomain.col_upper_[i];
       } else {
         if (globaldomain.col_lower_[i] == -kHighsInf) return false;
 
-        upper -= val * globaldomain.col_lower_[i];
+        upper -= exactVal * globaldomain.col_lower_[i];
       }
 
       continue;
@@ -2020,10 +2023,10 @@ void HighsLpRelaxation::storeDualInfProof() {
       continue;
     if (weight > 0) {
       if (lp.row_upper[iRow] == kHighsInf) continue;
-      upper += weight * lp.row_upper[iRow];
+      upper += static_cast<HighsCDouble>(weight) * lp.row_upper[iRow];
     } else {
       if (lp.row_lower[iRow] == -kHighsInf) continue;
-      upper += weight * lp.row_lower[iRow];
+      upper += static_cast<HighsCDouble>(weight) * lp.row_lower[iRow];
     }
 
     HighsInt len;
@@ -2031,16 +2034,20 @@ void HighsLpRelaxation::storeDualInfProof() {
     const double* vals;
     getRow(iRow, len, inds, vals);
 
-    for (HighsInt j = 0; j < len; ++j) row_ap.add(inds[j], weight * vals[j]);
+    for (HighsInt j = 0; j < len; ++j)
+      row_ap.add(inds[j], static_cast<HighsCDouble>(weight) * vals[j]);
   }
 
   // Fold against the same baseline the row-pin check used above.
   const HighsDomain& globaldomain = proof_baseline;
 
   for (HighsInt i : row_ap.getNonzeros()) {
-    double val = row_ap.getValue(i);
+    const HighsCDouble exactVal = row_ap.getValue<HighsCDouble>(i);
+    double val = static_cast<double>(exactVal);
 
-    if (std::fabs(val) <= mipsolver.mipdata_->epsilon) continue;
+    if (termIsZero(val, globaldomain.col_lower_[i], globaldomain.col_upper_[i],
+                   mipsolver.mipdata_->epsilon))
+      continue;
 
     bool removeValue = std::abs(val) <= mipsolver.mipdata_->feastol;
 
@@ -2063,13 +2070,13 @@ void HighsLpRelaxation::storeDualInfProof() {
           hasdualproof = false;
           return;
         }
-        upper -= val * globaldomain.col_upper_[i];
+        upper -= exactVal * globaldomain.col_upper_[i];
       } else {
         if (globaldomain.col_lower_[i] == -kHighsInf) {
           hasdualproof = false;
           return;
         }
-        upper -= val * globaldomain.col_lower_[i];
+        upper -= exactVal * globaldomain.col_lower_[i];
       }
 
       continue;
