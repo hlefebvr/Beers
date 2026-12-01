@@ -465,7 +465,7 @@ class HFactor {
   void buildReportRankDeficiency();
   void buildMarkSingC();
   void buildFinish();
-  void zeroCol(const HighsInt iCol);
+  void zeroCol(const HighsInt iCol, const double pivot_multiplier);
   void luClear();
   // Rebuild using refactor information
   HighsInt rebuild(HighsTimerClock* factor_timer_clock_pointer);
@@ -521,7 +521,13 @@ class HFactor {
     for (HighsInt k = mc_start[iCol]; k < mc_start[iCol] + mc_count_a[iCol];
          k++)
       max_value = max(max_value, fabs(mc_value[k]));
-    mc_min_pivot[iCol] = max_value * pivot_threshold;
+    // Record the minimum value for an acceptable pivot in this column. It
+    // cannot just be max_value * pivot_threshold, since this may be less
+    // than pivot_tolerance, which would allow a pivot below pivot_tolerance
+    // to be chosen rather than a larger entry that satisfies the tolerance.
+    // Such a pivot is then deferred as singular and zeroCol discards the
+    // larger entry, a false rank deficiency.
+    mc_min_pivot[iCol] = max(max_value * pivot_threshold, pivot_tolerance);
   }
 
   double colDelete(const HighsInt iCol, const HighsInt iRow) {

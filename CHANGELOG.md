@@ -26,6 +26,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   the third restart, as in upstream HiGHS 1.16 (#3213): inter-fire
   branch-and-bound time 0.895 at one thread; pair-model trees unchanged
   except a few mip-lp cells (#215).
+- The built-in simplex (literature preset, `bilevel_simplex_solver=highs`)
+  clears dual phase 2's free-variable list when phase 1 starts, and HFactor
+  keeps a column's minimum pivot at the absolute pivot tolerance (upstream
+  HiGHS #3353, #3352, #3354); two solve errors of upstream's regression
+  models are gone, `beers-lp` trees are unchanged (#220).
 
 ### Fixed
 
