@@ -1395,6 +1395,14 @@ void HPresolve::resetRowDualImpliedBoundsDerivedFromCol(HighsInt col) {
   }
 }
 
+void HPresolve::resetRowDualImpliedBoundsDerivedFromRowCols(HighsInt row) {
+  // a row that gains a finite side loosens its dual bound from zero to
+  // infinity; implied row dual bounds derived from the dual constraints of
+  // the row's columns used the old dual bound and are reset
+  for (const HighsSliceNonzero& nz : getRowVector(row))
+    resetRowDualImpliedBoundsDerivedFromCol(nz.index());
+}
+
 HighsInt HPresolve::findNonzero(HighsInt row, HighsInt col) {
   if (complTimingEnabled) ++complTiming.nFindNonzero;
   if (rowroot[row] == -1) return -1;
@@ -4475,23 +4483,29 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
     if (isImpliedEquationAtLower(row)) {
       // Convert to equality constraint (note that currently postsolve will not
       // know about this conversion)
+      // save the source before the reset below can clear it
+      HighsInt dualLowerSourceCol = rowDualLowerSource[row];
       model->row_upper_[row] = model->row_lower_[row];
       // Since row upper bound is now finite, lower bound on row dual is
-      // -kHighsInf
+      // -kHighsInf, and implied row dual bounds derived through the columns
+      // of this row may be too tight
       changeRowDualLower(row, -kHighsInf);
+      resetRowDualImpliedBoundsDerivedFromRowCols(row);
       if (mipsolver == nullptr)
-        HPRESOLVE_CHECKED_CALL(
-            checkRedundantBounds(rowDualLowerSource[row], row));
+        HPRESOLVE_CHECKED_CALL(checkRedundantBounds(dualLowerSourceCol, row));
     } else if (isImpliedEquationAtUpper(row)) {
       // Convert to equality constraint (note that currently postsolve will not
       // know about this conversion)
+      // save the source before the reset below can clear it
+      HighsInt dualUpperSourceCol = rowDualUpperSource[row];
       model->row_lower_[row] = model->row_upper_[row];
       // Since row lower bound is now finite, upper bound on row dual is
-      // kHighsInf
+      // kHighsInf, and implied row dual bounds derived through the columns
+      // of this row may be too tight
       changeRowDualUpper(row, kHighsInf);
+      resetRowDualImpliedBoundsDerivedFromRowCols(row);
       if (mipsolver == nullptr)
-        HPRESOLVE_CHECKED_CALL(
-            checkRedundantBounds(rowDualUpperSource[row], row));
+        HPRESOLVE_CHECKED_CALL(checkRedundantBounds(dualUpperSourceCol, row));
     }
   }
 
