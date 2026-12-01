@@ -204,6 +204,9 @@ namespace beers
       // untouched, when nothing moves by more than the feasibility
       // tolerance (always on a model without twins).
       bool leader_lift(const RealVector& point, RealVector& lifted);
+      // The twin classes of leader_lift, among the cost-free follower
+      // columns `free_followers` (non-empty) and the leader columns.
+      void detect_twins(const std::vector<Index>& free_followers);
 
       // restrict_dual_columns plus its BEERS_PADM_DEBUG line.
       static void
