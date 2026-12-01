@@ -1117,9 +1117,20 @@ void caseRestartParallel() {
   const std::regex async_restart(
       "\\n\\[async-tree\\] workers=([2-9]|[1-9][0-9]+) [^\\n]*\\) restart\\n");
   const std::regex async_tree("\\n\\[async-tree\\] workers=([2-9]|[1-9][0-9]+) ");
-  for (unsigned mask : {(unsigned)kAllHandicaps}) {
-    const std::string what =
-        "asynchronous restart, handicaps " + std::to_string(mask);
+  // A restart cascade that finds the optimum can remove every pair: the
+  // rebuilt model then has no pair tree and nothing passes the seam again
+  // (seen about once in 36 runs on an oversubscribed machine).  Which run
+  // does that depends on the workers' timing, so the run is repeated until
+  // a restarted root's tree has fanned out through the seam; every run is
+  // checked for the optimum, the restart and stale calls.
+  const unsigned mask = kAllHandicaps;
+  const int kAttempts = 4;
+  bool fanned_out = false;
+  int runs = 0;
+  for (; runs < kAttempts && !fanned_out; ++runs) {
+    const std::string what = "asynchronous restart, handicaps " +
+                             std::to_string(mask) + ", run " +
+                             std::to_string(runs + 1);
     const Run h = runChild("kkt " + std::to_string(mask) + " " + inst +
                                "2 capped",
                            "BEERS_VERBOSE=1");
@@ -1159,25 +1170,23 @@ void caseRestartParallel() {
                 h.result["generations"].c_str());
     beers_test::check(std::regex_search(h.out, async_restart),
                       what + ": a fanned-out asynchronous tree restarted");
-    beers_test::check(h.count("late_clones") > 0,
-                      what + ": a restarted root's tree fanned out through "
-                             "the seam (" +
-                          h.result["late_clones"] + " of " +
-                          h.result["clones"] + " clones)");
-    beers_test::check(h.count("creates_before_root") == 0 &&
-                          h.count("creates") >= 2,
+    beers_test::check(h.count("creates_before_root") == 0,
                       what + ": the factory ran only from a solved root (" +
                           h.result["creates"] + " calls, " +
                           h.result["creates_before_root"] + " before it)");
-    beers_test::check(h.count("generations") >= 2,
-                      what + ": instances built from " +
-                          h.result["generations"] + " root generations");
+    fanned_out = h.count("late_clones") > 0 && h.count("creates") >= 2 &&
+                 h.count("generations") >= 2;
     beers_test::check(h.count("stale_calls") == 0,
                       what + ": no instance called after its generation "
                              "ended (" +
                           h.result["stale_calls"] + ")");
     dumpOnFailure(h);
   }
+  beers_test::check(fanned_out,
+                    "asynchronous restart, handicaps " + std::to_string(mask) +
+                        ": a restarted root's tree fanned out through the "
+                        "seam, from a second root generation, in one of " +
+                        std::to_string(runs) + " runs");
   // Control: restarts off.  The same run fans out and never restarts, so
   // every check above that needs a restart would fail.
   const Run c = runChild("kkt " + std::to_string((unsigned)kAllHandicaps) +
