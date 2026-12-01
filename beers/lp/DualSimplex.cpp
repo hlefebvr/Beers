@@ -4701,12 +4701,19 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
 // 1.00 is 2.3e-10 scaled; every feasible basis holds that column.  Of the
 // nonbasic columns that would move p towards its bound along an unbounded
 // side (the boxed ones flipped already), the one with the largest
-// |alpha_pj| in original units, if that is at least the candidate
-// tolerance, is kept with the basis that pivots it in for p (recover()).
-// It is only a start basis: the attempt from it decides.
+// |alpha_pj| in original units, if that passes the ratio test's pivot
+// acceptance there (|alpha| >= 1e-7, RatioTest::Input::pivotAbs), is kept
+// with the basis that pivots it in for p (recover()).  Entries that are
+// small in original units as well are no such column: on
+// neos-3754480-nidda_0_100 (lp-lp) the rows without a candidate have
+// entries of 1e-9 to 6e-9 there, and a restart through them answered
+// Optimal at points whose row residuals are 1e-4 to 0.3 on terms of
+// 1e13 to 5e15, node LPs the tolerance claim answers.  It is only a start
+// basis: the attempt from it decides.
 void DualSimplex::noteSmallPivotStart(int p, double sign) {
   const DualState& s = state_;
   const double* const av = alphaRow_.values();
+  const double accept = RatioTest::Input().pivotAbs;
   int q = -1;
   double best = 0;
   for (int j = 0; j < n_ + m_; ++j) {
@@ -4717,7 +4724,7 @@ void DualSimplex::noteSmallPivotStart(int p, double sign) {
     const double ahat = sign * a;
     if ((st == kVarLower && !(ahat > 0)) || (st == kVarUpper && !(ahat < 0))) continue;
     const double original = std::fabs(a) * scale_[size_t(p)] / scale_[size_t(j)];
-    if (original >= tol_.candidate && original > best) {
+    if (original >= accept && original > best) {
       best = original;
       q = j;
     }

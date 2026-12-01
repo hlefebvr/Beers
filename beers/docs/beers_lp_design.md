@@ -489,8 +489,15 @@ again on the iterations and the time the request has left:
    without a candidate from a fresh factor (before any rule decides it)
    records, of the nonbasic columns that would move it towards its bound
    along an unbounded side, the one with the largest |alpha_pj| in
-   original units if that is at least 1e-9, with the basis that pivots it
-   in for the leaving variable (`DualSimplex::noteSmallPivotStart`). When
+   original units if that passes the ratio test's pivot acceptance there
+   (1e-7), with the basis that pivots it in for the leaving variable
+   (`DualSimplex::noteSmallPivotStart`). With the candidate tolerance
+   (1e-9) as the bar, neos-3754480-nidda_0_100 (lp-lp, 50000 nodes)
+   restarted 128 node LPs whose entries are 1e-9 to 6e-9 in original
+   units as well; 48 answered Optimal at points with row residuals of 1e-4
+   to 0.3 on terms of 1e13 to 5e15, where the tolerance claim had
+   answered Infeasible, and the tree changed (338 unanswered solves
+   against 33). When
    step 3 ends Unreliable, that basis is installed afresh and solved as
    step 3 (standalone, entry perturbation, no tolerance claim of its own),
    with column floors in the factor: each column's absolute pivot
