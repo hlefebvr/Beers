@@ -344,6 +344,8 @@ class HPresolve {
 
   void resetRowDualImpliedBoundsDerivedFromCol(HighsInt col);
 
+  void resetRowDualImpliedBoundsIfDualSideLost(HighsInt col, bool isLowerBound);
+
   bool rowCoefficientsIntegral(HighsInt row, double scale) const;
 
   bool isImpliedFree(HighsInt col) const;
@@ -382,6 +384,8 @@ class HPresolve {
   bool isUpperImplied(HighsInt col) const;
 
   bool isUpperStrictlyImplied(HighsInt col, double* tolerance = nullptr) const;
+
+  bool isStrictlyImpliedForDual(HighsInt col, bool isLowerBound) const;
 
   // Bound-redundancy answers for DUAL consumers (modifyImpliedRowDualBound):
   // identical to isLower/isUpperImplied except that a complementarity member
