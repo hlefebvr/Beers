@@ -31,6 +31,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 - The asynchronous restart test repeats its run until a restarted tree has
   fanned out, instead of failing when a restart removes every pair (#234).
+- The LP agreement tests against pristine HiGHS 1.15.1 run the built-in
+  simplex again; since `beers-lp` became the default simplex solver they had
+  compared the Beers LP engine with 1.15.1 and failed.
 
 ### Removed
 
