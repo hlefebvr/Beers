@@ -34,6 +34,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Row and cut activities form each coefficient-times-bound contribution in
+  double-double precision (upstream HiGHS #3184): on integer bounds near
+  4.4e18 the rounded contributions made propagation prune the optimum, and
+  upstream's large-int-bounds model ended Optimal at 1499 or 2903 instead of
+  9; inter-fire trees unchanged, lp-lp and mip-lp B&B time 0.963 and 1.000
+  (#231).
 - Cuts and domain reductions stay valid (upstream HiGHS #3177, #3179, #3267,
   #3220, #3320, #3540, #3574, #3241 with #3474 and #3481, #3525): redundant
   variable bounds and per-path bound substitutions in the cut
