@@ -34,6 +34,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Presolve and postsolve no longer produce the wrong results that upstream
+  HiGHS fixed in #3234, #3260, #3268, #3276, #3285, #3290, #3332, #3411,
+  #3468, #3248 and #3313: inequality strengthening in extended precision and
+  with its small terms kept, valid simple-probing substitutions, kept
+  integrality, rounded implied and worst-case bounds, reset implied row-dual
+  bounds, and correct duals after postsolve of maximisation LPs and duplicate
+  rows; upstream's regression models solve correctly, lp-lp pair-model trees
+  change on two instances only (#226).
 - Dual proofs, cuts and LP aggregations drop a tiny coefficient only when it
   is negligible over the column's global domain, as KKT reformulations' big
   bounds need (upstream HiGHS #3223, #3507); fixes the wrong optimum of
