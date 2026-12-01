@@ -30,12 +30,16 @@ import tempfile
 # bell5, dcmulti and rgn changed when stored conflicts began to propagate
 # through their watched literals (upstream HiGHS #3571); bell5 and dcmulti
 # changed again when tiny proof, cut and aggregator terms began to be kept
-# on big domains (upstream HiGHS #3223, #3507)
+# on big domains (upstream HiGHS #3223, #3507); bell5 took 4087 LP
+# iterations when implied row-dual bounds began to be dropped with the dual
+# side they came from (upstream HiGHS #3332), and p0548 took one node and
+# 341 iterations when integer worst-case bounds began to be rounded with a
+# scaled tolerance (upstream HiGHS #3411)
 REFERENCE = {
-    "bell5": (8966406.49152, 1250, 4077),
+    "bell5": (8966406.49152, 1250, 4087),
     "dcmulti": (188182.0, 15, 8967),
     "egout": (568.1007, 1, 39),
-    "p0548": (8691.0, 0, 330),
+    "p0548": (8691.0, 1, 341),
     "rgn": (82.19999924, 1, 1495),
 }
 
