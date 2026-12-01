@@ -1180,13 +1180,15 @@ from deterministic quantities only").
 **Twins.** A leader primal column x and a follower primal column y are
 twins when their KKT columns are identical (the same rows, bitwise the same
 coefficients, at least one row), they have the same leader cost and the
-same integrality, and the follower cost of y is 0. The roles come from the
+same integrality type, and the follower cost of y is 0. The roles come from the
 instance layout (leader columns first), never from names. In the
 satellites family each twin pair sits alone in a row `x + y - s = 0` with
 leader cost 0 on both. `KktHeuristics::leader_lift` finds the twin classes
-once per solve by hashing the primal columns of the KKT model and comparing
-inside a hash bucket; a class holds every leader and every follower column
-of one identical column.
+once per solve: the cost-free follower columns are keyed by an
+order-independent hash of their entries (no allocation per column; nothing
+more happens on a model without them), the leader columns are matched
+against those keys, and only a matching pair is compared exactly. A class
+holds every leader and every follower column of one identical column.
 
 **The lifted point.** Each follower twin's value moves onto the leader
 twins of its class, as far as the effective boxes allow: y goes down to its
@@ -1200,12 +1202,14 @@ objective only through c·(x + y). Moving t from y to x leaves every row
 activity and the objective value unchanged, and t is clipped so that both
 columns stay in their effective boxes. The lifted point therefore satisfies
 every KKT row and the effective box with the root point's objective: it is
-feasible and optimal for the root LP relaxation whenever the root point is,
-and the root LP value does not change. Rows the MIP adds at the root (the
-strong-duality aggregation, cuts) are not KKT rows; they can cut the lifted
-point off, just as they cut off the alternate seed. The lifted point is
-only a seed: every candidate a heuristic builds from it is a new point that
-goes through the MIP's own acceptance.
+feasible and optimal for the KKT LP relaxation over the effective box
+whenever the root point is. That is not the root LP itself. The root LP's
+own column bounds (root propagation and probing, pins) can be tighter than
+the effective box, and the rows the MIP adds at the root (the strong-duality
+aggregation, cuts) are not KKT rows; either can cut the lifted point off,
+as the rows cut off the alternate seed. The lifted point is only a seed:
+every candidate a heuristic builds from it is a new point that goes through
+the MIP's own acceptance.
 
 **Why move toward the leader.** At a fixed leader the follower re-optimises
 its own columns, so the value a follower twin carries in the root point is
@@ -1224,10 +1228,15 @@ do they run again from the lifted point:
 
 - the completion: a second completion from the lifted point before the
   polish; the better of the two completions gets the one polish, the other
-  is kept as it is;
+  is kept as it is. The second completion is uncapped like the first
+  (bounded by the wall deadline and the effort left) and is charged to the
+  chain budget on top of it;
 - DVS (`bilevel_dvs_root_lp`, where the completion does not open the chain):
   the root-LP lane again from the lifted point, and the no-point run again
-  only if it ran from the root point and the lifted lane left no point.
+  only if it ran from the root point and the lifted lane left no point. The
+  lifted lane's walk-out record, which decides whether the seeded DVS may
+  continue from a lane point, replaces the root-point lane's record only
+  when the lifted lane found a strictly better point.
 
 So a model without twins, and a root where the first attempt reaches the
 root bound, run exactly as before. The table shows the lifted runs as
