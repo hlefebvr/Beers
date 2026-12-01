@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <atomic>
@@ -35,6 +36,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -113,6 +115,215 @@ namespace beers
         return r_.heur_.eff_ub_.empty()
                  ? ::beers::util::hgs_ub(r_.model_, col)
                  : r_.heur_.eff_ub_[col];
+      }
+
+      // ---- the leader-lifted root point ------------------------------------
+      // Twins: a leader primal column x and a follower primal column y whose
+      // KKT columns are identical (the same rows with bitwise the same
+      // coefficients, at least one row), with the same leader cost and
+      // integrality, and follower cost 0 on y.  The roles come from the
+      // instance layout (leader columns first), never from names.
+      //
+      // Validity.  Because the two columns are identical, every row of the
+      // KKT model reads x and y only through a * (x + y), and the objective
+      // only through c * (x + y).  Moving t from y to x therefore leaves
+      // every row activity and the objective value unchanged, and t is
+      // clipped so that x stays inside its effective upper bound and y
+      // inside its effective lower bound.  So the lifted point satisfies
+      // every KKT row and the effective box with the root point's
+      // objective: it is feasible and optimal for the KKT LP relaxation
+      // over the effective box whenever the root point is.  That is not
+      // the root LP itself: the root LP's own column bounds (root
+      // propagation and probing, pins) can be tighter than the effective
+      // box, and the rows the MIP adds at the root are not KKT rows, so
+      // either may cut the lifted point off, as the rows cut off the
+      // SD-free alternate seed.  It is only a seed: every candidate a
+      // heuristic builds from it goes through the MIP's own acceptance.
+      //
+      // Why move toward the leader: the follower re-optimises its own
+      // columns at a fixed leader, so the value a follower twin carries in
+      // the root point is not the leader's to keep.  Held by the leader
+      // twin, the same value is a leader decision the follower has to
+      // respond to.
+      // Twin classes among `free_followers` (cost-free follower columns) and
+      // the leader columns, into r_.heur_.twin_leaders_ / twin_followers_.
+      // A column's key is an order-independent hash of its entries, its
+      // cost and its integrality, computed without allocation.  The
+      // follower keys go into one sorted array; a sorted copy of a column
+      // is built only for a leader column whose key matches a follower key
+      // (and for those followers), and the twin test compares the copies
+      // exactly.
+      void
+      KktHeuristics::detect_twins(const std::vector<Index>& free_followers)
+      {
+        HeuristicManager& m = r_.heur_;
+        const HighsLp& lp = r_.model_.getLp();
+        const Index n_ul = r_.data_.ul_num_primal_vars;
+        HighsSparseMatrix colwise;
+        const HighsSparseMatrix* a = &lp.a_matrix_;
+        if (!a->isColwise())
+          {
+            colwise = lp.a_matrix_;
+            colwise.ensureColwise();
+            a = &colwise;
+          }
+        auto vartype = [&](Index j) {
+          return lp.integrality_.empty() ? HighsVarType::kContinuous
+                                         : lp.integrality_[j];
+        };
+        auto mix = [](std::uint64_t h) {
+          h ^= h >> 33;
+          h *= 0xff51afd7ed558ccdULL;
+          h ^= h >> 33;
+          h *= 0xc4ceb9fe1a85ec53ULL;
+          h ^= h >> 33;
+          return h;
+        };
+        auto bits = [](double d) {
+          std::uint64_t u;
+          std::memcpy(&u, &d, sizeof u);
+          return u;
+        };
+        auto key = [&](Index j) {
+          std::uint64_t h = 0;
+          for (HighsInt k = a->start_[j]; k < a->start_[j + 1]; ++k)
+            h += mix(mix(std::uint64_t(a->index_[k])) ^ bits(a->value_[k]));
+          h ^= mix(bits(lp.col_cost_[j]) + 0x9e3779b97f4a7c15ULL);
+          h ^= mix(std::uint64_t(int(vartype(j))) + 0x632be59bd9b4e019ULL);
+          return h;
+        };
+        using Column = std::vector<std::pair<HighsInt, double>>;
+        auto column = [&](Index j) {
+          Column c;
+          for (HighsInt k = a->start_[j]; k < a->start_[j + 1]; ++k)
+            c.emplace_back(a->index_[k], a->value_[k]);
+          std::sort(c.begin(), c.end());
+          return c;
+        };
+        auto same = [&](Index i, Index j) {
+          return lp.col_cost_[i] == lp.col_cost_[j]
+            && vartype(i) == vartype(j);
+        };
+        // the cost-free follower columns by key, in one sorted array
+        std::vector<std::pair<std::uint64_t, Index>> fkeys;
+        for (const Index j : free_followers)
+          if (a->start_[j + 1] > a->start_[j])
+            fkeys.emplace_back(key(j), j);
+        if (fkeys.empty())
+          return;
+        std::sort(fkeys.begin(), fkeys.end());
+        struct TwinClass
+        {
+          Column col;
+          Index rep;
+          std::vector<int> leaders, followers;
+        };
+        std::vector<TwinClass> classes;
+        std::unordered_map<std::uint64_t, std::vector<std::size_t>> class_of;
+        for (Index j = 0; j < n_ul; ++j)
+          {
+            if (a->start_[j + 1] == a->start_[j]) continue;
+            const std::uint64_t h = key(j);
+            auto lo = std::lower_bound(
+              fkeys.begin(), fkeys.end(),
+              std::make_pair(h, std::numeric_limits<Index>::min()));
+            if (lo == fkeys.end() || lo->first != h) continue;
+            Column c = column(j);
+            bool joined = false;
+            for (const std::size_t k : class_of[h])
+              if (classes[k].col == c && same(classes[k].rep, j))
+                {
+                  classes[k].leaders.push_back(int(j));
+                  joined = true;
+                  break;
+                }
+            if (joined) continue;
+            TwinClass tc;
+            for (auto it = lo; it != fkeys.end() && it->first == h; ++it)
+              if (same(it->second, j) && column(it->second) == c)
+                tc.followers.push_back(int(it->second));
+            if (tc.followers.empty()) continue;
+            tc.col = std::move(c);
+            tc.rep = j;
+            tc.leaders.push_back(int(j));
+            class_of[h].push_back(classes.size());
+            classes.push_back(std::move(tc));
+          }
+        for (TwinClass& tc : classes)
+          if (!tc.leaders.empty())
+            {
+              m.twin_leaders_.push_back(std::move(tc.leaders));
+              m.twin_followers_.push_back(std::move(tc.followers));
+            }
+      }
+
+      bool
+      KktHeuristics::leader_lift(const RealVector& point, RealVector& lifted)
+      {
+        HeuristicManager& m = r_.heur_;
+        if (!m.leader_twins_found_)
+          {
+            m.leader_twins_found_ = true;
+            const HighsLp& lp = r_.model_.getLp();
+            const Index n_ul = r_.data_.ul_num_primal_vars;
+            const Index n_pv = r_.data_.num_primal_vars;
+            if (r_.model_.getModel().hessian_.dim_ == 0 && n_ul > 0
+                && n_pv > n_ul && Index(lp.num_col_) >= n_pv)
+              {
+                RealVector fcost(n_pv, Real(0));
+                for (Count p = 0; p < r_.data_.dl.num_nonzeros(); ++p)
+                  if (r_.data_.dl.index(p) < n_pv)
+                    fcost[r_.data_.dl.index(p)] = r_.data_.dl.value(p);
+                // the follower side first: cost-free follower columns; with
+                // none there is nothing to compare and nothing to build
+                std::vector<Index> free_followers;
+                for (Index j = n_ul; j < n_pv; ++j)
+                  if (fcost[j] == Real(0))
+                    free_followers.push_back(j);
+                if (!free_followers.empty())
+                  detect_twins(free_followers);
+              }
+            if (root_primal_config().log && !m.twin_leaders_.empty())
+              {
+                std::size_t nl = 0, nf = 0;
+                for (std::size_t k = 0; k < m.twin_leaders_.size(); ++k)
+                  {
+                    nl += m.twin_leaders_[k].size();
+                    nf += m.twin_followers_[k].size();
+                  }
+                std::fprintf(stderr, "[leader-lift] twins classes=%d "
+                             "leader=%d follower=%d\n",
+                             int(m.twin_leaders_.size()), int(nl), int(nf));
+              }
+          }
+        if (m.twin_leaders_.empty()
+            || Dimension(point.size()) != ::beers::util::hgs_num_vars(r_.model_))
+          return false;
+        double tol = 1e-6;
+        r_.model_.getOptionValue("mip_feasibility_tolerance", tol);
+        RealVector out(point);
+        int moved = 0;
+        for (std::size_t k = 0; k < m.twin_leaders_.size(); ++k)
+          for (const int y : m.twin_followers_[k])
+            {
+              const Real ly = eff_lb(y);
+              if (!std::isfinite(ly)) continue;
+              for (const int x : m.twin_leaders_[k])
+                {
+                  if (!(out[y] - ly > Real(tol))) break;   // y is empty
+                  const Real t = std::min(out[y] - ly, eff_ub(x) - out[x]);
+                  if (!(t > Real(tol))) continue;
+                  out[x] += t;
+                  out[y] -= t;
+                  ++moved;
+                }
+            }
+        if (moved == 0)
+          return false;
+        if (root_primal_config().log)
+          std::fprintf(stderr, "[leader-lift] moves=%d\n", moved);
+        lifted.swap(out);
+        return true;
       }
 
       void
@@ -624,6 +835,19 @@ namespace beers
         // Options::builtin_root_heuristics(false): no built-in engine runs
         // and none is built -- the round is the user heuristics' slots.
         const bool builtin = m_.builtin_root_;
+        // The leader-lifted root point, the second seed of the completion
+        // and the DVS root-LP runs (KktHeuristics::leader_lift).  Null on a
+        // model without twins, and whenever the lift moves nothing.
+        {
+          RealVector lifted;
+          if (builtin && !stopped_at_bound_
+              && h_.leader_lift(data_out_->mip_solution, lifted))
+            {
+              lifted_.reset(new HighsCallbackOutput(*data_out_));
+              lifted_->mip_solution.swap(lifted);
+              lifted_->mip_solution_alt.clear();
+            }
+        }
         if (builtin)
           start_padm_lanes();
         {
@@ -669,7 +893,7 @@ namespace beers
               // unreachable at any default.  See the gate in
               // kkt_reformulation.hpp.
               run_greedy(data_out_, "[greedy-root]", "greedy-root",
-                         "[round-cand]");
+                         "[round-cand]", lifted_.get());
               stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
               stop_lanes_at_bound();
               // FIRST between-engine check: the completion (and its polish) are
@@ -1190,20 +1414,10 @@ namespace beers
 
       // ---- the engines -----------------------------------------------------
 
-      void
-      RootHeuristicPass::run_greedy(const HighsCallbackOutput* seed,
-                                    const char* tag, const char* row,
-                                    const char* polish_tag)
+      RootHeuristicPass::HeurCandidate
+      RootHeuristicPass::complete_from(const HighsCallbackOutput* seed,
+                                       const char* tag, const char* row)
       {
-        // stopped_at_bound_ as well as the engine switch: note_entry_state
-        // sets that flag when the tree already holds an incumbent at the
-        // root bound, and then logs "root portfolio skipped".  Greedy used
-        // to run anyway and push its candidate, so the log overstated what
-        // was skipped by exactly this engine, and the completion plus its
-        // polish were spent on a root the tree closes without them.  The
-        // other four engines have always honoured it.
-        if (!m_.greedy_enabled_ || stopped_at_bound_ || stop_)
-          return;
         // own thread: an aux solve on the engine thread hits the
         // thread-local scheduler mismatch (see polish_candidate)
         auto sfut = std::async(std::launch::async,
@@ -1212,7 +1426,12 @@ namespace beers
         bool gfound = false;
         try { gfound = sfut.get(); }
         catch (const std::exception&) { gfound = false; }
-        HeurCandidate gc = h_.greedy_candidate(gfound, tag, row);
+        return h_.greedy_candidate(gfound, tag, row);
+      }
+
+      void
+      RootHeuristicPass::hand_greedy_seed(const HeurCandidate& gc)
+      {
         // `found` means A POINT WAS PRODUCED (B9), so it can be a
         // DOMINATED point.  Right for attribution and right for
         // round-cand -- a dominated point is exactly what the polish
@@ -1236,6 +1455,46 @@ namespace beers
             m_.greedy_seed_xy_     = gc.xy;
             m_.greedy_seed_duals_  = gc.duals;
           }
+      }
+
+      void
+      RootHeuristicPass::run_greedy(const HighsCallbackOutput* seed,
+                                    const char* tag, const char* row,
+                                    const char* polish_tag,
+                                    const HighsCallbackOutput* lifted)
+      {
+        // stopped_at_bound_ as well as the engine switch: note_entry_state
+        // sets that flag when the tree already holds an incumbent at the
+        // root bound, and then logs "root portfolio skipped".  Greedy used
+        // to run anyway and push its candidate, so the log overstated what
+        // was skipped by exactly this engine, and the completion plus its
+        // polish were spent on a root the tree closes without them.  The
+        // other four engines have always honoured it.
+        if (!m_.greedy_enabled_ || stopped_at_bound_ || stop_)
+          return;
+        HeurCandidate gc = complete_from(seed, tag, row);
+        // The leader-lifted second seed (docs/heuristics.md): only when the
+        // completion from the root point misses the root bound, and before
+        // its polish.  The better of the two completions gets the one
+        // polish; the other is kept as it is.  Without a lifted point, or
+        // with a completion at the bound, this is the plain path below.
+        if (lifted
+            && !(gc.found && h_.at_root_bound(double(gc.obj)))
+            && wall_left_now() > Real(0))
+          {
+            HeurCandidate lc =
+              complete_from(lifted, "[greedy-lift]", "greedy-lift");
+            const bool lift_better =
+              lc.found && (!gc.found || lc.obj < gc.obj);
+            HeurCandidate& kept = lift_better ? gc : lc;
+            HeurCandidate& best = lift_better ? lc : gc;
+            hand_greedy_seed(kept);
+            cands_.push_back(std::move(kept));
+            hand_greedy_seed(best);
+            polish_and_push(std::move(best), polish_tag);
+            return;
+          }
+        hand_greedy_seed(gc);
         // The alternate seed used to be a TWIN of this call with its
         // own copy of the bar above, and that is how the first fix for the
         // dominated-seed defect came to patch only one of them.  Measured
@@ -1353,6 +1612,7 @@ namespace beers
           double(data_out_->synthetic_ticks) / double(det_ticks_per_sec());
         const bool skip_root_cost = root_eff > rootlp_cost_max * dvs_rootlp_time;
         const std::size_t n0 = cands_.size();
+        bool nopoint_ran = false;
         if (skip_root_cost)
           {
             // the cold start cannot fit the lane's cap: with no point in
@@ -1400,8 +1660,26 @@ namespace beers
                 dvs_rootlp_ran_ = true;
                 h_.dvs_from_rootlp(cands_, data_out_, h_.dvs_nopoint_cap(),
                                    true, true, "dvs-nopoint");
+                nopoint_ran = true;
               }
           }
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+        // The leader-lifted second seed (docs/heuristics.md): the same two
+        // runs again from the lifted root point, only when the runs above
+        // missed the root bound.  The no-point run repeats only if it ran
+        // above, and only while the lifted root-LP run leaves no point.
+        if (!lifted_ || stopped_at_bound_ || stop_
+            || wall_left_now() <= Real(0))
+          return;
+        const RealVector* from = &lifted_->mip_solution;
+        const std::size_t n1 = cands_.size();
+        if (!skip_root_cost)
+          h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
+                             "dvs-rootlp-lift", from);
+        if (nopoint_ran && (cands_.size() == n1 || !cands_.back().found)
+            && !have_point() && wall_left_now() > Real(0))
+          h_.dvs_from_rootlp(cands_, data_out_, h_.dvs_nopoint_cap(), true,
+                             true, "dvs-nopoint-lift", from);
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
       }
 
@@ -1856,7 +2134,7 @@ namespace beers
         // walk would restart at the same vertex and repeat the lane's walk.
         // A lane cut off by its cap or a numerically moved vertex
         // (move-infeasible) is still continued.
-        if (std::strcmp(src->tag, "[dvs-rootlp]") == 0
+        if (std::strncmp(src->tag, "[dvs-rootlp", 11) == 0
             && r_.heur_.dvs_rootlp_walked_out_
             && double(src->obj) == r_.heur_.dvs_rootlp_best_)
           {
@@ -1878,15 +2156,18 @@ namespace beers
       KktHeuristics::dvs_from_rootlp(std::vector<HeurCandidate>& cands,
                                 const HighsCallbackOutput* data_out,
                                 double cap, bool presolve, bool ipm,
-                                const char* row)
+                                const char* row, const RealVector* from)
       {
         if (r_.sd_exact_mode())
           return;
-        const RealVector& seed = r_.heur_.heur_root_seed_;
+        const RealVector& seed = from ? *from : r_.heur_.heur_root_seed_;
         if (Dimension(seed.size()) != ::beers::util::hgs_num_vars(r_.model_))
           return;
         const RootPrimalConfig& rpc = root_primal_config();
-        const bool rootlp = std::strcmp(row, "dvs-rootlp") == 0;
+        // rows "dvs-rootlp" / "dvs-nopoint", and the same two runs from the
+        // leader-lifted root point, "dvs-rootlp-lift" / "dvs-nopoint-lift"
+        const bool rootlp = std::strncmp(row, "dvs-rootlp", 10) == 0;
+        const bool lifted = std::strstr(row, "-lift") != nullptr;
         DualVertexSearch::Params P;
         P.time_cap = cap;
         P.start_presolve = presolve;
@@ -1902,10 +2183,18 @@ namespace beers
             P.dry_rel = 1.0;
             P.dry_min = rpc.dvs_rootlp_dry_min;
           }
-        const char* tag = rootlp ? "[dvs-rootlp]" : "[dvs-nopoint]";
+        const char* tag = rootlp
+          ? (lifted ? "[dvs-rootlp-lift]" : "[dvs-rootlp]")
+          : (lifted ? "[dvs-nopoint-lift]" : "[dvs-nopoint]");
         if (!dvs_call(cands, data_out, P, seed, 1e300, tag, row))
           return;
-        if (rootlp && r_.heur_.dvs_)
+        // A lifted run replaces the primary run's record only when it found
+        // a strictly better point: the seeded walk starts from the best
+        // point, so the record has to describe the run that produced it.
+        if (rootlp && r_.heur_.dvs_
+            && (!lifted
+                || (cands.back().found
+                    && double(cands.back().obj) < r_.heur_.dvs_rootlp_best_)))
           {
             const HeurCandidate& dc = cands.back();
             const char* res = r_.heur_.dvs_->stats().result;
@@ -3471,6 +3760,10 @@ namespace beers
         if (tag == "dvs-lane")               return suffix("DVS", "lane");
         if (tag == "dvs-rootlp")        return suffix("DVS", "root LP");
         if (tag == "dvs-nopoint")    return suffix("DVS", "no point");
+        // the same runs from the leader-lifted root point
+        if (tag == "greedy-lift")       return suffix("Completion", "lift");
+        if (tag == "dvs-rootlp-lift")   return suffix("DVS", "lifted LP");
+        if (tag == "dvs-nopoint-lift")  return suffix("DVS", "lift, no pt");
         return tag;  // anything new shows its tag rather than vanishing
       }
 

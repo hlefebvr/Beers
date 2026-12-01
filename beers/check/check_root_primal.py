@@ -6,6 +6,9 @@ Runs beers on one instance (the stack is configured by the caller's
 environment, e.g. ctest's ENVIRONMENT property) and asserts:
   * every --expect-tag appears at the start of some log line (the mechanism
     actually ran; needs BEERS_ROOT_PRIMAL_LOG=1 or -V for the cost lines),
+  * every --expect-line (a regular expression) matches some log line, e.g.
+    the starred row of the Heuristics table that names the engine whose
+    point was injected,
   * with --root-opt: the incumbent on the FIRST branch-and-bound row (the
     tree view's root row, or HiGHS's node-0 row under -V) equals that value (the stack holds the optimum at the root),
   * with --repeat N: N runs produce the same deterministic fingerprint --
@@ -76,6 +79,8 @@ def main():
     p.add_argument("--instance", required=True)
     p.add_argument("--time-limit", type=int, default=30)
     p.add_argument("--expect-tag", action="append", default=[])
+    p.add_argument("--expect-line", action="append", default=[],
+                   help="regular expression some log line must match")
     p.add_argument("--root-opt", type=float, default=None)
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--expect-exit", type=int, default=0,
@@ -100,6 +105,10 @@ def main():
     for tag in a.expect_tag:
         if not any(ln.startswith(tag) for ln in log.splitlines()):
             print(f"FAIL: no line starting with {tag!r}")
+            ok = False
+    for pat in a.expect_line:
+        if not any(re.search(pat, ln) for ln in log.splitlines()):
+            print(f"FAIL: no line matching {pat!r}")
             ok = False
     if a.root_opt is not None:
         ri = root_incumbent(log)

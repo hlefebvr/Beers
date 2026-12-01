@@ -1661,6 +1661,28 @@ if(BUILD_BEERS)
   )
   set_tests_properties(beers_dvs_nopoint_repro
     PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DVS_TIME=0.005")
+  # Leader-lifted second seed (docs/heuristics.md): satellites1-25_0_100 has
+  # 200 leader/follower twin pairs (identical KKT columns, leader cost 0,
+  # follower cost 0).  When the root LP puts their value on the follower
+  # twins, the completion from the root point reaches -2 against the optimum
+  # -20 and the completion from the lifted point reaches -20.  With the
+  # polish off the completion has to hold the optimum at the root itself
+  # (without the second seed the root incumbent is PADM's -19 and the solve
+  # needs a tree past the limit); the [leader-lift] line shows the twins were
+  # found, and the starred Heuristics row that the lifted completion's point
+  # is the one injected (PADM reaching -20 instead would not pass).  About
+  # 2 s.
+  add_test(
+    NAME beers_leader_lift_root
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
+            --kkt-solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/satellites1-25_0_100"
+            --expect-tag "[leader-lift]" --root-opt -20
+            --expect-line "^ +\\* Completion \\(lift\\) "
+            "--solver-arg=-o" "--solver-arg=bilevel_rounding=off"
+  )
+  set_tests_properties(beers_leader_lift_root
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1")
   # Node PADM stops on its WORK budget under BEERS_DETERMINISTIC
   # (check_node_padm_budget.py; docs/determinism.md, "Node-PADM work
   # budget").  neos-1337307_0_100's node-PADM 1st block refactorizes every

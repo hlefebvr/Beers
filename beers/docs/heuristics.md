@@ -1175,6 +1175,118 @@ the 326 cells, and node PADM is charged in PADM's own measure, which the
 auxiliary-LP clock does not touch (determinism.md, "Size effort budgets
 from deterministic quantities only").
 
+## Leader-lifted second seed (2026-12-01)
+
+**Twins.** A leader primal column x and a follower primal column y are
+twins when their KKT columns are identical (the same rows, bitwise the same
+coefficients, at least one row), they have the same leader cost and the
+same integrality type, and the follower cost of y is 0. The roles come from the
+instance layout (leader columns first), never from names. In the
+satellites family each twin pair sits alone in a row `x + y - s = 0` with
+leader cost 0 on both. `KktHeuristics::leader_lift` finds the twin classes
+once per solve: the cost-free follower columns are keyed by an
+order-independent hash of their entries (no allocation per column; nothing
+more happens on a model without them), the leader columns are matched
+against those keys, and only a matching pair is compared exactly. A class
+holds every leader and every follower column of one identical column.
+
+**The lifted point.** Each follower twin's value moves onto the leader
+twins of its class, as far as the effective boxes allow: y goes down to its
+effective lower bound, and x up to its effective upper bound. Moves of at
+most the feasibility tolerance are skipped; if nothing moves there is no
+lifted point.
+
+**Why the lifted point is as good a root point.** The two columns are
+identical, so every KKT row reads x and y only through a·(x + y), and the
+objective only through c·(x + y). Moving t from y to x leaves every row
+activity and the objective value unchanged, and t is clipped so that both
+columns stay in their effective boxes. The lifted point therefore satisfies
+every KKT row and the effective box with the root point's objective: it is
+feasible and optimal for the KKT LP relaxation over the effective box
+whenever the root point is. That is not the root LP itself. The root LP's
+own column bounds (root propagation and probing, pins) can be tighter than
+the effective box, and the rows the MIP adds at the root (the strong-duality
+aggregation, cuts) are not KKT rows; either can cut the lifted point off,
+as the rows cut off the alternate seed. The lifted point is only a seed:
+every candidate a heuristic builds from it is a new point that goes through
+the MIP's own acceptance.
+
+**Why move toward the leader.** At a fixed leader the follower re-optimises
+its own columns, so the value a follower twin carries in the root point is
+not the leader's to keep. Held by the leader twin, the same value is a
+leader decision the follower has to respond to. On satellites the follower
+minimises the sum of the `s` columns that the leader maximises: with the
+twins' value on the follower side the completion's follower sets y and with
+it s to 0, and the point is worth -1 or -2 against the optimum -20 or -30.
+Which twin carries the value is decided by the LP presolve of the cold root
+LP: weak domination removes one of the two from the root LP, and since the
+port of upstream HiGHS #3332 it removes the leader twin.
+
+**Second seed, not a replacement.** The completion and the DVS runs from
+the root LP point run first, unchanged. Only when they miss the root bound
+do they run again from the lifted point:
+
+- the completion: a second completion from the lifted point before the
+  polish; the better of the two completions gets the one polish, the other
+  is kept as it is. The second completion is uncapped like the first
+  (bounded by the wall deadline and the effort left) and is charged to the
+  chain budget on top of it;
+- DVS (`bilevel_dvs_root_lp`, where the completion does not open the chain):
+  the root-LP lane again from the lifted point, and the no-point run again
+  only if it ran from the root point and the lifted lane left no point. The
+  lifted lane's walk-out record, which decides whether the seeded DVS may
+  continue from a lane point, replaces the root-point lane's record only
+  when the lifted lane found a strictly better point.
+
+So a model without twins, and a root where the first attempt reaches the
+root bound, run exactly as before. The table shows the lifted runs as
+`Completion (lift)`, `DVS (lifted LP)` and `DVS (lift, no pt)`; with
+`BEERS_ROOT_PRIMAL_LOG=1` (or `-V`) a `[leader-lift]` line reports the twin
+classes and the number of moves. PADM, CLNS, the alternate-seed pass and the
+seeded DVS keep their seeds.
+
+**Where it fires.** A static census of the 434 curated instances (identical
+columns in the original rows, same leader cost, follower cost 0) finds twins
+on eight: the six satellites instances (200 to 820 follower twins each),
+neos-787933_50_50 (41, all in one row) and supportcase12_0_100 (1). On every
+other instance the lift is a no-op by construction.
+
+**Measured** (2026-12-01, `-r lp-lp -j 1 -t 120`, seeds 0-4, the six
+satellites instances; ports branch tip after the slow presolve port was
+taken out, and an earlier tip with that port and the infinite-bound-range
+port reverted). Completion or DVS reach
+the root bound on 29 of 30 runs at the tip and 30 of 30 on the reverted
+build, against 0 of 30 on both builds without the second seed. Solved at the
+root (1 node): 29 of 30 and 30 of 30, against 8 of 30 and 12 of 30 without.
+The one miss (satellites2-40_0_100, seed 2, tip) is a root point at which
+the follower LP is infeasible; the completion fails from both points there.
+
+| instance | tip without | tip with | reverted build without | reverted build with |
+|---|---|---|---|---|
+| satellites1-25_0_100 | 4/5 at the root (Polish 3x, PADM 1x), 1.8-5.9 s; seed 4 72 nodes, 30 s | 5/5, Completion (lift), 1.0-1.2 s | 5/5, Polish, 1.4-1.6 s | 5/5, Completion (lift), 0.6-0.7 s |
+| satellites1-25_50_50 | 3/5 at the root, 4.4-5.1 s; 15 and 695 nodes on two seeds | 5/5, DVS (lifted LP), 1.2-1.4 s | 5/5, PADM, 3.5-8.4 s | 5/5, DVS (lifted LP), 1.4-1.8 s |
+| satellites2-40_0_100 | 0/5, time limit | 4/5, Completion (lift), 8.2-13.5 s | 0/5, time limit | 5/5, Completion (lift), 4.8-10.3 s |
+| satellites2-40_50_50 | 1/5, 44 s; 2 more in 33-35 nodes, 68-77 s | 5/5, DVS (lift, no pt), 5.7-7.9 s | 0/5 at the root; 1 solved in 24 nodes, 84 s | 5/5, DVS (lift, no pt) 4x, DVS (lifted LP) 1x, 6.4-10.7 s |
+| satellites2-60-fs_0_100 | 0/5, time limit | 5/5, Completion (lift), 9.0-10.1 s | 1/5, PADM, 60 s | 5/5, Completion (lift), 5.7-8.2 s |
+| satellites2-60-fs_50_50 | 0/5 at the root; 2 solved in 279-314 nodes, 74-88 s | 5/5, DVS (lifted LP), 3.3-5.3 s | 1/5, PADM, 50 s; 1 more in 211 nodes | 5/5, DVS (lifted LP) 4x, DVS (lift, no pt) 1x, 4.6-52 s |
+
+The machine was shared (load 6-14), so the times are noisy; which engine
+reaches the bound, the nodes and the LP iterations are not.
+
+The price of trying the root point first is the first attempt's own cost:
+the completion from the twins-at-0 leader takes 1.9-7.0 s on the
+satellites2 `_0_100` instances of the reverted build (the lifted completion
+then 0.04-0.19 s), and on satellites2-60-fs_50_50 the root-point DVS runs
+took 15-47 s on three seeds before the lifted run closed the root in under
+1 s.
+
+On 18 instances of other families (with Completion, Polish, PADM,
+PADM (alt), DVS (root LP), DVS (seeded) or nothing as the root winner, and
+the two other instances with twins; seed 0) status, objective, nodes and LP
+iterations are identical with and without the second seed.
+supportcase12_0_100 finds its one twin pair, but the lift moves nothing at
+its root point; neos-787933_50_50 closes before the root heuristics run.
+
 ## Root-heuristic chain budget: soft, and checked BETWEEN engines (2026-09-15) (from kkt_heuristics.cpp, RootHeuristicPass)
 
 The root heuristics run as one consecutive chain -- greedy's completion (one follower LP), the candidate polish, PADM -- and share ONE soft budget (`BEERS_HEUR_POOL_FRAC`, 5% of the B&B limit, floored at 2 s). Three properties, in order of importance:
