@@ -19,6 +19,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 - Issue forms, contact addresses on the website and in the README, and a
   `CITATION.cff` that cites Beers.
+- The website's Bar staff page names Henri Lefebvre for the benchmark runs.
 
 ### Fixed
 
