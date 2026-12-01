@@ -11883,6 +11883,9 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
       if (capacityGuard() && postsolve_stack.isCutRow(parallelRowCand))
         continue;
 
+      // a candidate deleted since it entered the bucket is skipped
+      if (rowDeleted[parallelRowCand]) continue;
+
       const HighsInt numSingletonCandidate = getNumSingletons(parallelRowCand);
 
 #if !ENABLE_SPARSIFY_FOR_LP
@@ -12137,6 +12140,11 @@ HPresolve::Result HPresolve::equalityRowAddition(
     model->row_lower_[removerow] = static_cast<double>(
         model->row_lower_[removerow] +
         static_cast<HighsCDouble>(scale) * model->row_upper_[stayrow]);
+
+  // the addition changes the size of removerow, so an equation must be
+  // re-keyed in the size-ordered equation set; otherwise the next
+  // removeDoubletonEquations finds a stale size
+  reinsertEquation(removerow);
 
   // row is now a singleton row, doubleton equation, or a row
   // that contains only singletons and we let the normal row presolve
