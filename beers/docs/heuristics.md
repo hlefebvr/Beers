@@ -1252,8 +1252,9 @@ neos-787933_50_50 (41, all in one row) and supportcase12_0_100 (1). On every
 other instance the lift is a no-op by construction.
 
 **Measured** (2026-12-01, `-r lp-lp -j 1 -t 120`, seeds 0-4, the six
-satellites instances; ports branch tip, and the tip with the slow presolve
-port and the infinite-bound-range port reverted). Completion or DVS reach
+satellites instances; ports branch tip after the slow presolve port was
+taken out, and an earlier tip with that port and the infinite-bound-range
+port reverted). Completion or DVS reach
 the root bound on 29 of 30 runs at the tip and 30 of 30 on the reverted
 build, against 0 of 30 on both builds without the second seed. Solved at the
 root (1 node): 29 of 30 and 30 of 30, against 8 of 30 and 12 of 30 without.
@@ -1262,12 +1263,12 @@ the follower LP is infeasible; the completion fails from both points there.
 
 | instance | tip without | tip with | reverted build without | reverted build with |
 |---|---|---|---|---|
-| satellites1-25_0_100 | 4/5 at the root (Polish 3x, PADM 1x), 2.4-10 s; seed 4 72 nodes, 62 s | 5/5, Completion (lift), 1.3-2.7 s | 5/5, Polish, 1.4-1.6 s | 5/5, Completion (lift), 0.6-0.7 s |
-| satellites1-25_50_50 | 3/5 at the root, 6.4-9.9 s; 15 and 695 nodes on two seeds | 5/5, DVS (lifted LP), 1.6-3.3 s | 5/5, PADM, 3.5-8.4 s | 5/5, DVS (lifted LP), 1.4-1.8 s |
-| satellites2-40_0_100 | 0/5, time limit | 4/5, Completion (lift), 23-48 s | 0/5, time limit | 5/5, Completion (lift), 4.8-10.3 s |
-| satellites2-40_50_50 | 1/5, 79 s; else time limit | 5/5, DVS (lift, no pt), 9-20 s | 0/5 at the root; 1 solved in 24 nodes, 84 s | 5/5, DVS (lift, no pt) 4x, DVS (lifted LP) 1x, 6.4-10.7 s |
-| satellites2-60-fs_0_100 | 0/5, time limit | 5/5, Completion (lift), 17-24 s | 1/5, PADM, 60 s | 5/5, Completion (lift), 5.7-8.2 s |
-| satellites2-60-fs_50_50 | 0/5, time limit | 5/5, DVS (lifted LP), 4.9-10 s | 1/5, PADM, 50 s; 1 more in 211 nodes | 5/5, DVS (lifted LP) 4x, DVS (lift, no pt) 1x, 4.6-52 s |
+| satellites1-25_0_100 | 4/5 at the root (Polish 3x, PADM 1x), 1.8-5.9 s; seed 4 72 nodes, 30 s | 5/5, Completion (lift), 1.0-1.2 s | 5/5, Polish, 1.4-1.6 s | 5/5, Completion (lift), 0.6-0.7 s |
+| satellites1-25_50_50 | 3/5 at the root, 4.4-5.1 s; 15 and 695 nodes on two seeds | 5/5, DVS (lifted LP), 1.2-1.4 s | 5/5, PADM, 3.5-8.4 s | 5/5, DVS (lifted LP), 1.4-1.8 s |
+| satellites2-40_0_100 | 0/5, time limit | 4/5, Completion (lift), 8.2-13.5 s | 0/5, time limit | 5/5, Completion (lift), 4.8-10.3 s |
+| satellites2-40_50_50 | 1/5, 44 s; 2 more in 33-35 nodes, 68-77 s | 5/5, DVS (lift, no pt), 5.7-7.9 s | 0/5 at the root; 1 solved in 24 nodes, 84 s | 5/5, DVS (lift, no pt) 4x, DVS (lifted LP) 1x, 6.4-10.7 s |
+| satellites2-60-fs_0_100 | 0/5, time limit | 5/5, Completion (lift), 9.0-10.1 s | 1/5, PADM, 60 s | 5/5, Completion (lift), 5.7-8.2 s |
+| satellites2-60-fs_50_50 | 0/5 at the root; 2 solved in 279-314 nodes, 74-88 s | 5/5, DVS (lifted LP), 3.3-5.3 s | 1/5, PADM, 50 s; 1 more in 211 nodes | 5/5, DVS (lifted LP) 4x, DVS (lift, no pt) 1x, 4.6-52 s |
 
 The machine was shared (load 6-14), so the times are noisy; which engine
 reaches the bound, the nodes and the LP iterations are not.
