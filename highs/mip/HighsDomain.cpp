@@ -801,12 +801,14 @@ HighsDomain::ObjectivePropagation::ObjectivePropagation(HighsDomain* domain)
       if (domain->col_lower_[col] == -kHighsInf)
         ++numInfObjLower;
       else
-        objectiveLower += domain->col_lower_[col] * cost[col];
+        objectiveLower +=
+            static_cast<HighsCDouble>(domain->col_lower_[col]) * cost[col];
     } else {
       if (domain->col_upper_[col] == kHighsInf)
         ++numInfObjLower;
       else
-        objectiveLower += domain->col_upper_[col] * cost[col];
+        objectiveLower +=
+            static_cast<HighsCDouble>(domain->col_upper_[col]) * cost[col];
     }
   }
 
@@ -916,12 +918,12 @@ void HighsDomain::ObjectivePropagation::updateActivityLbChange(
     if (oldbound == -kHighsInf)
       --numInfObjLower;
     else
-      objectiveLower -= oldbound * cost[col];
+      objectiveLower -= static_cast<HighsCDouble>(oldbound) * cost[col];
 
     if (newbound == -kHighsInf)
       ++numInfObjLower;
     else
-      objectiveLower += newbound * cost[col];
+      objectiveLower += static_cast<HighsCDouble>(newbound) * cost[col];
 
     debugCheckObjectiveLower();
 
@@ -1036,12 +1038,12 @@ void HighsDomain::ObjectivePropagation::updateActivityUbChange(
     if (oldbound == kHighsInf)
       --numInfObjLower;
     else
-      objectiveLower -= oldbound * cost[col];
+      objectiveLower -= static_cast<HighsCDouble>(oldbound) * cost[col];
 
     if (newbound == kHighsInf)
       ++numInfObjLower;
     else
-      objectiveLower += newbound * cost[col];
+      objectiveLower += static_cast<HighsCDouble>(newbound) * cost[col];
 
     debugCheckObjectiveLower();
 
@@ -1176,12 +1178,14 @@ void HighsDomain::ObjectivePropagation::debugCheckObjectiveLower() const {
     HighsInt col = objNonzeros[i];
     if (cost[col] > 0) {
       if (domain->col_lower_[col] > -kHighsInf)
-        lowerFromScratch += domain->col_lower_[col] * cost[col];
+        lowerFromScratch +=
+            static_cast<HighsCDouble>(domain->col_lower_[col]) * cost[col];
       else
         ++numInf;
     } else {
       if (domain->col_upper_[col] < kHighsInf)
-        lowerFromScratch += domain->col_upper_[col] * cost[col];
+        lowerFromScratch +=
+            static_cast<HighsCDouble>(domain->col_upper_[col]) * cost[col];
       else
         ++numInf;
     }
@@ -4470,7 +4474,8 @@ bool HighsDomain::ConflictSet::explainBoundChangeGeq(
       if (it != currentFrontier.end()) {
         cand.baseBound = it->domchg.boundval;
         if (cand.baseBound != globaldom.col_upper_[col])
-          M += vals[i] * (cand.baseBound - globaldom.col_upper_[col]);
+          M += vals[i] * (static_cast<HighsCDouble>(cand.baseBound) -
+                          globaldom.col_upper_[col]);
         if (cand.baseBound <= ub) continue;
       } else
         cand.baseBound = globaldom.col_upper_[col];
@@ -4487,7 +4492,8 @@ bool HighsDomain::ConflictSet::explainBoundChangeGeq(
       if (it != currentFrontier.end()) {
         cand.baseBound = it->domchg.boundval;
         if (cand.baseBound != globaldom.col_lower_[col])
-          M += vals[i] * (cand.baseBound - globaldom.col_lower_[col]);
+          M += vals[i] * (static_cast<HighsCDouble>(cand.baseBound) -
+                          globaldom.col_lower_[col]);
         if (cand.baseBound >= lb) continue;
       } else
         cand.baseBound = globaldom.col_lower_[col];
@@ -4538,9 +4544,11 @@ bool HighsDomain::ConflictSet::explainBoundChangeGeq(
 
   // M is the current residual activity initially
   if (domchgVal < 0)
-    M -= domchgVal * globaldom.col_lower_[domchg.domchg.column];
+    M -= static_cast<HighsCDouble>(domchgVal) *
+         globaldom.col_lower_[domchg.domchg.column];
   else
-    M -= domchgVal * globaldom.col_upper_[domchg.domchg.column];
+    M -= static_cast<HighsCDouble>(domchgVal) *
+         globaldom.col_upper_[domchg.domchg.column];
 
   return resolveLinearGeq(M, Mupper, vals);
 }
@@ -4578,7 +4586,8 @@ bool HighsDomain::ConflictSet::explainBoundChangeLeq(
       if (it != currentFrontier.end()) {
         cand.baseBound = it->domchg.boundval;
         if (cand.baseBound != globaldom.col_lower_[col])
-          M += vals[i] * (cand.baseBound - globaldom.col_lower_[col]);
+          M += vals[i] * (static_cast<HighsCDouble>(cand.baseBound) -
+                          globaldom.col_lower_[col]);
         if (cand.baseBound >= lb) continue;
       } else
         cand.baseBound = globaldom.col_lower_[col];
@@ -4594,7 +4603,8 @@ bool HighsDomain::ConflictSet::explainBoundChangeLeq(
       if (it != currentFrontier.end()) {
         cand.baseBound = it->domchg.boundval;
         if (cand.baseBound != globaldom.col_upper_[col])
-          M += vals[i] * (cand.baseBound - globaldom.col_upper_[col]);
+          M += vals[i] * (static_cast<HighsCDouble>(cand.baseBound) -
+                          globaldom.col_upper_[col]);
         if (cand.baseBound <= ub) continue;
       } else
         cand.baseBound = globaldom.col_upper_[col];
@@ -4647,9 +4657,11 @@ bool HighsDomain::ConflictSet::explainBoundChangeLeq(
 
   // M is the global residual activity initially
   if (domchgVal < 0)
-    M -= domchgVal * globaldom.col_upper_[domchg.domchg.column];
+    M -= static_cast<HighsCDouble>(domchgVal) *
+         globaldom.col_upper_[domchg.domchg.column];
   else
-    M -= domchgVal * globaldom.col_lower_[domchg.domchg.column];
+    M -= static_cast<HighsCDouble>(domchgVal) *
+         globaldom.col_lower_[domchg.domchg.column];
 
   return resolveLinearLeq(M, Mlower, vals);
 }
@@ -4696,7 +4708,9 @@ bool HighsDomain::ConflictSet::resolveLinearGeq(HighsCDouble M, double Mupper,
 
           locdomchg.domchg.boundval = relaxLb;
 
-          if (relaxLb - glb <= localdom.mipsolver->mipdata_->epsilon) {
+          // only drop if the explanation stays valid without this entry
+          if (relaxLb - glb <= localdom.mipsolver->mipdata_->epsilon &&
+              M - reasonDomchg.delta - Mupper <= localdom.feastol()) {
             // domain change can be fully removed from conflict
             HighsInt last = resolvedDomainChanges.size() - 1;
             std::swap(resolvedDomainChanges[last], resolvedDomainChanges[k]);
@@ -4705,11 +4719,11 @@ bool HighsDomain::ConflictSet::resolveLinearGeq(HighsCDouble M, double Mupper,
             M -= reasonDomchg.delta;
             // ++numDropped;
           } else {
-            while (relaxLb <= localdom.prevboundval_[locdomchg.pos].first)
-              locdomchg.pos = localdom.prevboundval_[locdomchg.pos].second;
+            if (!localdom.walkBoundChain(locdomchg.pos, relaxLb, HighsInt{1}))
+              return false;
 
             // bound can be relaxed
-            M += vals[i] * (relaxLb - lb);
+            M += vals[i] * (static_cast<HighsCDouble>(relaxLb) - lb);
             // ++numRelaxed;
           }
 
@@ -4727,7 +4741,9 @@ bool HighsDomain::ConflictSet::resolveLinearGeq(HighsCDouble M, double Mupper,
 
           locdomchg.domchg.boundval = relaxUb;
 
-          if (relaxUb - gub >= -localdom.mipsolver->mipdata_->epsilon) {
+          // only drop if the explanation stays valid without this entry
+          if (relaxUb - gub >= -localdom.mipsolver->mipdata_->epsilon &&
+              M - reasonDomchg.delta - Mupper <= localdom.feastol()) {
             // domain change can be fully removed from conflict
             HighsInt last = resolvedDomainChanges.size() - 1;
             std::swap(resolvedDomainChanges[last], resolvedDomainChanges[k]);
@@ -4737,10 +4753,10 @@ bool HighsDomain::ConflictSet::resolveLinearGeq(HighsCDouble M, double Mupper,
             // ++numDropped;
           } else {
             // bound can be relaxed
-            while (relaxUb >= localdom.prevboundval_[locdomchg.pos].first)
-              locdomchg.pos = localdom.prevboundval_[locdomchg.pos].second;
+            if (!localdom.walkBoundChain(locdomchg.pos, relaxUb, HighsInt{-1}))
+              return false;
 
-            M += vals[i] * (relaxUb - ub);
+            M += vals[i] * (static_cast<HighsCDouble>(relaxUb) - ub);
             // ++numRelaxed;
           }
 
@@ -4808,7 +4824,9 @@ bool HighsDomain::ConflictSet::resolveLinearLeq(HighsCDouble M, double Mlower,
 
           locdomchg.domchg.boundval = relaxLb;
 
-          if (relaxLb - glb <= localdom.mipsolver->mipdata_->epsilon) {
+          // only drop if the explanation stays valid without this entry
+          if (relaxLb - glb <= localdom.mipsolver->mipdata_->epsilon &&
+              M - reasonDomchg.delta - Mlower >= -localdom.feastol()) {
             // domain change can be fully removed from conflict
             HighsInt last = resolvedDomainChanges.size() - 1;
             std::swap(resolvedDomainChanges[last], resolvedDomainChanges[k]);
@@ -4818,10 +4836,10 @@ bool HighsDomain::ConflictSet::resolveLinearLeq(HighsCDouble M, double Mlower,
             // ++numDropped;
           } else {
             // bound can be relaxed
-            while (relaxLb <= localdom.prevboundval_[locdomchg.pos].first)
-              locdomchg.pos = localdom.prevboundval_[locdomchg.pos].second;
+            if (!localdom.walkBoundChain(locdomchg.pos, relaxLb, HighsInt{1}))
+              return false;
 
-            M += vals[i] * (relaxLb - lb);
+            M += vals[i] * (static_cast<HighsCDouble>(relaxLb) - lb);
             // ++numRelaxed;
           }
 
@@ -4839,7 +4857,9 @@ bool HighsDomain::ConflictSet::resolveLinearLeq(HighsCDouble M, double Mlower,
 
           locdomchg.domchg.boundval = relaxUb;
 
-          if (relaxUb - gub >= -localdom.mipsolver->mipdata_->epsilon) {
+          // only drop if the explanation stays valid without this entry
+          if (relaxUb - gub >= -localdom.mipsolver->mipdata_->epsilon &&
+              M - reasonDomchg.delta - Mlower >= -localdom.feastol()) {
             // domain change can be fully removed from conflict
             HighsInt last = resolvedDomainChanges.size() - 1;
             std::swap(resolvedDomainChanges[last], resolvedDomainChanges[k]);
@@ -4849,10 +4869,10 @@ bool HighsDomain::ConflictSet::resolveLinearLeq(HighsCDouble M, double Mlower,
             // ++numDropped;
           } else {
             // bound can be relaxed
-            while (relaxUb >= localdom.prevboundval_[locdomchg.pos].first)
-              locdomchg.pos = localdom.prevboundval_[locdomchg.pos].second;
+            if (!localdom.walkBoundChain(locdomchg.pos, relaxUb, HighsInt{-1}))
+              return false;
 
-            M += vals[i] * (relaxUb - ub);
+            M += vals[i] * (static_cast<HighsCDouble>(relaxUb) - ub);
             // ++numRelaxed;
           }
 
@@ -5016,25 +5036,15 @@ bool HighsDomain::ConflictSet::explainInfeasibilityConflict(
                                           localdom.infeasible_pos, pos);
       if (pos == -1 || lb < conflict[i].boundval) return false;
 
-      while (localdom.prevboundval_[pos].first >= conflict[i].boundval) {
-        pos = localdom.prevboundval_[pos].second;
-        // since we checked that the bound value is not active globally and is
-        // active for the local domain at pos
-        // pos should never become -1
-        assert(pos != -1);
-      }
+      if (!localdom.walkBoundChain(pos, conflict[i].boundval, HighsInt{1}))
+        return false;
     } else {
       double ub = localdom.getColUpperPos(conflict[i].column,
                                           localdom.infeasible_pos, pos);
       if (pos == -1 || ub > conflict[i].boundval) return false;
 
-      while (localdom.prevboundval_[pos].first <= conflict[i].boundval) {
-        pos = localdom.prevboundval_[pos].second;
-        // since we checked that the bound value is not active globally and is
-        // active for the local domain at pos
-        // pos should never become -1
-        assert(pos != -1);
-      }
+      if (!localdom.walkBoundChain(pos, conflict[i].boundval, HighsInt{-1}))
+        return false;
     }
 
     resolvedDomainChanges.push_back(LocalDomChg{pos, conflict[i]});
@@ -5210,10 +5220,8 @@ bool HighsDomain::ConflictSet::explainBoundChange(
       HighsInt ninfmin;
       HighsCDouble minAct;
       globaldom.computeMinActivity(0, len, inds, vals, ninfmin, minAct);
-      assert(ninfmin <= 1);
-      // todo: treat case with a single infinite contribution that propagated a
-      // bound
-      if (ninfmin == 1) return false;
+      // todo: treat case with a single infinite contribution
+      if (ninfmin > 0) return false;
 
       return explainBoundChangeLeq(currentFrontier, domchg, inds, vals, len,
                                    rhs, double(minAct));
@@ -5299,26 +5307,16 @@ bool HighsDomain::ConflictSet::explainBoundChangeConflict(
 
       if (pos == -1 || lb < conflict[i].boundval) return false;
 
-      while (localdom.prevboundval_[pos].first >= conflict[i].boundval) {
-        pos = localdom.prevboundval_[pos].second;
-        // since we checked that the bound value is not active globally and is
-        // active for the local domain at pos
-        // pos should never become -1
-        assert(pos != -1);
-      }
+      if (!localdom.walkBoundChain(pos, conflict[i].boundval, HighsInt{1}))
+        return false;
     } else {
       double ub =
           localdom.getColUpperPos(conflict[i].column, locdomchg.pos - 1, pos);
 
       if (pos == -1 || ub > conflict[i].boundval) return false;
 
-      while (localdom.prevboundval_[pos].first <= conflict[i].boundval) {
-        pos = localdom.prevboundval_[pos].second;
-        // since we checked that the bound value is not active globally and is
-        // active for the local domain at pos
-        // pos should never become -1
-        assert(pos != -1);
-      }
+      if (!localdom.walkBoundChain(pos, conflict[i].boundval, HighsInt{-1}))
+        return false;
     }
 
     resolvedDomainChanges.push_back(
@@ -5412,7 +5410,7 @@ HighsInt HighsDomain::ConflictSet::resolveDepth(std::set<LocalDomChg>& frontier,
     ++numResolved;
     frontier.erase(pos);
     for (const LocalDomChg& i : resolvedDomainChanges) {
-      auto insertResult = frontier.insert(i);
+      auto insertResult = insertIntoFrontier(frontier, i);
       if (insertResult.second) {
         if (increaseConflictScore) {
           if (localdom.domchgstack_[i.pos].boundtype == HighsBoundType::kLower)
@@ -5424,32 +5422,27 @@ HighsInt HighsDomain::ConflictSet::resolveDepth(std::set<LocalDomChg>& frontier,
         }
         if (i.pos >= startPos.pos && resolvable(i.pos))
           pushQueue(insertResult.first);
-      } else {
-        if (i.domchg.boundtype == HighsBoundType::kLower) {
-          // if (insertResult.first->domchg.boundval != i.domchg.boundval)
-          //  printf(
-          //      "got different relaxed lower bounds: current=%g, new=%g, "
-          //      "stack=%g\n",
-          //      insertResult.first->domchg.boundval, i.domchg.boundval,
-          //      localdom.domchgstack_[i.pos].boundval);
-          //
-          insertResult.first->domchg.boundval =
-              std::max(insertResult.first->domchg.boundval, i.domchg.boundval);
-        } else {
-          // if (insertResult.first->domchg.boundval != i.domchg.boundval)
-          //   printf(
-          //       "got different relaxed upper bounds: current=%g, new=%g, "
-          //       "stack=%g\n",
-          //       insertResult.first->domchg.boundval, i.domchg.boundval,
-          //       localdom.domchgstack_[i.pos].boundval);
-          insertResult.first->domchg.boundval =
-              std::min(insertResult.first->domchg.boundval, i.domchg.boundval);
-        }
       }
     }
   }
 
   return numResolved;
+}
+
+std::pair<std::set<HighsDomain::ConflictSet::LocalDomChg>::iterator, bool>
+HighsDomain::ConflictSet::insertIntoFrontier(std::set<LocalDomChg>& frontier,
+                                             const LocalDomChg& locdomchg) {
+  // the frontier is ordered by stack position only, so if an entry for the
+  // same position already exists, keep the stronger of the two relaxed bounds
+  auto insertResult = frontier.insert(locdomchg);
+  if (!insertResult.second) {
+    double& bound = insertResult.first->domchg.boundval;
+    if (locdomchg.domchg.boundtype == HighsBoundType::kLower)
+      bound = std::max(bound, locdomchg.domchg.boundval);
+    else
+      bound = std::min(bound, locdomchg.domchg.boundval);
+  }
+  return insertResult;
 }
 
 HighsInt HighsDomain::ConflictSet::computeCuts(HighsInt depthLevel,
@@ -5514,8 +5507,8 @@ void HighsDomain::ConflictSet::conflictAnalysis(HighsConflictPool& conflictPool,
       1000 + 3 * localdom.mipsolver->mipdata_->integral_cols.size())
     return;
 
-  reasonSideFrontier.insert(resolvedDomainChanges.begin(),
-                            resolvedDomainChanges.end());
+  for (const LocalDomChg& locdomchg : resolvedDomainChanges)
+    insertIntoFrontier(reasonSideFrontier, locdomchg);
 
   localdom.mipsolver->mipdata_->debugSolution.checkConflictReasonFrontier(
       reasonSideFrontier, localdom.domchgstack_);
