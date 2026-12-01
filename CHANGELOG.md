@@ -45,6 +45,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- When the completion or the DVS root-LP runs miss the root bound on a model
+  with leader/follower twin columns, they run again from the root point with
+  each follower twin's value moved onto its leader twin: on the six
+  satellites instances they reach the root-bound incumbent on 29 of 30 seed
+  runs (0 of 30 before) and close the root on 29 of 30 (8 of 30 before);
+  models without twins keep identical trees (#241).
 - Row and cut activities form each coefficient-times-bound contribution in
   double-double precision (upstream HiGHS #3184): on integer bounds near
   4.4e18 the rounded contributions made propagation prune the optimum, and
