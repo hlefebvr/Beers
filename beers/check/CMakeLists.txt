@@ -1868,6 +1868,18 @@ if(BUILD_BEERS)
     BEERS_ISSUE3478_LP="${PROJECT_SOURCE_DIR}/check/instances/issue-3478.lp")
   set_target_properties(beers-test-tiny-coefficients PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_tiny_coefficients COMMAND beers-test-tiny-coefficients)
+  # Presolve and postsolve fixes for wrong results (upstream HiGHS #3234,
+  # #3260, #3268, #3276, #3285, #3290, #3332, #3411, #3468, #3248, #3313):
+  # upstream's regression models must reach the right status, objective and
+  # postsolved duals.
+  add_executable(beers-test-presolve-wrong-results TestPresolveWrongResults.cpp)
+  target_link_libraries(beers-test-presolve-wrong-results PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-presolve-wrong-results PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-presolve-wrong-results PRIVATE
+    BEERS_ISSUE2900_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-2900.mps"
+    BEERS_ISSUE3461_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3461.mps")
+  set_target_properties(beers-test-presolve-wrong-results PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_presolve_wrong_results COMMAND beers-test-presolve-wrong-results)
   # Conflict propagation through the watched literals (upstream HiGHS
   # #3571): a stored conflict propagates when a later bound change activates
   # a watched literal, not only at the moment it is added, and the second
