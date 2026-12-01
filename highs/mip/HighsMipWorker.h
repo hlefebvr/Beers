@@ -93,10 +93,7 @@ class HighsMipWorker {
                  HighsConflictPool* conflictpool, HighsPseudocost* pseudocost,
                  const beers::NodeRelaxation* prototype = nullptr);
 
-  ~HighsMipWorker() {
-    search_ptr_.reset();
-    sepa_ptr_.reset();
-  }
+  ~HighsMipWorker();
 
   // Where a recreated search's node relaxation comes from: built from a new
   // root (the first tree after the root, or after a restart), or cloned
