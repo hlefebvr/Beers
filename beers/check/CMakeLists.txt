@@ -1313,8 +1313,11 @@ if(BUILD_BEERS)
     beers_lp_dives_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
 
   # PADM's block solvers take the simplex solver controls of their host
-  # (check_padm_blocks.py).  rndgraph-25_1-3-3_002 has a binarized leader,
-  # so PADM's first block is a MIP with LPs of its own.  The default run
+  # (check_padm_blocks.py).  rndgraph-50_1-3-3_012 has a binarized leader,
+  # so PADM's first block is a MIP with LPs of its own (20 root and 11 dive
+  # LPs).  rndgraph-25_1-3-3_002 had them until feasibility jump minimised
+  # the objective (upstream HiGHS #3310); its block MIPs now close before
+  # the root LP, as do those of tree-25_1-3-3_001.  The default run
   # must show them attempted by the engine in the LP routes block (`padm
   # block LPs`, none refused); with bilevel_node_lp_dives=off no dive node
   # LP of the run, block solves included, may reach the engine; with
@@ -1322,12 +1325,12 @@ if(BUILD_BEERS)
   # block is a continuous LP: the default run must show the `padm block`
   # row with every request attempted by the engine, and with
   # bilevel_node_lp_padm_blocks=off the row must be absent.
-  add_test(NAME beers_lp_padm_blocks_rndgraph-25_1-3-3_002
+  add_test(NAME beers_lp_padm_blocks_rndgraph-50_1-3-3_012
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_padm_blocks.py"
             --solver "$<TARGET_FILE:beers>"
-            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-50_1-3-3_012"
             --time-limit 60)
-  set_tests_properties(beers_lp_padm_blocks_rndgraph-25_1-3-3_002
+  set_tests_properties(beers_lp_padm_blocks_rndgraph-50_1-3-3_012
     PROPERTIES TIMEOUT 400)
 
   # M11c: the route's base re-solve (rebase) keeps its progress across a
