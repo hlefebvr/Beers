@@ -30,11 +30,13 @@ import tempfile
 # bell5, dcmulti and rgn changed when stored conflicts began to propagate
 # through their watched literals (upstream HiGHS #3571); bell5 and dcmulti
 # changed again when tiny proof, cut and aggregator terms began to be kept
-# on big domains (upstream HiGHS #3223, #3507)
+# on big domains (upstream HiGHS #3223, #3507); bell5, dcmulti and egout
+# changed again when feasibility jump began to minimise the objective
+# (upstream HiGHS #3310)
 REFERENCE = {
-    "bell5": (8966406.49152, 1250, 4077),
-    "dcmulti": (188182.0, 15, 8967),
-    "egout": (568.1007, 1, 39),
+    "bell5": (8966406.49152, 414, 2506),
+    "dcmulti": (188182.0, 15, 8924),
+    "egout": (568.1007, 1, 38),
     "p0548": (8691.0, 0, 330),
     "rgn": (82.19999924, 1, 1495),
 }
