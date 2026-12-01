@@ -1961,6 +1961,19 @@ if(BUILD_BEERS)
     BEERS_ISSUE3171_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3171.mps")
   set_target_properties(beers-test-cut-domain-validity PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_cut_domain_validity COMMAND beers-test-cut-domain-validity)
+  # Upstream's large-int-bounds model (minimum 9, integer bounds up to
+  # 4.41e18) with both simplex solvers and four seeds.  Recomputed row and
+  # cut activities rounded each coefficient-times-bound product to double;
+  # the error survived bound tightening and propagation pruned the optimum
+  # (Optimal 1499 or 2903 before the fix).
+  add_executable(beers-test-large-int-bounds TestLargeIntBounds.cpp)
+  target_link_libraries(beers-test-large-int-bounds PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-large-int-bounds PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-large-int-bounds PRIVATE
+    BEERS_LARGE_INT_BOUNDS_LP="${PROJECT_SOURCE_DIR}/check/instances/large-int-bounds.lp")
+  set_target_properties(beers-test-large-int-bounds PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_large_int_bounds COMMAND beers-test-large-int-bounds)
+  set_tests_properties(beers_unit_large_int_bounds PROPERTIES TIMEOUT 600)
   # Symmetry detection's initial refinement stops at the time limit (issue
   # #127, HighsSymmetryDetection::partitionRefinement).  Asserts the stop's
   # log line, kTimeLimit, a wall time within 5 s + 5 s, no presolve stop and
