@@ -4151,46 +4151,11 @@ void HighsMipSolverData::remapComplementarityPairs() {
                  (int)zero_set_changed);
 }
 
-void HighsMipSolverData::runSetup() {
-  const HighsLp& model = *mipsolver.model_;
-
-  // node cadence for publishing LP points to the user-solution callback
-  if (const char* p = std::getenv("BEERS_USERSOL_NODE_FREQ"))
-    usersol_node_freq_ = std::atoll(p);
-  // A restart re-presolves: points deferred in the old column space are void.
-  {
-    std::lock_guard<std::mutex> lk(deferred_node_mx_);
-    deferred_node_discarded_ += deferred_node_queries_.size();
-    deferred_node_queries_.clear();
-  }
-
-  // Indicate that the first LP has not been solved
-  this->getLp().setSolvedFirstLp(false);
-
-  // Leverage-promoted branching pairs are indices into the PREVIOUS epoch's
-  // pair list; a restart re-presolves and remaps.  Drop them here rather than
-  // rely on complementarityRootProbe running again (it may be budget-skipped),
-  // which would otherwise leave the search preferring an unrelated pair.
-  compl_leverage_pairs_.clear();
-
-  last_disptime = -kHighsInf;
-  disptime = 0;
-
-  // Transform the reference of the objective limit and lower/upper
-  // bounds from the original model to the current model, undoing the
-  // transformation done before restart so that the offset change due
-  // to presolve is incorporated. Bound changes are transitory, so no
-  // real gap change, and no update to P-D integral is necessary
-  upper_limit -= mipsolver.model_->offset_;
-  optimality_limit -= mipsolver.model_->offset_;
-
-  lower_bound -= mipsolver.model_->offset_;
-  upper_bound -= mipsolver.model_->offset_;
-  // Same offset round-trip as lower_bound: the probe-derived improving
-  // bound is a pure objective value and survives restarts (-inf stays -inf).
-  if (compl_probe_improving_lb_ != -kHighsInf)
-    compl_probe_improving_lb_ -= mipsolver.model_->offset_;
-
+// The stored solution (a MIP start, or the incumbent kept over a restart)
+// becomes the incumbent of the current model if it is feasible.  Run when
+// the search (re-)starts, and when presolve settled the model before any
+// setup, so that a feasible start still gives the solve's bounds.
+void HighsMipSolverData::checkAddSolution() {
   if (mipsolver.solution_objective_ != kHighsInf) {
     // Assigning new incumbent
     incumbent = postSolveStack.getReducedPrimalSolution(mipsolver.solution_);
@@ -4250,6 +4215,49 @@ void HighsMipSolverData::runSetup() {
       assert(!interrupt);
     }
   }
+}
+
+void HighsMipSolverData::runSetup() {
+  const HighsLp& model = *mipsolver.model_;
+
+  // node cadence for publishing LP points to the user-solution callback
+  if (const char* p = std::getenv("BEERS_USERSOL_NODE_FREQ"))
+    usersol_node_freq_ = std::atoll(p);
+  // A restart re-presolves: points deferred in the old column space are void.
+  {
+    std::lock_guard<std::mutex> lk(deferred_node_mx_);
+    deferred_node_discarded_ += deferred_node_queries_.size();
+    deferred_node_queries_.clear();
+  }
+
+  // Indicate that the first LP has not been solved
+  this->getLp().setSolvedFirstLp(false);
+
+  // Leverage-promoted branching pairs are indices into the PREVIOUS epoch's
+  // pair list; a restart re-presolves and remaps.  Drop them here rather than
+  // rely on complementarityRootProbe running again (it may be budget-skipped),
+  // which would otherwise leave the search preferring an unrelated pair.
+  compl_leverage_pairs_.clear();
+
+  last_disptime = -kHighsInf;
+  disptime = 0;
+
+  // Transform the reference of the objective limit and lower/upper
+  // bounds from the original model to the current model, undoing the
+  // transformation done before restart so that the offset change due
+  // to presolve is incorporated. Bound changes are transitory, so no
+  // real gap change, and no update to P-D integral is necessary
+  upper_limit -= mipsolver.model_->offset_;
+  optimality_limit -= mipsolver.model_->offset_;
+
+  lower_bound -= mipsolver.model_->offset_;
+  upper_bound -= mipsolver.model_->offset_;
+  // Same offset round-trip as lower_bound: the probe-derived improving
+  // bound is a pure objective value and survives restarts (-inf stays -inf).
+  if (compl_probe_improving_lb_ != -kHighsInf)
+    compl_probe_improving_lb_ -= mipsolver.model_->offset_;
+
+  checkAddSolution();
 
   if (mipsolver.numCol() == 0)
     addIncumbent(std::vector<double>(), 0, kSolutionSourceEmptyMip);
