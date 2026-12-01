@@ -210,8 +210,8 @@ The presolved boxes are first mapped back onto the original columns, so the engi
 
 1. **PADM lanes start** at `-j 2` and above: one lane at `-j 2`, two from `-j 3`, cold PADM runs beside the chain (`bilevel_padm_lanes`).
 2. **User heuristics,** first slot.
-3. **Greedy follower response.** Fix x, solve the true follower LP: bilevel feasible by construction, and its duals complete the KKT point. Skipped above the coupling threshold where PADM dominates. Each candidate is polished, and the polished point seeds PADM.
-4. **DVS from the root LP point,** where greedy does not open the chain. After an expensive root LP it is skipped and DVS in feasibility mode runs early instead.
+3. **Greedy follower response.** Fix x, solve the true follower LP: bilevel feasible by construction, and its duals complete the KKT point. Skipped above the coupling threshold where PADM dominates. Each candidate is polished, and the polished point seeds PADM. If the completion misses the root bound and the model has leader/follower twins, a second completion runs from the leader-lifted root point before the polish ([heuristics.md](heuristics.md), "Leader-lifted second seed").
+4. **DVS from the root LP point,** where greedy does not open the chain. After an expensive root LP it is skipped and DVS in feasibility mode runs early instead. If these runs miss the root bound, they run again from the leader-lifted root point.
 5. **PADM** from the root LP point.
 6. **Alternate seed.** Greedy, then PADM, from the plain LP optimum kept by the strong-duality gate (`bilevel_plain_optimum_seed`), so a second starting basin gets its own pass.
 7. **User heuristics,** last slot.
