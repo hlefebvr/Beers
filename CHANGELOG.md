@@ -19,8 +19,27 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 - Issue forms, contact addresses on the website and in the README, and a
   `CITATION.cff` that cites Beers.
-- `UPSTREAM_PORTS.md` records which HiGHS 1.16 changes were examined for
-  porting, with a verdict for each upstream pull request (#209, #224, #230, #232).
+- The website's Bar staff page names Henri Lefebvre for the benchmark runs.
+
+### Changed
+
+- CI builds a pull request only once it is ready for review and targets
+  `develop` or `main`, skips website-only changes, and keeps its compiler
+  cache when a test fails.
+
+### Fixed
+
+- Beers LP no longer calls a feasible, badly scaled LP infeasible: before
+  its tolerance claim, the recovery chain restarts once from the basis that
+  pivots in an entry small only in the scaled LP, with per-column pivot
+  tolerances in the factor, and replaces the claim only with a point
+  proven feasible at tolP in exact arithmetic; the LP routes report counts
+  the restarts (#223).
+- The asynchronous restart test repeats its run until a restarted tree has
+  fanned out, instead of failing when a restart removes every pair (#234).
+- The LP agreement tests against pristine HiGHS 1.15.1 run the built-in
+  simplex again; since `beers-lp` became the default simplex solver they had
+  compared the Beers LP engine with 1.15.1 and failed.
 
 ### Changed
 

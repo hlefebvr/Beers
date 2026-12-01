@@ -67,6 +67,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <functional>
 #include <vector>
 
 #include "beers/lp_iface/LpSolverTypes.h"
@@ -244,6 +245,10 @@ struct Result {
   // infinite-side entry ignored by its rounding bound is kTolerance as well
   // (a label only: the claim is the same).
   ProofKind proof = ProofKind::kNone;
+  // The recovery chain's restart through a pivot small only in the scaled
+  // LP (DualSimplex::recover): 0 not run, 1 run without answering, 2 its
+  // attempt answered the solve.
+  int8_t smallPivotRestart = 0;
 };
 
 // kCarry: the DSE weights of variables that stay basic are carried
@@ -377,6 +382,16 @@ struct Counters {
   // unbounded side that the certified rule had refused).
   int64_t toleranceCandidates = 0;
   int64_t toleranceClaims = 0;
+  // Restarts of the chain from the basis that pivots in an entry below
+  // the candidate tolerance only in the scaled LP (noteSmallPivotStart),
+  // and the solves they answered (also counted in recoveryAnswered under
+  // step 3, whose result they report).
+  int64_t smallPivotStarts = 0;
+  int64_t smallPivotAnswered = 0;
+  // Of the answered ones with a tolerance claim pending, those whose
+  // point was proven only after the solve with tightened rows
+  // (smallPivotRefutes).
+  int64_t smallPivotTightened = 0;
   // Of the candidates, those that passed only with the small multipliers
   // of rows with a finite side kept (toleranceCandidate's second pass), and
   // those that passed only after rows of B^{-1} moved the unbounded mass
@@ -1404,6 +1419,20 @@ class DualSimplex {
     std::vector<double> value;
   } tolClaim_;
   void toleranceCandidate(int p, double sign);
+  // The standalone step's restart basis (noteSmallPivotStart, recover()).
+  struct {
+    bool valid = false;
+    std::vector<uint8_t> status;
+  } smallPivotStart_;
+  void noteSmallPivotStart(int p, double sign);
+  // The basis step 3 reached, kept across that restart for the claim.
+  std::vector<uint8_t> claimStatus_;
+  // The restart is running (recover()): it records no restart basis and
+  // no tolerance candidate.
+  bool smallPivotRestart_ = false;
+  bool smallPivotRefutes(const std::function<Request()>& attemptRequest, Result& next, LpCount& used);
+  bool pointWithinTolerance(const double* rowLower, const double* rowUpper);
+  std::vector<double> refuteRowLower_, refuteRowUpper_;
   bool toleranceTest(int p, double sign, bool relativeDrop, double& gap, double& err, double& mu);
   // The nonbasic variables that carried the last tolerance test's
   // unbounded mass (structurals on an infinite side above tau_j, logicals

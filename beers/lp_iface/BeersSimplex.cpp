@@ -402,6 +402,7 @@ void BeersSimplex::runEngine(const HighsLp& lp, const HighsBasis* start,
         edits.costs.push_back({j, lp.col_cost_[size_t(j)]});
     }
     outcome.res = ds.solve(edits, req);
+    lpRouteTallySmallPivotRestart(outcome.res.smallPivotRestart);
   } else {
     if (basis.valid)
       ++counts_.from_basis;
@@ -411,6 +412,7 @@ void BeersSimplex::runEngine(const HighsLp& lp, const HighsBasis* start,
     edits.colCost = lp.col_cost_.data();
     outcome.res = ds.solveFromBasis(basis, req,
                                     beers::lp::WeightMode::kExactIfSmall, &edits);
+    lpRouteTallySmallPivotRestart(outcome.res.smallPivotRestart);
   }
   outcome.iterations = outcome.res.iterations;
   dirty_.clear();
@@ -445,6 +447,7 @@ void BeersSimplex::runEngine(const HighsLp& lp, const HighsBasis* start,
     const LpCount first = outcome.iterations;
     outcome.res = ds.solveFromBasis(basis, again,
                                     beers::lp::WeightMode::kExactIfSmall, &edits);
+    lpRouteTallySmallPivotRestart(outcome.res.smallPivotRestart);
     outcome.iterations = first + outcome.res.iterations;
   }
   chargeWork();
