@@ -479,43 +479,82 @@ again on the iterations and the time the request has left:
      optimum: the passed-over row is the safer rule.
    Every one of them acts only in a solve that the two basis restarts left
    Unreliable, so a run whose solves never reach the step is unchanged.
-4. **A pivot small only in the scaled LP** (after step 3, counted under
-   it; `Counters::smallPivotStarts` / `smallPivotAnswered`). The candidate
-   tolerance (1e-9) is absolute in the scaled LP, where the tableau entry
-   is alpha'_pj = alpha_pj scale_j / scale_p, and the factor's absolute
-   pivot tolerance is 1e-11 max(1, max|A11|) for the whole basis minor.
-   The scaling balances rows and columns as a whole and can leave both
-   far below the LP's own magnitudes. The first leaving row of step 3
-   without a candidate from a fresh factor (before any rule decides it)
-   records, of the nonbasic columns that would move it towards its bound
-   along an unbounded side, the one with the largest |alpha_pj| in
-   original units if that passes the ratio test's pivot acceptance there
-   (1e-7), with the basis that pivots it in for the leaving variable
-   (`DualSimplex::noteSmallPivotStart`). With the candidate tolerance
-   (1e-9) as the bar, neos-3754480-nidda_0_100 (lp-lp, 50000 nodes)
-   restarted 128 node LPs whose entries are 1e-9 to 6e-9 in original
-   units as well; 48 answered Optimal at points with row residuals of 1e-4
-   to 0.3 on terms of 1e13 to 5e15, where the tolerance claim had
-   answered Infeasible, and the tree changed (338 unanswered solves
-   against 33). When
-   step 3 ends Unreliable, that basis is installed afresh and solved as
-   step 3 (standalone, entry perturbation, no tolerance claim of its own),
-   with column floors in the factor: each column's absolute pivot
-   tolerance is 1e-11 max(1, its largest entry)
-   (`BasisFactor::setColumnPivotFloor`). Its answer stands; when step 3
-   has a tolerance claim, only an answer with a primal feasible point
-   (Optimal, Unbounded) does, and otherwise the claim answers as without
-   the attempt, from the basis step 3 reached (enigma-0.500000 seed 4 of
-   `check/lp_dumps`: the attempt ends Cutoff, the claim answers
-   Infeasible as before). The LP of issue
-   #223 (4 columns, 5 rows, entries 1 to 1e13, every feasible point has
-   x1 >= 1e6): x1 is scaled by 2^-6, its row by 2^-26, so its entry 1.0
-   is 2.3e-10 scaled; x0 and x1 are near-dependent in three rows and every
-   feasible basis holds both, so x1's pivot left after x0's is 1.6e-10
-   against a minor tolerance of 2.4e-8 and the factor declared it
-   dependent. Step 3 declined and the tolerance claim answered Infeasible
-   (beers_lp.md 4.7); from the recorded basis the attempt answers Optimal
-   at once, presolve off and on.
+4. **A pivot small only in the scaled LP** (after step 3; its result
+   reports step 3: `Result::recovery` `kStandalone`, counted in
+   `recoveryAnswered` under step 3 when it answers, not again in
+   `recoveryTried`; its own counters `Counters::smallPivotStarts`,
+   `smallPivotAnswered`, `smallPivotTightened`, `Result::smallPivotRestart`,
+   and in the LP routes report the `recovery:` line's "through a pivot
+   small only in the scaled LP (n answered)"). The candidate tolerance
+   (1e-9) is absolute in the scaled LP, where the tableau entry is
+   alpha'_pj = alpha_pj scale_j / scale_p, and the factor's absolute pivot
+   tolerance is 1e-11 max(1, max|A11|) for the whole basis minor. The
+   scaling balances rows and columns as a whole and can leave both far
+   below the LP's own magnitudes.
+   - *Record.* The first leaving row of step 3 without a candidate from a
+     fresh factor (before any rule decides it) records, of the nonbasic
+     columns that would move it towards its bound along an unbounded
+     side, the one with the largest |alpha_pj| in original units if that
+     passes the ratio test's pivot acceptance there (1e-7), with the basis
+     that pivots it in for the leaving variable
+     (`DualSimplex::noteSmallPivotStart`). The bar only keeps the restart
+     from running where it cannot help (enigma-0.500000 seed 4 of
+     `check/lp_dumps` has its entry between 1e-9 and 1e-7 and records
+     none; a test pins it); it is not what keeps the restart's answers
+     sound (below), and original units are the user's.
+   - *Attempt.* When step 3 ends Unreliable, that basis is installed
+     afresh and solved as step 3 is (standalone, entry perturbation, the
+     step's last-resort rules), except that it records no restart basis
+     and no tolerance candidate, with column floors in the factor: each
+     column's absolute pivot tolerance is 1e-11 max(1, its largest entry)
+     (`BasisFactor::setColumnPivotFloor`). Not run when step 3's pending
+     claim is the absolute rule's exact proof (no unbounded mass, no entry
+     ignored by its rounding bound): nothing may replace that.
+   - *Against a pending tolerance claim.* Without a claim the attempt's
+     answer stands as any step's. With one, only a proof that the LP is
+     feasible at tolP replaces it (`DualSimplex::smallPivotRefutes`): an
+     Optimal point that satisfies every bound and every row within tolP
+     in exact arithmetic (row activities summed exactly over the doubles
+     a_ij and x_j, `ExactSum`). The engine's own acceptance of an Optimal
+     point (tolP plus each row's rounding bound at the point) is not such
+     a proof: on terms of 5e15 it allows about 40. The point the attempt
+     reaches is itself beyond the claim's radius (the claim's identity
+     forces every point of the LP there) and its tight rows hold only up
+     to the rounding of their terms, so when it fails the exact test the
+     LP is solved once more from that vertex with every finite row side
+     moved inwards by the row's rounding bound at the point, d_i = 2
+     (nnz_i + 1) u sum_j |a_ij x_j| (equality rows and rows narrower than
+     2 d_i keep their sides), and that point is tested against the LP's
+     own sides; a third solve restores the sides from the basis it reached
+     and answers. Otherwise the claim answers as without the attempt, from
+     the basis step 3 reached.
+   - *Measured.* The LP of issue #223 (4 columns, 5 rows, entries 1 to
+     1e13, every feasible point has x1 >= 1e6): x1 is scaled by 2^-6, its
+     row by 2^-26, so its entry 1.0 is 2.3e-10 scaled; x0 and x1 are
+     near-dependent in three rows and every feasible basis holds both, so
+     x1's pivot left after x0's is 1.6e-10 against a minor tolerance of
+     2.4e-8 and the factor declared it dependent. Step 3 declined and the
+     tolerance claim answered Infeasible (beers_lp.md 4.7). The attempt
+     reaches the vertex at once; it violates row 3 by 4.1e-4 in exact
+     arithmetic (terms of 3e12; ulp(1e6) times 3e6 is 3.5e-4), so the
+     exact test refuses it, and the point with rows tightened by their
+     rounding bounds passes: answered Optimal, presolve off and on.
+     neos-3754480-nidda_0_100 (lp-lp, 50000 nodes) with the bar lowered to
+     1e-9: 125 restarts, none answered, every claim stands (before the
+     guard, 48 of them answered Optimal at points with row residuals of
+     1e-4 to 0.3 on terms of 1e13 to 5e15, and the tree lost 305 more
+     solves to declines). The restarts that do not answer still move the
+     tree there (LP iterations 785228 against 791537): they advance the
+     iteration count that seeds the ratio test's tie-break. With the 1e-7
+     bar the instance records no restart and its tree is develop's.
+   - *The factor.* A column floor of 1e-11 max(1, own entries) ignores
+     cancellation against the multipliers of larger columns: a leftover
+     pivot of 1e-10 may be rounding noise of entries of 1e8. The build has
+     no residual check of its own. What catches such a factor is what
+     catches any: the per-pivot agreement of the row and column alpha
+     (1e-7), the accuracy failures after it, the verification of an
+     Optimal exit from A x, and, against a pending claim, the exact test
+     above.
 
 After the last step (with `Config::toleranceClaim`, on by default; the
 λ-cleanup lane clears it at its own primal tolerance): a solve no step

@@ -717,6 +717,15 @@ void testScaledNearDependentFeasible() {
     const Result r = ds.solveFromBasis(none, req);
     check(r.status == Status::kOptimal,
           tag + ": status " + statusName(r.status) + " (" + declineName(r.reason) + ")");
+    // Answered by the restart through x1's pivot, against the pending
+    // tolerance claim: the vertex holds row 3 only up to the rounding of
+    // its terms (4.1e-4), so the restart's proof is the point of the solve
+    // with tightened rows, feasible at tolP in exact arithmetic.
+    const Counters& c = ds.counters();
+    check(c.smallPivotStarts == 1 && c.smallPivotAnswered == 1 && c.smallPivotTightened == 1 &&
+              c.toleranceClaims == 0 && r.recovery == Recovery::kStandalone,
+          tag + ": restarts " + std::to_string(c.smallPivotStarts) + ", answered " +
+              std::to_string(c.smallPivotAnswered) + ", tightened " + std::to_string(c.smallPivotTightened));
     if (r.status != Status::kOptimal) continue;
     std::vector<long double> act(size_t(md.num_row), 0.0L), mag(size_t(md.num_row), 0.0L);
     for (int j = 0; j < md.num_col; ++j) {
@@ -1467,6 +1476,12 @@ void testFarkasUndroppedTolerance() {
           tag + ": not claimed by the tolerance claim after the chain");
     check(ds.counters().toleranceUndropped > 0 && ds.counters().toleranceClaims == 1,
           tag + ": the claim does not stand on the undropped vector");
+    // No restart through a small scaled pivot (DualSimplex::recover): on
+    // seed 4 the standalone step's row has an entering entry above the
+    // candidate tolerance (1e-9) but below the pivot acceptance (1e-7) in
+    // original units, so it records no restart basis (with 1e-9 as the bar
+    // it restarted, ended without a feasible point, and the claim stood).
+    check(ds.counters().smallPivotStarts == 0, tag + ": restarted through an entry small in original units");
     // Seed 4 meets a second row (gap 0.153) whose undropped vector still
     // carries 2.1e-11 on two nonbasic columns; rows of B^{-1} move it off
     // them (mass 6e-21) and that candidate, with the larger radius, is the

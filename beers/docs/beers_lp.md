@@ -1798,9 +1798,15 @@ b_j the bound each z_j pairs with,
   live state, as after any answer); its ray is exported. Before it, a
   standalone step that met a row whose entering column is below the
   candidate tolerance only in the scaled LP restarts once from the basis
-  that pivots it in; while the step has a candidate, that attempt answers
-  only with a primal feasible point (Optimal, Unbounded)
+  that pivots it in. While the step has a candidate (a tolerance claim,
+  not an exact proof, which no restart replaces), that attempt answers
+  only with a proof that the LP is feasible at tolP: a point within tolP
+  of every bound and row in exact arithmetic, if need be the point of a
+  solve with the row sides tightened by their rounding bounds
   ([beers_lp_design.md, section 7.2](beers_lp_design.md#72-recovery-before-a-decline)).
+  Rows that hold only within the rounding of their terms are what the
+  claim's own condition calls undecidable, so the engine's usual
+  acceptance of an Optimal point does not refute it.
   - *A feasible LP the radius does not exclude* (issue #223, presolve off
     and on). Four columns, five rows, entries 1 to 1e13; every feasible
     point has x1 >= 1e6 and x0 - x1 near 1/3. The leaving row
