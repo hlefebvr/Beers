@@ -4570,6 +4570,14 @@ void HighsMipSolverData::runSetup() {
     std::printf("[sd-capbound-guard] on: presolve without existence-based "
                 "reductions, symmetry detection off\n");
   numCliqueEntriesAfterPresolve = cliquetable.getNumEntries();
+  // A restart whose presolve removed every complementarity pair leaves a
+  // pairless MIP: from here on this solve, and the sub-MIPs it starts, plunge
+  // depth-first like a solve that never had pairs (see
+  // HighsSearch::backtrackPlunge).  Solves that never reach such a restart
+  // keep the plunge postponement.
+  if (numRestarts > 0 && mipsolver.model_->bilevel_.pairs.empty() &&
+      mipsolver.model_->bilevel_.row_pairs.empty())
+    mipsolver.pair_lineage = false;
   HighsInt num_col = mipsolver.numCol();
   HighsInt num_general_integer = numintegercols - num_binary;
   HighsInt num_implied_integer = implint_cols.size();

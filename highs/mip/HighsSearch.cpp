@@ -2319,7 +2319,7 @@ bool HighsSearch::backtrackPlunge(HighsNodeQueue& nodequeue) {
     // 1.16 (ERGO-Code/HiGHS#3192).  The postponement ends plunges early, and
     // each new plunge runs the heuristics again; inside sub-MIPs that means
     // more nested sub-MIPs.  A solve that started with pairs keeps the check
-    // for good, also after a restart that removes every pair.
+    // until a restart removes every pair.
     const bool pair_model = mipsolver.pair_lineage ||
                             !mipsolver.model_->bilevel_.pairs.empty() ||
                             !mipsolver.model_->bilevel_.row_pairs.empty();
