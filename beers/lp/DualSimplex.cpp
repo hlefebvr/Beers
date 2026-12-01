@@ -4847,7 +4847,7 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
 // |alpha_pj| in original units, if that passes the ratio test's pivot
 // acceptance there (|alpha| >= 1e-7, RatioTest::Input::pivotAbs), is kept
 // with the basis that pivots it in for p (recover()).  Entries that are
-// small in original units as well are no such column (the rows of
+// small in original units as well are no such column (most rows of
 // neos-3754480-nidda_0_100 under lp-lp have 1e-9 to 6e-9 there): the bar
 // keeps the restart from running where it cannot help.  It is no
 // soundness rule; what replaces a pending claim is decided in recover()

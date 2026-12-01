@@ -546,7 +546,8 @@ again on the iterations and the time the request has left:
      solves to declines). The restarts that do not answer still move the
      tree there (LP iterations 785228 against 791537): they advance the
      iteration count that seeds the ratio test's tie-break. With the 1e-7
-     bar the instance records no restart and its tree is develop's.
+     bar it restarts 12 node LPs, none answers, and its nodes and LP
+     iterations are develop's.
    - *The factor.* A column floor of 1e-11 max(1, own entries) ignores
      cancellation against the multipliers of larger columns: a leftover
      pivot of 1e-10 may be rounding noise of entries of 1e8. The build has
