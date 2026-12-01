@@ -681,6 +681,18 @@ bool HPresolve::isUpperStrictlyImplied(HighsInt col, double* tolerance) const {
                   (tolerance != nullptr ? *tolerance : primal_feastol));
 }
 
+bool HPresolve::isStrictlyImpliedForDual(HighsInt col,
+                                         bool isLowerBound) const {
+  // checks whether the lower (upper) bound of a column is strictly implied by
+  // the rows; then the bound is never active, the reduced cost of the column
+  // cannot be positive (negative), and the dual constraint of the column has
+  // the side sum_i a_ij y_i >= (<=) c_j. for singleton columns, a bound that
+  // is implied within the primal feasibility tolerance suffices.
+  double impliedMargin = colsize[col] != 1 ? primal_feastol : -primal_feastol;
+  return isLowerBound ? isLowerStrictlyImplied(col, &impliedMargin)
+                      : isUpperStrictlyImplied(col, &impliedMargin);
+}
+
 bool HPresolve::isImpliedFree(HighsInt col) const {
   return isLowerImplied(col) && isUpperImplied(col);
 }
@@ -992,9 +1004,19 @@ HPresolve::StatusResult HPresolve::convertImpliedInteger(HighsInt col,
       ++rowsizeImplInt[nonzero.index()];
   }
 
+  // Potentially strengthen existing bound using implied bounds
+  // If not done then there may be a stronger fractional
+  // implied bound for a non-continuous column, which causes
+  // errors in rules downstream that assume integrality.
+  // changeColBounds will perform rounding
+  double newLower = model->col_lower_[col];
+  double newUpper = model->col_upper_[col];
+  if (implColLower[col] > newLower + primal_feastol)
+    newLower = implColLower[col];
+  if (implColUpper[col] < newUpper - primal_feastol)
+    newUpper = implColUpper[col];
   // round and update bounds
-  return StatusResult(
-      changeColBounds(col, model->col_lower_[col], model->col_upper_[col]));
+  return StatusResult(changeColBounds(col, newLower, newUpper));
 }
 
 void HPresolve::link(HighsInt pos) {
@@ -1135,15 +1157,11 @@ bool HPresolve::checkUpdateRowDualImpliedBounds(HighsInt col,
   // right hand side -cost which becomes a >= constraint with side +cost.
   // Furthermore, we can ignore strictly redundant primal
   // column bounds and treat them as if they are infinite
-  double impliedMargin = colsize[col] != 1 ? primal_feastol : -primal_feastol;
+  double myDualRowLower =
+      isStrictlyImpliedForDual(col, true) ? model->col_cost_[col] : -kHighsInf;
 
-  double myDualRowLower = isLowerStrictlyImplied(col, &impliedMargin)
-                              ? model->col_cost_[col]
-                              : -kHighsInf;
-
-  double myDualRowUpper = isUpperStrictlyImplied(col, &impliedMargin)
-                              ? model->col_cost_[col]
-                              : kHighsInf;
+  double myDualRowUpper =
+      isStrictlyImpliedForDual(col, false) ? model->col_cost_[col] : kHighsInf;
 
   if (dualRowLower != nullptr) *dualRowLower = myDualRowLower;
   if (dualRowUpper != nullptr) *dualRowUpper = myDualRowUpper;
@@ -1396,6 +1414,33 @@ void HPresolve::resetRowDualImpliedBoundsDerivedFromCol(HighsInt col) {
     // set implied bounds to infinite values if they were deduced from the
     // given column
     resetRowDualImpliedBounds(row, col);
+  }
+}
+
+void HPresolve::resetRowDualImpliedBoundsIfDualSideLost(HighsInt col,
+                                                        bool isLowerBound) {
+  // while the column's lower (upper) bound is strictly implied, the dual
+  // constraint of the column has the side sum_i a_ij y_i >= (<=) c_j, which
+  // yields lower (upper) bounds on y_i for positive coefficients and upper
+  // (lower) bounds for negative coefficients. the side >= (<=) is lost when
+  // the lower (upper) bound is no longer strictly implied, i.e. when it is
+  // tightened such that it may become active, or when the implied lower (upper)
+  // bound from the rows is relaxed. then the implied row dual bounds derived
+  // from the lost side are reset.
+  if (isStrictlyImpliedForDual(col, isLowerBound)) return;
+  if (implRowDualSourceByCol[col].empty()) return;
+  // walk the column rather than implRowDualSourceByCol[col], since the sign of
+  // the coefficient is needed and looking it up with findNonzero would splay
+  // the row, which invalidates a traversal of the row by a caller
+  for (const HighsSliceNonzero& nonzero : getColumnVector(col)) {
+    HighsInt row = nonzero.index();
+    if ((nonzero.value() > 0) == isLowerBound) {
+      if (rowDualLowerSource[row] == col)
+        changeImplRowDualLower(row, -kHighsInf, -1);
+    } else {
+      if (rowDualUpperSource[row] == col)
+        changeImplRowDualUpper(row, kHighsInf, -1);
+    }
   }
 }
 
@@ -1753,6 +1798,16 @@ HPresolve::Result HPresolve::dominatedColumns(
   // in Mixed Integer Programming, INFORMS Journal on Computing 32(2):473-506.
   // See also Gamrath, G., Koch, T., Martin, A. et al., Progress in presolving
   // for mixed integer programming, Math. Prog. Comp. 7, 367–398 (2015).
+  //
+  // Given a domination relationship x_j ≻ x_k (Definition 1 in Gamrath
+  // et al.), there exists an optimal solution where x_j = u_j or x_k = l_k
+  // (Theorem 2). If this can be verified (e.g. via implied bounds or
+  // cliques), the dominated variable is fixed. Otherwise, predictive bound
+  // analysis (Theorem 3) derives tighter bounds on x_j and x_k by computing
+  // implied bounds conditional on the other variable being at its extreme.
+  // Worst-case bounds (MINU/MAXU) use the worst-case row activity (maximal
+  // for ≤-constraints, minimal for ≥-constraints) to obtain bounds that are
+  // feasible independent of other variables' values.
 
   // non-zero signatures for comparing columns
   std::vector<std::pair<uint32_t, uint32_t>> signatures(model->num_col_);
@@ -1925,7 +1980,20 @@ HPresolve::Result HPresolve::dominatedColumns(
       return Result::kOk;
     };
 
-    // lambda for tightening bounds
+    // Predictive bound analysis (Theorem 3 from Gamrath et al. 2015).
+    // The paper defines x_j ≻ x_k (j dominates k). The code checks
+    // (direction * x_col) ≻ (direction_k * x_otherCol):
+    //   direction = +1, multiplier = +1: x_j =  x_col,      x_k =  x_otherCol
+    //   direction = +1, multiplier = -1: x_j =  x_col,      x_k = -x_otherCol
+    //   direction = -1, multiplier = +1: x_j =  x_otherCol, x_k =  x_col
+    //   direction = -1, multiplier = -1: x_j = -x_col,      x_k =  x_otherCol
+    // col is the column being tightened, otherCol is the conditioning
+    // column (whose value otherColBound is substituted).
+    // colIsAtUpper = true : col = x_j, apply (i)/(iii)/(v)
+    // colIsAtUpper = false: col = x_k, apply (ii)/(iv)/(vi)
+    // otherColCoeffPattern: +1 = same-sign, -1 = opposite-sign coefficient
+    //                       filter (opposite signs from negated-column
+    //                       domination)
     auto tightenBounds = [&](HighsInt col, double colBound, bool colIsAtUpper,
                              HighsInt otherCol, double otherColBound,
                              HighsInt otherColCoeffPattern) {
@@ -1936,8 +2004,10 @@ HPresolve::Result HPresolve::dominatedColumns(
       // initialise bounds
       double lowerBound = -kHighsInf;
       double upperBound = kHighsInf;
-      // predictive bound analysis, see Theorem 3 from Gamrath et al.'s paper
       if (colIsAtUpper) {
+        // For negated-column domination the paper's x_k is negated,
+        // so (i)/(iii)/(v) below correspond to (ii)/(iv)/(vi) in the
+        // paper with negated bounds and cost.
         // (i) x_j <= MINL^k_j(otherColBound)
         upperBound = computeImpliedUpperBound(col, otherCol, otherColBound,
                                               otherColCoeffPattern);
@@ -1950,11 +2020,12 @@ HPresolve::Result HPresolve::dominatedColumns(
           //                                  MINU^k_j(otherColBound)}
           double worstCaseUpper = computeWorstCaseUpperBound(
               col, otherCol, otherColBound, otherColCoeffPattern);
-          if (model->integrality_[col] != HighsVarType::kContinuous)
-            worstCaseUpper = std::floor(worstCaseUpper + primal_feastol);
           lowerBound = std::max(lowerBound, std::min(colBound, worstCaseUpper));
         }
       } else {
+        // For negated-column domination the paper's x_j is negated,
+        // so (ii)/(iv)/(vi) below correspond to (i)/(iii)/(v) in the
+        // paper with negated bounds and cost.
         // (ii) x_k >= MAXL^j_k(otherColBound)
         lowerBound = computeImpliedLowerBound(col, otherCol, otherColBound,
                                               otherColCoeffPattern);
@@ -1967,29 +2038,25 @@ HPresolve::Result HPresolve::dominatedColumns(
           //                                   MAXU^j_k(otherColBound)}
           double worstCaseLower = computeWorstCaseLowerBound(
               col, otherCol, otherColBound, otherColCoeffPattern);
-          if (model->integrality_[col] != HighsVarType::kContinuous)
-            worstCaseLower = std::ceil(worstCaseLower - primal_feastol);
           upperBound = std::min(upperBound, std::max(colBound, worstCaseLower));
         }
       }
       // update bounds
-      if (lowerBound > model->col_lower_[col] + primal_feastol) {
-        if (model->integrality_[col] != HighsVarType::kContinuous)
-          lowerBound = std::ceil(lowerBound - primal_feastol);
+      if (lowerBound < kHighsInf &&
+          lowerBound > model->col_lower_[col] + primal_feastol) {
         if (lowerBound == model->col_upper_[col]) {
           numFixedColsPredBndAnalysis++;
-          HPRESOLVE_CHECKED_CALL(fixCol(col, HighsInt{1}));
+          return fixCol(col, HighsInt{1});
         } else if (model->integrality_[col] != HighsVarType::kContinuous) {
           numModifiedBndsPredBndAnalysis++;
           HPRESOLVE_CHECKED_CALL(changeColLower(col, lowerBound));
         }
       }
-      if (upperBound < model->col_upper_[col] - primal_feastol) {
-        if (model->integrality_[col] != HighsVarType::kContinuous)
-          upperBound = std::floor(upperBound + primal_feastol);
+      if (upperBound > -kHighsInf &&
+          upperBound < model->col_upper_[col] - primal_feastol) {
         if (upperBound == model->col_lower_[col]) {
           numFixedColsPredBndAnalysis++;
-          HPRESOLVE_CHECKED_CALL(fixCol(col, HighsInt{-1}));
+          return fixCol(col, HighsInt{-1});
         } else if (model->integrality_[col] != HighsVarType::kContinuous) {
           numModifiedBndsPredBndAnalysis++;
           HPRESOLVE_CHECKED_CALL(changeColUpper(col, upperBound));
@@ -2923,6 +2990,10 @@ HPresolve::Result HPresolve::changeColUpper(HighsInt col, double newUpper) {
   double oldUpper = model->col_upper_[col];
   model->col_upper_[col] = newUpper;
 
+  // a tighter upper bound may no longer be strictly implied; then the <= side
+  // of the dual constraint is lost
+  resetRowDualImpliedBoundsIfDualSideLost(col, false);
+
   HPRESOLVE_CHECKED_CALL(checkColBounds(col));
 
   for (const HighsSliceNonzero& nonzero : getColumnVector(col)) {
@@ -2941,6 +3012,10 @@ HPresolve::Result HPresolve::changeColLower(HighsInt col, double newLower) {
 
   double oldLower = model->col_lower_[col];
   model->col_lower_[col] = newLower;
+
+  // a tighter lower bound may no longer be strictly implied; then the >= side
+  // of the dual constraint is lost
+  resetRowDualImpliedBoundsIfDualSideLost(col, true);
 
   HPRESOLVE_CHECKED_CALL(checkColBounds(col));
 
@@ -3047,6 +3122,10 @@ void HPresolve::changeImplColUpper(HighsInt col, double newUpper,
   // update implied bound
   implColUpper[col] = newUpper;
 
+  // if the implied upper bound was relaxed, the upper bound may no longer be
+  // strictly implied; then the <= side of the dual constraint is lost
+  resetRowDualImpliedBoundsIfDualSideLost(col, false);
+
   // if the old and the new implied bound are not better than the upper bound,
   // nothing needs to be updated
   if (!newImpliedFree &&
@@ -3093,6 +3172,10 @@ void HPresolve::changeImplColLower(HighsInt col, double newLower,
 
   // update implied bound
   implColLower[col] = newLower;
+
+  // if the implied lower bound was relaxed, the lower bound may no longer be
+  // strictly implied; then the >= side of the dual constraint is lost
+  resetRowDualImpliedBoundsIfDualSideLost(col, true);
 
   // if the old and the new implied bound are not better than the lower bound,
   // nothing needs to be updated
@@ -4609,12 +4692,24 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
           // printf("simple probing case on row of size %" HIGHSINT_FORMAT
           // "\n", rowsize[row]);
 
+          // Snapshot bounds as they may change when removing or substituting
+          // a column, which would make future substitutions invalid
+          std::vector<std::pair<double, double>> implVarSnapshot;
+          implVarSnapshot.reserve(rowpositions.size());
+          for (HighsInt rowiter : rowpositions) {
+            HighsInt col = Acol[rowiter];
+            implVarSnapshot.emplace_back(
+                impliedRowBounds.getImplVarLower(row, col),
+                impliedRowBounds.getImplVarUpper(row, col));
+          }
+
           // iterate over non-zero positions instead of iterating over the
           // HighsMatrixSlice (provided by HPresolve::getStoredRow) because the
           // latter contains pointers to Acol and Avalue that may be invalidated
           // if these vectors are reallocated (see std::vector::push_back
           // performed in HPresolve::addToMatrix).
-          for (HighsInt rowiter : rowpositions) {
+          for (size_t i = 0; i < rowpositions.size(); ++i) {
+            HighsInt rowiter = rowpositions[i];
             HighsInt col = Acol[rowiter];
             assert(Arow[rowiter] == row);
 
@@ -4623,8 +4718,8 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
 
             // get column lower and upper bounds used to compute bounds on row
             // activities
-            double col_lower = impliedRowBounds.getImplVarLower(row, col);
-            double col_upper = impliedRowBounds.getImplVarUpper(row, col);
+            double col_lower = implVarSnapshot[i].first;
+            double col_upper = implVarSnapshot[i].second;
             assert(col_lower != -kHighsInf);
             assert(col_upper != kHighsInf);
 
@@ -5986,10 +6081,6 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
         (newBound >= direction * currentBound - primal_feastol ||
          std::abs(newBound) > hugeBound))
       return false;
-
-    // round up to make sure that all rows are redundant
-    if (model->integrality_[col] != HighsVarType::kContinuous)
-      newBound = std::ceil(newBound - primal_feastol);
 
     // flip sign
     newBound *= direction;
@@ -9967,7 +10058,8 @@ void HPresolve::computeColBounds(HighsInt col, HighsInt boundCol,
 
   // lambda for actual bound computation
   auto computeBound = [&](const nonZeros& triplet, double rhs,
-                          HighsInt direction, bool isWorstCaseBound) {
+                          HighsInt direction, bool isLowerBound,
+                          bool isWorstCaseBound) {
     HighsCDouble residual;
     if ((direction > 0 && !isWorstCaseBound) ||
         (direction < 0 && isWorstCaseBound)) {
@@ -9987,8 +10079,22 @@ void HPresolve::computeColBounds(HighsInt col, HighsInt boundCol,
                                         boundCol, triplet.kval, boundColValue);
       if (residual == kHighsInf) return -std::copysign(kHighsInf, triplet.jval);
     }
-    return static_cast<double>((static_cast<HighsCDouble>(rhs) - residual) /
-                               triplet.jval);
+    double bound = static_cast<double>(
+        (static_cast<HighsCDouble>(rhs) - residual) / triplet.jval);
+    // round bounds on integer columns. implied bounds hold for every feasible
+    // solution, so rounding them with the primal feasibility tolerance is
+    // safe. worst-case bounds are values at which the row is satisfied for any
+    // values of the other columns, and the column may be fixed to them. moving
+    // the column past such a bound by delta can violate the row by
+    // |jval| * delta, so the tolerance is divided by |jval| to keep the
+    // violation within the primal feasibility tolerance.
+    if (model->integrality_[col] != HighsVarType::kContinuous) {
+      double tol = isWorstCaseBound
+                       ? primal_feastol / std::max(1.0, std::abs(triplet.jval))
+                       : primal_feastol;
+      bound = isLowerBound ? std::ceil(bound - tol) : std::floor(bound + tol);
+    }
+    return bound;
   };
 
   // lambda for updating tightest bounds
@@ -9998,19 +10104,21 @@ void HPresolve::computeColBounds(HighsInt col, HighsInt boundCol,
     if (direction * triplet.jval < 0) {
       // lower bounds
       if (lowerBound != nullptr)
-        *lowerBound =
-            std::max(*lowerBound, computeBound(triplet, rhs, direction, false));
+        *lowerBound = std::max(
+            *lowerBound, computeBound(triplet, rhs, direction, true, false));
       if (worstCaseLowerBound != nullptr && *worstCaseLowerBound != kHighsInf)
-        *worstCaseLowerBound = std::max(
-            *worstCaseLowerBound, computeBound(triplet, rhs, direction, true));
+        *worstCaseLowerBound =
+            std::max(*worstCaseLowerBound,
+                     computeBound(triplet, rhs, direction, true, true));
     } else {
       // upper bounds
       if (upperBound != nullptr)
-        *upperBound =
-            std::min(*upperBound, computeBound(triplet, rhs, direction, false));
+        *upperBound = std::min(
+            *upperBound, computeBound(triplet, rhs, direction, false, false));
       if (worstCaseUpperBound != nullptr && *worstCaseUpperBound != -kHighsInf)
-        *worstCaseUpperBound = std::min(
-            *worstCaseUpperBound, computeBound(triplet, rhs, direction, true));
+        *worstCaseUpperBound =
+            std::min(*worstCaseUpperBound,
+                     computeBound(triplet, rhs, direction, false, true));
     }
   };
 
@@ -10552,6 +10660,18 @@ void HPresolve::substitute(HighsInt substcol, HighsInt staycol, double offset,
                            double scale) {
   // Complementarity-member columns are never chosen as the substituted column.
   assert(!isComplMember(substcol));
+  // Preserve explicit integrality, i.e., upgrade implied integral
+  // column if it is substituting an integral column. Pair members are never
+  // implied integer, so this never changes a pair member's type.
+  if (model->integrality_[substcol] == HighsVarType::kInteger &&
+      model->integrality_[staycol] == HighsVarType::kImplicitInteger) {
+    model->integrality_[staycol] = HighsVarType::kInteger;
+    for (const HighsSliceNonzero& nonzero : getColumnVector(staycol)) {
+      ++rowsizeInteger[nonzero.index()];
+      --rowsizeImplInt[nonzero.index()];
+    }
+  }
+
   // substitute the column in each row where it occurs
   for (HighsInt coliter = colhead[substcol]; coliter != -1;) {
     HighsInt colrow = Arow[coliter];
@@ -10801,8 +10921,8 @@ HPresolve::Result HPresolve::strengthenInequalities(
     HighsPostsolveStack& postsolve_stack, HighsInt& num_strengthened) {
   ComplTimeScope complTimeScope(complTiming.strengthenT);
   std::vector<int8_t> complementation;
-  std::vector<double> reducedcost;
-  std::vector<double> upper;
+  std::vector<HighsCDouble> reducedcost;
+  std::vector<HighsCDouble> upper;
   std::vector<HighsInt> indices;
   std::vector<HighsInt> positions;
   std::vector<HighsInt> stack;
@@ -10832,6 +10952,9 @@ HPresolve::Result HPresolve::strengthenInequalities(
 
     HighsCDouble maxviolation;
     HighsCDouble continuouscontribution = 0.0;
+    // maximum contribution of negligible terms not used in covers; a term is
+    // negligible if its maximum contribution is at most primal_feastol
+    HighsCDouble smallcontribution = 0.0;
     double scale;
 
     if (model->row_lower_[row] != -kHighsInf) {
@@ -10884,7 +11007,8 @@ HPresolve::Result HPresolve::strengthenInequalities(
       // activity.
       int8_t comp;
       double weight = Avalue[pos] * scale;
-      double ub = model->col_upper_[col] - model->col_lower_[col];
+      HighsCDouble ub = static_cast<HighsCDouble>(model->col_upper_[col]) -
+                        static_cast<HighsCDouble>(model->col_lower_[col]);
       if (weight > 0) {
         comp = 1;
         maxviolation +=
@@ -10896,14 +11020,17 @@ HPresolve::Result HPresolve::strengthenInequalities(
         weight = -weight;
       }
 
-      if (ub <= primal_feastol || weight <= primal_feastol) continue;
-
       if (model->integrality_[col] == HighsVarType::kContinuous) {
         continuouscontribution += weight * ub;
         continue;
       }
 
-      indices.push_back(reducedcost.size());
+      if (weight * ub <= primal_feastol) {
+        smallcontribution += weight * ub;
+        continue;
+      }
+
+      indices.push_back(static_cast<HighsInt>(reducedcost.size()));
       positions.push_back(pos);
       reducedcost.push_back(weight);
       complementation.push_back(comp);
@@ -10932,7 +11059,9 @@ HPresolve::Result HPresolve::strengthenInequalities(
         std::max(100 * primal_feastol,
                  primal_feastol * static_cast<double>(maxviolation));
     while (true) {
-      if (maxviolation - continuouscontribution <= smallVal || indices.empty())
+      if (maxviolation - continuouscontribution - smallcontribution <=
+              smallVal ||
+          indices.empty())
         break;
 
       pdqsort(indices.begin(), indices.end(), [&](HighsInt i1, HighsInt i2) {
@@ -10940,14 +11069,15 @@ HPresolve::Result HPresolve::strengthenInequalities(
                std::make_pair(reducedcost[i2], i2);
       });
 
-      HighsCDouble lambda = maxviolation - continuouscontribution;
+      HighsCDouble lambda =
+          maxviolation - continuouscontribution - smallcontribution;
 
       cover.clear();
       cover.reserve(indices.size());
 
       for (size_t i = indices.size(); i > 0; --i) {
         HighsInt index = indices[i - 1];
-        double delta = upper[index] * reducedcost[index];
+        HighsCDouble delta = upper[index] * reducedcost[index];
 
         if (upper[index] <= 1000.0 && reducedcost[index] > smallVal &&
             lambda - delta <= smallVal)
@@ -10965,36 +11095,48 @@ HPresolve::Result HPresolve::strengthenInequalities(
             return reducedcost[i1] < reducedcost[i2];
           });
 
-      double al = reducedcost[alpos];
+      HighsCDouble al = reducedcost[alpos];
       coefs.resize(cover.size());
-      double coverrhs = std::max(
-          std::ceil(static_cast<double>(lambda / al - primal_feastol)), 1.0);
+      HighsCDouble coverrhs = max(ceil(lambda / al - primal_feastol), 1.0);
       HighsCDouble slackupper = -coverrhs;
 
-      double step = kHighsInf;
+      HighsCDouble step = kHighsInf;
       for (size_t i = 0; i != cover.size(); ++i) {
-        coefs[i] = std::ceil(
-            std::min(reducedcost[cover[i]], static_cast<double>(lambda)) / al -
-            options->small_matrix_value);
+        coefs[i] =
+            static_cast<double>(ceil(min(reducedcost[cover[i]], lambda) / al -
+                                     options->small_matrix_value));
         slackupper += upper[cover[i]] * coefs[i];
-        step = std::min(step, reducedcost[cover[i]] / coefs[i]);
+        step = min(step, reducedcost[cover[i]] / coefs[i]);
       }
-      step = std::min(step, static_cast<double>(maxviolation / coverrhs));
+      assert(slackupper >= 0.0);
+      step = min(step, maxviolation / coverrhs);
       maxviolation -= step * coverrhs;
 
-      HighsInt slackind = reducedcost.size();
-      reducedcost.push_back(step);
-      upper.push_back(static_cast<double>(slackupper));
+      // only the cover members' reduced costs change, so only they can become
+      // negligible; move their maximum contribution to smallcontribution and
+      // set their reduced cost to zero, so that they are removed below
+      for (size_t i = 0; i != cover.size(); ++i) {
+        HighsInt index = cover[i];
+        reducedcost[index] -= step * coefs[i];
+        if (reducedcost[index] * upper[index] <= primal_feastol) {
+          if (reducedcost[index] > 0.0)
+            smallcontribution += reducedcost[index] * upper[index];
+          reducedcost[index] = 0.0;
+        }
+      }
 
-      for (size_t i = 0; i != cover.size(); ++i)
-        reducedcost[cover[i]] -= step * coefs[i];
-
-      indices.erase(std::remove_if(indices.begin(), indices.end(),
-                                   [&](HighsInt i) {
-                                     return reducedcost[i] <= primal_feastol;
-                                   }),
-                    indices.end());
-      indices.push_back(slackind);
+      // terms with non-positive reduced cost contribute nothing
+      indices.erase(
+          std::remove_if(indices.begin(), indices.end(),
+                         [&](HighsInt i) { return reducedcost[i] <= 0.0; }),
+          indices.end());
+      if (step * slackupper <= primal_feastol) {
+        smallcontribution += step * slackupper;
+      } else {
+        indices.push_back(static_cast<HighsInt>(reducedcost.size()));
+        reducedcost.push_back(step);
+        upper.push_back(slackupper);
+      }
     }
 
     double threshold = static_cast<double>(maxviolation + primal_feastol);
@@ -11003,7 +11145,7 @@ HPresolve::Result HPresolve::strengthenInequalities(
                                  [&](HighsInt i) {
                                    return static_cast<size_t>(i) >=
                                               positions.size() ||
-                                          std::abs(reducedcost[i]) <= threshold;
+                                          abs(reducedcost[i]) <= threshold;
                                  }),
                   indices.end());
     if (indices.empty()) continue;

@@ -33,12 +33,15 @@ import tempfile
 # on big domains (upstream HiGHS #3223, #3507); dcmulti changed again with
 # the cut and domain validity fixes (upstream HiGHS #3177, #3179, #3220,
 # #3267, #3320, #3540, #3241); bell5, dcmulti and egout changed again when
-# feasibility jump began to minimise the objective (upstream HiGHS #3310)
+# feasibility jump began to minimise the objective (upstream HiGHS #3310);
+# bell5 and p0548 changed again with the presolve fixes (implied row-dual
+# bounds dropped with the dual side they came from, upstream HiGHS #3332;
+# integer worst-case bounds rounded with a scaled tolerance, #3411)
 REFERENCE = {
     "bell5": (8966406.49152, 414, 2506),
     "dcmulti": (188182.0, 15, 8347),
     "egout": (568.1007, 1, 38),
-    "p0548": (8691.0, 0, 330),
+    "p0548": (8691.0, 1, 341),
     "rgn": (82.19999924, 1, 1495),
 }
 
