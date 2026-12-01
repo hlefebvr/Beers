@@ -183,15 +183,13 @@ class HighsLpRelaxation {
   bool beers_lp_sepa_context_ = false;  // follow-up: node separation / aging re-solves
   // A tree node's solve at any MIP level (main and sub-MIP trees), and
   // a strong-branching trial session on the node's LP (the integer-tree
-  // route, bilevel_node_lp_mip_trees).
+  // route).
   bool beers_lp_mip_tree_context_ = false;
   bool beers_lp_trial_context_ = false;
-  // A node's solve of a heuristic search on this LP copy (the dive route,
-  // bilevel_node_lp_dives).
+  // A node's solve of a heuristic search on this LP copy (the dive route).
   bool beers_lp_dive_context_ = false;
   // This LP is a primal heuristic's own LP (setBeersLpHeuristicLp): every
-  // solve is an auxiliary request (bilevel_node_lp_heuristic_lps).  Not
-  // copied by the copy constructor.
+  // solve is an auxiliary request.  Not copied by the copy constructor.
   bool beers_lp_heuristic_lp_ = false;
   // This is the complementarity probe's private LP copy (complprobelp;
   // not copied by the copy constructor: the pre-sniff copy and the parallel
@@ -270,7 +268,7 @@ class HighsLpRelaxation {
   // native solve.  Set by the tree search around node separation and the
   // conflict-path aging; roots, probes and heuristics stay native.
   void setBeersLpSepaContext(bool on) { beers_lp_sepa_context_ = on; }
-  // The integer-tree route (bilevel_node_lp_mip_trees): the node LPs of
+  // The integer-tree route: the node LPs of
   // trees the pair-tree route does not cover (a model with integer
   // columns or without complementarity pairs, any sub-MIP's tree), their
   // separation, aging and conflict re-solves and, inside a trial context,
@@ -280,7 +278,7 @@ class HighsLpRelaxation {
   // heuristic searches stay off the route.
   void setBeersLpMipTreeContext(bool on) { beers_lp_mip_tree_context_ = on; }
   void setBeersLpTrialContext(bool on) { beers_lp_trial_context_ = on; }
-  // The dive route (bilevel_node_lp_dives): the node LPs of a heuristic
+  // The dive route: the node LPs of a heuristic
   // search on this LP, a private copy of a relaxation's LP (the dives of
   // the root and node heuristics, the complementarity neighbourhood
   // search), and those nodes' conflict re-solves.  Under this context
@@ -291,8 +289,7 @@ class HighsLpRelaxation {
   // The LP of a stock rounding heuristic (randomized rounding, the
   // line-search rounding's rounded point): an LP of its own over the
   // continuous columns once the integer columns are fixed.  Its solves
-  // carry kLpHintAuxiliary under bilevel_node_lp_heuristic_lps (tally row
-  // `rounding`): the first one the cold route, behind the LP presolve when
+  // carry kLpHintAuxiliary (tally row `rounding`): the first one the cold route, behind the LP presolve when
   // the LP runs with it, or a warm solve from the root basis it was given.
   void setBeersLpHeuristicLp();
   // The root route: the warm solves of a root LP that holds a basis
@@ -302,9 +299,8 @@ class HighsLpRelaxation {
   // of a pure-pair model runs under the pair-tree route's settings
   // (kLpHintBilevelRoot with kLpHintBilevelPairTree); the root of a model with
   // integer columns or without pairs and every sub-MIP's root under the
-  // integer-tree route's (kLpHintBilevelRoot with kLpHintMipTree; needs
-  // bilevel_node_lp_mip_trees).  Set by evaluateRootNode on the root LP; the
-  // option bilevel_node_lp_root_resolves=off drops the hint.
+  // integer-tree route's (kLpHintBilevelRoot with kLpHintMipTree).  Set by
+  // evaluateRootNode on the root LP.
   void setBeersLpRootContext(bool on) { beers_lp_root_context_ = on; }
   // The probe route: the complementarity probe's warm re-solves
   // (complprobelp past its first solve, main thread) on the engine,
@@ -527,8 +523,7 @@ class HighsLpRelaxation {
   // The face lane's environment knobs, read once per process:
   // BEERS_FACE_CANON_STATS (lane anatomy counters), BEERS_FACE_CANON_ITERS
   // (iteration cap, default 20000; a test hook that makes every face LP
-  // fail).  Whether the face LP carries the cleanup-lane hint is the option
-  // bilevel_node_lp_face_lane.
+  // fail).
   struct FaceLaneEnv {
     bool stats = false;
     LpCount iteration_limit = 20000;
@@ -544,11 +539,10 @@ class HighsLpRelaxation {
   // faceCanonicalPoint's own LP (a copy of the node LP with face bounds) and
   // its warm-start state: an LP on its own solver object (with the MIP's
   // node-LP engine options, BeersObjectLp::setUpRouted), created on first
-  // use and kept across nodes.  Solved under kLpHintBilevelCleanup
-  // (bilevel_node_lp_face_lane, default on), so the solver object's resident
-  // Beers LP cleanup lane answers it when that lane is on
-  // (bilevel_simplex_solver=beers-lp, bilevel_node_lp_cleanup_lane); every other
-  // LP and route solves it natively.  No raw solver is involved.
+  // use and kept across nodes.  Solved under kLpHintBilevelCleanup, so the
+  // solver object's resident Beers LP cleanup lane answers it
+  // (bilevel_simplex_solver=beers-lp); the built-in simplex solves it
+  // otherwise.  No raw solver is involved.
   std::unique_ptr<BeersObjectLp> face_lp_;
   std::vector<LpIndex> face_edit_index_, face_redit_index_;
   std::vector<double> face_edit_lower_, face_edit_upper_;

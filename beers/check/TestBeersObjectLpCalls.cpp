@@ -574,9 +574,9 @@ TEST_CASE("LpIfaceSelection", "[lp_iface]") {
   REQUIRE(highs->numCols() == 0);
 }
 
-// The solver options bilevel_simplex_solver and bilevel_node_lp_cleanup_lane
-// select the simplex solver of the LPs that carry routed hints and the
-// engine's cleanup lane; they are read per Highs instance.  There is no
+// The solver option bilevel_simplex_solver selects the simplex solver of the
+// LPs that carry routed hints (with the engine's cleanup lane); it is read
+// per Highs instance.  There is no
 // LP-LP option, and the simplex solver takes no value but its two.
 TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   Highs highs;
@@ -602,13 +602,6 @@ TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
     std::unique_ptr<BeersTestLp> lp =
         makeRoutedTestLp(highs.getOptions());
     REQUIRE(routesOf(lp.get())->cleanupEnabled());
-  }
-  REQUIRE(highs.setOptionValue("bilevel_node_lp_cleanup_lane", false) ==
-          HighsStatus::kOk);
-  {
-    std::unique_ptr<BeersTestLp> lp =
-        makeRoutedTestLp(highs.getOptions());
-    REQUIRE(!routesOf(lp.get())->cleanupEnabled());
   }
   REQUIRE(highs.setOptionValue("bilevel_simplex_solver", "highs") ==
           HighsStatus::kOk);

@@ -18,7 +18,6 @@
 #include <numeric>
 #include <thread>
 
-#include "beers/core/det_effort.hpp"
 #include "beers/data/env_flag.hpp"
 #include "beers/node/cut_handover.h"
 #include "mip/HighsCliqueTable.h"
@@ -132,13 +131,11 @@ HighsTreeSearchDriver::HighsTreeSearchDriver(HighsMipSolver& mipsolver,
   max_num_workers = mip_.getMaxNumWorkers();
   num_workers = 1;
   // Asynchronous tree search for pair models (the second half of run()).
-  // Plain MIPs keep upstream's barrier loop untouched.
-  // mip_search_simulate_concurrency is the deterministic replay of the
-  // barrier loop's round structure; the asynchronous loop has no serial
-  // replay, so that option selects the barrier loop.
+  // Models without pairs keep upstream's barrier loop untouched, and with
+  // it mip_search_simulate_concurrency, its replay of the rounds on one
+  // thread; the option has no effect on pair models.
   async_tree =
       !submip && max_num_workers > 1 &&
-      !options_mip_->mip_search_simulate_concurrency &&
       (!model_->bilevel_.pairs.empty() || !model_->bilevel_.row_pairs.empty());
   mipdata_->async_limits_live_ = async_tree;
   async_started = false;
@@ -822,10 +819,6 @@ void HighsTreeSearchDriver::syncSepaStats(HighsMipWorker& worker,
     worker.resetSepaStats();
 }
 bool HighsTreeSearchDriver::parallelArmed() {
-  // Ramp-up thresholds of the barrier loop on pair models (the deferral
-  // below): whichever is reached first arms the parallel ramp.
-  constexpr double kParallelStartSecs = 2.0;
-  constexpr int64_t kParallelStartNodes = 5000;
     if (parallel_armed) return true;
     if (max_num_workers <= 1 || submip) return false;
     if (async_tree) {
@@ -837,22 +830,9 @@ bool HighsTreeSearchDriver::parallelArmed() {
       }
       return parallel_armed;
     }
-    if (!defer_parallel) {
-      parallel_armed = true;
-      return true;
-    }
-    // Under deterministic effort accounting the "seconds" threshold is
-    // denominated in synthetic simplex ticks (wall clock would make worker
-    // spawn timing -- and hence the tree -- machine/load-dependent).
-    const bool time_armed =
-        beers::core::det_effort()
-            ? master_worker.search_ptr_->relaxation().cumulativeWork() >=
-                  kParallelStartSecs *
-                      beers::core::det_ticks_per_sec()
-            : timer_.read() >= kParallelStartSecs;
-    if (mipdata_->num_nodes >= kParallelStartNodes || time_armed)
-      parallel_armed = true;
-    return parallel_armed;
+    // The barrier loop (models without pairs) ramps at once, as upstream.
+    parallel_armed = true;
+    return true;
 }
 
 bool HighsTreeSearchDriver::run() {
@@ -866,17 +846,6 @@ bool HighsTreeSearchDriver::run() {
   std::vector<RestartVote> workerRestartVotes(mip_.getMaxNumWorkers(),
                                               RestartVote::kNoCheck);
   bool root_node = true;  // Don't separate the root node again
-  // Deferred parallelization: stay serial (one worker, full plunges) until
-  // either threshold of parallelArmed() arms the ramp.
-  // (rationale: docs/parallel_tree_search.md)
-  // Deferral is a PAIR-model tuning (short bilevel instances lose on worker
-  // setup); plain MIPs keep the upstream behaviour of ramping immediately.
-  // The asynchronous loop ramps at once: its workers cost one LP copy each
-  // and nothing else, and the deferred start was measured (2026-09-22) to
-  // cost 10-20% of node rate on 4-8 s trees under the barrier loop.
-  defer_parallel = !async_tree &&
-                              (!model_->bilevel_.pairs.empty() ||
-                               !model_->bilevel_.row_pairs.empty());
   parallel_armed = false;
   // Frontier gate for the asynchronous loop: ramp only once the serial
   // search has opened at least async_min_open nodes (8 per thread).  Until
@@ -938,18 +907,10 @@ bool HighsTreeSearchDriver::run() {
                          [this] { return parallelArmed(); });
 
     // Process nodes (separation / heuristics / dives). Plunge length = barrier
-    // interval: short plunges (15) only when the cut-usefulness detector
-    // confirms cuts help (cutuse_phase_ == 1) and we are in parallel; serial
-    // keeps 100. (rationale: docs/parallel_tree_search.md)
-    HighsInt plunge_limit;
-    if ((async_tree ? search_indices.size() > 1 : max_num_workers > 1) &&
-             mipdata_->cutuse_phase_.load(std::memory_order_relaxed) == 1)
-      // The async tree's serial pre-phase (one worker, before the frontier
-      // gate arms) must stay the -j 1 search, full plunges included; the
-      // barrier loop keeps its rule.
-      plunge_limit = 15;
-    else
-      plunge_limit = 100;
+    // interval, 100 nodes.  (The async tree's serial pre-phase runs here with
+    // one worker and must stay the -j 1 search; the barrier loop of a model
+    // without pairs keeps upstream's length.)
+    const HighsInt plunge_limit = 100;
     processNodes(search_indices, workerRestartVotes, root_node, nodeLim,
                  plunge_limit,
                  master_worker.search_ptr_->relaxation().averageSolveIterations());
@@ -1060,9 +1021,8 @@ bool HighsTreeSearchDriver::run() {
       return true;
 
     // Pure-pair incumbent restart: serial tree only (certified at -j 1).  The
-    // async tree's single-worker pre-phase and the multi-worker barrier loop
-    // (mip_search_simulate_concurrency) run this same loop and are excluded
-    // explicitly.
+    // async tree's single-worker pre-phase runs this same loop and is
+    // excluded explicitly.
     if (!async_tree && max_num_workers == 1 &&
         mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
                                           pair_restart_ref_lb)) {
@@ -1109,8 +1069,7 @@ bool HighsTreeSearchDriver::run() {
   }
 
   // =========================================================================
-  // Asynchronous tree search (pair models, bilevel_parallel_tree;
-  // mip_search_simulate_concurrency keeps the barrier loop above).
+  // Asynchronous tree search (pair models, bilevel_parallel_tree).
   // Rationale and measurements:
   // docs/parallel_tree_search.md.
   //
@@ -1156,8 +1115,7 @@ bool HighsTreeSearchDriver::run() {
   //    they have all left.  The pure-pair incumbent trigger stays off here
   //    (measured mixed), so pure-pair models still restart only serially.
   //  * Not deterministic: who steals what depends on timing.  Measure with
-  //    several seeds, or with mip_search_simulate_concurrency under the
-  //    barrier loop for the tree-growth half.
+  //    several seeds.
   // =========================================================================
   if (async_started) {
     const HighsInt k = num_workers;

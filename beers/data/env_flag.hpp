@@ -135,9 +135,8 @@ namespace beers { namespace util {
   /// Numeric diagnostic or test parameter, parsed strictly: unset means the
   /// default, a number (strtod, so "inf" and "nan" too) is taken as given,
   /// and anything else -- an off/on word included -- warns and keeps the
-  /// default.  Unlike beers_env_double no word has a meaning of its own, so a
-  /// parameter whose 0 selects a different code path (BEERS_HEUR_POOL_FRAC)
-  /// cannot be reached by "off".
+  /// default.  Unlike beers_env_double no word has a meaning of its own, so
+  /// "off" cannot stand for a parameter's 0.
   inline double beers_env_number(const char* name, double default_value)
   {
     const char* v = std::getenv(name);

@@ -231,7 +231,7 @@ ComplementarityBranchingPolicyRegistry::Factory scoredFactory(
 Registry& registry() {
   static Registry* reg = [] {
     Registry* r = new Registry();
-    // The four historic rules of mip_complementarity_branching_rule.  The
+    // The four built-in rules.  The
     // lambda-cleanup re-rank applies to the product rule only.
     r->entries["max-product"] = {
         "rule 0: largest |s|*|lambda|, lambda-cleanup re-rank, promotion",
@@ -314,19 +314,6 @@ bool ComplementarityBranchingPolicyRegistry::seedsPseudocostFromProbe(
   return it != reg.entries.end() && it->second.seeds_pseudocost_from_probe;
 }
 
-const char* complementarityBranchingRuleName(HighsInt rule) {
-  switch (rule) {
-    case 1:
-      return "pseudocost";
-    case 2:
-      return "probe";
-    case 3:
-      return "maxminviolation";
-    default:
-      return "max-product";
-  }
-}
-
 std::string complementarityBranchingPolicyName(const HighsOptions& options,
                                                bool* unknown) {
   if (unknown) *unknown = false;
@@ -336,8 +323,7 @@ std::string complementarityBranchingPolicyName(const HighsOptions& options,
       return registryKey(name);
     if (unknown) *unknown = true;
   }
-  return complementarityBranchingRuleName(
-      options.mip_complementarity_branching_rule);
+  return "max-product";
 }
 
 bool complementarityBranchingSeedsPseudocost(const HighsOptions& options) {
@@ -351,9 +337,9 @@ std::string complementarityBranchingCheckOptions(const HighsOptions& options) {
   if (unknown)
     highsLogUser(options.log_options, HighsLogType::kWarning,
                  "Unknown mip_complementarity_branching_policy \"%s\"; "
-                 "using mip_complementarity_branching_rule = %d (%s)\n",
+                 "using \"%s\"\n",
                  options.mip_complementarity_branching_policy.c_str(),
-                 (int)options.mip_complementarity_branching_rule, name.c_str());
+                 name.c_str());
   bool unknown_point = false;
   const std::string point =
       complementarityBranchingPointName(options, &unknown_point);
@@ -371,8 +357,8 @@ std::string complementarityBranchingCheckOptions(const HighsOptions& options) {
 // ====================================================================
 namespace {
 
-// Policy instance for a search: the configured one, or the int rule's
-// built-in when the configured name is unknown (reported once per solve by
+// Policy instance for a search: the configured one, or max-product when
+// the configured name is unknown (reported once per solve by
 // complementarityBranchingCheckOptions) or its factory returns nullptr.
 std::unique_ptr<ComplementarityBranchingPolicy> createConfiguredPolicy(
     const HighsOptions& options) {
@@ -380,8 +366,7 @@ std::unique_ptr<ComplementarityBranchingPolicy> createConfiguredPolicy(
   std::unique_ptr<ComplementarityBranchingPolicy> policy =
       ComplementarityBranchingPolicyRegistry::create(name);
   if (!policy) {
-    const char* fallback = complementarityBranchingRuleName(
-        options.mip_complementarity_branching_rule);
+    const char* fallback = "max-product";
     // Once per process: a search is created per worker and per heuristic
     // dive, so a per-search warning would flood the log.
     static std::once_flag warned;

@@ -11,7 +11,8 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 > their environment switches (separation-model presolve, the duplicate-column
 > merge, the VI timing print, box-bound corners, the OBBT margin) and the
 > fork's `presolve_no_duplicate_col_merge` HiGHS option (nothing else ever set
-> it).
+> it).  The fork's `presolve_rule_off_allow_all` HiGHS option, which item 2
+> below used, was removed later for the same reason.
 >
 > They existed to solve OBBT bound LPs for the SD overestimator corners.
 > Box-bound corners -- reading those corners straight off the committed

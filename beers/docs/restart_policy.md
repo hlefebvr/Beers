@@ -277,10 +277,15 @@ bound, which this instance only develops by restart time).
 computeImplications now filters row entries out of the harvest; the
 configuration runs clean under HighsDebugSol with restarts on.
 
-## Why row pins count in the restart yield predictor (from HighsMipSolverData.cpp, percentageInactiveIntegers)
+## (History) Why row pins counted in the restart yield predictor (from HighsMipSolverData.cpp, percentageInactiveIntegers)
 
 Counting only column pairs made a probe pass that pinned mostly rows
-(interKP: 171 row duals vs 6 columns) look like ~0 yield.
+(interKP: 171 row duals vs 6 columns) look like ~0 yield. The predictor's
+branch for models without integer columns, which counted resolved pairs,
+is removed: pure-pair models never consult the stock triggers
+(`restartAllowed`), so it only fed the `[pair-restart]` rebuild line's
+percentage, which went with it. Without integer columns the predictor
+reports 0.
 
 ## Probe re-arm gating (from HighsMipSolverData.cpp, runSetup)
 

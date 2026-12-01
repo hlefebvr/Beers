@@ -177,9 +177,10 @@ highs.setOptionValue("mip_complementarity_branching_policy", "smallest-index");
 beers -i model --highs-option mip_complementarity_branching_policy=smallest-index
 ```
 
-- **Empty value (the default):** `mip_complementarity_branching_rule` (0–3) decides, as
-  before.
-- **Unknown name:** a warning at MIP set-up, once per solve, then the int rule is used.
+- **Empty value (the default):** `max-product`. (The integer option
+  `mip_complementarity_branching_rule`, 0–3 for the four built-ins, was removed on
+  2026-11-30; setting it stops the run with an error that names this option.)
+- **Unknown name:** a warning at MIP set-up, once per solve, then `max-product` is used.
 - **Checking it took effect:** with `-V`, the `[config]` line prints the resolved
   `policy=`.
 

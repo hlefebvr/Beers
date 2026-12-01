@@ -22,6 +22,24 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - `UPSTREAM_PORTS.md` records which HiGHS 1.16 changes were examined for
   porting, with a verdict for each upstream pull request (#209, #224).
 
+### Removed
+
+- Superseded switches and code paths (#211, #214): the route controls
+  `bilevel_node_lp_cleanup_lane`, `_face_lane`, `_root_resolves`,
+  `_mip_trees`, `_dives`, `_heuristic_lps`, `_strategy_cut_lps`,
+  `_follower_check`, `_user_duals` and `_repair_lps` (their routes are
+  unconditional under `beers-lp`), the HiGHS options
+  `presolve_rule_off_allow_all` and `mip_complementarity_branching_rule`
+  (the integer selector of the four built-in branching policies; use
+  `mip_complementarity_branching_policy` or `-b`, and setting the old name
+  stops the run with an error naming them), and the environment variable
+  `BEERS_HEUR_ROUND_BUDGETED`, which now stops the run with an error, as
+  does `BEERS_HEUR_POOL_FRAC` <= 0. Default behaviour is unchanged.
+- `mip_search_simulate_concurrency` no longer takes pair models off the
+  asynchronous tree at `-j >= 2`; it keeps its upstream meaning for models
+  without pairs. The barrier loop's pair-model ramp deferral, worker cap and
+  15-node plunges went with that route (#211, #214).
+
 ## beers-v0.2.1 - 2026-12-01
 
 ### Changed

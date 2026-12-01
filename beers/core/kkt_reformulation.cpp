@@ -1148,7 +1148,6 @@ KktReformulation::setup_sd_aggregate_root_template()
         ensure_c_rows();
 
         HighsLp::HighsSdTemplate t;
-        t.presolve_transform = true;
         t.aggregate_root = true;
         t.base_const = Real(0.0);
         {

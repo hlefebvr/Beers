@@ -93,8 +93,8 @@ namespace beers
       // Kelley root closure.  `hpr` is a fresh HPR model (integrality
       // relaxed), used for the structure detection and loaded into the
       // closure's LP (an auxiliary LP on the LP interface, presolve off,
-      // `threads` as configured; the node-LP engine answers it under
-      // bilevel_node_lp_strategy_cut_lps of `controls`) once the structure
+      // `threads` as configured; with the node-LP engine selected in
+      // `controls` its auxiliary route answers it) once the structure
       // matches; that LP equilibrates the cut family, and every separated
       // cut is also added to `target` (the B&B model).  Returns the number
       // of cuts added.
