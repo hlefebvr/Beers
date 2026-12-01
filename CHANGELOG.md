@@ -29,6 +29,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Dual proofs, cuts and LP aggregations drop a tiny coefficient only when it
+  is negligible over the column's global domain, as KKT reformulations' big
+  bounds need (upstream HiGHS #3223, #3507); fixes the wrong optimum of
+  upstream's issue-3478 model (#219).
 - Stored conflicts propagate when a later bound change activates one of
   their literals, not only when they are added (upstream HiGHS #3571); every
   inter-fire tree changes at unchanged time, lp-lp pair-model trees are
