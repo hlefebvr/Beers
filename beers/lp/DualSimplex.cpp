@@ -2,6 +2,7 @@
 #include "beers/lp/DualSimplex.h"
 
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <cstdio>
 
@@ -2534,6 +2535,19 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
   const auto start = solveStart_;
   const double workStop = workStop_;
   LpCount used = res.iterations;
+  // An attempt's request: the iterations, work and time the solve has left.
+  auto attemptRequest = [&]() {
+    Request r = request;
+    r.method = Method::kAuto;
+    r.perturbColdEntry = false;
+    if (request.iterationLimit < kLpCountInf) r.iterationLimit = std::max<LpCount>(0, request.iterationLimit - used);
+    if (request.workLimit < kLpInf) r.workLimit = std::max(0.0, workStop - factor_.iterationWork());
+    if (request.timeLimit < kLpInf)
+      r.timeLimit = std::max(
+          0.0, request.timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    return r;
+  };
+  smallPivotStart_.valid = false;
   for (int step = int(Recovery::kFreshBasis); step < kRecoveryCount; ++step) {
     LpBasis& basis = recoveryBasis_;
     const bool standalone = step == int(Recovery::kStandalone);
@@ -2552,14 +2566,7 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     } else {
       continue;
     }
-    Request r = request;
-    r.method = Method::kAuto;
-    r.perturbColdEntry = false;
-    if (request.iterationLimit < kLpCountInf) r.iterationLimit = std::max<LpCount>(0, request.iterationLimit - used);
-    if (request.workLimit < kLpInf) r.workLimit = std::max(0.0, workStop - factor_.iterationWork());
-    if (request.timeLimit < kLpInf)
-      r.timeLimit = std::max(
-          0.0, request.timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    const Request r = attemptRequest();
     ++counters_.recoveryTried[step][int(first)];
     // The perturbation magnitudes depend on the standalone setting.
     const bool keepStandalone = cfg_.standalone, keepPerturb = cfg_.entryPerturb;
@@ -2589,6 +2596,80 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     res = next;
     return;
   }
+  // The basis step 3 reached, for the tolerance claim below.
+  const uint8_t* stepStatus = state_.status.data();
+  const bool claimable = tolClaim_.valid && cfg_.toleranceClaim && int(state_.status.size()) == n_ + m_;
+  // A claim without unbounded mass and without an entry ignored by its
+  // rounding bound is the absolute rule's exact proof: no restart may
+  // replace it.
+  const bool toleranceOnly = claimable && (tolClaim_.radius < kLpInf || tolClaim_.roundingSkip);
+  int8_t restart = 0;
+  if (smallPivotStart_.valid && (!claimable || toleranceOnly)) {
+    // The standalone step met a leaving row without a ratio-test candidate
+    // from a fresh factor whose tableau row has an entry below the
+    // candidate tolerance in the scaled LP but not in the LP's own units
+    // (noteSmallPivotStart).  Once more from the basis that pivots it in,
+    // installed afresh with column floors in the factor: such a basis
+    // holds a column whose entries are all small next to the largest
+    // entry of the basis, which the default absolute pivot tolerance
+    // declares dependent.  The attempt runs as step 3 does (standalone,
+    // entry perturbation, the step's last-resort rules), except that it
+    // records no restart basis and no tolerance candidate of its own.
+    // Without a pending claim its answer stands as any step's.  A pending
+    // tolerance claim is replaced only by a proof that the LP is feasible
+    // at tolP (smallPivotRefutes): an Optimal point that satisfies every
+    // bound and row within tolP in exact arithmetic.  Otherwise the claim
+    // answers as without the attempt, from the basis step 3 reached.
+    smallPivotStart_.valid = false;
+    if (claimable) {
+      claimStatus_.assign(state_.status.begin(), state_.status.end());
+      stepStatus = claimStatus_.data();
+    }
+    LpBasis& basis = recoveryBasis_;
+    basisFromStatus(smallPivotStart_.status.data(), basis);
+    const bool keepStandalone = cfg_.standalone, keepPerturb = cfg_.entryPerturb;
+    cfg_.standalone = true;
+    cfg_.entryPerturb = true;
+    perturbMagValid_ = false;
+    factor_.setColumnPivotFloor(true);
+    lastResort_ = true;
+    smallPivotRestart_ = true;
+    ++counters_.smallPivotStarts;
+    restart = 1;
+    Result next = solveFromBasisMin(basis, attemptRequest(), WeightMode::kExactIfSmall, nullptr);
+    used += next.iterations;
+    counters_.recoveryIterations[int(Recovery::kStandalone)] += next.iterations;
+    bool answers = next.status != Status::kUnreliable && !claimable;
+    if (claimable && next.status == Status::kOptimal) {
+      const LpCount before = used;
+      answers = smallPivotRefutes(attemptRequest, next, used);
+      counters_.recoveryIterations[int(Recovery::kStandalone)] += used - before;
+    }
+    lastResort_ = false;
+    smallPivotRestart_ = false;
+    tolRayY_.clear();
+    factor_.setColumnPivotFloor(false);
+    cfg_.standalone = keepStandalone;
+    cfg_.entryPerturb = keepPerturb;
+    perturbMagValid_ = false;
+    if (answers) {
+      if (next.status != Status::kUnreliable) {
+        ++counters_.smallPivotAnswered;
+        ++counters_.recoveryAnswered[int(Recovery::kStandalone)][int(first)];
+        restart = 2;
+      }
+      next.iterations = used;
+      next.recovery = Recovery::kStandalone;
+      next.recoveredFrom = first;
+      next.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      next.smallPivotRestart = restart;
+      res = next;
+      if (res.status == Status::kUnreliable) res.reason = first;
+      tolClaim_.valid = false;
+      toleranceRay_ = false;
+      return;
+    }
+  }
   res.iterations = used;
   // Last resort after the chain: the standalone step met a leaving row with
   // no ratio-test candidate from a fresh factor that passed the tolerance
@@ -2596,8 +2677,7 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
   // the basis the step ended at; that basis is installed afresh, so the
   // answer leaves a live state as any other (the declined step left none).
   LpBasis& reached = recoveryBasis_;
-  if (tolClaim_.valid && cfg_.toleranceClaim && int(state_.status.size()) == n_ + m_ &&
-      (basisFromStatus(state_.status.data(), reached), installBasis(reached, WeightMode::kExactIfSmall))) {
+  if (claimable && (basisFromStatus(stepStatus, reached), installBasis(reached, WeightMode::kExactIfSmall))) {
     tolClaim_.valid = false;
     rayIndex_.swap(tolClaim_.index);
     rayValue_.swap(tolClaim_.value);
@@ -2635,7 +2715,124 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
   }
   tolClaim_.valid = false;
   toleranceRay_ = false;
+  res.smallPivotRestart = restart;
   res.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// The restart's Optimal answer against a pending tolerance claim.  The
+// claim states that every point satisfying the rows and the finite bounds
+// exactly has an unbounded column beyond its radius, where a check at tolP
+// cannot decide feasibility in double precision; the restart's point lies
+// beyond that radius too (the claim's identity sum_j z_j x_j = 0 forces it
+// there), so its being accepted by the engine's own tests (verifyOptimal:
+// tolP plus the rounding bound of each row at the point) says nothing
+// against the claim.  What does is a point of the LP at tolP in exact
+// arithmetic: every structural within tolP of its bounds and every row
+// activity sum_j a_ij x_j, summed exactly over the doubles a_ij and x_j
+// (ExactSum), within tolP of the row's bounds.  That is a proof that the
+// LP is feasible at the tolerance an Infeasible answer is stated in.
+// The vertex the restart reached rarely is one: its tight rows hold only
+// up to the rounding of their terms (the issue's model: 4.1e-4 on row 3,
+// whose terms are 3e12, with ulp(1e6) times 3e6 = 3.5e-4).  So when it
+// is not, the LP is solved once more from that vertex with every finite
+// row side moved inwards by the row's rounding bound at the point,
+// d_i = 2 (nnz_i + 1) u sum_j |a_ij x_j| (sides of an equality row or a
+// row narrower than 2 d_i stay), and that point is tested against the
+// LP's own bounds; the row sides are then restored by a third solve from
+// the basis it reached, whose answer is the solve's.  true: the claim is
+// refuted (next holds the answer: the restart's, or that of the solve on
+// the restored LP, which may be Unreliable; the LP is proven feasible and
+// no claim is made).  false: the claim stands (the LP's bounds are its
+// own again).
+bool DualSimplex::smallPivotRefutes(const std::function<Request()>& attemptRequest, Result& next, LpCount& used) {
+  if (pointWithinTolerance(nullptr, nullptr)) return true;
+  std::vector<double>& lo = refuteRowLower_;
+  std::vector<double>& up = refuteRowUpper_;
+  lo.resize(size_t(m_));
+  up.resize(size_t(m_));
+  Edits tighten, restore;
+  const int32_t* const rs = lp_.rowStart();
+  const int32_t* const ci = lp_.colIndex();
+  const double* const rv = lp_.rowValue();
+  constexpr double kU = 1.1102230246251565e-16;  // 2^-53
+  for (int i = 0; i < m_; ++i) {
+    const int v = n_ + i;
+    lo[size_t(i)] = trueLower(v) * scale_[size_t(v)];
+    up[size_t(i)] = trueUpper(v) * scale_[size_t(v)];
+    if (!(lo[size_t(i)] < up[size_t(i)])) continue;
+    double mag = 0;
+    for (int32_t f = rs[i]; f < rs[i + 1]; ++f) {
+      const int j = ci[f];
+      mag += std::fabs(rv[f] * scale_[size_t(v)] / scale_[size_t(j)] * colValue(j));
+    }
+    const double d = 2.0 * double(rs[i + 1] - rs[i] + 1) * kU * mag;
+    if (!(d > 0) || !(up[size_t(i)] - lo[size_t(i)] > 2 * d)) continue;
+    tighten.rows.push_back({LpIndex(i), lo[size_t(i)] + d, up[size_t(i)] - d});
+    restore.rows.push_back({LpIndex(i), lo[size_t(i)], up[size_t(i)]});
+  }
+  if (tighten.rows.empty()) return false;
+  LpBasis& basis = recoveryBasis_;
+  basisFromStatus(state_.status.data(), basis);
+  const Result inner = solveFromBasisMin(basis, attemptRequest(), WeightMode::kExactIfSmall, &tighten);
+  used += inner.iterations;
+  const bool proven = inner.status == Status::kOptimal && pointWithinTolerance(lo.data(), up.data());
+  if (int(state_.status.size()) == n_ + m_) basisFromStatus(state_.status.data(), basis);
+  Result back = solveFromBasisMin(basis, attemptRequest(), WeightMode::kExactIfSmall, &restore);
+  used += back.iterations;
+  if (!proven) return false;
+  ++counters_.smallPivotTightened;
+  next = back;
+  return true;
+}
+
+// Every structural within tol_.primal of its bounds and every row
+// activity, summed exactly over the doubles a_ij and x_j (original units),
+// within tol_.primal of the row's bounds (rowLower / rowUpper, original
+// units; null: the LP's current ones).  false when any sign cannot be
+// decided exactly.
+bool DualSimplex::pointWithinTolerance(const double* rowLower, const double* rowUpper) {
+  const double tol = tol_.primal;
+  ExactSum& sum = farkasExactSum_;
+  auto within = [&](double lo, double up, const std::function<void()>& terms) {
+    if (lo > -kLpInf) {
+      sum.clear();
+      terms();
+      sum.add(-lo);
+      sum.add(tol);
+      const int sg = sum.sign();
+      if (sg == 2 || sg < 0) return false;
+    }
+    if (up < kLpInf) {
+      sum.clear();
+      terms();
+      sum.add(-up);
+      sum.add(-tol);
+      const int sg = sum.sign();
+      if (sg == 2 || sg > 0) return false;
+    }
+    return true;
+  };
+  for (int j = 0; j < n_; ++j) {
+    const double x = colValue(j);
+    if (!within(trueLower(j) * scale_[size_t(j)], trueUpper(j) * scale_[size_t(j)], [&]() { sum.add(x); }))
+      return false;
+  }
+  const int32_t* const rs = lp_.rowStart();
+  const int32_t* const ci = lp_.colIndex();
+  const double* const rv = lp_.rowValue();
+  for (int i = 0; i < m_; ++i) {
+    const int v = n_ + i;
+    const double lo = rowLower ? rowLower[i] : trueLower(v) * scale_[size_t(v)];
+    const double up = rowUpper ? rowUpper[i] : trueUpper(v) * scale_[size_t(v)];
+    auto terms = [&]() {
+      for (int32_t f = rs[i]; f < rs[i + 1]; ++f) {
+        const int j = ci[f];
+        sum.addProduct(rv[f] * scale_[size_t(v)] / scale_[size_t(j)], colValue(j));
+      }
+    };
+    if (!within(lo, up, terms)) return false;
+  }
+  return true;
 }
 
 Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& request, WeightMode weights,
@@ -4636,6 +4833,52 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
   return 0;
 }
 
+// A leaving row (basic variable p, sign as in the ratio test) without a
+// ratio-test candidate from a fresh factor in the standalone step, before
+// any rule decides it.  The candidate tolerance is absolute in the scaled
+// LP, where alpha'_pj = alpha_pj scale_j / scale_p; the scaling balances
+// rows and columns as a whole and can leave one row whose only entering
+// column there is far below the tolerance while it is not in the LP's own
+// units.  The issue's model: a column with entries 1 and 1e13 is scaled
+// by 2^-6, the leaving row by 2^-26, and the column's entry of the row
+// 1.00 is 2.3e-10 scaled; every feasible basis holds that column.  Of the
+// nonbasic columns that would move p towards its bound along an unbounded
+// side (the boxed ones flipped already), the one with the largest
+// |alpha_pj| in original units, if that passes the ratio test's pivot
+// acceptance there (|alpha| >= 1e-7, RatioTest::Input::pivotAbs), is kept
+// with the basis that pivots it in for p (recover()).  Entries that are
+// small in original units as well are no such column (most rows of
+// neos-3754480-nidda_0_100 under lp-lp have 1e-9 to 6e-9 there): the bar
+// keeps the restart from running where it cannot help.  It is no
+// soundness rule; what replaces a pending claim is decided in recover()
+// (smallPivotRefutes).  It is only a start basis: the attempt from it
+// decides.
+void DualSimplex::noteSmallPivotStart(int p, double sign) {
+  const DualState& s = state_;
+  const double* const av = alphaRow_.values();
+  const double accept = RatioTest::Input().pivotAbs;
+  int q = -1;
+  double best = 0;
+  for (int j = 0; j < n_ + m_; ++j) {
+    const double a = av[j];
+    if (a == 0 || std::fabs(a) == kCancelled) continue;
+    const uint8_t st = s.status[size_t(j)];
+    if (!varEligible(st) || s.upper[size_t(j)] - s.lower[size_t(j)] < kLpInf) continue;
+    const double ahat = sign * a;
+    if ((st == kVarLower && !(ahat > 0)) || (st == kVarUpper && !(ahat < 0))) continue;
+    const double original = std::fabs(a) * scale_[size_t(p)] / scale_[size_t(j)];
+    if (original >= accept && original > best) {
+      best = original;
+      q = j;
+    }
+  }
+  if (q < 0) return;
+  smallPivotStart_.valid = true;
+  smallPivotStart_.status.assign(s.status.begin(), s.status.end());
+  smallPivotStart_.status[size_t(q)] = kVarBasic;
+  smallPivotStart_.status[size_t(p)] = sign > 0 ? kVarUpper : kVarLower;
+}
+
 // The tolerance test of a leaving row r (basic variable p) that has no
 // ratio-test candidate from a fresh factor and no exact proof (the
 // standalone step of the recovery chain only).  The multiplier vector the
@@ -5884,6 +6127,9 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       finish(res, Status::kInfeasible, Decline::kNone);
       return LoopStep::kReturn;
     }
+    if (lastResort_ && !smallPivotRestart_ && artCount_ == 0 && infeasRetried && factor_.numUpdates() == 0 &&
+        !smallPivotStart_.valid)
+      noteSmallPivotStart(p, sign);
     rho_.clear();
     alphaRow_.clear();
     // The absolute rule (the native dual simplex's infeasibility proof
@@ -5961,7 +6207,8 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
     }
     // The standalone step: no exact proof from a fresh factor; the row's
     // vector is tested by the tolerance rule and kept for recover().
-    if (lastResort_ && cfg_.toleranceClaim && artCount_ == 0 && fresh) toleranceCandidate(p, sign);
+    if (lastResort_ && !smallPivotRestart_ && cfg_.toleranceClaim && artCount_ == 0 && fresh)
+      toleranceCandidate(p, sign);
     rayIndex_.clear();
     rayValue_.clear();
     if (artCount_ != 0) {

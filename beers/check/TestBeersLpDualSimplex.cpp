@@ -674,6 +674,76 @@ void testResiduePairFeasible() {
   std::cout << "residue-pair: runs=" << runs << " infeasible_claims=" << infeasibleClaims << '\n';
 }
 
+// A feasible, badly scaled LP whose feasible points all need a column at
+// 1e6 or more (issue #223; zero costs, all rows <=):
+//   r0: 2 x0 - 1e13 x1 + x2 <= 0       r3: 3e6 x0 - 3000001 x1 <= 0
+//   r1: x2 + 1e7 x3 <= 0               r4: -x0 + x1 - 2 x2 + x3 <= -1
+//   r2: -x0 + x1 - 1e7 x3 <= 0         x0, x1, x2 >= 0, x3 free.
+// Every feasible basis holds x0 and x1, near-dependent in r2 to r4.  The
+// scaling (x1 by 2^-6 for its 1e13, r3 by 2^-26) puts x1's tableau entry
+// in r3 at 2.3e-10, below the candidate tolerance, although it is 1.0 in
+// the LP's own units, and makes the factor's default absolute pivot
+// tolerance declare x1 dependent in every such basis.  The engine
+// configured as the solver object's simplex (standalone, recovery chain,
+// tolerance claim) must answer Optimal with a point that satisfies every
+// row within tolP and the rounding of its terms, never Infeasible (the
+// tolerance claim accepted the row's vector: radius 6.4e7 in scaled units
+// against 13).
+void testScaledNearDependentFeasible() {
+  LpModel md;
+  md.num_col = 4;
+  md.num_row = 5;
+  md.col_cost = {0, 0, 0, 0};
+  md.col_lower = {0, 0, 0, -inf};
+  md.col_upper = {inf, inf, inf, inf};
+  md.row_lower = {-inf, -inf, -inf, -inf, -inf};
+  md.row_upper = {0, 0, 0, 0, -1};
+  md.a_start = {0, 4, 8, 11, 14};
+  md.a_index = {0, 2, 3, 4, 0, 2, 3, 4, 0, 1, 4, 1, 2, 4};
+  md.a_value = {2, -1, 3e6, -1, -1e13, 1, -3000001, 1, 1, 1, -2, 1e7, -1e7, 1};
+  for (int seed = 0; seed < 4; ++seed) {
+    const std::string tag = "scaled near-dependent seed=" + std::to_string(seed);
+    DualSimplex ds;
+    ds.config().certifiedInfeasible = true;
+    ds.config().standalone = true;
+    ds.config().entryPerturb = true;
+    ds.config().perturbColdSolves = true;
+    ds.config().recoverDeclines = true;
+    ds.config().seed = uint64_t(seed);
+    std::string why;
+    check(ds.load(md, &why), tag + ": load " + why);
+    LpBasis none;
+    Request req;
+    const Result r = ds.solveFromBasis(none, req);
+    check(r.status == Status::kOptimal,
+          tag + ": status " + statusName(r.status) + " (" + declineName(r.reason) + ")");
+    // Answered by the restart through x1's pivot, against the pending
+    // tolerance claim: the vertex holds row 3 only up to the rounding of
+    // its terms (4.1e-4), so the restart's proof is the point of the solve
+    // with tightened rows, feasible at tolP in exact arithmetic.
+    const Counters& c = ds.counters();
+    check(c.smallPivotStarts == 1 && c.smallPivotAnswered == 1 && c.smallPivotTightened == 1 &&
+              c.toleranceClaims == 0 && r.recovery == Recovery::kStandalone,
+          tag + ": restarts " + std::to_string(c.smallPivotStarts) + ", answered " +
+              std::to_string(c.smallPivotAnswered) + ", tightened " + std::to_string(c.smallPivotTightened));
+    if (r.status != Status::kOptimal) continue;
+    std::vector<long double> act(size_t(md.num_row), 0.0L), mag(size_t(md.num_row), 0.0L);
+    for (int j = 0; j < md.num_col; ++j) {
+      const double x = ds.colValue(j);
+      check(x >= md.col_lower[size_t(j)] - 1e-7, tag + ": column " + std::to_string(j) + " at " + fmt(x));
+      for (LpIndex e = md.a_start[size_t(j)]; e < md.a_start[size_t(j) + 1]; ++e) {
+        const long double t = static_cast<long double>(md.a_value[size_t(e)]) * x;
+        act[size_t(md.a_index[size_t(e)])] += t;
+        mag[size_t(md.a_index[size_t(e)])] += t < 0 ? -t : t;
+      }
+    }
+    for (int i = 0; i < md.num_row; ++i)
+      check(act[size_t(i)] - md.row_upper[size_t(i)] <= 1e-7L + 1e-14L * mag[size_t(i)],
+            tag + ": row " + std::to_string(i) + " violated by " +
+                fmt(double(act[size_t(i)] - md.row_upper[size_t(i)])));
+  }
+}
+
 // Large costs: the Optimal verification recomputes the reduced costs of
 // the basic columns from y and holds them to tolD plus the rounding of that
 // sum.  With costs of 1e9 next to dense rows whose entries span seven
@@ -1406,6 +1476,12 @@ void testFarkasUndroppedTolerance() {
           tag + ": not claimed by the tolerance claim after the chain");
     check(ds.counters().toleranceUndropped > 0 && ds.counters().toleranceClaims == 1,
           tag + ": the claim does not stand on the undropped vector");
+    // No restart through a small scaled pivot (DualSimplex::recover): on
+    // seed 4 the standalone step's row has an entering entry above the
+    // candidate tolerance (1e-9) but below the pivot acceptance (1e-7) in
+    // original units, so it records no restart basis (with 1e-9 as the bar
+    // it restarted, ended without a feasible point, and the claim stood).
+    check(ds.counters().smallPivotStarts == 0, tag + ": restarted through an entry small in original units");
     // Seed 4 meets a second row (gap 0.153) whose undropped vector still
     // carries 2.1e-11 on two nonbasic columns; rows of B^{-1} move it off
     // them (mass 6e-21) and that candidate, with the larger radius, is the
@@ -6067,6 +6143,7 @@ int main(int argc, char** argv) {
     testNoiseColumn();
     testLargeCostVerification();
     testResiduePairFeasible();
+    testScaledNearDependentFeasible();
     testPrimalCleanupFault();
     testPhase1Release();
     testRatioGroup();

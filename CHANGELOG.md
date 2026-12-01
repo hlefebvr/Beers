@@ -29,6 +29,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Beers LP no longer calls a feasible, badly scaled LP infeasible: before
+  its tolerance claim, the recovery chain restarts once from the basis that
+  pivots in an entry small only in the scaled LP, with per-column pivot
+  tolerances in the factor, and replaces the claim only with a point
+  proven feasible at tolP in exact arithmetic; the LP routes report counts
+  the restarts (#223).
 - The asynchronous restart test repeats its run until a restarted tree has
   fanned out, instead of failing when a restart removes every pair (#234).
 - The LP agreement tests against pristine HiGHS 1.15.1 run the built-in

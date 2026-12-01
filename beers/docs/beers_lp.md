@@ -1795,7 +1795,32 @@ b_j the bound each z_j pairs with,
   4. R = (gap - errM) / mu >= t / u, u = 2^-53.
   The candidate with the largest R answers the solve Infeasible after the
   chain, from the basis the standalone step reached, installed afresh (a
-  live state, as after any answer); its ray is exported.
+  live state, as after any answer); its ray is exported. Before it, a
+  standalone step that met a row whose entering column is below the
+  candidate tolerance only in the scaled LP restarts once from the basis
+  that pivots it in. While the step has a candidate (a tolerance claim,
+  not an exact proof, which no restart replaces), that attempt answers
+  only with a proof that the LP is feasible at tolP: a point within tolP
+  of every bound and row in exact arithmetic, if need be the point of a
+  solve with the row sides tightened by their rounding bounds
+  ([beers_lp_design.md, section 7.2](beers_lp_design.md#72-recovery-before-a-decline)).
+  Rows that hold only within the rounding of their terms are what the
+  claim's own condition calls undecidable, so the engine's usual
+  acceptance of an Optimal point does not refute it.
+  - *A feasible LP the radius does not exclude* (issue #223, presolve off
+    and on). Four columns, five rows, entries 1 to 1e13; every feasible
+    point has x1 >= 1e6 and x0 - x1 near 1/3. The leaving row
+    3e6 x0 - 3000001 x1 <= 0 (scaled by 2^-26) has one entering column,
+    x1 (scaled by 2^-6), at 2.3e-10 in the scaled LP and 1.0 in original
+    units; mu = 2.3e-10, gap 0.0149, t = 1.5e-15, R = 6.4e7 against
+    t / u = 13: claimed Infeasible. R is in the columns' scaled units and
+    t in the leaving row's; read in original units the same vector has
+    R = 1e6 against tolP / u = 9e8 and is refused, but so is the
+    infeasible enigma-0.500000 seed 7 node LP above (R = 1.4e8 against
+    9e9; 1.4e11 against 7.2e10 scaled), which the built-in simplex
+    calls infeasible as well. The radius alone does not tell the two
+    apart, so (4) stays; the restart answers the feasible LP Optimal
+    before the claim is reached.
   - *The vector without the relative drop.* Forming the ray sets the
     multipliers of nonbasic logicals below 1e-12 max |ybar| to zero
     (`Config::farkasDropRel`), on rows with a finite side too. Unlike the
@@ -1845,7 +1870,9 @@ b_j the bound each z_j pairs with,
     unbounded side with |x_j| >= R (scaled units). By (4) one rounding of
     a product a_ij x_j at that magnitude already exceeds t: the claim
     excludes only points whose feasibility a check at tolP cannot decide
-    in double precision. It is not a proof for the LP as given. With mu = 0
+    in double precision. It is not a proof for the LP as given, and a
+    point beyond the radius can still be feasible with a wide margin
+    (issue #223 above: slack 1e4 on the leaving row at x1 = 1e7). With mu = 0
     (a finite ray: on a workspace with the certified rule) it is the
     absolute rule's exact proof.
   - *The standard dual simplex* claims from a fresh rebuild with the
