@@ -81,7 +81,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3224 | presolve | Floor three scaled presolve tolerances at machine epsilon | yes | ported | #227 | Zero tolerances on huge coefficients; 8 lines |
 | #3226 | simplex | Cost perturbation of a zero-cost LP when output is off | yes | skip | | Every built-in simplex solve in Beers runs with output off, so the inconsistency never shows; measured on its own branch: literature preset neutral, 30 instances with `bilevel_simplex_solver=highs` 1.044 slower and one solve lost |
 | #3228 | search | Worker destructor out of the header (Xcode 26.6) | yes | ported | #228 | Build fix for macOS; 6 lines |
-| #3232 | presolve | Re-check single-equation dual fixing when a column of the row changes | yes | ported | #227 | 1.15.1 regression: reductions not found (pairless); 2 lines |
+| #3232 | presolve | Re-check single-equation dual fixing when a column of the row changes | yes | open | #227 | Ported, then taken out: every column change walks the column, MIP presolve of bab2 4 s to 50 s with identical reductions. A port needs upstream's follow-up 16f43574c8 (no reset when no flag is set) and a remedy for the LP presolve, which stays slow with it (bab2 root LP presolve 33 s against 1.3 s) |
 | #3234 | presolve | Inequality strengthening in extended precision | yes | ported | #226 | Wrong optimum upstream; same code on develop |
 | #3237 | heuristics | RENS/RINS retry checks limits in parallel workers | no | not applicable | | Needs upstream's worker loop (#3124) |
 | #3241 | domain | Reduced-cost lurking bounds without stalls or overflow on huge integer bounds | yes | ported | #225 | Port with #3474 and #3481 as the 1.16 function; file untouched by the fork |
