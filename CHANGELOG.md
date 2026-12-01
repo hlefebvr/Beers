@@ -34,6 +34,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Cuts and domain reductions stay valid (upstream HiGHS #3177, #3179, #3267,
+  #3220, #3320, #3540, #3574, #3241 with #3474 and #3481, #3525): redundant
+  variable bounds and per-path bound substitutions in the cut
+  transformation, huge activities in cut rows and explanations, the last
+  member of an equality clique, rounded integer bounds, duplicate size-two
+  cliques, the cut-pool age histogram, lurking bounds on huge integer
+  bounds, and rows holding a column with an infinite bound now propagate;
+  wrong optima of upstream's issue-3170, issue-3171 and integer-rounding
+  models are gone, mip-lp branch-and-bound time 0.94 (#225).
 - Dual proofs, cuts and LP aggregations drop a tiny coefficient only when it
   is negligible over the column's global domain, as KKT reformulations' big
   bounds need (upstream HiGHS #3223, #3507); fixes the wrong optimum of
