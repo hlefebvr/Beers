@@ -1858,6 +1858,19 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  # Search, MIP start and option fixes (upstream HiGHS #3135, #3523, #3492,
+  # #3456, #3375, #3428): a feasible start of a model presolve calls
+  # infeasible, the start's objective in the presolved model, user
+  # solutions compared in the presolved space, analytic-centre fixings from
+  # a centred point only, moved options and the transpose of a matrix with
+  # spare capacity.
+  add_executable(beers-test-search-start-ipx TestSearchStartIpx.cpp)
+  target_link_libraries(beers-test-search-start-ipx PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-search-start-ipx PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-search-start-ipx PRIVATE
+    BEERS_ISSUE3451_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3451.mps")
+  set_target_properties(beers-test-search-start-ipx PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_search_start_ipx COMMAND beers-test-search-start-ipx)
   # Tiny coefficients on big domains (upstream HiGHS #3507 with #3223): the
   # LP aggregator drops a term only when it is negligible over the column's
   # global domain; issue-3478.lp had a wrong optimum from invalid cuts.
