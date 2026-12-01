@@ -1347,6 +1347,14 @@ void HPresolve::resetColImpliedBounds(HighsInt col, HighsInt row) {
   }
 }
 
+void HPresolve::resetRowDualImpliedBoundsDerivedFromRowCols(HighsInt row) {
+  // a row that gains a finite side loosens its dual bound from zero to
+  // infinity; implied row dual bounds derived from the dual constraints of
+  // the row's columns used the old dual bound and are reset
+  for (const HighsSliceNonzero& nz : getRowVector(row))
+    resetRowDualImpliedBoundsDerivedFromCol(nz.index());
+}
+
 void HPresolve::resetRowDualImpliedBounds(HighsInt row, HighsInt col) {
   assert(col == -1 || rowDualLowerSource[row] == col ||
          rowDualUpperSource[row] == col);
@@ -1389,14 +1397,6 @@ void HPresolve::resetRowDualImpliedBoundsDerivedFromCol(HighsInt col) {
     // given column
     resetRowDualImpliedBounds(row, col);
   }
-}
-
-void HPresolve::resetRowDualImpliedBoundsDerivedFromRowCols(HighsInt row) {
-  // a row that gains a finite side loosens its dual bound from zero to
-  // infinity; implied row dual bounds derived from the dual constraints of
-  // the row's columns used the old dual bound and are reset
-  for (const HighsSliceNonzero& nz : getRowVector(row))
-    resetRowDualImpliedBoundsDerivedFromCol(nz.index());
 }
 
 HighsInt HPresolve::findNonzero(HighsInt row, HighsInt col) {

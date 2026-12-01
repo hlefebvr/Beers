@@ -344,8 +344,6 @@ class HPresolve {
 
   void resetRowDualImpliedBoundsDerivedFromCol(HighsInt col);
 
-  void resetRowDualImpliedBoundsDerivedFromRowCols(HighsInt row);
-
   bool rowCoefficientsIntegral(HighsInt row, double scale) const;
 
   bool isImpliedFree(HighsInt col) const;
@@ -369,6 +367,8 @@ class HPresolve {
   bool isImpliedEquationAtLower(HighsInt row) const;
 
   bool isImpliedEquationAtUpper(HighsInt row) const;
+
+  void resetRowDualImpliedBoundsDerivedFromRowCols(HighsInt row);
 
   StatusResult isImpliedIntegral(HighsInt col);
 
