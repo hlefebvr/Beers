@@ -1798,8 +1798,8 @@ b_j the bound each z_j pairs with,
   live state, as after any answer); its ray is exported. Before it, a
   standalone step that met a row whose entering column is below the
   candidate tolerance only in the scaled LP restarts once from the basis
-  that pivots it in; that attempt answers unless it ends Infeasible while
-  the step has a candidate
+  that pivots it in; while the step has a candidate, that attempt answers
+  only with a primal feasible point (Optimal, Unbounded)
   ([beers_lp_design.md, section 7.2](beers_lp_design.md#72-recovery-before-a-decline)).
   - *A feasible LP the radius does not exclude* (issue #223, presolve off
     and on). Four columns, five rows, entries 1 to 1e13; every feasible

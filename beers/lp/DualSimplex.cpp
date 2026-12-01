@@ -2608,9 +2608,10 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     // entry of the basis, which the default absolute pivot tolerance
     // declares dependent.  A standalone attempt as step 3, without the
     // tolerance claim and without a further restart.  It looks for the
-    // point a tolerance claim would exclude: when it ends Infeasible and
-    // step 3 has a claim, the claim answers as without the attempt, from
-    // the basis step 3 reached.
+    // point a tolerance claim would exclude: when step 3 has a claim, only
+    // an answer with a primal feasible point (Optimal, Unbounded) stands;
+    // otherwise the claim answers as without the attempt, from the basis
+    // step 3 reached.
     smallPivotStart_.valid = false;
     if (claimable) {
       claimStatus_.assign(state_.status.begin(), state_.status.end());
@@ -2632,7 +2633,8 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     perturbMagValid_ = false;
     used += next.iterations;
     counters_.recoveryIterations[int(Recovery::kStandalone)] += next.iterations;
-    if (next.status != Status::kUnreliable && !(next.status == Status::kInfeasible && claimable)) {
+    const bool feasiblePoint = next.status == Status::kOptimal || next.status == Status::kUnbounded;
+    if (next.status != Status::kUnreliable && (!claimable || feasiblePoint)) {
       ++counters_.smallPivotAnswered;
       next.iterations = used;
       next.recovery = Recovery::kStandalone;

@@ -495,9 +495,12 @@ again on the iterations and the time the request has left:
    step 3 (standalone, entry perturbation, no tolerance claim of its own),
    with column floors in the factor: each column's absolute pivot
    tolerance is 1e-11 max(1, its largest entry)
-   (`BasisFactor::setColumnPivotFloor`). Its answer stands unless it is
-   Infeasible while step 3 has a tolerance claim: then the claim answers
-   as without the attempt, from the basis step 3 reached. The LP of issue
+   (`BasisFactor::setColumnPivotFloor`). Its answer stands; when step 3
+   has a tolerance claim, only an answer with a primal feasible point
+   (Optimal, Unbounded) does, and otherwise the claim answers as without
+   the attempt, from the basis step 3 reached (enigma-0.500000 seed 4 of
+   `check/lp_dumps`: the attempt ends Cutoff, the claim answers
+   Infeasible as before). The LP of issue
    #223 (4 columns, 5 rows, entries 1 to 1e13, every feasible point has
    x1 >= 1e6): x1 is scaled by 2^-6, its row by 2^-26, so its entry 1.0
    is 2.3e-10 scaled; x0 and x1 are near-dependent in three rows and every
