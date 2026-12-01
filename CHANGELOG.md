@@ -20,7 +20,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - Issue forms, contact addresses on the website and in the README, and a
   `CITATION.cff` that cites Beers.
 - `UPSTREAM_PORTS.md` records which HiGHS 1.16 changes were examined for
-  porting, with a verdict for each upstream pull request (#209, #224).
+  porting, with a verdict for each upstream pull request (#209, #224, #230).
 
 ### Removed
 
