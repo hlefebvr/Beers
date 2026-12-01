@@ -32,11 +32,12 @@ import tempfile
 # changed again when tiny proof, cut and aggregator terms began to be kept
 # on big domains (upstream HiGHS #3223, #3507); dcmulti changed again with
 # the cut and domain validity fixes (upstream HiGHS #3177, #3179, #3220,
-# #3267, #3320, #3540, #3241)
+# #3267, #3320, #3540, #3241); bell5, dcmulti and egout changed again when
+# feasibility jump began to minimise the objective (upstream HiGHS #3310)
 REFERENCE = {
-    "bell5": (8966406.49152, 1250, 4077),
-    "dcmulti": (188182.0, 15, 8390),
-    "egout": (568.1007, 1, 39),
+    "bell5": (8966406.49152, 414, 2506),
+    "dcmulti": (188182.0, 15, 8347),
+    "egout": (568.1007, 1, 38),
     "p0548": (8691.0, 0, 330),
     "rgn": (82.19999924, 1, 1495),
 }

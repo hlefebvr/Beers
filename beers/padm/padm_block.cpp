@@ -51,7 +51,8 @@ thread_policy(LpSettings& settings, int threads)
 // The MIP start of a MIP block, completed on the block's LP route.  The
 // block's solver object completes an infeasible start whose discrete values
 // are all integral by an LP over the continuous columns with the discrete
-// ones fixed (Highs::completeSolutionFromDiscreteAssignment).  With
+// ones fixed (Highs::completeSolutionFromDiscreteAssignment), and fixes a
+// discrete value only when it is integral and within its bounds.  With
 // bilevel_simplex_solver=beers-lp and bilevel_node_lp_padm_blocks on in the
 // block's options
 // that LP is solved here, as a block LP (the engine's routes, tally class
@@ -59,8 +60,9 @@ thread_policy(LpSettings& settings, int threads)
 // the completed point, which it accepts without an LP of its own; an LP
 // without an optimum gives no start, as the solver object's completion
 // does.  Any other start is returned unchanged: a feasible one, one with
-// fractional discrete values (completed by a MIP), one without continuous
-// columns (discarded), and every start with the controls off.
+// fractional or out-of-bound discrete values (completed by a MIP), one
+// without continuous columns (discarded), and every start with the
+// controls off.
 inline std::vector<double>
 complete_mip_start(const Highs& m, const std::vector<double>& start,
                    double time_limit, const std::atomic<bool>* stop)
@@ -91,11 +93,12 @@ complete_mip_start(const Highs& m, const std::vector<double>& start,
           ++num_continuous;
           continue;
         }
-      double col_infeasibility = 0, integer_infeasibility = 0;
+      double bound_infeasibility = 0, integer_infeasibility = 0;
       assessColPrimalSolution(options, start[j], lp.col_lower_[j],
                               lp.col_upper_[j], lp.integrality_[j],
-                              col_infeasibility, integer_infeasibility);
-      if (integer_infeasibility > options.mip_feasibility_tolerance)
+                              bound_infeasibility, integer_infeasibility);
+      if (integer_infeasibility > options.mip_feasibility_tolerance
+          || bound_infeasibility > options.mip_feasibility_tolerance)
         return start;
       fixed.col_lower_[j] = start[j];
       fixed.col_upper_[j] = start[j];

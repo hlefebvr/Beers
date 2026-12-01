@@ -1118,6 +1118,7 @@ struct HighsMipSolverData {
   void remapCapBoundLinks();
   void setupDomainPropagation();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
+  void checkAddSolution();
   void runSetup();
   // `rejected`, when given, is set to true iff the point was transformed and
   // failed the original-space check AS IS (before any repair LP).

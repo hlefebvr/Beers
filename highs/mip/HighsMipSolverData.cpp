@@ -951,18 +951,8 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     ipm.setOptionValue("presolve", kHighsOffString);
     // Determine the solver
     const std::string mip_ipm_solver = mipsolver.options_mip_->mip_ipm_solver;
-    // Currently use IPX by default and take action on failure here if
-    // using HiPO.
-    bool use_hipo =
-        /*
-  #ifdef HIPO
-        // Later use HiPO by default
-        mip_ipm_solver == kHighsChooseString ||
-  #endif
-        */
-        mip_ipm_solver == kHipoString;
-    // Later still, pass mip_ipm_solver and take action on failure in
-    // solveLp
+    // HiPO does not have centring yet, so use IPX
+    const bool use_hipo = false;
     const std::string ipm_solver = use_hipo ? kHipoString : kIpxString;
     ipm.setOptionValue("solver", ipm_solver);
     ipm.setOptionValue("ipm_iteration_limit", 200);
@@ -1011,6 +1001,12 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     }
     if (HighsInt(sol.size()) != mipsolver.numCol()) return;
     analyticCenterStatus = ipm.getModelStatus();
+    // The model status only indicates that the LP is solved, which is
+    // true for any feasible point since the costs are zero. Fixing
+    // variables in finishAnalyticCenterComputation requires the point to
+    // be centred, so only accept an optimal status if centring succeeded
+    if (ipm.getInfo().centring_status != kCentringStatusSuccess)
+      analyticCenterStatus = HighsModelStatus::kUnknown;
     analyticCenter = sol;
   });
 }
@@ -1031,7 +1027,11 @@ void HighsMipSolverData::finishAnalyticCenterComputation(
     fflush(stdout);
   }
   analyticCenterComputed = true;
-  if (analyticCenterStatus == HighsModelStatus::kOptimal) {
+  // Disable fixings if presolve=off as it possible to produce valid analytic
+  // centers close to a bound when adding sets of equalities and redundant
+  // constraints
+  if (analyticCenterStatus == HighsModelStatus::kOptimal &&
+      mipsolver.options_mip_->presolve != kHighsOffString) {
     HighsInt nfixed = 0;
     HighsInt nintfixed = 0;
     for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
@@ -1039,8 +1039,8 @@ void HighsMipSolverData::finishAnalyticCenterComputation(
                           mipsolver.mipdata_->getDomain().col_lower_[i];
       if (boundRange == 0.0) continue;
 
-      double tolerance =
-          mipsolver.mipdata_->feastol * std::min(boundRange, 1.0);
+      const double tolerance =
+          (mipsolver.mipdata_->feastol / 10) * std::min(boundRange, 1.0);
 
       if (analyticCenter[i] <= mipsolver.model_->col_lower_[i] + tolerance) {
         mipsolver.mipdata_->getDomain().changeBound(
@@ -4151,6 +4151,93 @@ void HighsMipSolverData::remapComplementarityPairs() {
                  (int)zero_set_changed);
 }
 
+// The stored solution (a MIP start, or the incumbent kept over a restart)
+// becomes the incumbent of the current model if it is feasible.  Run when
+// the search (re-)starts, and when presolve settled the model before any
+// setup, so that a feasible start still gives the solve's bounds.
+void HighsMipSolverData::checkAddSolution() {
+  if (mipsolver.solution_objective_ != kHighsInf) {
+    // Assigning new incumbent
+    incumbent = postSolveStack.getReducedPrimalSolution(mipsolver.solution_);
+    // return the objective value in the transformed space
+    double solobj =
+        mipsolver.solution_objective_ * (int)mipsolver.orig_model_->sense_ -
+        mipsolver.model_->offset_;
+    // The complementarity term must be part of this check: a MIP start that
+    // violates only s*lambda=0 is infeasible for the true problem, and
+    // accepting it below would set upper_bound/upper_limit from it and could
+    // prune the true optimum.  Mirrors the four-term check used when
+    // transformed incumbents are re-validated (see currentFeasible in
+    // transformNewIntegerFeasibleSolution).
+    bool feasible = mipsolver.bound_violation_ <=
+                        mipsolver.options_mip_->mip_feasibility_tolerance &&
+                    mipsolver.integrality_violation_ <=
+                        mipsolver.options_mip_->mip_feasibility_tolerance &&
+                    mipsolver.row_violation_ <=
+                        mipsolver.options_mip_->mip_feasibility_tolerance &&
+                    mipsolver.complementarity_violation_ <=
+                        mipsolver.options_mip_->mip_feasibility_tolerance;
+    if (numRestarts == 0) {
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "\nMIP start solution is %s, objective value is %.12g\n",
+                   feasible ? "feasible" : "infeasible",
+                   mipsolver.solution_objective_);
+      // The supplied solution need not be the postsolve of the incumbent
+      // taken from it (upstream HiGHS #3510), so the bounds use the
+      // objective of the incumbent in the current model, and the stored
+      // objective follows it.
+      const double previous_solution_objective = mipsolver.solution_objective_;
+      const double incumbent_objective =
+          double(mipsolver.model_->objectiveCDoubleValue(incumbent));
+      mipsolver.solution_objective_ =
+          int(mipsolver.orig_model_->sense_) * incumbent_objective;
+      solobj = incumbent_objective - mipsolver.model_->offset_;
+      if (std::fabs(mipsolver.solution_objective_ -
+                    previous_solution_objective) /
+              (1 + std::fabs(previous_solution_objective)) >
+          mipsolver.options_mip_->mip_feasibility_tolerance)
+        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                     "MIP start solution is %s%s: objective value is %.12g\n",
+                     feasible ? "feasible" : "infeasible",
+                     postSolveStack.numReductions() > 0
+                         ? " in the reduced space"
+                         : "",
+                     mipsolver.solution_objective_);
+    }
+    if (feasible && solobj < upper_bound) {
+      double prev_upper_bound = upper_bound;
+
+      upper_bound = solobj;
+
+      bool bound_change = upper_bound != prev_upper_bound;
+      if (!mipsolver.submip && bound_change)
+        updatePrimalDualIntegral(lower_bound, lower_bound, prev_upper_bound,
+                                 upper_bound);
+
+      double new_upper_limit = computeNewUpperLimit(solobj, 0.0, 0.0);
+
+      saveReportMipSolution(new_upper_limit);
+      if (new_upper_limit < upper_limit) {
+        upper_limit = new_upper_limit;
+        optimality_limit =
+            computeNewUpperLimit(solobj, mipsolver.options_mip_->mip_abs_gap,
+                                 mipsolver.options_mip_->mip_rel_gap);
+        nodequeue.setOptimalityLimit(optimality_limit);
+      }
+    }
+    if (!mipsolver.submip && feasible && mipsolver.callback_->user_callback &&
+        mipsolver.callback_->active[kCallbackMipSolution]) {
+      assert(!mipsolver.submip);
+      mipsolver.callback_->clearHighsCallbackOutput();
+      mipsolver.callback_->data_out.mip_solution = mipsolver.solution_;
+      const bool interrupt = interruptFromCallbackWithData(
+          kCallbackMipSolution, mipsolver.solution_objective_,
+          "Feasible solution");
+      assert(!interrupt);
+    }
+  }
+}
+
 void HighsMipSolverData::runSetup() {
   const HighsLp& model = *mipsolver.model_;
 
@@ -4191,65 +4278,7 @@ void HighsMipSolverData::runSetup() {
   if (compl_probe_improving_lb_ != -kHighsInf)
     compl_probe_improving_lb_ -= mipsolver.model_->offset_;
 
-  if (mipsolver.solution_objective_ != kHighsInf) {
-    // Assigning new incumbent
-    incumbent = postSolveStack.getReducedPrimalSolution(mipsolver.solution_);
-    // return the objective value in the transformed space
-    double solobj =
-        mipsolver.solution_objective_ * (int)mipsolver.orig_model_->sense_ -
-        mipsolver.model_->offset_;
-    // The complementarity term must be part of this check: a MIP start that
-    // violates only s*lambda=0 is infeasible for the true problem, and
-    // accepting it below would set upper_bound/upper_limit from it and could
-    // prune the true optimum.  Mirrors the four-term check used when
-    // transformed incumbents are re-validated (see currentFeasible in
-    // transformNewIntegerFeasibleSolution).
-    bool feasible = mipsolver.bound_violation_ <=
-                        mipsolver.options_mip_->mip_feasibility_tolerance &&
-                    mipsolver.integrality_violation_ <=
-                        mipsolver.options_mip_->mip_feasibility_tolerance &&
-                    mipsolver.row_violation_ <=
-                        mipsolver.options_mip_->mip_feasibility_tolerance &&
-                    mipsolver.complementarity_violation_ <=
-                        mipsolver.options_mip_->mip_feasibility_tolerance;
-    if (numRestarts == 0) {
-      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                   "\nMIP start solution is %s, objective value is %.12g\n",
-                   feasible ? "feasible" : "infeasible",
-                   mipsolver.solution_objective_);
-    }
-    if (feasible && solobj < upper_bound) {
-      double prev_upper_bound = upper_bound;
-
-      upper_bound = solobj;
-
-      bool bound_change = upper_bound != prev_upper_bound;
-      if (!mipsolver.submip && bound_change)
-        updatePrimalDualIntegral(lower_bound, lower_bound, prev_upper_bound,
-                                 upper_bound);
-
-      double new_upper_limit = computeNewUpperLimit(solobj, 0.0, 0.0);
-
-      saveReportMipSolution(new_upper_limit);
-      if (new_upper_limit < upper_limit) {
-        upper_limit = new_upper_limit;
-        optimality_limit =
-            computeNewUpperLimit(solobj, mipsolver.options_mip_->mip_abs_gap,
-                                 mipsolver.options_mip_->mip_rel_gap);
-        nodequeue.setOptimalityLimit(optimality_limit);
-      }
-    }
-    if (!mipsolver.submip && feasible && mipsolver.callback_->user_callback &&
-        mipsolver.callback_->active[kCallbackMipSolution]) {
-      assert(!mipsolver.submip);
-      mipsolver.callback_->clearHighsCallbackOutput();
-      mipsolver.callback_->data_out.mip_solution = mipsolver.solution_;
-      const bool interrupt = interruptFromCallbackWithData(
-          kCallbackMipSolution, mipsolver.solution_objective_,
-          "Feasible solution");
-      assert(!interrupt);
-    }
-  }
+  checkAddSolution();
 
   if (mipsolver.numCol() == 0)
     addIncumbent(std::vector<double>(), 0, kSolutionSourceEmptyMip);
@@ -8778,7 +8807,12 @@ void HighsMipSolverData::queryExternalSolution(
       if (!certifyUserSolution(callback->data_in.user_solution)) return;
       const bool print_display_line = true;
       const bool is_user_solution = true;
-      const double user_solution_objective_value = user_solution_cert_.objective;
+      // The certified objective is in the original space; the incumbent's
+      // objective is in the current (presolved) model, without its offset.
+      const double user_solution_objective_value =
+          double(HighsInt(mipsolver.orig_model_->sense_)) *
+              user_solution_cert_.objective -
+          mipsolver.model_->offset_;
       const double repair_residual = user_solution_cert_.repair_residual;
       // The lane the callback named, or the generic user-solution source
       // when it named none (every non-bilevel callback, and any bilevel lane

@@ -542,9 +542,20 @@ void HighsMipSolver::run() {
     if (!submip && model_->bilevel_.from_bilevel_driver())
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s\n",
                    beers::util::log_phase_close().c_str());
+    // A feasible stored solution (a MIP start) makes a model that presolve
+    // calls infeasible feasible within the tolerances; cleanupSolve then
+    // reports it as optimal, and so does this line.
+    HighsModelStatus presolve_status = modelstatus_;
+    if (presolve_status == HighsModelStatus::kInfeasible &&
+        solution_objective_ != kHighsInf &&
+        bound_violation_ <= options_mip_->mip_feasibility_tolerance &&
+        integrality_violation_ <= options_mip_->mip_feasibility_tolerance &&
+        row_violation_ <= options_mip_->mip_feasibility_tolerance &&
+        complementarity_violation_ <= options_mip_->mip_feasibility_tolerance)
+      presolve_status = HighsModelStatus::kOptimal;
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "Presolve: %s\n",
-                 utilModelStatusToString(modelstatus_).c_str());
+                 utilModelStatusToString(presolve_status).c_str());
     if (modelstatus_ == HighsModelStatus::kOptimal) {
       mipdata_->lower_bound = 0;
       mipdata_->upper_bound = 0;
@@ -1184,6 +1195,17 @@ void HighsMipSolver::cleanupSolve() {
                        complementarity_unverified)) {
     complementarity_failed = true;
     feasible = false;
+  }
+
+  // A feasible stored solution that no setup made the incumbent, because
+  // presolve settled the model first (a MIP start of a model presolve calls
+  // infeasible), becomes the incumbent now, so that the reported bounds
+  // follow from it; an infeasible verdict then closes the gap at it.
+  if (feasible && mipdata_->upper_bound == kHighsInf) {
+    mipdata_->checkAddSolution();
+    if (modelstatus_ == HighsModelStatus::kInfeasible &&
+        mipdata_->upper_bound != kHighsInf)
+      mipdata_->lower_bound = mipdata_->upper_bound;
   }
 
   const bool search_incumbent = hasAcceptedIncumbent();

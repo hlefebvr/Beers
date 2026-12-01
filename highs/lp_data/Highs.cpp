@@ -4686,15 +4686,16 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
       const double upper = lp.col_upper_[iCol];
       const HighsVarType type =
           have_integrality ? lp.integrality_[iCol] : HighsVarType::kContinuous;
-      double col_infeasibility = 0;
+      double bound_infeasibility = 0;
       double integer_infeasibility = 0;
       assessColPrimalSolution(options_, primal, lower, upper, type,
-                              col_infeasibility, integer_infeasibility);
-      if (integer_infeasibility > options_.mip_feasibility_tolerance) {
+                              bound_infeasibility, integer_infeasibility);
+      if (integer_infeasibility > options_.mip_feasibility_tolerance ||
+          bound_infeasibility > options_.mip_feasibility_tolerance) {
         num_unfixed_discrete_variable++;
       } else {
-        // Variable is integer feasible, so fix it at this value and
-        // remove its integrality
+        // Variable is integer and bound feasible, so fix it at this
+        // value and remove its integrality
         num_fixed_discrete_variable++;
         lp.col_lower_[iCol] = primal;
         lp.col_upper_[iCol] = primal;
