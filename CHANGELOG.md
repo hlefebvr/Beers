@@ -33,6 +33,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   their literals, not only when they are added (upstream HiGHS #3571); every
   inter-fire tree changes at unchanged time, lp-lp pair-model trees are
   unchanged (#216).
+- Learned conflicts stay valid (upstream HiGHS #3443, #3275, #3196, #3149,
+  #3439): the conflict frontier keeps the stronger of two relaxed bounds,
+  objective explanations with infinite contributions are refused, bound-chain
+  walks stop at the chain's end, a reason is dropped only while the
+  explanation stays valid, and an empty last conflict syncs between pools;
+  two wrong optima of upstream's regression models are gone (#218).
 
 ## beers-v0.2.0 - 2026-11-30
 
