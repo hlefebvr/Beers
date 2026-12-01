@@ -151,6 +151,10 @@ struct LpRouteCounts {
   // started from, a standalone solve from the start basis).
   int64_t recovered_fresh = 0, recovered_entry = 0;
   int64_t recovered_standalone = 0;
+  // Of the engine solves, those whose recovery chain restarted through a
+  // pivot small only in the scaled LP, and those that restart answered
+  // (counted under the standalone solve above as well).
+  int64_t small_pivot_restarts = 0, small_pivot_answered = 0;
   // Cold route: declines by the stage that gave up (LpColdStage) and the
   // specialised solver's reason code (lpRouteColdReasonName).
   int64_t cold_declines[kLpColdStageCount][kLpColdReasonCount] = {};
@@ -186,6 +190,10 @@ void lpRouteTallyState(LpRouteStateEvent event);
 // An engine solve answered by recovery step `step` (1 fresh basis, 2 entry
 // basis, 3 standalone solve).
 void lpRouteTallyRecovered(int step);
+// An engine solve whose recovery chain ran the restart through a pivot
+// small only in the scaled LP: outcome 1 run, 2 run and answered (0: not
+// run, nothing counted).
+void lpRouteTallySmallPivotRestart(int outcome);
 void lpRouteTallyStandard(int64_t iterations, double seconds);
 // One solve of the built-in simplex (counted where that solver is entered,
 // whichever solver object runs it).

@@ -231,6 +231,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
                             primal_start ? beers::lp::WeightMode::kCarry
                                          : beers::lp::WeightMode::kExactIfSmall,
                             &edits_);
+    lpRouteTallySmallPivotRestart(res.smallPivotRestart);
     if (primal_start) {
       ++stats_.primal_starts;
       stats_.primal_start_iterations += res.iterations;
@@ -263,6 +264,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       stats_.edits_cost += LpCount(edits_.costs.size());
     }
     res = ds.solve(edits_, req);
+    lpRouteTallySmallPivotRestart(res.smallPivotRestart);
     ++stats_.warm;
   }
   // An infeasibility the lane's primal tolerance (below the standard
@@ -308,6 +310,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       const LpCount first = res.iterations;
       res = ds.solveFromBasis(reached, again,
                               beers::lp::WeightMode::kExactIfSmall, nullptr);
+      lpRouteTallySmallPivotRestart(res.smallPivotRestart);
       ds.config().toleranceClaim = false;
       ds.setPrimalTolerance(lane_tolerance);
       stats_.tolerance_claims += ds.counters().toleranceClaims - claims0;
