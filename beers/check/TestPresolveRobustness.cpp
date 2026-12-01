@@ -1,4 +1,4 @@
-// Presolve robustness fixes (upstream HiGHS #3232, #3261, #3270, #3367,
+// Presolve robustness fixes (upstream HiGHS #3261, #3270, #3367,
 // #3385, #3392, #3472, #3566, #3580).
 //
 // Each case is a model from upstream's regression tests on which presolve
@@ -61,9 +61,9 @@ Verdict optimal(double optimum) {
 }  // namespace
 
 int main() {
-  // #3232: single-equation dual fixing was not retried after a column of the
-  // row changed, so presolve stopped short of an empty model. The model
-  // already presolves to empty without the fix here.
+  // Upstream's model for #3232 (single-equation dual fixing not retried
+  // after a column of the row changed). That change is not ported; the
+  // model presolves to empty without it here.
   {
     HighsLp lp;
     lp.model_name_ = "issue-3140";
