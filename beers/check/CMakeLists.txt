@@ -1903,6 +1903,19 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
   set_target_properties(beers-test-clique-partition PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
+  # Validity of cuts and domain reductions (upstream HiGHS #3177, #3179,
+  # #3220, #3320, #3540, #3241 with #3474 and #3481): redundant variable
+  # bounds and per-path bound substitutions in the cut transformation, the
+  # last member of an equality clique, rounded integer bounds, duplicate
+  # size-two cliques and lurking bounds on huge integer bounds.
+  add_executable(beers-test-cut-domain-validity TestCutDomainValidity.cpp)
+  target_link_libraries(beers-test-cut-domain-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-cut-domain-validity PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-cut-domain-validity PRIVATE
+    BEERS_ISSUE3170_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3170.mps"
+    BEERS_ISSUE3171_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3171.mps")
+  set_target_properties(beers-test-cut-domain-validity PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_cut_domain_validity COMMAND beers-test-cut-domain-validity)
   # Symmetry detection's initial refinement stops at the time limit (issue
   # #127, HighsSymmetryDetection::partitionRefinement).  Asserts the stop's
   # log line, kTimeLimit, a wall time within 5 s + 5 s, no presolve stop and
