@@ -22,6 +22,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - `UPSTREAM_PORTS.md` records which HiGHS 1.16 changes were examined for
   porting, with a verdict for each upstream pull request (#209, #224, #230, #232).
 
+### Fixed
+
+- The asynchronous restart test repeats its run until a restarted tree has
+  fanned out, instead of failing when a restart removes every pair (#234).
+
 ### Removed
 
 - Superseded switches and code paths (#211, #214): the route controls
