@@ -66,6 +66,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   upstream's issue-3510 model is gone), analytic-centre fixings need a
   centred IPX point, and feasibility jump minimises the objective; mip-lp
   branch-and-bound time 0.98 (#228).
+- Presolve is more robust, as in upstream HiGHS #3224, #3232, #3261, #3270,
+  #3358, #3367, #3385, #3392, #3472, #3520, #3554, #3566 and #3580: floored
+  tolerances, no unrecorded column merges, no stale row data or erased
+  iterators, finite sides for implied equations, and dual infeasibility
+  detection in row presolve (off on models with complementarity pairs); no
+  measured tree changes (#227).
 
 ## beers-v0.2.0 - 2026-11-30
 

@@ -368,6 +368,8 @@ class HPresolve {
 
   bool isImpliedEquationAtUpper(HighsInt row) const;
 
+  void resetRowDualImpliedBoundsDerivedFromRowCols(HighsInt row);
+
   StatusResult isImpliedIntegral(HighsInt col);
 
   StatusResult isImpliedInteger(HighsInt col) const;
