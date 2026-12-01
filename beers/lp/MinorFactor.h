@@ -17,10 +17,16 @@
 //    numerically empty columns could end the factorization early).
 //  - A column whose largest active entry is below absPivotTol (or that has
 //    no active entries) is declared dependent at once and removed; a row
-//    left without entries is declared dependent.  Dependent rows/columns are
-//    reported in dependentRows()/dependentCols() (equal sizes); entries that
-//    point at them are dropped from L/U, so the factor covers the rank x rank
-//    nonsingular part.  BasisFactor repairs the basis and rebuilds.
+//    left without entries is declared dependent.  absPivotTol is
+//    absPivotRelative * max(1, max|A11|) for every column, or, in a build
+//    with column floors, absPivotRelative * max(1, max|a_c|) of column c's
+//    own input entries: a column whose entries are all small next to the
+//    largest entry of the minor (a badly scaled column, the power-of-two
+//    scaling cannot balance every row and column) keeps a pivot far above
+//    its own rounding instead of being declared dependent.  Dependent
+//    rows/columns are reported in dependentRows()/dependentCols() (equal
+//    sizes); entries that point at them are dropped from L/U, so the factor
+//    covers the rank x rank nonsingular part.  BasisFactor repairs the basis and rebuilds.
 //  - Fill entries with |value| < drop are not created; updated entries that
 //    fall below drop are removed from both files.
 //  - Dense tail emission drops |l|, |u| < drop like the sparse phase.
@@ -104,6 +110,9 @@ struct MinorWorkspace {
   std::vector<int32_t> colHead, colNext, colPrev, colBucket;
   std::vector<int32_t> rowHead, rowNext, rowPrev, rowBucket;
   std::vector<double> colMax;
+  // Per column, the absolute pivot tolerance of a build with column
+  // floors (MinorFactor::build).
+  std::vector<double> colFloor;
   std::vector<uint8_t> colMaxStale, colState, rowState;
   // Change count of each active column in phase B, and per row singleton
   // the column and change count of its last failed threshold test.
@@ -169,9 +178,12 @@ class MinorFactor {
     DoubleArray value;
     size_t bytes() const { return heapBytes(start) + heapBytes(target) + heapBytes(value); }
   };
+  // columnFloor: the absolute pivot tolerance of each column is
+  // absPivotRelative * max(1, its largest input entry) instead of one
+  // tolerance from the largest entry of the whole minor (header comment).
   bool build(int k, const int32_t* colBegin, const int32_t* colEnd, const int32_t* rowIndex, const double* value,
              const int32_t* rowMap, const Tolerances& tol, double threshold, MinorWorkspace& ws,
-             Spill* spill = nullptr);
+             Spill* spill = nullptr, bool columnFloor = false);
 
   int dim() const { return k_; }
   int rank() const { return rank_; }

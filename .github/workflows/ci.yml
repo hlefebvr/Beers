@@ -12,8 +12,8 @@ name: ci
 # BUDGET.  Private-repo Actions minutes are billed, and this workflow exhausted
 # a month's allowance once.  The spend was never the tests -- ctest is ~4 s --
 # it was rebuilding 150 unchanged translation units from scratch on every push
-# to every branch, including 33 docs-only commits in one 30-day window.  Three
-# changes address that, in decreasing order of saving:
+# to every branch, including 33 docs-only commits in one 30-day window.  These
+# rules address that:
 #
 #   1. push builds only on `develop` and `main`.  Feature branches are
 #      covered when they open a PR or land on develop.  TRADE-OFF, accepted deliberately: a
@@ -22,7 +22,15 @@ name: ci
 #      build.  GitHub skips the run only when EVERY changed path matches, so a
 #      commit touching docs AND code still builds.
 #   3. ccache.  Unchanged TUs are not recompiled, so a warm run is dominated by
-#      link and test time rather than compilation.
+#      link and test time rather than compilation.  The cache is saved after
+#      the build whatever the tests say: a red test must not cost every later
+#      run a cold build.
+#   4. a pull request builds only once it is ready for review and only when it
+#      targets `develop` or `main`.  Draft PRs are opened when work starts
+#      and take many pushes; a PR into a collection branch is covered when
+#      that branch's own PR runs.  TRADE-OFF, accepted deliberately: nothing
+#      builds before "ready for review".  `workflow_dispatch` runs any branch
+#      by hand.
 #
 # Measured before the change: ~132 s for a clean 2-core build on a dev machine,
 # so appreciably longer on a hosted runner -- multiplied by every push.
@@ -37,11 +45,16 @@ on:
       - '**.md'
       - 'docs/**'
       - 'beers/docs/**'
+      - 'website/**'
   pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - '**.md'
       - 'docs/**'
       - 'beers/docs/**'
+      - 'website/**'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -49,6 +62,7 @@ concurrency:
 
 jobs:
   build-test-linux:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     # A hung job must not bill until GitHub's default limit of six hours.  A
     # cold build is ~25 min and the tests ~6 min.
@@ -68,12 +82,12 @@ jobs:
       - name: Install ccache
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache
 
-      # Always writes a fresh cache (the key carries the sha) and restores the
-      # most recent one through the prefix -- the standard ccache pattern.  A
-      # PR reads the main cache as its base, which is part of why pushes to
-      # main still build.
-      - name: ccache
-        uses: actions/cache@v4
+      # Restores the most recent cache through the prefix and, after the
+      # build, writes a fresh one (the key carries the sha) -- the standard
+      # ccache pattern.  A PR reads the cache of its base branch, which is
+      # part of why pushes to develop and main still build.
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/.ccache
           key: ccache-${{ runner.os }}-${{ github.sha }}
@@ -102,6 +116,15 @@ jobs:
       # runner has lost its connection in this step that way.
       - name: Build
         run: cmake --build build --parallel "$(nproc)"
+
+      # Saved here, not in a post step: a post step is skipped when a test
+      # fails, and then the next run compiles everything again.
+      - name: Save ccache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ runner.os }}-${{ github.sha }}
 
       # The Catch suite runs on its own, under a step limit.  Its ctest entry
       # unit_tests_all carries TIMEOUT 10000, which --timeout does not

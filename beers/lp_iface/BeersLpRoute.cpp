@@ -736,6 +736,7 @@ bool BeersLpRoutes::BeersLpRoute::solveOnce(
   if (res.zeroPivot) ++stats.zero_pivot;
   if (res.recovery != beers::lp::Recovery::kNone)
     lpRouteTallyRecovered(int(res.recovery));
+  lpRouteTallySmallPivotRestart(res.smallPivotRestart);
   // Unbounded (primal phase 2 after cost edits or from a carried basis)
   // and any other status the node route does not map go to the native
   // solver, not to kError.
@@ -1481,6 +1482,7 @@ bool BeersLpRoutes::BeersLpRoute::coldSolve(
         stats.cold_reduced_seconds += seconds_since(solve_start);
         if (res.recovery != beers::lp::Recovery::kNone)
           lpRouteTallyRecovered(int(res.recovery));
+        lpRouteTallySmallPivotRestart(res.smallPivotRestart);
         beers::lp::Status reduced_status = res.status;
         beers::lp::Decline reduced_reason = res.reason;
         if (test_cold_fail & (1 << int(LpColdStage::kReduced))) {
