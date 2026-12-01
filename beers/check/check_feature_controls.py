@@ -186,8 +186,10 @@ for args, threads, parallel, row in (
      "parallel (parallel=on overrides bilevel_parallel_tree=off)"),
     (["--parallel-tree", "-o", "threads=2"], 2, True, "parallel"),
     (["-o", "threads=2", "-o", "parallel=on"], 2, True, "parallel"),
+    # Upstream's replay option does not take a pair model off the
+    # asynchronous tree.
     (["-o", "threads=2", "-o", "mip_search_simulate_concurrency=true"], 2, True,
-     "parallel (barrier loop)"),
+     "parallel"),
 ):
     out = run([*args, "-o", "mip_max_nodes=1"], code=8)
     assert re.search(r"^  Threads +" + str(threads) + r"$", out, re.M), out
@@ -204,8 +206,8 @@ rows = features(run([]))
 assert rows[0] == "all defaults", rows
 assert any(r.startswith("no effect (one thread): ") and
            "bilevel_parallel_tree" in r for r in rows), rows
-# The cut-use detector acts without node cuts at more than one worker, so it
-# is never listed; globalization and bound-product cuts are.
+# The cut-use detector declares no dependency, so it is never listed;
+# globalization and bound-product cuts are.
 needs_node_cuts = [r for r in rows
                    if r.startswith("no effect (needs bilevel_compl_node_cuts): ")]
 assert len(needs_node_cuts) == 1, rows
@@ -267,14 +269,17 @@ quiet = run(["-o", "bilevel_node_cut_globalization=on"], verbose=False)
 assert re.search(r"^  Notice +bilevel_node_cut_globalization=on has no effect", quiet, re.M), quiet
 quiet = run(["-b", "pseudocost"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, automatic point$", quiet, re.M), quiet
-quiet = run(["-b", "pseudocost", "-o", "mip_complementarity_branching_rule=0"],
+quiet = run(["-b", "pseudocost", "-o", "mip_complementarity_branching_policy=max-product"],
             verbose=False)
 assert re.search(r"^  Branching +max-product, automatic point$", quiet, re.M), quiet
-quiet = run(["-o", "mip_complementarity_branching_rule=1",
+quiet = run(["-o", "mip_complementarity_branching_policy=pseudocost",
              "-o", "mip_complementarity_branching_point=node", "--memory-limit", "1"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, node solution$", quiet, re.M), quiet
 assert re.search(r"^  Tree memory limit +1 GB$", quiet, re.M), quiet
-assert "mip_complementarity_branching_rule=" not in quiet, quiet
+assert "mip_complementarity_branching_policy=" not in quiet, quiet
+# The removed integer selector stops the run and names its replacement.
+bad = run(["-o", "mip_complementarity_branching_rule=1"], code=1)
+assert "mip_complementarity_branching_rule was removed; use mip_complementarity_branching_policy" in bad, bad
 quiet = run(["--preset", "literature", "-o", "bilevel_lambda_probing=off"], verbose=False)
 assert "Overrides" not in quiet, quiet
 quiet = run(["-o", "mip_detect_symmetry=true"], verbose=False)

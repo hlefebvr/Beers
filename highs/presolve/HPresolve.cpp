@@ -1783,12 +1783,6 @@ HPresolve::Result HPresolve::shrinkProblem(
 HPresolve::Result HPresolve::dominatedColumns(
     HighsPostsolveStack& postsolve_stack) {
   ComplTimeScope complTimeScope(complTiming.mipPassesT);
-  // Normally always-on, but switchable via presolve_rule_off +
-  // presolve_rule_off_allow_all: domination fixes columns using the objective,
-  // and even at equal (zero) cost the structural side can still fire, so it is
-  // objective-dependent and unsound for a reduced model re-solved with a
-  // changing objective.
-  if (!analysis_.allow_rule_[kPresolveRuleDominatedCol]) return Result::kOk;
   // Dual reduction: unsound when complementarity is enforced outside the LP
   // (see hasComplementarity()). Domination fixes columns from the (leader)
   // objective / column duals, which do not govern the follower/dual columns.
@@ -5454,11 +5448,6 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
 
 HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
                                       HighsInt col) {
-  // Normally always-on, but can be switched off via presolve_rule_off +
-  // presolve_rule_off_allow_all: fixing a free empty column to a bound is an
-  // OBJECTIVE-dependent choice (it fires even at zero cost), so it is unsound
-  // for a reduced model re-solved with a changing objective.
-  if (!analysis_.allow_rule_[kPresolveRuleEmptyCol]) return Result::kOk;
   // A complementarity member is never "empty" in the LP sense: its pair
   // (s * lambda = 0) is a constraint the LP does not see.  Fixing it by cost
   // sign alone is unsound (neos-3627168-kasai_0_100: a follower column with
@@ -5652,15 +5641,6 @@ HPresolve::Result HPresolve::detectDominatedCol(
     HighsPostsolveStack& postsolve_stack, HighsInt col,
     bool handleSingletonRows) {
   assert(!colDeleted[col]);
-
-  // Honour presolve_rule_off for DominatedCol.  detectDominatedCol fixes
-  // columns on objective/dual (domination) grounds, so a caller that needs an
-  // objective-independent presolve -- e.g. one that re-solves the reduced model
-  // with a changing objective -- must be able to disable it.  Unlike
-  // dominatedColumns(), this entry point had no allow_rule_ guard, so the mask
-  // never reached it.  (allow_rule_ defaults to true, so this is a no-op unless
-  // DominatedCol is explicitly in presolve_rule_off.)
-  if (!analysis_.allow_rule_[kPresolveRuleDominatedCol]) return Result::kOk;
 
   // Dual reduction (dominated / forcing column): unsound when complementarity
   // is enforced outside the LP relaxation. See hasComplementarity().  Also
@@ -11210,8 +11190,8 @@ void HPresolve::ensureSdTplVetoIndex() {
     // installed, and still reaches the root whenever presolve happens to
     // leave it mappable (6 of the 45 such espresso templates got a root
     // block that way).
-    if (t.aggregate_root && t.presolve_transform &&
-        !t.links.empty() && sdTemplateCoveredOnStoredBoxes(t)) {
+    if (t.aggregate_root && !t.links.empty() &&
+        sdTemplateCoveredOnStoredBoxes(t)) {
       sdTplVetoActive = true;
       HighsInt form = 0;
       auto addForm = [&](const std::vector<HighsInt>& idx,

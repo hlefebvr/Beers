@@ -181,35 +181,38 @@ engine answers.
 |---|---|---|---|
 | pair-tree node LPs (continuous complementarity model, main tree) | `kLpHintBilevelPairTree` | `bilevel_simplex_solver` (shorthand `--simplex`) | Beers LP over `highs` |
 | node separation and cut-aging re-solves under the tree route | tree hint | with the node route | on |
-| root LP solves of a pure-pair model from a basis (separation rounds, cut aging, bound tightening, the first solve after a model load from a basis) | `kLpHintBilevelRoot` + pair-tree hint | `bilevel_node_lp_root_resolves` | on |
-| the same root re-solves of a model with integer columns or without pairs and of every sub-MIP | `kLpHintBilevelRoot` + `kLpHintMipTree` | `bilevel_node_lp_root_resolves` (with `bilevel_node_lp_mip_trees` on) | on |
+| root LP solves of a pure-pair model from a basis (separation rounds, cut aging, bound tightening, the first solve after a model load from a basis) | `kLpHintBilevelRoot` + pair-tree hint | with the node route | on |
+| the same root re-solves of a model with integer columns or without pairs and of every sub-MIP | `kLpHintBilevelRoot` + `kLpHintMipTree` | with the node route | on |
 | the main MIP's root LP without a basis: its first solve after a model load (and after a restart's reload), with LP presolve | `kLpHintColdStart` + the hint of the model's tree nodes | `bilevel_node_lp_cold_solves` | on |
-| node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | `bilevel_node_lp_mip_trees` | on |
-| node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics), their conflict re-solves and the aging re-solve of RENS / RINS on the copy, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | `bilevel_node_lp_dives` | on |
-| the auxiliary LPs of the dual vertex search, the completion and the polish heuristic, and the LP of the stock rounding heuristics: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_heuristic_lps` | on |
-| the repair LP of a new integer-feasible point: every solve but the first uncapped one (warm re-solves, capped cold redos) | `kLpHintAuxiliary` | `bilevel_node_lp_repair_lps` | on |
+| node LPs of trees with integer columns or without pairs and of sub-MIP trees, their separation / aging / conflict re-solves and strong-branching trials | `kLpHintMipTree` (trials: + `kLpHintTrial`) | with the node route | on |
+| node LPs of heuristic searches on LP copies (the complementarity neighbourhood search CLNS, the dives of the stock neighbourhood heuristics), their conflict re-solves and the aging re-solve of RENS / RINS on the copy, with their work deadline | `kLpHintDive` + the hint of the model's tree nodes | with the node route | on |
+| the auxiliary LPs of the dual vertex search, the completion and the polish heuristic, and the LP of the stock rounding heuristics: every solve | `kLpHintAuxiliary` | with the node route | on |
+| the repair LP of a new integer-feasible point: every solve but the first uncapped one (warm re-solves, capped cold redos) | `kLpHintAuxiliary` | with the node route | on |
 | the continuous linear block LPs of the PADM heuristic: every solve | `kLpHintAuxiliary` | `bilevel_node_lp_padm_blocks` | on |
 | root complementarity probe, every solve of the probe LP after the pass's first | `kLpHintComplProbe` (+ pair-tree hint on a pure-pair model) | with the node route | on |
 | probe pre-sniff copy and parallel side workers | `kLpHintComplProbe` | with the node route | on |
-| λ-cleanup LP | `kLpHintBilevelCleanup` | `bilevel_node_lp_cleanup_lane` | on |
-| face LP of the `face` / `auto` branching-point strategy | `kLpHintBilevelCleanup` + `kLpHintFaceLp` | `bilevel_node_lp_face_lane` | on |
+| λ-cleanup LP | `kLpHintBilevelCleanup` | with the node route | on |
+| face LP of the `face` / `auto` branching-point strategy | `kLpHintBilevelCleanup` + `kLpHintFaceLp` | with the node route | on |
 
 - The routes exist only where the engine is selected
   (`bilevel_simplex_solver=beers-lp`, solver_options.md): on the LPs that
   carry routed hints (relaxation and its copies, face LP, λ-cleanup LPs).
-  Every control below is inert with `bilevel_simplex_solver=highs`. The
-  controls are solver options (feature controls): `on` / `off`, set with
-  `-o`, an options file
-  or the C++ API, read from the options of the model the LP serves.
+  Every route is on with the engine; the two routes with a control of
+  their own, the cold route (`bilevel_node_lp_cold_solves`) and the PADM
+  block route (`bilevel_node_lp_padm_blocks`), are solver options (feature
+  controls): `on` / `off`, set with `-o`, an options file or the C++ API,
+  read from the options of the model the LP serves, and inert with
+  `bilevel_simplex_solver=highs`. The other routes had controls of their
+  own during the engine's rollout; they were removed on 2026-11-30, when
+  their off side had become the engine without routes.
 - The probe-route rules ask the LP's backend first (`routesHints`):
   without the routes the route and its mechanics are off without any
   environment setting.
 - Integer-branching trees, sub-MIP trees and their strong branching have
-  a route again, behind `bilevel_node_lp_mip_trees` (section 4.2, integer-tree
-  route); an earlier one was measured neutral at campaign scale (campaign
+  a route again (section 4.2, integer-tree route); an earlier one was measured neutral at campaign scale (campaign
   `64a9de5ec`: within 1 % on both families) against the tuned HiGHS LP
   solver and removed. Heuristic dives and the neighbourhood search have a
-  route behind `bilevel_node_lp_dives` (section 4.2, dive route). The root re-solves have a route again
+  route (section 4.2, dive route). The root re-solves have a route again
   (section 4.2); an earlier one, measured against the tuned solver (root
   seconds geomean 1.002), was removed in October 2026.
 - Two prototype engines (a dense tableau and a LAPACK-anchored revised
@@ -916,8 +919,7 @@ it has none.
 root of every sub-MIP (RINS, RENS and the other heuristics' sub-MIPs, at any
 level; `evaluateRootNode` sets the context on each MIP's own root LP) carry
 the root hint with the integer-tree hint, `kLpHintBilevelRoot` with
-`kLpHintMipTree`, on the same solves, when `bilevel_node_lp_mip_trees` is
-on as well. A sub-MIP's root LP starts from its parent LP's basis
+`kLpHintMipTree`, on the same solves. A sub-MIP's root LP starts from its parent LP's basis
 (`solveSubMip`), so its first solve is a cold entry of the engine from that
 basis. The route builds their workspace with the integer-tree settings
 (section 4.2, integer-tree route) and tallies them in the `root` row; the
@@ -928,10 +930,7 @@ Without it the root vertex grew the trees as on the pure-pair models
 (mod010-0.1 under `-r mip-lp`, five seeds: nodes 21-142 thousand with the
 solver object's own solve's roots, 85-374 thousand unperturbed, 29-61 thousand
 perturbed; bmilplib_460_1 9.1-10.2 / 10.2-15.2 / 9.8-10.3 thousand). A sub-MIP's
-`BEERS_LP_NODE_ROOT` line carries its level. With
-`bilevel_node_lp_mip_trees=off` these roots send no hint: the workspace
-settings are that route's, and an ordinary MIP run with the tree routes off
-keeps every LP on the solver object's own solve.
+`BEERS_LP_NODE_ROOT` line carries its level.
 
 The first solve after every load has the cold route (below), also when
 the root LP race runs it (`-j >= 2`: the race's dual simplex solve is that
@@ -940,8 +939,8 @@ native: a first solve by the interior point start, re-solves
 of the first root evaluation while LP presolve is still on (tallied
 `unshaped`), and every other LP object of the root (the race's interior
 point lanes, the SD probe and EF, the recovery LP; the probe copies have the probe route
-from their first solve on, the CLNS and heuristic copies the dive route). `bilevel_node_lp_root_resolves=off`
-drops the hint. `BEERS_LP_NODE_ROOT` reports the route (section 6).
+from their first solve on, the CLNS and heuristic copies the dive route).
+`BEERS_LP_NODE_ROOT` reports the route (section 6).
 
 #### Cold route
 
@@ -1052,20 +1051,18 @@ formulation LP, whose row duals give the aggregated row.
 So does the repair LP of a new integer-feasible point
 (`HighsMipSolverData::transformNewIntegerFeasibleSolution`): the first
 solve of a new repair LP carries the cold hint when it has no work cap.
-Its other solves are the repair route's (`bilevel_node_lp_repair_lps`,
-default on): the warm re-solve from the held basis after the bound edits
+Its other solves are the repair route's: the warm re-solve from the held basis after the bound edits
 that fix the next candidate's integer columns and pair sides, and the cold
 redo under the tick cap the warm solve left, both carry
 `kLpHintAuxiliary` and take the routes of the heuristic LPs (a solve
 without a basis the cold route, the others a warm solve on the node route's
 workspace), with the warm or remaining tick cap as the engine's work limit.
-The repair LP is built as a routed LP when either control is on; its
-composite has no cleanup lane and tallies its auxiliary requests in the
+The repair LP is always built as a routed LP; its composite has no cleanup lane and tallies its auxiliary requests in the
 `repair` row of `LP routes`.
 
 #### Integer-tree route
 
-`bilevel_node_lp_mip_trees` (default on) routes the tree node LPs that the
+The integer-tree route takes the tree node LPs that the
 pair-tree route does not serve: the main tree of a model with integer columns
 (`-r mip-lp`, binarized leaders) or without complementarity pairs (plain
 MIPs, models whose exact SD row dropped the pairs), and the tree of every
@@ -1120,7 +1117,7 @@ probes and side workers get no hint, heuristic searches the dive route's.
 
 #### Dive route
 
-`bilevel_node_lp_dives` (default on) routes the node LPs of heuristic
+The dive route takes the node LPs of heuristic
 searches. Such a search runs on a private copy of a relaxation's LP
 (`HighsLpRelaxation` copy constructor, `clone()` of the backend): the
 complementarity neighbourhood search CLNS at the root
@@ -1185,7 +1182,7 @@ of work limit (section 4.3).
 
 #### Heuristic LPs
 
-`bilevel_node_lp_heuristic_lps` (default on) routes the auxiliary LPs of
+The heuristic-LP route takes the auxiliary LPs of
 three primal heuristics and the LP of the stock rounding heuristics. Each
 of them owns LP objects outside the MIP's relaxation:
 
@@ -1196,14 +1193,13 @@ of them owns LP objects outside the MIP's relaxation:
 | polish (`beers/core/bilevel_rounding.cpp`) | the KKT LP with one side of every pair fixed | warm solves after bound edits, under a work deadline |
 | stock rounding (`HighsPrimalHeuristics::randomizedRounding`, `tryRoundedPoint` of the line-search rounding; any MIP level) | a `HighsLpRelaxation` of its own over the MIP's model with the rounded integer columns fixed (`setBeersLpHeuristicLp`, tally row `rounding`) | one solve: with LP presolve when few integer columns are left free (the cold route behind the presolve), else warm from the MIP's first root basis |
 
-With the control on, `make_aux_lp(settings, host, owner)`
+With the engine selected, `make_aux_lp(settings, host, owner)`
 (`beers/data/aux_lp.h`) builds the first three heuristics' LPs as the engine
 composite over the
 solver object, with the auxiliary preset unchanged, and every solve
-carries `kLpHintAuxiliary` (`aux_lp_hints`). Off, the LPs are the standard
-backend alone, as before, and no request carries the hint. The rounding
-LP is a relaxation LP (the engine composite whenever the engine is on); its
-solves carry the hint with the control on and none with it off.
+carries `kLpHintAuxiliary` (`aux_lp_hints`). The rounding LP is a
+relaxation LP (the engine composite whenever the engine is on); its solves
+carry the hint.
 
 - **First solve.** A hinted request on an LP without a basis takes the cold
   route (above): behind the solver object's LP presolve when the request
@@ -1375,23 +1371,21 @@ Off, the block is the solver object alone and no request carries the hint.
 #### Model-build LPs
 
 The model build solves a few auxiliary LPs of its own before the branch and
-bound starts, and the services of user heuristics one during it. Each of
-them has one control (default on, needs
-`bilevel_simplex_solver=beers-lp`); with it on, the LP is built as the engine
+bound starts, and the services of user heuristics one during it. With
+`bilevel_simplex_solver=beers-lp` each of them is built as the engine
 composite (`make_aux_lp` with the run's feature controls,
 `beers/data/aux_lp.h`), every solve carries `kLpHintAuxiliary` and the
 requests take the routes of the heuristic LPs above: a first solve without
 a basis the cold route, every later solve a warm solve on the node route's
 workspace, with the same workspace settings, second attempt, unbounded
-answer, refined values and effort charge. Off, the LP is the standard
-backend alone and no request carries the hint.
+answer, refined values and effort charge.
 
-| LP | control | site | requests | the caller reads |
+| LP | tally row | site | requests | the caller reads |
 |---|---|---|---|---|
-| Kelley LP of the strategy-value root cuts | `bilevel_node_lp_strategy_cut_lps` | `strategy_cuts::add_root_cuts` (`beers/core/strategy_cuts.cpp`) | the high-point relaxation without integrality, presolve off: a first solve from the slack basis, then up to 400 rounds that append one or more cut rows (`addRows`) and re-solve warm, all under the closure's work deadline | status (it stops at anything but Optimal), objective, column values |
-| dual completion LP of the user-heuristic services | `bilevel_node_lp_user_duals` | `KktHeuristics::user_complete_duals` (`beers/core/kkt_heuristics.cpp`), behind `submit_primal` and the other completions of a user heuristic's points | the KKT LP with zero costs, loaded once (auxiliary preset, one thread, presolve off); each completion sets the bounds of every column (the primal block fixed at the point, the multipliers of slack sides pinned at 0) and solves once on a thread of its own under its work limit | status (only Optimal completes), column values |
-| dual repair LP of a rejected point | `bilevel_node_lp_user_duals` | `HighsLambdaCleanup::repairAtFixedPrimal` (`beers/mip/HighsLambdaCleanup.cpp`): a user or heuristic point the feasibility gate rejected on its duals, and the λ completion before a leaf claim of a node relaxation without joint-feasible duals | the elastic closure LP of the λ-cleanup (presolve off, one thread, iteration cap max(10000, 20 x columns)), built once per closure generation (`make_owned_lp`); each repair fixes the complementarity pins and the row bounds at the point and solves warm, then once cold if that is not Optimal, under the cleanup's time limit and work deadline | status (Optimal repairs, Infeasible is a verdict), column values (the elastic slacks' residual) |
-| direction LP of the follower unboundedness check | `bilevel_node_lp_follower_check` | `check_follower_unboundedness` (`beers/core/follower_unboundedness.cpp`) | one solve: the follower's recession cone over the box [-1, 1] (0 on a finite side), maximising the follower objective, LP presolve on, dual simplex, the run's thread count, the check's work and time limit | status, objective (an exact 0 is the "no improving direction" verdict), column values (the direction, certified in exact arithmetic by the caller) |
+| Kelley LP of the strategy-value root cuts | `strategy cuts` | `strategy_cuts::add_root_cuts` (`beers/core/strategy_cuts.cpp`) | the high-point relaxation without integrality, presolve off: a first solve from the slack basis, then up to 400 rounds that append one or more cut rows (`addRows`) and re-solve warm, all under the closure's work deadline | status (it stops at anything but Optimal), objective, column values |
+| dual completion LP of the user-heuristic services | `user duals` | `KktHeuristics::user_complete_duals` (`beers/core/kkt_heuristics.cpp`), behind `submit_primal` and the other completions of a user heuristic's points | the KKT LP with zero costs, loaded once (auxiliary preset, one thread, presolve off); each completion sets the bounds of every column (the primal block fixed at the point, the multipliers of slack sides pinned at 0) and solves once on a thread of its own under its work limit | status (only Optimal completes), column values |
+| dual repair LP of a rejected point | `user duals` | `HighsLambdaCleanup::repairAtFixedPrimal` (`beers/mip/HighsLambdaCleanup.cpp`): a user or heuristic point the feasibility gate rejected on its duals, and the λ completion before a leaf claim of a node relaxation without joint-feasible duals | the elastic closure LP of the λ-cleanup (presolve off, one thread, iteration cap max(10000, 20 x columns)), built once per closure generation (`make_owned_lp`); each repair fixes the complementarity pins and the row bounds at the point and solves warm, then once cold if that is not Optimal, under the cleanup's time limit and work deadline | status (Optimal repairs, Infeasible is a verdict), column values (the elastic slacks' residual) |
+| direction LP of the follower unboundedness check | `follower check` | `check_follower_unboundedness` (`beers/core/follower_unboundedness.cpp`) | one solve: the follower's recession cone over the box [-1, 1] (0 on a finite side), maximising the follower objective, LP presolve on, dual simplex, the run's thread count, the check's work and time limit | status, objective (an exact 0 is the "no improving direction" verdict), column values (the direction, certified in exact arithmetic by the caller) |
 
 - **Factory.** The Kelley LP takes the auxiliary preset
   (`make_aux_lp(settings, controls, owner)`), the dual completion LP the
@@ -1417,7 +1411,8 @@ backend alone and no request carries the hint.
   declined, every verdict as on the solver object's own solve; on these 11 the LP
   presolve decides the LP and the engine's clean-up takes 0 iterations.
   The dual completion LP does not run without a user heuristic (unit test
-  and `beers_user_heur_primal` only). With the three controls off, every
+  and `beers_user_heur_primal` only). With the three controls off (they
+  were removed on 2026-11-30), every
   finished cell is bitwise the build without the routes (41 lp-lp, 21
   mip-lp). With them on, two trees move, both from the Kelley LP: the
   engine's vertices separate another cut set with the same closure bound
@@ -1524,9 +1519,8 @@ engine of its own.
 
 The face LP of the face-canonical branching point
 ([branching_policies.md](branching_policies.md#7-branching-point-strategies))
-is an LP on its own solver object (`BeersObjectLp::setUpRouted`); with
-`bilevel_node_lp_face_lane` on it carries the cleanup hint and
-`kLpHintFaceLp`.
+is an LP on its own solver object (`BeersObjectLp::setUpRouted`); it
+carries the cleanup hint and `kLpHintFaceLp`.
 
 - Start rule (fixed since the landing cleanup removed its switch): after a backtrack or queue pop the
   face solve starts from the node LP's optimal basis with primal simplex
@@ -2406,10 +2400,11 @@ ctests read `BEERS_LP_NODE_PROBE` and the
 
 ## 7. Knobs
 
-Three solver options select the engine and switch its first routes:
-`bilevel_simplex_solver`, `bilevel_node_lp_cleanup_lane` and
-`bilevel_node_lp_face_lane` (the feature-control table of
-[solver_options.md](solver_options.md#feature-controls)).
+Three solver options select the engine and switch two of its routes:
+`bilevel_simplex_solver`, `bilevel_node_lp_cold_solves` and
+`bilevel_node_lp_padm_blocks` (the feature-control table of
+[solver_options.md](solver_options.md#feature-controls)); every other
+route is on with the engine.
 11 environment names act on it besides: 10 engine names (`BEERS_LP_*`) and
 the native backend's `BEERS_LP_SLOW_LOG`.
 [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) has a row
@@ -2420,7 +2415,7 @@ Removed options with their numbers. By kind:
 
 | kind | names | contract |
 |---|---|---|
-| route controls (options) | `bilevel_simplex_solver` (every route: `beers-lp` / `highs`), `bilevel_node_lp_cleanup_lane`, `bilevel_node_lp_face_lane` | select the native path (section 1.3); default `beers-lp` and on |
+| route controls (options) | `bilevel_simplex_solver` (every route: `beers-lp` / `highs`), `bilevel_node_lp_cold_solves` (the cold route), `bilevel_node_lp_padm_blocks` (the PADM block route) | select the native path (section 1.3); default `beers-lp` and on |
 | memory and size bounds | `BEERS_LP_CACHE_MB` (scaled by default), `BEERS_LP_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | sections 2.3, 5.1 |
 | diagnostics | `BEERS_LP_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `BEERS_LP_SLOW_LOG` | print or capture only; never change a result |
 
@@ -2506,13 +2501,13 @@ contracts are in the documents named.
 | no engine state shared across threads | `beers_unit_lp_threads` |
 | cold route: the reduction service of the solver object alone (a smaller minimisation with the LP's optimal value; its optimal basis postsolves to a basis the original LP needs next to no pivot from; no solver state touched); cold solves with presolve on the check LPs against the solver object's own solve (status, objective to 1e-9, a basis with m basic variables, activities within the row bounds, factor rows, a warm re-solve after a bound edit); a maximisation against its minimisation twin, duals in the model's sense; infeasible LPs with a Farkas ray that proves, with and without presolve; an unbounded LP answered with a feasible point, with and without presolve; an iteration limit inside the reduced LP answered without a basis and readable through `currentSolveState`; a primal request answered by the dual simplex's solve; a request on an LP that holds a basis refused by the start rule; the root route continuing on the cold solve's state without a second load; declines by fault injection (a failed reduced solve answered from the slack basis; a failed clean-up answered by the solver object's own solve from the postsolved basis; a failed solve from slack handed over whole; the tally by stage and reason) | `beers_unit_lp_cold_route` (`beers-test-lp-cold-route`) |
 | dive route: copies agree with the solver object's own solve; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
-| dive route on and off prove the same optimum, the on arm answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode (PADM on) | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
+| dive route: the reference optimum, answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode (PADM on) | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
 | cleanup lane under a work limit or deadline: a limit that binds ends at the work-limit status with the charged work within 1.1 x the limit, a valid basis and no standard solve; the next lane solve continues warm to the optimum; a work-limited tree request stops as the dive request does | `beers_unit_lp_node_lp` cases `cleanupWorkCap`, `diveWorkCap` |
-| PADM's MIP blocks take the host's simplex solver controls: their LPs are all attempted by the engine by default, no dive node LP reaches it with `bilevel_node_lp_dives=off`, none at all with `bilevel_simplex_solver=highs` | `beers_lp_padm_blocks_rndgraph-50_1-3-3_012` |
+| PADM's MIP blocks take the host's simplex solver controls: their LPs are all attempted by the engine by default, none at all with `bilevel_simplex_solver=highs` | `beers_lp_padm_blocks_rndgraph-50_1-3-3_012` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
 | probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_lp_probe_*` |
 | both simplex solvers (`beers-lp`, `highs`) prove the same status and objective (and the reference optimum), the `beers-lp` arm answering node LPs on the engine | `beers_lp_simplex_highs_matched_*` |
-| ordinary MIPs: the reference optimum by default (integer-tree and dive routes), and unchanged trees with `bilevel_node_lp_mip_trees=off` and `bilevel_node_lp_dives=off` against `bilevel_simplex_solver=highs` | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
+| ordinary MIPs: the reference optimum by default (integer-tree and dive routes) and with `bilevel_node_lp_cold_solves=off`, and the stored trees with `bilevel_simplex_solver=highs` | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
 | parallel tree with engines on every worker | `beers_general20-20-20-20-20-2_j3_engine` |
 | face lane start rule and iteration fallback | `beers_face_lane_start`, `beers_face_iteration_fallback` |
 

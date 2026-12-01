@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-CTest helper: the block solvers of PADM take the node-LP engine controls
-of the solve they work for, and PADM's continuous linear block LPs go to
+CTest helper: the block solvers of PADM take the simplex solver and the
+PADM-block control of the solve they work for, and PADM's continuous linear block LPs go to
 the engine (bilevel_node_lp_padm_blocks).  The instance must be one whose
 PADM first block is a MIP (a binarized leader), so a block solve has LPs
 of its own: tree nodes, dives of the stock heuristics, sub-MIPs.  Its
 second block is a continuous LP.
 
-Four runs, one thread, deterministic mode:
+Three runs, one thread, deterministic mode:
 
   default                       the LP routes block must have a
                                 `padm blocks` line with MIP solves and a
@@ -16,19 +16,17 @@ Four runs, one thread, deterministic mode:
                                 + declined = offered > 0, none unshaped or
                                 clamped); and a `padm block` class row
                                 whose requests were all attempted by the
-                                engine, most of them answered;
+                                engine, most of them answered, and a dive
+                                entry in the `padm block LPs` line;
   bilevel_node_lp_padm_blocks=off
                                 no `padm block` row: no continuous block
                                 LP was offered to the engine; the MIP
                                 blocks' LPs still are;
-  bilevel_node_lp_dives=off     no `dive` row anywhere in the run, block
-                                solves included, and no dive entry in the
-                                `padm block LPs` line;
   bilevel_simplex_solver=highs  no LP routes block at all: no LP of the
                                 run, block solves included, was offered to
                                 the engine.
 
-All four must prove the same optimum (the reference optimum where
+All three must prove the same optimum (the reference optimum where
 reference_optima.txt knows the instance).
 
 Usage:
@@ -99,7 +97,6 @@ def main():
     ap.add_argument("--time-limit", type=int, default=60)
     args = ap.parse_args()
     runs = [("DEFAULT", run(args, [])),
-            ("DIVES-OFF", run(args, ["bilevel_node_lp_dives=off"])),
             ("SIMPLEX-HIGHS", run(args, ["bilevel_simplex_solver=highs"])),
             ("BLOCKS-OFF", run(args, ["bilevel_node_lp_padm_blocks=off"]))]
     ok = True
@@ -111,7 +108,7 @@ def main():
         if r["status"] != "Optimal" or r["objective"] is None or r["rc"] != 0:
             print(f"FAIL: {name} did not prove an optimum")
             ok = False
-    on, dives_off, simplex_highs, blocks_off = (r for _, r in runs)
+    on, simplex_highs, blocks_off = (r for _, r in runs)
     row = on["block_row"]
     if not row or row[0] <= 0:
         print("FAIL: no continuous block LP was offered to the engine "
@@ -148,16 +145,7 @@ def main():
               f"(offered {offered}, attempted {attempted}, refused {refused})")
         ok = False
     if "dive" not in on["block_lps"]:
-        print("FAIL: the default run's blocks ran no dive (the dives-off "
-              "arm would be vacuous)")
-        ok = False
-    if dives_off["dive_row"] or "dive" in dives_off["block_lps"]:
-        print("FAIL: dive node LPs reached the engine with "
-              "bilevel_node_lp_dives=off (the block solvers do not take "
-              "the host's controls)")
-        ok = False
-    if not dives_off["blocks"] or dives_off["blocks"][2] <= 0:
-        print("FAIL: the dives-off run solved no MIP block")
+        print("FAIL: the default run's blocks ran no dive on the engine")
         ok = False
     if simplex_highs["routes"]:
         print("FAIL: an LP was offered to the engine with "

@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
 """
-CTest helper: the root route (bilevel_node_lp_root_resolves).  The instance
-is solved twice, with the route on (default) and off
-(bilevel_node_lp_root_resolves=off), with the same extra options.  Both
-arms must prove the same status and objective (and the reference optimum
-when reference_optima.txt knows the instance).  The ON arm must have
-answered root re-solves on the engine: the `root` row of the solving
-report's LP routes block with answered > 0, and the BEERS_LP_NODE_ROOT
-line; the OFF arm must have no root row.  With --restart the ON arm must
+CTest helper: the root route.  The instance is solved with the given
+extra options.  The run must prove an optimum (the reference optimum when
+reference_optima.txt knows the instance) and must have answered root
+re-solves on the engine: the `root` row of the solving report's LP routes
+block with answered > 0, and the BEERS_LP_NODE_ROOT line.  With --restart
+the run must
 restart the tree ([pair-restart] incumbent trigger) and rebuild the route
 after the restart (BEERS_LP_NODE_ROOT loads >= 2).  With --integer-root the
 main MIP's root (a model with integer columns or without pairs, e.g. under
 -r mip-lp) must have answered re-solves (a BEERS_LP_NODE_ROOT line of level
 0 with accepted > 0) and handed its basis over to the tree; with --submip a
-sub-MIP's root must have (a line of level >= 1), and a third arm with
-bilevel_node_lp_mip_trees=off must answer no root re-solve of that kind.
+sub-MIP's root must have (a line of level >= 1).
 
 Usage:
   check_root_route.py --solver <beers> --instance <path> [-r <relaxation>]
@@ -27,7 +24,6 @@ import re
 import subprocess
 import sys
 
-REL_TOL = 1e-6
 REF_TOL = 1e-4
 REF_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "reference_optima.txt")
@@ -87,11 +83,7 @@ def main():
     ap.add_argument("-o", dest="options", action="append", default=[])
     args = ap.parse_args()
     on = run(args, args.options)
-    off = run(args, args.options + ["bilevel_node_lp_root_resolves=off"])
-    arms = [("ON", on), ("OFF", off)]
-    if args.integer_root or args.submip:
-        nomip = run(args, args.options + ["bilevel_node_lp_mip_trees=off"])
-        arms.append(("NO-MIP-TREES", nomip))
+    arms = [("ON", on)]
     ok = True
     if args.integer_root:
         main_lines = [l for l in on["root_lines"] if l[0] == 0]
@@ -101,15 +93,9 @@ def main():
         if not any(l[2] > 0 for l in main_lines):
             print("FAIL: the ON arm's main root did not hand over to the tree")
             ok = False
-        if nomip["root_row"] is not None:
-            print("FAIL: an integer root was routed with the integer-tree route off")
-            ok = False
     if args.submip:
         if not any(l[0] >= 1 and l[1] > 0 for l in on["root_lines"]):
             print("FAIL: the ON arm answered no sub-MIP root re-solve (vacuous)")
-            ok = False
-        if any(l[0] >= 1 for l in nomip["root_lines"]):
-            print("FAIL: a sub-MIP root was routed with the integer-tree route off")
             ok = False
     for name, r in arms:
         print(f"{name}: status={r['status']} objective={r['objective']} "
@@ -121,9 +107,6 @@ def main():
     if not on["root_row"] or on["root_row"][1] <= 0:
         print("FAIL: the ON arm answered no root re-solve on the engine (vacuous)")
         ok = False
-    if off["root_row"] is not None:
-        print("FAIL: the OFF arm has a root row")
-        ok = False
     if args.restart:
         if on["restarts"] < 1:
             print("FAIL: the ON arm did not restart (vacuous)")
@@ -131,9 +114,6 @@ def main():
         if on["root_loads"] < 2:
             print("FAIL: the ON arm did not rebuild the root route after the restart")
             ok = False
-    if ok and abs(on["objective"] - off["objective"]) > REL_TOL * max(1.0, abs(off["objective"])):
-        print(f"FAIL: objectives differ: ON {on['objective']!r} OFF {off['objective']!r}")
-        ok = False
     ref = reference(args.instance)
     if ok and ref is not None:
         for name, r in arms:
@@ -142,7 +122,6 @@ def main():
                 ok = False
     if not ok:
         print("---- ON output tail ----\n" + "\n".join(on["out"].splitlines()[-40:]))
-        print("---- OFF output tail ----\n" + "\n".join(off["out"].splitlines()[-40:]))
     print("PASS" if ok else "FAILED")
     return 0 if ok else 1
 

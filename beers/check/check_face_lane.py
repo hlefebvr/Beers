@@ -7,9 +7,9 @@
    lambda-probe fingerprint.
 2. The start rule (a face solve after a jump, or after a dive that moved
    the face, starts from the node's basis with primal simplex) must fire
-   (node_starts > 0), on the Beers LP cleanup lane as the engine's cold
-   primal start (BEERS_LP_CLEANUP primal_starts > 0) and with the native face LP
-   (-o bilevel_node_lp_face_lane=off), and reach the reference optimum.
+   (node_starts > 0) on the Beers LP cleanup lane as the engine's cold
+   primal start (BEERS_LP_CLEANUP primal_starts > 0), and the run must reach
+   the reference optimum.
 
 usage: check_face_lane.py <beers> <instance-root> <reference_optima>
 """
@@ -73,18 +73,14 @@ plain = run({})
 stats = run({"BEERS_FACE_CANON_STATS": "1"})
 assert outcome(plain) == outcome(stats), (outcome(plain), outcome(stats))
 
-for arm, options in (("lane", ()),
-                     ("native", ("bilevel_node_lp_face_lane=off",))):
-    text = stats if arm == "lane" else run({"BEERS_FACE_CANON_STATS": "1"},
-                                           options)
+for arm, text in (("lane", stats),):
     got = outcome(text)
     assert got["Status"] == "Optimal", (arm, got)
     primal = float(got["Primal bound"])
     assert abs(primal - reference) <= 1e-5 * max(1.0, abs(reference)), (
         arm, primal, reference)
     assert lane_counter(text, "node_starts") > 0, (arm, text)
-    if arm == "lane":
-        starts = re.findall(r"primal_starts=(\d+)", text)
-        assert starts and max(int(s) for s in starts) > 0, text
+    starts = re.findall(r"primal_starts=(\d+)", text)
+    assert starts and max(int(s) for s in starts) > 0, text
     print(f"{arm}: node_starts {lane_counter(text, 'node_starts')} {got}")
 print(f"identity: {outcome(plain)}")

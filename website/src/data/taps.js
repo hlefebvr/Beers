@@ -158,53 +158,13 @@ export const taps = {
     group: "Beers LP",
     what: "Which simplex solver answers the LPs: beers-lp, the project's own dual simplex, or highs, the built-in HiGHS simplex.",
   },
-  bilevel_node_lp_cleanup_lane: {
-    group: "Beers LP",
-    what: "Beers LP solves the λ-cleanup LPs before branching.",
-  },
-  bilevel_node_lp_face_lane: {
-    group: "Beers LP",
-    what: "Beers LP solves the face LP of the face-canonical branching point.",
-  },
-  bilevel_node_lp_root_resolves: {
-    group: "Beers LP",
-    what: "Beers LP solves the root LP's warm re-solves, for example after cuts and propagation.",
-  },
-  bilevel_node_lp_mip_trees: {
-    group: "Beers LP",
-    what: "Beers LP solves the node LPs of trees with integer columns or without pairs, and of sub-MIP trees.",
-  },
-  bilevel_node_lp_dives: {
-    group: "Beers LP",
-    what: "Beers LP solves the node LPs of heuristic searches such as complementarity RINS.",
-  },
   bilevel_node_lp_cold_solves: {
     group: "Beers LP",
     what: "Beers LP solves the LPs that start without a basis: the root LP and the strong-duality block LPs.",
   },
-  bilevel_node_lp_heuristic_lps: {
-    group: "Beers LP",
-    what: "Beers LP solves the auxiliary LPs of dual-vertex search, completion and polish.",
-  },
   bilevel_node_lp_padm_blocks: {
     group: "Beers LP",
     what: "Beers LP solves PADM's continuous block LPs.",
-  },
-  bilevel_node_lp_strategy_cut_lps: {
-    group: "Beers LP",
-    what: "Beers LP solves the LP behind the strategy-value root cuts.",
-  },
-  bilevel_node_lp_follower_check: {
-    group: "Beers LP",
-    what: "Beers LP solves the recession LP of the follower-unboundedness check.",
-  },
-  bilevel_node_lp_user_duals: {
-    group: "Beers LP",
-    what: "Beers LP solves the LPs that complete or repair the duals of a user heuristic's point.",
-  },
-  bilevel_node_lp_repair_lps: {
-    group: "Beers LP",
-    what: "Beers LP solves the repair LP of a new integer-feasible point.",
   },
   bilevel_mixed_pair_restarts: {
     group: "Tree",

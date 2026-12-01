@@ -1,0 +1,17 @@
+name: Beer request (feature)
+description: Something Beers should do and does not.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: The problem you are solving, and what you do today instead.
+    validations:
+      required: true

@@ -30,7 +30,6 @@ namespace beers
         : time_limit_(3600.0)
         , threads_(1)
         , follower_unboundedness_time_limit_(1.0)
-        , branching_rule_(0)
         , verbose_(false)
         , padm_mode_(3)
         , padm_penalty_(0.0)
@@ -54,7 +53,7 @@ namespace beers
       // the live available-memory check stays on either way).
       Options& memory_limit_gb(Real v)       { memory_limit_gb_ = v;         return *this; }
       Options& threads(Count v)              { threads_ = v;                 return *this; }
-      Options& branching_rule(int v)              { branching_rule_ = v;              return *this; }
+      Options& branching_policy(const std::string& v) { branching_policy_ = v; return *this; }
       Options& verbose(bool v)                          { verbose_ = v;                          return *this; }
       Options& padm_mode(int v)                   { padm_mode_ = v;                   return *this; }
       Options& padm_penalty(Real v)               { padm_penalty_ = v;                return *this; }
@@ -98,7 +97,7 @@ namespace beers
       Real  time_limit()            const { return time_limit_; }
       Real  memory_limit_gb()       const { return memory_limit_gb_; }
       Count threads()               const { return threads_; }
-      int   branching_rule()               const { return branching_rule_; }
+      const std::string& branching_policy() const { return branching_policy_; }
       bool  verbose()                            const { return verbose_; }
       int   padm_mode()                    const { return padm_mode_; }
       Real  padm_penalty()                 const { return padm_penalty_; }
@@ -121,7 +120,7 @@ namespace beers
       Real  time_limit_;
       Count threads_;
       Real follower_unboundedness_time_limit_;  //< Whole check cap, seconds (0 = no budget)
-      int   branching_rule_;
+      std::string branching_policy_;  // -b; "" leaves the option alone
       bool  verbose_;
       /// PADM root heuristic's stopping mode (the heuristic itself is the
       /// option bilevel_padm_root): 1 = stop at first feasible point,
@@ -157,7 +156,7 @@ namespace beers
       /// driver-set value.  The feature controls (feature_controls.h) are
       /// set here; any other option is a measurement passthrough, not a
       /// tuning surface (e.g. mip_search_simulate_concurrency=true runs the
-      /// parallel round structure serially).
+      /// barrier loop's round structure serially on a model without pairs).
       std::vector<std::pair<std::string, std::string>> highs_options_;
       std::vector<char> highs_option_from_preset_;  //< parallel to highs_options_
     };

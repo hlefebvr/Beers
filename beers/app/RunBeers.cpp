@@ -199,7 +199,7 @@ main(int argc, char** argv)
   // into a test command that then failed on argument parsing.  Lowercase
   // `-r` (relaxation mode, e.g. `-r lp-lp`) is unrelated and very much
   // alive.  (history: docs/solver_options.md)
-  int         branching_rule = 0;  // 0=max-product, 1=pseudocost
+  std::string branching_policy;    // -b: a built-in branching policy
   int         threads = 1;         // >1 enables parallel heuristics + probing
   int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
   // --preset <name>: a list of option settings from beers/app/presets.cpp.  An
@@ -461,19 +461,17 @@ main(int argc, char** argv)
           break;
         case 'b':
           {
+            // The built-in policies of mip_complementarity_branching_policy.
             std::string b(optarg);
-            if (b == "pseudocost")
-              branching_rule = 1;
-            else if (b == "probe")
-              branching_rule = 2;  // probe-seeded pseudocost
-            else if (b == "maxminviolation")
-              branching_rule = 3;  // argmax over pairs of min(|s|,|lambda|)
+            if (b == "pseudocost" || b == "maxminviolation"
+                || b == "probe")  // probe: probe-seeded pseudocost
+              branching_policy = b;
             else
               {
                 if (b != "max-product" && b != "default")
                   std::cerr << "Warning: unknown -b value '" << b
                             << "', using max-product\n";
-                branching_rule = 0;  // "max-product" or default
+                branching_policy = "max-product";
               }
           }
           break;
@@ -634,7 +632,7 @@ main(int argc, char** argv)
         .time_limit(Real(time_limit))
         .follower_unboundedness_time_limit(follower_unboundedness_time_limit)
         .memory_limit_gb(Real(memory_limit_gb))
-        .branching_rule(branching_rule)
+        .branching_policy(branching_policy)
         .verbose(verbose)
         .padm_mode(padm_mode)
         .padm_penalty(padm_penalty)

@@ -6,17 +6,15 @@ gap 0) three times: with the default options (the tree node LPs go to the
 engine through the integer-tree route, the heuristics' dive LPs through the
 dive route, the root LP's first solve through the cold route, the stock
 rounding heuristics' LPs through the heuristic-LP route), with
-bilevel_node_lp_mip_trees, bilevel_node_lp_dives,
-bilevel_node_lp_cold_solves, bilevel_node_lp_heuristic_lps and
-bilevel_node_lp_repair_lps off and with bilevel_simplex_solver=highs.  All
+bilevel_node_lp_cold_solves off and with bilevel_simplex_solver=highs.  All
 arms must end Optimal with the reference objective.  With
 bilevel_simplex_solver=highs the run must also agree in node count and LP
 iterations with the stored ones, which the in-tree (untuned) LP side
 produced, on x86-64 Linux (elsewhere other compilers and FMA contraction
 move pivot paths, so only the objective is compared).  The two beers-lp
 arms take their own trees: with beers-lp every simplex solve goes to the
-engine, the routes' and the solver objects' own (the root LP, sub-MIPs),
-so even without the routes the pivot paths are the engine's.
+engine, the routes' and the solver objects' own, so even without the cold
+route the pivot paths are the engine's.
 """
 import argparse
 import os
@@ -73,11 +71,7 @@ def main():
     common = "threads = 1\nmip_rel_gap = 0\ntime_limit = 300\n"
     files = {}
     for arm, extra in (("default", ""),
-                       ("route off", "bilevel_node_lp_mip_trees = false\n"
-                                     "bilevel_node_lp_dives = false\n"
-                                     "bilevel_node_lp_cold_solves = false\n"
-                                     "bilevel_node_lp_heuristic_lps = false\n"
-                                     "bilevel_node_lp_repair_lps = false\n"),
+                       ("cold route off", "bilevel_node_lp_cold_solves = false\n"),
                        ("highs simplex", "bilevel_simplex_solver = highs\n")):
         with tempfile.NamedTemporaryFile("w", suffix=".opt", delete=False) as f:
             f.write(common + extra)
@@ -94,8 +88,8 @@ def main():
             if exact:
                 off = runs["highs simplex"]
                 ok = ok and off[2] == str(nodes) and off[3] == str(iters)
-            print(f"{name}: default {runs['default']}, route off "
-                  f"{runs['route off']}, highs simplex {runs['highs simplex']}, "
+            print(f"{name}: default {runs['default']}, cold route off "
+                  f"{runs['cold route off']}, highs simplex {runs['highs simplex']}, "
                   f"reference {(obj, nodes, iters)}"
                   f"{'' if exact else ' (objective only)'}: "
                   f"{'ok' if ok else 'FAIL'}")

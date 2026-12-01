@@ -543,7 +543,7 @@ namespace beers
         // own, so by the late separation rounds it disagreed with the pass
         // about how big the budget was.  With the fraction-of-limit pool the
         // re-grow is a no-op, which is the point.
-        r_.heur_.heur_pool_ = std::max(r_.heur_.heur_pool_, r_.heur_.heur_pool_size(data_out));
+        r_.heur_.heur_pool_ = std::max(r_.heur_.heur_pool_, r_.heur_.heur_pool_size());
         if (r_.heur_.heur_pool_ > Real(0) && r_.heur_.heur_pool_left() <= Real(0))
           return false;
         ensure_rounding();
@@ -598,9 +598,6 @@ namespace beers
         : h_(h), m_(m), model_(model), data_out_(data_out), data_in_(data_in),
           rpc_(root_primal_config()),
           entry_primal_bound_(data_out->mip_primal_bound),
-          round_budgeted_(
-            ::beers::util::beers_env_on("BEERS_HEUR_ROUND_BUDGETED",
-                                               false)),
           padm_nopoint_cap_(rpc_.padm_nopoint_cap),
           user_bits_(user_bits),
           user_cp_(user_bits == unsigned(HeuristicCallPoint::kRootDone)
@@ -802,7 +799,7 @@ namespace beers
         // and how hard the root LP was says nothing about how much of the
         // limit the tree needs.
         m_.heur_spent_ = Real(0);
-        m_.heur_pool_ = m_.heur_pool_size(data_out_);
+        m_.heur_pool_ = m_.heur_pool_size();
       }
 
       //
@@ -1115,8 +1112,7 @@ namespace beers
       //     never SKIPPED by have_point().  run_padm returns early
       //     only on stopped_at_bound_ || stop_, and stop_ needs
       //     heur_spent_ >= heur_pool_ AND have_point() -- while the polish
-      //     does not charge heur_spent_ at the default (round_budgeted_ is
-      //     off).  So the polish can flip have_point() without ever
+      //     does not charge heur_spent_.  So the polish can flip have_point() without ever
       //     contributing to the over-budget half: its only reachable
       //     effect is to SHRINK PADM's cap via min_cap, never to stop the
       //     chain.
@@ -1141,6 +1137,8 @@ namespace beers
       //     that burned its whole cap and found NOTHING charged zero --
       //     the budget instrument going blind to exactly the spend it
       //     exists to catch.
+      // The last two served the budgeted-polish arm, since removed with
+      // its environment variable: the polish now runs outside the budget.
       //
       // The producer test uses HeurCandidate::Producer, not the display
       // tag.  That is what the enum is for, and it keeps the four call
@@ -1178,19 +1176,11 @@ namespace beers
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
         if (stopped_at_bound_)
           return;
-        if (round_budgeted_)
-          {
-            budget_check();
-            if (stop_)
-              return;
-          }
+        // Outside the between-engine budget: the polish is an improver
+        // (its candidate is feasible for the region it re-solves), so it
+        // neither stops at the budget nor charges heur_spent_.
         HeurCandidate pol =
           h_.polish_candidate(cands_.back(), cands_, data_out_, tag);
-        // Charged whether or not it FOUND anything: a polish that spends
-        // its cap and returns nothing is precisely the spend worth
-        // charging.
-        if (round_budgeted_)
-          m_.charge_heur_spent(det_effort() ? pol.effort : pol.secs);
         if (pol.found)
           {
             cands_.push_back(std::move(pol));

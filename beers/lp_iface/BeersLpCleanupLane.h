@@ -1,4 +1,4 @@
-// Private to BeersLpRoutes: the cleanup lane (bilevel_node_lp_cleanup_lane).
+// Private to BeersLpRoutes: the cleanup lane.
 // MIT License.
 //
 // Solves carrying kLpHintBilevelCleanup (the lambda-cleanup auxiliary LP)

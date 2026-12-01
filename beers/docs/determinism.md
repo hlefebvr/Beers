@@ -276,8 +276,7 @@ work):
   `bnb_time_limit` itself;
 - the same two caps' `0.1 x bnb_time_limit` fallback, reached only when
   `heur_pool_` is 0, i.e. before `heur_pool_size` has sized it (it returns
-  at least 2 s; with `BEERS_HEUR_POOL_FRAC <= 0` the legacy root-work pool
-  applies);
+  at least 2 s);
 - the greedy completion's uncapped budget; `user_call_cap()`'s 0.05 default;
   the node-heuristic pools.
 

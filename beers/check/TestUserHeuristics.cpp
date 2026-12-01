@@ -1150,7 +1150,7 @@ namespace
     for (std::thread& t : hogs) t.join();
     std::cout << notes;
     {
-      // The dual completion LP's route (bilevel_node_lp_user_duals): its
+      // The dual completion LP's route (tally row `user duals`): its
       // requests of this solve, answered by the engine / offered.
       LpRouteCounts routes;
       lpRouteTallyRead(routes);
@@ -1230,7 +1230,7 @@ namespace
         // the gate's own report on a rejected user point
         if (line.find("User-supplied solution") != std::string::npos) continue;
         // the engine's solves of the gate's dual repair LP for a rejected
-        // user point (bilevel_node_lp_user_duals): the routes block's
+        // user point (tally row `user duals`): the routes block's
         // request count, its user-duals row and its workspace loads
         if (line.find("hinted solves answered by the engine") !=
             std::string::npos)
@@ -1424,7 +1424,7 @@ namespace
         check(result(out, "below_bound") == "1", "bogus: the point beats the root bound");
         check(result(out, "bogus") == "Queued", "bogus: queued at the root");
         // The gate's dual repair LP of the rejected point is the engine's
-        // (bilevel_node_lp_user_duals): its solves answered, none on the
+        // (tally row `user duals`): its solves answered, none on the
         // built-in simplex (the log comparison below keeps that row).
         const std::string ud = result(out, "user_duals");
         const std::size_t slash = ud.find('/');
@@ -1513,8 +1513,8 @@ namespace
         check(result(out, "huge") == "Invalid",
               "primal: a value at infinite_bound is invalid, not the previous "
               "point queued again (" + result(out, "huge") + ")");
-        // The completions' LP is the engine's (bilevel_node_lp_user_duals
-        // on by default): every request offered to it, every one answered.
+        // The completions' LP is the engine's: every request offered to
+        // it, every one answered.
         const std::string ud = result(out, "user_duals");
         const std::size_t slash = ud.find('/');
         check(slash != std::string::npos && ud.substr(0, slash) == ud.substr(slash + 1)

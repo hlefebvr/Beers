@@ -6,9 +6,9 @@ native branch-and-bound rather than by big-M binaries. The solver is **Beers**. 
 QP and MIP solvers are unchanged in behaviour and still build.
 
 Almost every file the fork adds lives under `beers/` or `website/`. The others are the
-repository's own `README.md`, `AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`, `README_HiGHS.md`,
-`CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`, `.github/workflows/ci.yml`, and seven
-files inside upstream directories:
+repository's own `README.md`, `AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`,
+`UPSTREAM_PORTS.md`, `README_HiGHS.md`, `CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`,
+`.github/workflows/ci.yml`, and seven files inside upstream directories:
 
 - `highs/lp_data/HighsSimplex.{h,cpp}` and `highs/lp_data/BeersSimplexSolver.{h,cpp}`, the
   simplex interface of the solver object and its Beers LP implementation,
@@ -24,6 +24,7 @@ exactly those (without `--diff-filter=M` the list also shows the added files).
 |---|---|
 | **Upstream baseline** | `04024d701` — ERGO-Code/HiGHS, v1.15.1, merge of PR #3127 |
 | **Last upstream sync** | `608932cfb` — everything after it is fork work |
+| **Upstream ports** | since the hard fork, single ports; [`UPSTREAM_PORTS.md`](UPSTREAM_PORTS.md) records what was examined and ported |
 
 ```bash
 git diff 04024d701 HEAD      # the fork, exactly: the baseline is an ancestor of HEAD

@@ -159,9 +159,6 @@ HighsInt HighsSymmetries::propagateOrbitopes(HighsDomain& domain) const {
   std::set<HighsInt> propagationOrbitopes;
   const auto& domchgstack = domain.getDomainChangeStack();
   for (HighsInt pos : domain.getBranchingPositions()) {
-    // Row-active branchings store a ROW index in .column; a row index must
-    // not be looked up as a column key.
-    if (domchgstack[pos].isRow) continue;
     const HighsInt* orbitope = columnToOrbitope.find(domchgstack[pos].column);
     if (orbitope) propagationOrbitopes.insert(*orbitope);
   }
@@ -187,9 +184,6 @@ HighsSymmetries::computeStabilizerOrbits(const HighsDomain& localdom,
   StabilizerOrbits stabilizerOrbits;
   stabilizerOrbits.stabilizedCols.reserve(permutationColumns.size());
   for (HighsInt i : branchingPos) {
-    // Row-active branchings store a ROW index in .column; they carry no
-    // symmetry information and must not index columnPosition.
-    if (domchgStack[i].isRow) continue;
     HighsInt col = domchgStack[i].column;
     if (columnPosition[col] == -1) continue;
 
@@ -744,9 +738,6 @@ HighsInt HighsOrbitopeMatrix::orbitalFixing(HighsDomain& domain) const {
 
   bool isPacking = true;
   for (HighsInt pos : branchpos) {
-    // Row-active branchings store a ROW index in .column; skip them rather
-    // than looking a row index up as a column key.
-    if (domchgstack[pos].isRow) continue;
     const HighsInt* i = columnToRow.find(domchgstack[pos].column);
     if (i && !rowUsed[*i]) {
       rowUsed[*i] = true;

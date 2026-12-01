@@ -202,9 +202,9 @@ namespace beers { namespace core {
       Real root_dual_bound_ = Real(1e300);
 
       // ---- Root-heuristic budget (BEERS_HEUR_POOL_FRAC) ---------------------
-      // ONE pool for the whole root-heuristic phase, drawn down in run order,
-      // sized from the work the solve has ALREADY done rather than from a
-      // fraction of the user's time limit.
+      // ONE pool for the whole root-heuristic phase, drawn down in run order.
+      // Until 2026-09-15 it was sized from the work the solve had ALREADY
+      // done rather than from a fraction of the user's time limit.
       //
       // The old per-heuristic fractions (greedy 5%, PADM 10% of
       // bnb_time_limit) had two defects.  They made the SEARCH a function of
@@ -268,17 +268,16 @@ namespace beers { namespace core {
       // leaves room for it once a rule brings it in.
       //
       // Second, and this is the part a later reader would otherwise get
-      // wrong: rounding is NOT in the budget at the shipped default.
-      // BEERS_HEUR_ROUND_BUDGETED ships OFF, because round-cand is an
-      // IMPROVER and a blanket stop suppresses it.  So this raise does not
-      // yet buy the
-      // slack it was asked for; it makes the room ahead of the rule, and
-      // what it costs meanwhile is bounded by the sweep above -- the two
-      // capped engines expand into a bigger pool and change no objective.
+      // wrong: rounding is NOT in the budget.  The candidate polish
+      // (round-cand) is an IMPROVER and a blanket stop would suppress it,
+      // so it runs outside the between-engine check.  So this raise does
+      // not yet buy the slack it was asked for; it makes the room ahead of
+      // a rule, and what it costs meanwhile is bounded by the sweep above
+      // -- the two capped engines expand into a bigger pool and change no
+      // objective.
       //
       // 15 s at -t 300, with the cheap end of the set still bounded below
       // by the same 2 s floor.
-      // BEERS_HEUR_POOL_FRAC=0 restores the old root-work formula.
       // Wall-clock anchor for wall_left(); see note_callback_entry.
       // Hard wall allowance after preparation; distinct from nominal work caps.
       Real wall_budget_ = Real(-1);
@@ -310,7 +309,7 @@ namespace beers { namespace core {
       // pass and by the per-separation-round lane, so the two can never
       // disagree about how big the pool is (they did: the lane re-grew the
       // pool with the root-work formula, which is what let it reach 117 s).
-      Real heur_pool_size(const HighsCallbackOutput* d) const;
+      Real heur_pool_size() const;
 
       // LP-point rounding heuristic (side-fix + polish), peer of PADM and
       // greedy; built lazily at the first root callback (model_ is final

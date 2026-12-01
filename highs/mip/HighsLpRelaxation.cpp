@@ -313,10 +313,8 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(
   // the model's tree nodes for the engine's settings.
   // A primal heuristic's own LP (setBeersLpHeuristicLp): the auxiliary
   // routes, cold or warm by whether the LP holds a basis.
-  const bool heuristic_lp =
-      beers_lp_heuristic_lp_ && !side_thread_mode_ &&
-      mipsolver.options_mip_->bilevel_node_lp_heuristic_lps &&
-      lpsolver.simplexTakesHints(kLpHintAuxiliary);
+  const bool heuristic_lp = beers_lp_heuristic_lp_ && !side_thread_mode_ &&
+                            lpsolver.simplexTakesHints(kLpHintAuxiliary);
   const bool cold_solve =
       !heuristic_lp && (hints & kLpHintColdStart) != 0 &&
       mipsolver.options_mip_->bilevel_node_lp_cold_solves &&
@@ -329,28 +327,24 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(
   // The tree solves the pair-tree route does not cover: the nodes of a
   // tree with integer columns or without pairs and of every sub-MIP tree,
   // their separation, aging and conflict re-solves, and their
-  // strong-branching trials (bilevel_node_lp_mip_trees).
+  // strong-branching trials: the integer-tree route.
   const bool mip_tree_solve =
       !side_thread_mode_ && !(pair_model && !mipsolver.submip) &&
       (tree_lp_trace_context_ || beers_lp_mip_tree_context_ ||
        beers_lp_sepa_context_ || beers_lp_trial_context_);
-  // The node LPs of a heuristic search on its LP copy
-  // (bilevel_node_lp_dives): the hint of the model's tree nodes with the
-  // dive marker.  The request keeps the search's work deadline; the
+  // The node LPs of a heuristic search on its LP copy (the dive route):
+  // the hint of the model's tree nodes with the dive marker.  The request keeps the search's work deadline; the
   // LP answers it within that budget.
   if (heuristic_lp) {
     request.hints |= kLpHintAuxiliary;
   } else if (cold_solve) {
     // (no other route hint)
   } else if (beers_lp_dive_context_ && !side_thread_mode_ &&
-      mipsolver.options_mip_->bilevel_node_lp_dives &&
-      lpsolver.simplexTakesHints(kLpHintDive)) {
+             lpsolver.simplexTakesHints(kLpHintDive)) {
     request.hints |= kLpHintDive | (pair_model && !mipsolver.submip
                                         ? kLpHintBilevelPairTree
                                         : kLpHintMipTree);
-  } else if (mip_tree_solve &&
-             mipsolver.options_mip_->bilevel_node_lp_mip_trees &&
-             lpsolver.simplexTakesHints(kLpHintMipTree)) {
+  } else if (mip_tree_solve && lpsolver.simplexTakesHints(kLpHintMipTree)) {
     request.hints |= kLpHintMipTree;
     if (beers_lp_trial_context_) request.hints |= kLpHintTrial;
   } else if (tree_lp_trace_context_ && !side_thread_mode_ && pair_model)
@@ -369,13 +363,11 @@ const LpSolveResult& HighsLpRelaxation::solveLpWith(
   // MIP's root of a pure-pair model carries the pair-tree hint with the
   // root hint; the root of a model with integer columns or without pairs
   // and every sub-MIP's root carry the integer-tree hint with it (the
-  // workspace settings of those trees), where the integer-tree route is on.
+  // workspace settings of those trees).
   else if (beers_lp_root_context_ && !side_thread_mode_ &&
-           mipsolver.options_mip_->bilevel_node_lp_root_resolves &&
            (pair_model && !mipsolver.submip
                 ? true
-                : mipsolver.options_mip_->bilevel_node_lp_mip_trees &&
-                      lpsolver.simplexTakesHints(kLpHintMipTree)) &&
+                : lpsolver.simplexTakesHints(kLpHintMipTree)) &&
            lpsolver.basisValid() &&
            lpsolver.simplexTakesHints(kLpHintBilevelRoot)) {
     request.hints |= kLpHintBilevelRoot |
@@ -555,7 +547,7 @@ bool HighsLpRelaxation::faceMoved(HighsInt num_edits, HighsInt ncol,
 // relaxation has one, its remaining work deadline; kLpHintBilevelCleanup
 // lets a simplex solver with a resident cleanup solver answer it (the
 // engine's cleanup lane: sparse beers::lp::Edits, the object's own solve
-// otherwise); bilevel_node_lp_face_lane=off drops the hint.
+// otherwise).
 bool HighsLpRelaxation::faceCanonicalLane(
     const std::vector<double>& cost, double obj0, const double* model_cost,
     std::vector<double>& out, FaceCanonStats& stats,
@@ -692,7 +684,6 @@ bool HighsLpRelaxation::faceCanonicalLane(
     stats.setup_seconds += std::chrono::duration<double>(
                                std::chrono::steady_clock::now() - t0)
                                .count();
-    const bool lane_hint = mipsolver.options_mip_->bilevel_node_lp_face_lane;
     const LpCount iteration_limit = faceLaneEnv().iteration_limit;
     LpSolveRequest request;
     request.start = LpStart::kWarm;
@@ -705,8 +696,7 @@ bool HighsLpRelaxation::faceCanonicalLane(
     if (work_deadline_ < kHighsInf)
       request.work_deadline =
           L.effort() + std::max(0.0, work_deadline_ - effort());
-    request.hints = lane_hint ? kLpHintBilevelCleanup | kLpHintFaceLp
-                              : kLpHintNone;
+    request.hints = kLpHintBilevelCleanup | kLpHintFaceLp;
     // The face code reads statuses, the objective and column values only.
     request.hints |= kLpHintNoQualityMeasures;
     // The first solve keeps the lane hint: the lane's cold solve from the
@@ -2949,8 +2939,7 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   {
     const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
                             mipsolver.mipdata_->numComplementarityPairs() > 0;
-    if (lane_basis_only && mo.bilevel_node_lp_root_resolves &&
-        (pair_model || mo.bilevel_node_lp_mip_trees))
+    if (lane_basis_only)
       finish_hints = kLpHintBilevelRoot | (pair_model ? kLpHintBilevelPairTree
                                                       : kLpHintMipTree);
   }

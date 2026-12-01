@@ -71,7 +71,6 @@ class HighsTreeSearchDriver {
   double upperLimLastCheck = 0.0;
   double lowerBoundLastCheck = 0.0;
   // Ramp-up / frontier gate.
-  bool defer_parallel = false;
   bool parallel_armed = false;
   HighsInt async_min_open = 2;
   int64_t async_armed_at_node = -1;
