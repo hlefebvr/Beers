@@ -4182,6 +4182,27 @@ void HighsMipSolverData::checkAddSolution() {
                    "\nMIP start solution is %s, objective value is %.12g\n",
                    feasible ? "feasible" : "infeasible",
                    mipsolver.solution_objective_);
+      // The supplied solution need not be the postsolve of the incumbent
+      // taken from it (upstream HiGHS #3510), so the bounds use the
+      // objective of the incumbent in the current model, and the stored
+      // objective follows it.
+      const double previous_solution_objective = mipsolver.solution_objective_;
+      const double incumbent_objective =
+          double(mipsolver.model_->objectiveCDoubleValue(incumbent));
+      mipsolver.solution_objective_ =
+          int(mipsolver.orig_model_->sense_) * incumbent_objective;
+      solobj = incumbent_objective - mipsolver.model_->offset_;
+      if (std::fabs(mipsolver.solution_objective_ -
+                    previous_solution_objective) /
+              (1 + std::fabs(previous_solution_objective)) >
+          mipsolver.options_mip_->mip_feasibility_tolerance)
+        highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                     "MIP start solution is %s%s: objective value is %.12g\n",
+                     feasible ? "feasible" : "infeasible",
+                     postSolveStack.numReductions() > 0
+                         ? " in the reduced space"
+                         : "",
+                     mipsolver.solution_objective_);
     }
     if (feasible && solobj < upper_bound) {
       double prev_upper_bound = upper_bound;
