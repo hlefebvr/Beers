@@ -957,13 +957,18 @@ void caseCorrectness() {
 void caseParallel() {
   // Both budget policies must actually enter the parallel tree. In work mode,
   // worker clones prove that tick budgets no longer force serial scheduling.
+  // Seed 3: at seed 0 the handicapped tree of the trials mask has closed
+  // after 137 nodes, before its frontier arms the parallel tree, since rows
+  // holding a column with an infinite bound propagate (upstream HiGHS
+  // #3525); at seed 3 both masks go parallel under both policies.
   for (const char* env : {"BEERS_DETERMINISTIC=0", "BEERS_DETERMINISTIC=1"}) {
-    const Run d = runChild("kkt default \"" + kktParallel + "\" mip-lp 4", env);
+    const Run d =
+        runChild("kkt default \"" + kktParallel + "\" mip-lp 4 seed3", env);
     for (unsigned mask : {(unsigned)kAllHandicaps, (unsigned)kAllWithTrials}) {
       const std::string what =
           "parallel tree (" + std::string(env) + "), handicaps " + std::to_string(mask);
       const Run h = runChild("kkt " + std::to_string(mask) + " \"" +
-                                 kktParallel + "\" mip-lp 4",
+                                 kktParallel + "\" mip-lp 4 seed3",
                              env);
       beers_test::check(d.result["status"] == "Optimal" &&
                             h.result["status"] == "Optimal" &&
