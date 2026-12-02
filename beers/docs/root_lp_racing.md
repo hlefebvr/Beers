@@ -161,11 +161,12 @@ re-measured rather than compared against pre-branch runs.
   simplex tuning), on the probe's own solver object
   ([simplex_interface.md](simplex_interface.md#lps-on-their-solver-objects)).
 * **Seed the root LP on vacuous gates.**  On a VACUOUS verdict the plain
-  optimum already satisfies the appended corner rows, so the probe's basis,
-  extended with those rows basic, seeds the first root LP
-  (`seedRootLpFromVacuousProbe`).  EF
-  cases never seed: warm-starting across the EF row was measured harmful
-  (`root_relaxation_first.md`).
+  optimum already satisfied the appended corner rows, so the probe's basis,
+  extended with those rows basic, seeded the first root LP.  EF cases never
+  seeded: warm-starting across the EF row was measured harmful on
+  n3seq24.  The SD root block now solves its first LP with the corner rows
+  and seeds the root whenever no aggregated row is added
+  (`seedRootLpFromFirstLp`, [sd_architecture.md](sd_architecture.md#the-order-at-the-root)).
 * **Root LP timing row.**  It subtracted the *total* probe and redcost
   times from `root_lp_time_`, but `complementarityRootProbe` also runs from
   `addIncumbent`, outside that clock.  On neos-848589_0_100 the row printed

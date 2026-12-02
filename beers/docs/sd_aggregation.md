@@ -17,7 +17,7 @@ into `model_` pre-presolve; `setup_sd_aggregate_root_template` installs the
 mapped SD template as pure bookkeeping, and `HighsSdRootAggregate` rebuilds
 the z-block in PRESOLVED space at the MIP root — inside a throwaway SIDE
 LP, the extended formulation (EF) of the strong-duality condition, never
-the solved model — solves it once warm from the root basis,
+the solved model — solves it once, cold with its own LP presolve,
 and pools the dual-aggregated row + regime corners as cuts. Pays presolve
 and the root-scale LP once instead of twice. Certified over three
 434-instance sweeps: 347 solved vs aggregate-and-drop's 346, leading on
@@ -120,8 +120,8 @@ corners supply both regimes as standing rows.
   `HighsLpRelaxation::performAging` / `removeObsoleteRows`, and the
   force-selection pre-loop in `HighsCutPool::separate`) was removed with it.
   See `beers/mip/HighsSdRootAggregate.cpp`.
-- The root-block LP deliberately has NO time cap: it is solved warm
-  from the root basis on the presolved model, where the mode-1 budget
+- The root-block LP deliberately has NO time cap: it is solved cold,
+  with its own LP presolve, on the presolved model, where the mode-1 budget
   pathology (below) does not arise.
 
 ## Historical: mode 1, "aggregate-and-drop" (DELETED, was the default)
