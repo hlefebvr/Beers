@@ -91,7 +91,9 @@ export function initHistory(bench) {
     });
     document.getElementById("solvedNote").textContent =
       `Out of ${n} instances. Higher is better. ` +
-      (wrong ? "A red ring marks a release with wrong answers; they do not count as solved." : "No release has a wrong answer.");
+      (s.known ? `Checked against the known optima of ${s.known} instance${s.known === 1 ? "" : "s"}: ` +
+        (wrong ? "a red ring marks a release with wrong answers, which do not count as solved." : "no release has a wrong answer.")
+        : "No known optima yet, so wrong answers cannot be detected.");
   }
 
   // ----- A against B -----------------------------------------------------------

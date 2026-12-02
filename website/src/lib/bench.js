@@ -5,17 +5,65 @@
 const real = import.meta.glob("../../data/runs/*/*.json", { eager: true, import: "default" });
 const synthetic = import.meta.glob("../generated/runs/*/*.json", { eager: true, import: "default" });
 
+// Known optima shared by all runs: data/optima.csv, "instance,optimum" per line,
+// the optimum a number or "infeasible"; "#" starts a comment line.
+const optimaFile = Object.values(import.meta.glob("../../data/optima.csv", { eager: true, query: "?raw", import: "default" }))[0] ?? "";
+
 export const SHIFT = 10;
 const cmpTag = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+const same = (a, b) => (a === "infeasible" || b === "infeasible" ? a === b : Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)));
 
-// A claimed optimum is wrong unless its objective matches the known one; one with no
-// objective cannot be checked, so it counts as wrong rather than as solved.
+function parseOptima(textIn) {
+  const optima = new Map();
+  let header = false;
+  textIn.split(/\r?\n/).forEach((raw, k) => {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) return;
+    const where = `data/optima.csv line ${k + 1}`;
+    const cells = line.split(",").map((c) => c.trim());
+    if (!header) {
+      if (cells.join(",") !== "instance,optimum") throw new Error(`${where}: expected the header "instance,optimum"`);
+      header = true;
+      return;
+    }
+    if (cells.length !== 2 || !cells[0]) throw new Error(`${where}: expected "instance,optimum"`);
+    const [instance, v] = cells;
+    const value = v === "infeasible" ? v : v !== "" && isFinite(Number(v)) ? Number(v) : null;
+    if (value == null) throw new Error(`${where}: optimum "${v}" is neither a number nor "infeasible"`);
+    if (optima.has(instance)) throw new Error(`${where}: ${instance} is listed twice`);
+    optima.set(instance, value);
+  });
+  return optima;
+}
+const optima = parseOptima(optimaFile);
+
+// Fill each result's known optimum from data/optima.csv. A run file may carry its
+// own, but it must agree with the list, or the build stops.
+function withOptima(run) {
+  return {
+    ...run,
+    results: run.results.map((r) => {
+      const known = optima.get(r.instance);
+      if (known === undefined) return r;
+      if (r.known_optimum != null && !same(r.known_optimum, known))
+        throw new Error(`benchmark run ${run.set}/${run.tag}: ${r.instance} has known_optimum ${r.known_optimum}, data/optima.csv says ${known}`);
+      return { ...r, known_optimum: known };
+    }),
+  };
+}
+
+// A result is wrong when it contradicts the known optimum: it claims infeasible for a
+// feasible instance, claims an optimum for an infeasible one, or reports an objective
+// that is off. A claimed optimum with no objective cannot be checked, so it counts as
+// wrong rather than as solved.
 function isWrong(r) {
-  if (r.known_optimum == null) return false;
+  const known = r.known_optimum;
+  if (known == null) return false;
+  if (known === "infeasible") return r.status === "optimal";
   if (r.status === "infeasible") return true;
   if (r.status !== "optimal") return false;
   if (r.objective == null) return true;
-  return Math.abs(r.objective - r.known_optimum) > 1e-6 * Math.max(1, Math.abs(r.known_optimum));
+  return !same(r.objective, known);
 }
 const isSolved = (r) => (r.status === "optimal" || r.status === "infeasible") && !isWrong(r);
 
@@ -25,17 +73,21 @@ export function sgm(times, shift = SHIFT) {
   return Math.exp(times.reduce((a, t) => a + Math.log(t + shift), 0) / times.length) - shift;
 }
 
-// The raw run files, for the download endpoints: [{ set, tag, run }].
-export function runFiles() {
+const runs = () => {
   const files = Object.keys(real).length ? real : synthetic;
-  return Object.values(files).map((run) => ({ set: run.set, tag: run.tag, run }));
+  return { isSynthetic: files === synthetic, all: Object.values(files).map(withOptima) };
+};
+
+// The run files for the download endpoints, with the known optima of
+// data/optima.csv filled in, as the page uses them: [{ set, tag, run }].
+export function runFiles() {
+  return runs().all.map((run) => ({ set: run.set, tag: run.tag, run }));
 }
 
 export function loadBench() {
-  const files = Object.keys(real).length ? real : synthetic;
-  const isSynthetic = files === synthetic;
+  const { isSynthetic, all } = runs();
   const bySet = {};
-  for (const run of Object.values(files)) (bySet[run.set] ||= []).push(run);
+  for (const run of all) (bySet[run.set] ||= []).push(run);
 
   const sets = Object.entries(bySet).map(([name, runs]) => {
     runs.sort((a, b) => cmpTag(a.tag, b.tag));
@@ -96,8 +148,12 @@ export function loadBench() {
       ["CPU", m.cpu], ["Memory", m.memory], ["OS", m.os], ["Compiler", m.compiler], ["Notes", m.notes],
     ].filter(([, v]) => v);
 
+    // How many instances the wrong-answer check covers (a known optimum in any run).
+    const known = instances.filter((n) => runs.some((run) => run.results.some((r) => r.instance === n && r.known_optimum != null))).length;
+
     return {
       name,
+      known,
       limit,
       threads: first.threads,
       machine,

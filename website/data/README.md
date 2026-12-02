@@ -6,9 +6,10 @@ One JSON file per instance set and release tag:
 data/runs/<set>/<tag>.json      e.g. data/runs/espresso-155/beers-v0.1.0.json
 ```
 
-All runs of one set must use the same instances, time limit, thread count and
-machine (the build refuses a set whose time limits differ); that is what makes the plot over releases meaningful. If the machine
-changes, re-run the older tags on the new one.
+Any tool may write these files; the format below is the only contract. All runs
+of one set must use the same instances, time limit, thread count and machine;
+that is what makes the plot over releases meaningful. If the machine changes,
+re-run the older tags on the new one, or start a new set.
 
 The release notes are not part of these files: Brewing history takes them from
 the release's section of `CHANGELOG.md` at the repository root.
@@ -60,14 +61,35 @@ and the page leaves out whatever a file does not have.
 | `status` | `optimal`, `infeasible`, `time_limit`, `memory_limit`, `numerical` or `error` |
 | `time` | wall seconds; anything for an unsolved instance (it counts as the time limit) |
 | `objective` | the reported objective, or `null` |
-| `known_optimum` | the reference optimum, or `null` if none is known |
+| `known_optimum` | the reference optimum, `"infeasible"`, or `null`; usually left `null` and taken from `optima.csv` (below) |
 | `primal_bound`, `dual_bound` | the bounds at the end of the run, or `null`; kept for gaps at the time limit |
 | `family` | the group used in the per-family table |
 
+## Known optima
+
+`data/optima.csv` lists the known optima, one line per instance, shared by all
+sets and releases:
+
+```
+instance,optimum
+interdiction/assignment-interdiction/inter-assig/2AP05-1,-38.8571428571
+some/infeasible/instance,infeasible
+```
+
+The instance is written exactly as the run files name it; the optimum is a number
+or `infeasible`. Lines starting with `#` are comments, and the order does not
+matter, so a new instance is one new line anywhere in the file. The build fills
+`known_optimum` of every result from this list, for old releases too, and stops
+when an instance is listed twice, an optimum is not a number, or a run file
+carries a `known_optimum` that disagrees with the list. The downloads include the
+filled-in values.
+
 An instance counts as **solved** when its status is `optimal` or `infeasible` and
-it is not wrong. It is **wrong** when a known optimum exists and the run reports
-`infeasible`, or reports `optimal` with no objective or one off by more than
-`1e-6 · max(1, |known_optimum|)`.
+it is not wrong. It is **wrong** when it has a known optimum and the run
+contradicts it: reports `infeasible` for an instance with an optimal value,
+`optimal` for an instance known to be infeasible, or `optimal` with no objective
+or one off by more than `1e-6 · max(1, |known_optimum|)`. Brewing history says how
+many instances have a known optimum, since only those are checked.
 
 **SGM(10)** is the shifted geometric mean of the solve times with a shift of
 10 s, over all instances of the set; an instance that is not solved, or solved
