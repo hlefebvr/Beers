@@ -46,7 +46,17 @@ the complementarity probe at the root solves its LPs through the same
 relaxation and needs the derived bounds of non-pair columns
 (interKP-500-100-1-6, seed 0: probe 0.36 s and 7838 iterations against
 0.06 s and 1065 with the pair-dual rule).  A rule that keeps the satellites
-root LP fast without taking those bounds from the probe was not tried.
+root LP fast without taking those bounds from the probe was then measured
+(same day, second panel session; develop 1.000 / 1.002 / 1.162 / 0.977 /
+1.058 on the first five rows above): the root and tree LPs take the broader
+rule, while the probe's LP copy keeps the pair-dual rule with the global
+domain's bounds re-pushed when it is seeded. It restores the probe (root
+time as with the pair-dual rule) and the satellites root LP, but interKP
+ends at 0.940 against 0.905. The node counts are the same and the node LPs
+cost about 30 % more without the pair primals' derived bounds. On
+satellites2-60-fs_50_50 it is 3.2x slower than develop (the pair-dual rule:
+1.5x). Not tried: the broader rule only on continuous columns outside
+every pair, so that pair primals keep their derived bounds.
 
 ### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
 
