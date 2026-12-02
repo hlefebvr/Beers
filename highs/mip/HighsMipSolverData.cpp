@@ -6260,6 +6260,25 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
       avgrootlpiters = getLp().getAvgSolveIters();
       lpWasSolved = true;
 
+      // The LP keeps some free sides that the domain bounds
+      // (HighsLpRelaxation::keepModelFreeSides).  An unbounded answer of
+      // that looser LP is checked once with the domain's bounds before a
+      // status is claimed; the relaxation keeps the domain's bounds from
+      // then on.
+      if (status == HighsLpRelaxation::Status::kUnbounded &&
+          getLp().passDomainBoundsExactly(getDomain())) {
+        int64_t lpIters2 = -getLp().getNumLpIterations();
+        status = getLp().resolveLp(&getDomain());
+        lpIters2 += getLp().getNumLpIterations();
+        total_lp_iterations += lpIters2;
+        highsLogUser(mipsolver.options_mip_->log_options,
+                     HighsLogType::kInfo,
+                     "[lp-free-sides] root LP unbounded with free sides kept; "
+                     "with the domain's bounds: %s\n",
+                     status == HighsLpRelaxation::Status::kUnbounded
+                         ? "unbounded"
+                         : "bounded");
+      }
       if (status == HighsLpRelaxation::Status::kUnbounded) {
         if (mipsolver.solution_.empty())
           mipsolver.modelstatus_ = HighsModelStatus::kUnboundedOrInfeasible;

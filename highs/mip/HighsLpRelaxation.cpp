@@ -1083,6 +1083,7 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
   side_thread_mode_ = other.side_thread_mode_;
   side_thread_proof_domain_ = other.side_thread_proof_domain_;
   side_thread_proof_cutoff_ = other.side_thread_proof_cutoff_;
+  domainBoundsExact_ = other.domainBoundsExact_;
   colLbBuffer.resize(mipsolver.numCol());
   colUbBuffer.resize(mipsolver.numCol());
   status = Status::kNotSet;
@@ -1111,7 +1112,7 @@ void HighsLpRelaxation::keepModelFreeSides(HighsInt num, const HighsInt* cols,
   const HighsLp& model = *mipsolver.model_;
   const auto& pairs = model.bilevel_.pairs;
   const auto& row_pairs = model.bilevel_.row_pairs;
-  if (pairs.empty() && row_pairs.empty()) return;
+  if (domainBoundsExact_ || (pairs.empty() && row_pairs.empty())) return;
   if (pairRoleNumCol_ != model.num_col_ ||
       pairRoleNumPairs_ != pairs.size() ||
       pairRoleNumRowPairs_ != row_pairs.size()) {
@@ -1157,6 +1158,20 @@ void HighsLpRelaxation::keepModelFreeSides(HighsInt num, const HighsInt* cols,
       lower[k] = -kHighsInf;
     }
   }
+}
+
+bool HighsLpRelaxation::passDomainBoundsExactly(const HighsDomain& domain) {
+  const HighsInt n = mipsolver.numCol();
+  const ModelView lp = getModelView();
+  bool looser = false;
+  for (HighsInt j = 0; j < n && !looser; ++j)
+    looser = lp.col_lower[j] < domain.col_lower_[j] ||
+             lp.col_upper[j] > domain.col_upper_[j];
+  domainBoundsExact_ = true;
+  if (looser)
+    lpsolver.changeColsBounds(0, n - 1, domain.col_lower_.data(),
+                              domain.col_upper_.data());
+  return looser;
 }
 
 void HighsLpRelaxation::changeColBounds(HighsInt num, const HighsInt* cols,

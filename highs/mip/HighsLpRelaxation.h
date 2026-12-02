@@ -122,6 +122,8 @@ class HighsLpRelaxation {
   // it was built for.
   enum PairRole : uint8_t { kNotInPair = 0, kPairPrimal = 1, kPairDual = 2 };
   std::vector<uint8_t> pairRole_;
+  // keepModelFreeSides is off on this relaxation (passDomainBoundsExactly).
+  bool domainBoundsExact_ = false;
   HighsInt pairRoleNumCol_ = -1;
   size_t pairRoleNumPairs_ = 0;
   size_t pairRoleNumRowPairs_ = 0;
@@ -888,6 +890,14 @@ class HighsLpRelaxation {
   // column, e.g. a pair branching decision, is passed as it is.
   void keepModelFreeSides(HighsInt num, const HighsInt* cols, HighsInt from,
                           double* lower, double* upper);
+  // Pass the domain's column bounds to the LP as they are, and stop
+  // applying keepModelFreeSides on this relaxation.  Returns true iff some
+  // column's LP bound was looser than the domain's.  For an unbounded
+  // answer: a bound that the LP leaves out (from complementarity
+  // propagation, probing, a conflict or the cutoff) can be all that blocks
+  // an improving direction, so the answer is checked against the domain's
+  // bounds before any status is claimed.
+  bool passDomainBoundsExactly(const HighsDomain& domain);
   void changeRowBoundsRange(HighsInt from, HighsInt to, const double* lower,
                             const double* upper) {
     lpsolver.changeRowsBounds(from, to, lower, upper);
