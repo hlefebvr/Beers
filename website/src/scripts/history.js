@@ -23,6 +23,12 @@ function niceTicks(lo, hi, n) {
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) t.push(+v.toFixed(6));
   return t;
 }
+// A round axis top at or above v, from the same steps niceTicks uses.
+function niceTop(v) {
+  const t = niceTicks(0, v, 4);
+  const step = t.length > 1 ? t[1] - t[0] : v || 1;
+  return Math.ceil(v / step - 1e-9) * step || 1;
+}
 const short = (tag) => tag.replace(/^beers-/, "");
 const fmtS = (v) => (v == null ? "–" : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0));
 const fmtR = (v) => (v == null || !isFinite(v) ? "–" : v.toFixed(3));
@@ -83,7 +89,7 @@ export function initHistory(bench) {
     const wrong = rel.reduce((a, r) => a + r.wrong, 0);
     const sg = rel.map((r) => r.sgm);
     lineChart(document.getElementById("sgmChart"), labels, sg, {
-      lo: 0, hi: niceTicks(0, Math.max(...sg) * 1.3, 4).at(-1) || 1, fmt: (v) => fmtS(v) + " s", name: "SGM(10)",
+      lo: 0, hi: niceTop(Math.max(...sg) * 1.3), fmt: (v) => fmtS(v) + " s", name: "SGM(10)",
     });
     const sv = rel.map((r) => r.solved);
     lineChart(document.getElementById("solvedChart"), labels, sv, {
@@ -121,13 +127,15 @@ export function initHistory(bench) {
       onlyB: idx.filter((_, k) => sb[k] && !sa[k]).length,
     };
   }
-  const ratioClass = (r) => (r == null ? "" : r > 1.05 ? "worse" : r < 0.95 ? "better" : "");
+  // Below one second of SGM, a ratio is mostly timer resolution: shown, not marked.
+  const ratioClass = (c) =>
+    c.ratio == null || Math.max(c.sgmA, c.sgmB) < FLOOR ? "" : c.ratio > 1.05 ? "worse" : c.ratio < 0.95 ? "better" : "";
 
   function row(tbody, head, c, extra = []) {
     const tr = document.createElement("tr");
     tr.append(html("th", { scope: "row" }, head));
     for (const [v, cls] of [
-      [c.n], [c.solvedA], [c.solvedB], [fmtS(c.sgmA)], [fmtS(c.sgmB)], [fmtR(c.ratio), ratioClass(c.ratio)], ...extra,
+      [c.n], [c.solvedA], [c.solvedB], [fmtS(c.sgmA)], [fmtS(c.sgmB)], [fmtR(c.ratio), ratioClass(c)], ...extra,
     ]) tr.append(html("td", { class: "num" + (cls ? " " + cls : "") }, String(v)));
     tbody.append(tr);
   }
@@ -217,7 +225,8 @@ export function initHistory(bench) {
     el("line", { x1: sx(minT), y1: sy(minT), x2: sx(s.limit), y2: sy(s.limit), stroke: "var(--muted)", "stroke-dasharray": "4 4" }, svg);
     s.instances.forEach((name, i) => {
       const ta0 = s.times[a][i], tb0 = s.times[b][i], ta = Math.max(minT, ta0), tb = Math.max(minT, tb0);
-      const c = el("circle", { cx: sx(ta), cy: sy(tb), r: 3.2, fill: slower(ta0, tb0) ? "var(--warn)" : "var(--amber)", "fill-opacity": 0.65 }, svg);
+      const fill = slower(ta0, tb0) ? "var(--warn)" : faster(ta0, tb0) ? "var(--good)" : "var(--muted)";
+      const c = el("circle", { cx: sx(ta), cy: sy(tb), r: 3.2, fill, "fill-opacity": 0.7 }, svg);
       const st = (k, t) => (s.solved[k][i] ? fmtS(t) + " s" : "unsolved");
       tipOn(c, () => `${name}: ${st(a, ta0)} → ${st(b, tb0)}`);
     });

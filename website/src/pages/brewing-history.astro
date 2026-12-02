@@ -107,7 +107,7 @@ const settings = (s) => [
               <div class="chartcard">
                 <h2 class="card-title">Instance by instance</h2>
                 <svg id="scatter" viewBox="0 0 440 300" role="img" aria-label="Per-instance solve time, release A against release B"></svg>
-                <p class="note">One dot per instance, log seconds. Below the diagonal, B is faster; dots on the top or right edge hit the time limit. Orange dots are slower in B.</p>
+                <p class="note">One dot per instance, log seconds. Below the diagonal, B is faster; dots on the top or right edge hit the time limit. Green dots are more than 10 % faster in B, red-brown ones more than 10 % slower, grey ones in between (times under 1 s taken as 1 s).</p>
               </div>
             </div>
 
@@ -119,7 +119,7 @@ const settings = (s) => [
                   <tbody id="famBody"></tbody>
                 </table>
               </div>
-              <p class="note">A release is accepted only if no family's ratio is above 1.05; those are marked, as are ratios below 0.95.</p>
+              <p class="note">A release is accepted only if no family's ratio is above 1.05; those are marked, as are ratios below 0.95. Families whose SGM is under 1 s in both releases are not marked, since their ratio is mostly timer resolution.</p>
             </div>
           </div>
         </>
