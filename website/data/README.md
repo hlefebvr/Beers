@@ -59,7 +59,7 @@ and the page leaves out whatever a file does not have.
 | `command` | the command line of one run, with `<instance>` for the instance path |
 | `seed` | the random seed of the runs |
 | `status` | `optimal`, `infeasible`, `time_limit`, `memory_limit`, `numerical` or `error` |
-| `time` | wall seconds; anything for an unsolved instance (it counts as the time limit) |
+| `time` | wall seconds; required when the status is `optimal` or `infeasible`, anything otherwise (an unsolved instance counts as the time limit) |
 | `objective` | the reported objective, or `null` |
 | `known_optimum` | the reference optimum, `"infeasible"`, or `null`; usually left `null` and taken from `optima.csv` (below) |
 | `primal_bound`, `dual_bound` | the bounds at the end of the run, or `null`; kept for gaps at the time limit |
@@ -96,6 +96,7 @@ many instances have a known optimum, since only those are checked.
 wrongly, counts with the time limit. Taking all instances keeps a release's
 value fixed when later releases are added.
 
-The build checks that all runs of a set have the same instances and the same
-time limit, and refuses the set otherwise. Brewing history also serves every file
+The build checks that a file's `set` and `tag` match its path, that no instance
+is listed twice, that every solved result has a time, and that all runs of a set
+have the same instances and the same time limit; it refuses the files otherwise. Brewing history also serves every file
 for download, as JSON and as CSV.

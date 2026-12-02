@@ -73,9 +73,30 @@ export function sgm(times, shift = SHIFT) {
   return Math.exp(times.reduce((a, t) => a + Math.log(t + shift), 0) / times.length) - shift;
 }
 
+// A run file names its set and tag twice, by its path and by its fields; they must
+// agree, or a copied file lands in the wrong set. Every result needs an instance and
+// every solved one a time.
+function checkRun(path, run) {
+  const [, set, tag] = path.match(/([^/]+)\/([^/]+)\.json$/) ?? [];
+  if (run.set !== set || run.tag !== tag)
+    throw new Error(`benchmark run ${set}/${tag}.json: its fields say set "${run.set}", tag "${run.tag}"`);
+  const seen = new Set();
+  for (const r of run.results) {
+    if (!r.instance) throw new Error(`benchmark run ${set}/${tag}: a result has no instance`);
+    if (seen.has(r.instance)) throw new Error(`benchmark run ${set}/${tag}: ${r.instance} is listed twice`);
+    seen.add(r.instance);
+    if ((r.status === "optimal" || r.status === "infeasible") && !(Number.isFinite(r.time) && r.time >= 0))
+      throw new Error(`benchmark run ${set}/${tag}: ${r.instance} is ${r.status} but has no valid time (${r.time})`);
+  }
+  return run;
+}
+
 const runs = () => {
   const files = Object.keys(real).length ? real : synthetic;
-  return { isSynthetic: files === synthetic, all: Object.values(files).map(withOptima) };
+  return {
+    isSynthetic: files === synthetic,
+    all: Object.entries(files).map(([path, run]) => withOptima(checkRun(path, run))),
+  };
 };
 
 // The run files for the download endpoints, with the known optima of
@@ -108,8 +129,7 @@ export function loadBench() {
         throw new Error(
           `benchmark set ${name}: ${run.tag} has a different instance list than ${first.tag}` +
             (missing.length ? `; missing ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? " …" : ""}` : "") +
-            (extra.length ? `; extra ${extra.slice(0, 3).join(", ")}${extra.length > 3 ? " …" : ""}` : "") +
-            (names.length !== new Set(names).size ? "; duplicate instances" : ""),
+            (extra.length ? `; extra ${extra.slice(0, 3).join(", ")}${extra.length > 3 ? " …" : ""}` : ""),
         );
       }
     }
@@ -124,7 +144,7 @@ export function loadBench() {
         family[i] = r.family || family[i];
         s[i] = isSolved(r);
         w[i] = isWrong(r);
-        t[i] = s[i] ? Math.min(Math.max(r.time, 0), limit) : limit;
+        t[i] = s[i] ? Math.min(r.time, limit) : limit;
       }
       times.push(t);
       solved.push(s);
