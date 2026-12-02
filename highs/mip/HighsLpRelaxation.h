@@ -115,6 +115,16 @@ class HighsLpRelaxation {
   std::vector<double> dualproofbuffer;
   std::vector<double> colLbBuffer;
   std::vector<double> colUbBuffer;
+  // Pair dual columns of the model (the second member of each column and
+  // row complementarity pair), for keepPairDualFreeSides.  Rebuilt whenever
+  // the model's column or pair counts differ from the ones it was built for.
+  std::vector<uint8_t> pairDualCol_;
+  // The bounds changeColBounds / changeColBoundsRange pass to the LP.
+  std::vector<double> boundEditLower_;
+  std::vector<double> boundEditUpper_;
+  HighsInt pairDualNumCol_ = -1;
+  size_t pairDualNumPairs_ = 0;
+  size_t pairDualNumRowPairs_ = 0;
   // B^{-1} row / Farkas ray scratch.
   LpSparseVector row_ep;
   HighsSparseVectorSum row_ap;
@@ -849,14 +859,22 @@ class HighsLpRelaxation {
   }
 
   // ---- Edits -------------------------------------------------------------------
+  // Column bounds from a domain: both apply keepPairDualFreeSides.
   void changeColBounds(HighsInt num, const HighsInt* cols, const double* lower,
-                       const double* upper) {
-    lpsolver.changeColsBounds(num, cols, lower, upper);
-  }
+                       const double* upper);
   void changeColBoundsRange(HighsInt from, HighsInt to, const double* lower,
-                            const double* upper) {
-    lpsolver.changeColsBounds(from, to, lower, upper);
-  }
+                            const double* upper);
+  // The LP bounds of a pair's dual column keep the model's infinite sides:
+  // for each listed column (cols[k], or from + k without a list) that is a
+  // pair dual, is continuous and is not fixed (lower < upper), a side whose
+  // model bound is infinite is set to infinity in lower / upper.  Bounds
+  // that propagation derives on such a side stay in the domain, which
+  // propagates, prunes and analyses conflicts with them; in the LP they
+  // only box the column (more iterations per node LP, different LP
+  // solutions to branch on) without moving the bound.  A fixed column,
+  // e.g. a pair branching decision, is passed as it is.
+  void keepPairDualFreeSides(HighsInt num, const HighsInt* cols,
+                             HighsInt from, double* lower, double* upper);
   void changeRowBoundsRange(HighsInt from, HighsInt to, const double* lower,
                             const double* upper) {
     lpsolver.changeRowsBounds(from, to, lower, upper);
