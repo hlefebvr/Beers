@@ -15,6 +15,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Changed
+
+- The website's Brewing history shows SGM(10) over all instances, solved
+  instances and wrong answers per release, compares any two releases, offers
+  every run as JSON and CSV, and checks runs against `website/data/optima.csv`.
+
 ### Fixed
 
 - Presolve's dependent-equations search limits its factorization by a
