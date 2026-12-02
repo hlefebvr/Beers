@@ -153,7 +153,7 @@ The order: derive the corner rows, solve the first root LP with them, test wheth
 
 1. **Fold and cover.** Links whose factor has collapsed to a point join the linear part. One link without a usable facet would make the sum vacuous, so the block is dropped.
 2. **Corners.** One row per facet family that every link has, by box arithmetic, no LP.
-3. **Single surviving type.** When every link keeps exactly one facet, the extended formulation projects onto one row. With one family on every link it is that family's corner; with different families it is built in closed form. No LP is solved in the block, at any model size.
+3. **Single surviving type.** When every link keeps exactly one facet, the extended formulation projects onto one row. With one family on every link it is that family's corner; with different families it is built in closed form (not with `bilevel_sd_root_ef=off`, which keeps corner rows only). No LP is solved in the block, at any model size.
 4. **First root LP and test.** The presolved model with the corner rows is solved, and the family is evaluated in closed form at its optimum. If the optimum satisfies the block, the aggregated row cannot add anything beyond the corners: no further LP is solved, and the root LP, which is this LP, starts from its basis. The optimum is kept as a second starting point for the heuristics.
 5. **Extended formulation.** Otherwise one LP: the presolved model plus a free zero-cost column per link, every facet row, and the linearized strong-duality row, solved cold.
 6. **Dual aggregation.** The block rows combined with the LP's duals. The link columns must cancel exactly; a row where they do not is not a valid projection and is discarded.

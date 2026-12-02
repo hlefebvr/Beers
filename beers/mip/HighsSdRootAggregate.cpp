@@ -808,13 +808,16 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // DIFFERENT families: then no corner exists (a corner needs its family
   // on every link), and the projection row is built here in closed form
   // -- it is the row the EF would aggregate to -- and appended in the
-  // corner's place.  No LP is solved for it at any model size.
+  // corner's place.  No LP is solved for it at any model size.  It stands
+  // in for the aggregated row, so bilevel_sd_root_ef=off (corners only)
+  // does not build it.
   const bool one_facet_per_link =
       d.nl >= 1 && (HighsInt)(d.block.size() - 1) == d.nl;
   // Built here only when no corner covers the links: mixed families, or
   // bilevel_sd_root_corners=off.
   bool projection_built = false;
-  if (one_facet_per_link && d.corners.empty()) {
+  if (one_facet_per_link && d.corners.empty() &&
+      mipsolver.options_mip_->bilevel_sd_root_ef) {
     std::map<HighsInt, double> acc;
     for (size_t k = 0; k < tmpl.base_index.size(); ++k)
       acc[tmpl.base_index[k]] += tmpl.base_value[k];

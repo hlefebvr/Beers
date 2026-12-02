@@ -105,7 +105,9 @@ aggregated row could only be a positive multiple of it: it is never
 added, at any model size, and no LP runs in the block.  With different
 families on the links no corner exists (a corner needs its family on
 every link); the projection row is then built in closed form, appended
-in the corner's place, and again no LP runs in the block.
+in the corner's place, and again no LP runs in the block.  It stands in
+for the aggregated row, so with `bilevel_sd_root_ef=off` (corners only,
+the literature preset) it is not built.
 
 The EF solve is the ONLY LP that selects α.  Corners — and any
 point-anchored selection of α — are LP-free evaluations of the same
