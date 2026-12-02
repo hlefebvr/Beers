@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -124,8 +125,8 @@ class HFactor {
         pivot_threshold(0.0),
         pivot_tolerance(0.0),
         highs_debug_level(0),
-        time_limit_(0.0),
-        work_limit_(0.0),
+        time_limit_(kHighsInf),
+        work_limit_(kHighsInf),
         use_original_HFactor_logic(false),
         debug_report_(false),
         basis_matrix_limit_size(0),
@@ -484,7 +485,7 @@ class HFactor {
   void buildReportRankDeficiency();
   void buildMarkSingC();
   void buildFinish();
-  void zeroCol(const HighsInt iCol);
+  void zeroCol(const HighsInt iCol, int64_t& work);
   void luClear();
   // Rebuild using refactor information
   HighsInt rebuild(HighsTimerClock* factor_timer_clock_pointer);
@@ -543,10 +544,12 @@ class HFactor {
     mc_min_pivot[iCol] = max_value * pivot_threshold;
   }
 
-  double colDelete(const HighsInt iCol, const HighsInt iRow) {
+  // The delete functions add the number of entries they scan to work
+  double colDelete(const HighsInt iCol, const HighsInt iRow, int64_t& work) {
     HighsInt idel = mc_start[iCol];
     HighsInt imov = idel + (--mc_count_a[iCol]);
     while (mc_index[idel] != iRow) idel++;
+    work += idel - mc_start[iCol] + 1;
     double pivot_multiplier = mc_value[idel];
     mc_index[idel] = mc_index[imov];
     mc_value[idel] = mc_value[imov];
@@ -558,10 +561,11 @@ class HFactor {
     mr_index[iput] = iCol;
   }
 
-  void rowDelete(const HighsInt iCol, const HighsInt iRow) {
+  void rowDelete(const HighsInt iCol, const HighsInt iRow, int64_t& work) {
     HighsInt idel = mr_start[iRow];
     HighsInt imov = idel + (--mr_count[iRow]);
     while (mr_index[idel] != iCol) idel++;
+    work += idel - mr_start[iRow] + 1;
     mr_index[idel] = mr_index[imov];
   }
 

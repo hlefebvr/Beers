@@ -361,6 +361,7 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   HighsTimer build_timer;
   build_timer_ = &build_timer;
   build_timer.start();
+  build_kernel_work = 0;
 
   const bool report_lu = false;
   // Ensure that the A matrix is valid for factorization
@@ -885,17 +886,19 @@ HighsInt HFactor::buildKernel() {
   const bool progress_report = false;  // num_basic != num_row;
   const HighsInt progress_frequency = 10000;
   // The work limit stops the kernel once the matrix entries it has
-  // visited exceed the limit, whatever the machine and its load; the
-  // time limit stops it at that wall-clock time
+  // visited, including the scans of rows and columns for an entry to
+  // delete, exceed the limit, whatever the machine and its load; the
+  // time limit stops it at that wall-clock time. Both are checked
+  // between pivots: a pivot's elimination is not interrupted, so either
+  // limit can be overshot by one pivot
   const bool check_for_work = this->work_limit_ < kHighsInf;
   const bool check_for_timeout = this->time_limit_ < kHighsInf;
   // Read the clock every 100 pivots, and sooner once a million entries
   // have been visited since the last read, since dense pivots are slow
   const HighsInt timer_frequency = 100;
-  const double timer_work_interval = 1e6;
-  double kernel_work = 0;
-  double timer_work = 0;
-  build_kernel_work = 0;
+  const int64_t timer_work_interval = 1000000;
+  int64_t kernel_work = 0;
+  int64_t timer_work = 0;
   HighsInt search_k = 0;
 
   const HighsInt check_nwork = -11;
@@ -906,8 +909,8 @@ HighsInt HFactor::buildKernel() {
     }
     // Determine whether to return due to exceeding the work limit or
     // the time limit
-    if (check_for_work && kernel_work > this->work_limit_) {
-      build_kernel_work = kernel_work;
+    if (check_for_work && double(kernel_work) > this->work_limit_) {
+      build_kernel_work = double(kernel_work);
       return kBuildKernelReturnTimeout;
     }
     if (check_for_timeout &&
@@ -915,7 +918,7 @@ HighsInt HFactor::buildKernel() {
          kernel_work >= timer_work + timer_work_interval)) {
       timer_work = kernel_work;
       if (build_timer_->read() > this->time_limit_) {
-        build_kernel_work = kernel_work;
+        build_kernel_work = double(kernel_work);
         return kBuildKernelReturnTimeout;
       }
     }
@@ -1058,7 +1061,7 @@ HighsInt HFactor::buildKernel() {
       assert(jColPivot < 0);
       assert(!foundPivot);
       rank_deficiency = nwork + 1;
-      build_kernel_work = kernel_work;
+      build_kernel_work = double(kernel_work);
       highsLogDev(log_options, HighsLogType::kWarning,
                   "Factorization identifies rank deficiency of %d\n",
                   (int)rank_deficiency);
@@ -1076,10 +1079,10 @@ HighsInt HFactor::buildKernel() {
     //
     // Remove the pivot row index from the pivotal column of the
     // col-wise matrix. Also decreases the column count
-    double pivot_multiplier = colDelete(jColPivot, iRowPivot);
+    double pivot_multiplier = colDelete(jColPivot, iRowPivot, kernel_work);
     // Remove the pivot column index from the pivotal row of the
     // row-wise matrix. Also decreases the row count
-    rowDelete(jColPivot, iRowPivot);
+    rowDelete(jColPivot, iRowPivot, kernel_work);
     // Remove the pivotal column from the linked list of columns
     // containing it
     clinkDel(jColPivot);
@@ -1106,7 +1109,7 @@ HighsInt HFactor::buildKernel() {
       } else {
         // Otherwise, other entries in the pivotal column will be
         // smaller than the pivot, so zero the column
-        zeroCol(jColPivot);
+        zeroCol(jColPivot, kernel_work);
         // Add the pivotal row to the linked list of rows with its new
         // count
         assert(mr_count[iRowPivot] == original_pivotal_row_count - 1);
@@ -1136,7 +1139,7 @@ HighsInt HFactor::buildKernel() {
       l_index.push_back(iRow);
       l_value.push_back(value);
       mr_count_before[iRow] = mr_count[iRow];
-      rowDelete(jColPivot, (int)iRow);
+      rowDelete(jColPivot, (int)iRow, kernel_work);
     }
     l_start.push_back(l_index.size());
     fake_fill += 2 * mc_count_a[jColPivot];
@@ -1164,7 +1167,7 @@ HighsInt HFactor::buildKernel() {
       const HighsInt my_count = mc_count_a[iCol];
       const HighsInt my_start = mc_start[iCol];
       const HighsInt my_end = my_start + my_count - 1;
-      double my_pivot = colDelete(iCol, iRowPivot);
+      double my_pivot = colDelete(iCol, iRowPivot, kernel_work);
       colStoreN(iCol, iRowPivot, my_pivot);
 
       // 2.4.2. Elimination on the overlapping part
@@ -1200,7 +1203,7 @@ HighsInt HFactor::buildKernel() {
             mc_index[new_end] = mc_index[my_k];
             mc_value[new_end++] = mc_value[my_k];
           } else {
-            rowDelete(iCol, mc_index[my_k]);
+            rowDelete(iCol, mc_index[my_k], kernel_work);
           }
         }
         mc_count_a[iCol] = new_end - my_start;
@@ -1256,6 +1259,7 @@ HighsInt HFactor::buildKernel() {
         mwz_column_mark[mwz_column_index[i]] = 1;
 
       // 2.4.6. Fix max value and link list
+      kernel_work += mc_count_a[iCol];
       colFixMax(iCol);
       if (my_count != mc_count_a[iCol]) {
         clinkDel(iCol);
@@ -1278,7 +1282,7 @@ HighsInt HFactor::buildKernel() {
   }
   build_synthetic_tick +=
       fake_search * 20 + fake_fill * 160 + fake_eliminate * 80;
-  build_kernel_work = kernel_work;
+  build_kernel_work = double(kernel_work);
   rank_deficiency = 0;
   return rank_deficiency;
 }
@@ -1523,7 +1527,7 @@ void HFactor::buildFinish() {
   }
 }
 
-void HFactor::zeroCol(const HighsInt jCol) {
+void HFactor::zeroCol(const HighsInt jCol, int64_t& work) {
   const HighsInt a_count = mc_count_a[jCol];
   const HighsInt a_start = mc_start[jCol];
   const HighsInt a_end = a_start + a_count;
@@ -1533,7 +1537,7 @@ void HFactor::zeroCol(const HighsInt jCol) {
     const HighsInt original_row_count = mr_count[iRow];
     // Remove the column index from this row of the row-wise
     // matrix. Also decreases the row count
-    rowDelete(jCol, iRow);
+    rowDelete(jCol, iRow, work);
     // Remove this row from the linked list of rows containing it
     rlinkDel(iRow);
     // Add the this row to the linked list of rows with this reduced
