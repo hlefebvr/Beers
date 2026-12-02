@@ -47,8 +47,9 @@ relaxation and needs the derived bounds of non-pair columns
 (interKP-500-100-1-6, seed 0: probe 0.36 s and 7838 iterations against
 0.06 s and 1065 with the pair-dual rule).  A rule that keeps the satellites
 root LP fast without taking those bounds from the probe was then measured
-(same day, second panel session; develop 1.000 / 1.002 / 1.162 / 0.977 /
-1.058 on the first five rows above): the root and tree LPs take the broader
+(same day, second panel session; against develop: clique 1.000 / 1.002,
+satellites lp-lp 1.162, satellites literature 0.977, generalized
+interdiction 1.058): the root and tree LPs take the broader
 rule, while the probe's LP copy keeps the pair-dual rule with the global
 domain's bounds re-pushed when it is seeded. It restores the probe (root
 time as with the pair-dual rule) and the satellites root LP, but interKP
