@@ -89,7 +89,7 @@ export function initHistory(bench) {
     const wrong = rel.reduce((a, r) => a + r.wrong, 0);
     const sg = rel.map((r) => r.sgm);
     lineChart(document.getElementById("sgmChart"), labels, sg, {
-      lo: 0, hi: niceTop(Math.max(...sg) * 1.3), fmt: (v) => fmtS(v) + " s", name: "SGM(10)",
+      lo: 0, hi: niceTop(Math.max(...sg) * 1.15), fmt: (v) => fmtS(v) + " s", name: "SGM(10)",
     });
     const sv = rel.map((r) => r.solved);
     lineChart(document.getElementById("solvedChart"), labels, sv, {

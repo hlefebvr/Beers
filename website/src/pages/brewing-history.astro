@@ -38,6 +38,15 @@ const settings = (s) => [
             </div>
           )}
 
+          {bench.sets.map((s, k) => (
+            <div class="settings" data-set={k} hidden={k !== 0}>
+              <h2 class="card-title">Machine and settings</h2>
+              <dl>
+                {settings(s).map(([k, v]) => (<><dt>{k}</dt><dd>{k === "Command" ? <code>{v}</code> : v}</dd></>))}
+              </dl>
+            </div>
+          ))}
+
           <div class="split">
             <div class="chartcard">
               <h2 class="card-title">SGM(10) time</h2>
@@ -74,12 +83,6 @@ const settings = (s) => [
                     })}
                   </tbody>
                 </table>
-              </div>
-              <div class="settings">
-                <h3>Machine and settings</h3>
-                <dl>
-                  {settings(s).map(([k, v]) => (<><dt>{k}</dt><dd>{k === "Command" ? <code>{v}</code> : v}</dd></>))}
-                </dl>
               </div>
             </div>
           ))}
