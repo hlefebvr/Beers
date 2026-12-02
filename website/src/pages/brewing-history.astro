@@ -1,53 +1,125 @@
 ---
 import Base from "../layouts/Base.astro";
 import { loadBench } from "../lib/bench.js";
+import { repoUrl } from "../data/site.js";
 // Release notes come from the released sections of CHANGELOG.md (scripts/prepare.mjs).
 import releases from "../generated/releases.json";
 const bench = loadBench();
 const first = bench.sets[0];
+const fmtS = (v) => (v == null ? "–" : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0));
+const dataUrl = (set, tag, ext) => `/brewing-history/data/${set}/${tag}.${ext}`;
+const latest = (s) => s.releases.at(-1);
+const settings = (s) => [
+  ["Instance set", `${s.name}, ${s.instances.length} instances`],
+  ["Time limit", `${s.limit} s`],
+  ["Threads", String(s.threads)],
+  ...s.machine,
+  ["Command", latest(s).command],
+  ["Seed", latest(s).seed == null ? null : String(latest(s).seed)],
+].filter(([, v]) => v);
 ---
-<Base title="Brewing history" description="Beers benchmark results for every release: instances solved, shifted geometric mean time and wrong answers, on fixed instance sets and one machine.">
+<Base title="Brewing history" description="Beers benchmark results for every release: SGM(10) time, instances solved and wrong answers on fixed instance sets and one machine, with any two releases compared instance by instance.">
   <section class="page">
     <div class="wrap stack">
       <div class="sec-head">
         <div class="eyebrow">Benchmarks</div>
         <h1 class="page-title">Brewing history</h1>
-        <p class="lede">Every tagged release is run on the same machine, the same instance sets and the same limits ({first?.limit} s, {first?.threads} thread{first?.threads === 1 ? "" : "s"}). Wrong answers are counted against known optima and shown with every result.</p>
+        <p class="lede">Every tagged release is run on the same machine, the same instance sets and the same limits. Wrong answers are counted against known optima and never count as solved.</p>
         {bench.synthetic && <p class="mock-warn">These numbers are synthetic placeholders. Real results appear here once the first release has been run; see <code>website/data/README.md</code>.</p>}
       </div>
 
       {first ? (
         <>
-          <div class="controls">
-            <div class="seg" role="group" aria-label="Instance set" id="setSeg">
-              {bench.sets.map((s, i) => <button type="button" data-v={i} aria-pressed={String(i === 0)}>{s.name}</button>)}
+          {bench.sets.length > 1 && (
+            <div class="controls">
+              <div class="seg" role="group" aria-label="Instance set" id="setSeg">
+                {bench.sets.map((s, i) => <button type="button" data-v={i} aria-pressed={String(i === 0)}>{s.name}</button>)}
+              </div>
             </div>
-            <div class="seg" role="group" aria-label="Metric" id="metricSeg">
-              <button type="button" data-v="solved" aria-pressed="true">Solved</button>
-              <button type="button" data-v="sgm" aria-pressed="false">Shifted geomean time</button>
-            </div>
-          </div>
-
-          <div class="chartcard">
-            <h2 id="mainTitle" style="font-size:1.2rem">Instances solved</h2>
-            <svg id="mainChart" viewBox="0 0 900 300" role="img" aria-label="Metric per release tag"></svg>
-            <p class="note" id="mainNote"></p>
-          </div>
+          )}
 
           <div class="split">
             <div class="chartcard">
-              <h2 style="font-size:1.2rem">By family, latest batch</h2>
-              <svg id="famChart" viewBox="0 0 440 280" role="img" aria-label="Share solved per instance family"></svg>
-              <p class="note">Share of each family solved. The faint bar is the first batch.</p>
+              <h2 class="card-title">SGM(10) time</h2>
+              <svg id="sgmChart" viewBox="0 0 440 250" role="img" aria-label="Shifted geometric mean time per release"></svg>
+              <p class="note">Shifted geometric mean of the solve times in seconds, shift 10 s, over all instances; an unsolved or wrong one counts as the time limit. Lower is better.</p>
             </div>
             <div class="chartcard">
-              <div class="controls">
-                <h2 style="font-size:1.2rem;margin-right:auto">Batch vs batch</h2>
-                <label>A <select id="selA"></select></label>
-                <label>B <select id="selB"></select></label>
+              <h2 class="card-title">Instances solved</h2>
+              <svg id="solvedChart" viewBox="0 0 440 250" role="img" aria-label="Instances solved per release"></svg>
+              <p class="note" id="solvedNote"></p>
+            </div>
+          </div>
+
+          {bench.sets.map((s, k) => (
+            <div class="bench-set" data-set={k} hidden={k !== 0}>
+              <div class="tablewrap">
+                <table class="bench">
+                  <thead><tr><th>Release</th><th>Date</th><th class="num">Solved</th><th class="num">Wrong</th><th class="num">SGM(10)</th><th class="num">vs previous</th><th>Commit</th><th>Data</th></tr></thead>
+                  <tbody>
+                    {s.releases.map((r, i) => {
+                      const ratio = i && s.releases[i - 1].sgm > 0 ? r.sgm / s.releases[i - 1].sgm : null;
+                      return (
+                        <tr>
+                          <th scope="row">{r.tag}</th>
+                          <td>{r.date}</td>
+                          <td class="num">{r.solved} / {s.instances.length}</td>
+                          <td class={"num" + (r.wrong ? " worse" : "")}>{r.wrong}</td>
+                          <td class="num">{fmtS(r.sgm)} s</td>
+                          <td class={"num" + (ratio > 1.01 ? " worse" : ratio != null && ratio < 0.99 ? " better" : "")}>{ratio == null ? "–" : ratio.toFixed(3)}</td>
+                          <td>{r.commit ? <a href={`${repoUrl}/commit/${r.commit}`}><code>{r.commit.slice(0, 10)}</code></a> : "–"}</td>
+                          <td class="dl"><a href={dataUrl(s.name, r.tag, "json")} download>JSON</a> · <a href={dataUrl(s.name, r.tag, "csv")} download>CSV</a></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-              <svg id="scatter" viewBox="0 0 440 320" role="img" aria-label="Per-instance solve time, batch A against batch B"></svg>
-              <p class="note">One dot per instance, log seconds. Below the diagonal, B is faster. Dots on the edge hit the time limit.</p>
+              <div class="settings">
+                <h3>Machine and settings</h3>
+                <dl>
+                  {settings(s).map(([k, v]) => (<><dt>{k}</dt><dd>{k === "Command" ? <code>{v}</code> : v}</dd></>))}
+                </dl>
+              </div>
+            </div>
+          ))}
+
+          <div class="stack compare">
+            <div class="controls">
+              <h2 class="compare-title">Release against release</h2>
+              <label>A <select id="selA"></select></label>
+              <label>B <select id="selB"></select></label>
+            </div>
+            <div class="tablewrap">
+              <table class="bench">
+                <thead><tr><th>Instances</th><th class="num">n</th><th class="num">Solved A</th><th class="num">Solved B</th><th class="num">SGM A</th><th class="num">SGM B</th><th class="num">B / A</th><th class="num">B faster</th><th class="num">B slower</th><th class="num">Only A</th><th class="num">Only B</th></tr></thead>
+                <tbody id="cmpBody"></tbody>
+              </table>
+            </div>
+            <p class="note">“≥ 10 s” holds the instances that at least one of the two solves and at least one needs 10 s or more for, so trivial instances do not hide a change on hard ones. Faster and slower mean by more than 10 %, with times under 1 s taken as 1 s. Only A and Only B count instances that one release solves and the other does not.</p>
+
+            <div class="split">
+              <div class="chartcard">
+                <h2 class="card-title">Solved within a time limit</h2>
+                <svg id="ecdf" viewBox="0 0 440 300" role="img" aria-label="Instances solved within each time, release A and release B"></svg>
+                <p class="note">Instances solved in at most t seconds, log scale. The higher curve solves more in the same time.</p>
+              </div>
+              <div class="chartcard">
+                <h2 class="card-title">Instance by instance</h2>
+                <svg id="scatter" viewBox="0 0 440 300" role="img" aria-label="Per-instance solve time, release A against release B"></svg>
+                <p class="note">One dot per instance, log seconds. Below the diagonal, B is faster; dots on the top or right edge hit the time limit. Orange dots are slower in B.</p>
+              </div>
+            </div>
+
+            <div>
+              <h2 class="card-title">By family</h2>
+              <div class="tablewrap">
+                <table class="bench">
+                  <thead><tr><th>Family</th><th class="num">n</th><th class="num">Solved A</th><th class="num">Solved B</th><th class="num">SGM A</th><th class="num">SGM B</th><th class="num">B / A</th></tr></thead>
+                  <tbody id="famBody"></tbody>
+                </table>
+              </div>
+              <p class="note">A release is accepted only if no family's ratio is above 1.05; those are marked, as are ratios below 0.95.</p>
             </div>
           </div>
         </>
