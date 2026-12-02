@@ -187,15 +187,19 @@ function writeSynthetic(dir) {
           time: +Math.min(300, t).toFixed(3),
           objective: null,
           known_optimum: null,
+          primal_bound: null,
+          dual_bound: null,
         };
       });
       const run = {
-        schema: 1,
+        schema: 2,
         synthetic: true,
         tag,
         date,
         set,
-        machine: "synthetic",
+        machine: { cpu: "synthetic", notes: "placeholder data, no machine" },
+        commit: null,
+        command: "beers -i <instance> -t 300 -j 1",
         time_limit: 300,
         threads: 1,
         results,

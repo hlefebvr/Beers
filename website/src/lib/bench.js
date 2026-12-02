@@ -5,7 +5,7 @@
 const real = import.meta.glob("../../data/runs/*/*.json", { eager: true, import: "default" });
 const synthetic = import.meta.glob("../generated/runs/*/*.json", { eager: true, import: "default" });
 
-const SHIFT = 10;
+export const SHIFT = 10;
 const cmpTag = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 
 // A claimed optimum is wrong unless its objective matches the known one; one with no
@@ -19,6 +19,18 @@ function isWrong(r) {
 }
 const isSolved = (r) => (r.status === "optimal" || r.status === "infeasible") && !isWrong(r);
 
+// Shifted geometric mean of `times`, all already capped at the time limit.
+export function sgm(times, shift = SHIFT) {
+  if (!times.length) return null;
+  return Math.exp(times.reduce((a, t) => a + Math.log(t + shift), 0) / times.length) - shift;
+}
+
+// The raw run files, for the download endpoints: [{ set, tag, run }].
+export function runFiles() {
+  const files = Object.keys(real).length ? real : synthetic;
+  return Object.values(files).map((run) => ({ set: run.set, tag: run.tag, run }));
+}
+
 export function loadBench() {
   const files = Object.keys(real).length ? real : synthetic;
   const isSynthetic = files === synthetic;
@@ -27,57 +39,74 @@ export function loadBench() {
 
   const sets = Object.entries(bySet).map(([name, runs]) => {
     runs.sort((a, b) => cmpTag(a.tag, b.tag));
-    const instances = [...new Set(runs.flatMap((r) => r.results.map((x) => x.instance)))].sort();
+    const first = runs[0];
+
+    // data/README.md: all runs of a set share one time limit and one instance list,
+    // or the plot over releases compares different things.
+    const limit = first.time_limit;
+    const odd = runs.filter((r) => r.time_limit !== limit).map((r) => r.tag);
+    if (odd.length) throw new Error(`benchmark set ${name}: ${odd.join(", ")} not run at the ${limit} s limit of ${first.tag}`);
+    const instances = first.results.map((x) => x.instance).sort();
+    const key = instances.join("\n");
+    for (const run of runs) {
+      const names = run.results.map((x) => x.instance).sort();
+      if (names.join("\n") !== key) {
+        const a = new Set(instances), b = new Set(names);
+        const missing = instances.filter((n) => !b.has(n)), extra = names.filter((n) => !a.has(n));
+        throw new Error(
+          `benchmark set ${name}: ${run.tag} has a different instance list than ${first.tag}` +
+            (missing.length ? `; missing ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? " …" : ""}` : "") +
+            (extra.length ? `; extra ${extra.slice(0, 3).join(", ")}${extra.length > 3 ? " …" : ""}` : "") +
+            (names.length !== new Set(names).size ? "; duplicate instances" : ""),
+        );
+      }
+    }
+
     const index = new Map(instances.map((n, i) => [n, i]));
     const family = Array(instances.length).fill("other");
-    // data/README.md: all runs of a set share one time limit, which the charts' axes use.
-    const limit = runs[0].time_limit;
-    const odd = runs.filter((r) => r.time_limit !== limit).map((r) => r.tag);
-    if (odd.length) throw new Error(`benchmark set ${name}: ${odd.join(", ")} not run at the ${limit} s limit of ${runs[0].tag}`);
-    const times = [], solved = [];
+    const times = [], solved = [], wrong = [];
     for (const run of runs) {
-      const t = Array(instances.length).fill(null), s = Array(instances.length).fill(false);
+      const t = Array(instances.length), s = Array(instances.length), w = Array(instances.length);
       for (const r of run.results) {
         const i = index.get(r.instance);
         family[i] = r.family || family[i];
         s[i] = isSolved(r);
-        t[i] = s[i] ? r.time : run.time_limit;
+        w[i] = isWrong(r);
+        t[i] = s[i] ? Math.min(Math.max(r.time, 0), limit) : limit;
       }
       times.push(t);
       solved.push(s);
+      wrong.push(w);
     }
-    const allSolved = instances.map((_, i) => solved.every((s) => s[i]));
-    const families = [...new Set(family)].sort();
-    const summary = runs.map((run, k) => {
-      const common = instances.map((_, i) => i).filter((i) => allSolved[i]);
-      const sgm = common.length
-        ? Math.exp(common.reduce((a, i) => a + Math.log(times[k][i] + SHIFT), 0) / common.length) - SHIFT
-        : null;
-      return {
-        tag: run.tag,
-        date: run.date,
-        solved: solved[k].filter(Boolean).length,
-        wrong: run.results.filter(isWrong).length,
-        n: run.results.length,
-        sgm,
-        families: Object.fromEntries(
-          families.map((f) => {
-            const idx = instances.map((_, i) => i).filter((i) => family[i] === f);
-            return [f, idx.filter((i) => solved[k][i]).length / idx.length];
-          }),
-        ),
-      };
-    });
+
+    const releases = runs.map((run, k) => ({
+      tag: run.tag,
+      date: run.date,
+      commit: run.commit ?? null,
+      command: run.command ?? null,
+      seed: run.seed ?? null,
+      solved: solved[k].filter(Boolean).length,
+      wrong: wrong[k].filter(Boolean).length,
+      sgm: sgm(times[k]),
+    }));
+
+    // The machine as the latest run describes it; schema 1 has one line of text.
+    const m = runs.at(-1).machine;
+    const machine = m == null ? [] : typeof m === "string" ? [["Machine", m]] : [
+      ["CPU", m.cpu], ["Memory", m.memory], ["OS", m.os], ["Compiler", m.compiler], ["Notes", m.notes],
+    ].filter(([, v]) => v);
+
     return {
       name,
       limit,
-      threads: runs[0].threads,
-      machine: runs[0].machine,
+      threads: first.threads,
+      machine,
       instances,
       family,
-      families,
+      families: [...new Set(family)].sort(),
       times,
-      summary,
+      solved,
+      releases,
     };
   });
   sets.sort((a, b) => a.instances.length - b.instances.length);
