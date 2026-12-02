@@ -107,8 +107,9 @@ commit in the release pull request.
       `website/data/runs/<set>/beers-v0.Y.0.json`, in the format of
       [`website/data/README.md`](website/data/README.md). The runs must use
       the same instance sets, time limit, thread count and machine as the
-      earlier releases' files. Producing them is done with the evaluation
-      repository's tooling; see the evaluation repository.
+      earlier releases' files. Any tool that writes that format will do;
+      the README is the contract. Add any optimum that has become known
+      since the last release to `website/data/optima.csv`.
 - [ ] Build the website (`npm ci && npm run build` in `website/`) and check
       that Brewing history shows the new release and its notes.
 - [ ] Read the website's hand-written content against the release; the
