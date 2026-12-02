@@ -177,7 +177,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3521 | search | Primal-dual integral bounded by the solve time | no | skip | | Reporting only |
 | #3522 | domain | Analytic centre always by IPX | yes | ported | #228 | Only with `mip_ipm_solver=hipo`; with #3456 |
 | #3523 | search | MIP-start objective taken from the presolved incumbent | yes | ported | #228 | Upper bound can be set below the incumbent's value; about 40 lines |
-| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225, #247 | Rows that could bound free duals are not propagated; changes pair-model trees. #247: pair duals keep their model-infinite sides in the LP, and the MIP presolve keeps the earlier range |
+| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225, #247 | Rows that could bound free duals are not propagated; changes pair-model trees. #247: in the LP of a pair model, pair duals and continuous columns outside every pair keep their model-infinite sides (pair primals keep the derived bounds), and the MIP presolve keeps the earlier range |
 | #3529 | presolve | 64-bit signatures and a tighter filter in enumeration presolve | | open | | Same results; measure presolve time |
 | #3535 | domain | Symmetry detection stops at the time limit | no | present | | The fork has its own stop check |
 | #3540 | domain | Removing one of two identical two-cliques keeps the other's edge | yes | ported | #225 | Lost implications; about 60 lines |

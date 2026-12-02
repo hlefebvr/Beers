@@ -23,13 +23,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- On the upstream ports branch, pair dual columns keep their model-infinite
-  sides in the LP relaxation, the MIP presolve keeps the bound range from
-  before the infinite-range port, and PADM runs again from the
-  leader-lifted root point when its run from the root point misses the root
-  bound: against develop, clique interdiction 1.001 (lp-lp and literature),
-  knapsack interdiction 0.905 and generalized interdiction under mip-lp
-  1.069 (10 seeds) (#247).
+- On the upstream ports branch, the LP relaxation of a pair model keeps the
+  model's free sides of pair duals and of continuous columns outside every
+  pair, the MIP presolve keeps the bound range from before the
+  infinite-range port, and PADM runs again from the leader-lifted root
+  point when its run from the root point misses the root bound: against
+  develop, clique interdiction 1.002 (lp-lp and literature), satellites
+  1.165 (lp-lp) and 0.978 (literature), knapsack interdiction 0.905 and
+  generalized interdiction under mip-lp 1.076 (10 seeds) (#247).
 - CI builds a pull request only once it is ready for review and targets
   `develop` or `main`, skips website-only changes, and keeps its compiler
   cache when a test fails.

@@ -21,43 +21,50 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
-### Keeping every one-sided continuous column one-sided in the LP (2026-12-02, #247)
+### Free sides of continuous columns in the LP: the scopes not shipped (2026-12-02, #247)
 
-**Decision: only pair dual columns keep their model-infinite sides in the
-LP relaxation (`HighsLpRelaxation::keepPairDualFreeSides`).**  The broader
-rule was measured as the alternative: on a model with pairs, a continuous
-column that the model leaves one-sided keeps its free side infinite in the
-LP, and a free column gets at most its derived upper bound (so a derived
-bound never boxes it).  It removes the far bounds that the infinite bound
-range derives on primal continuous columns, which slow the satellites root
-LP.  Seed panels against develop (10 seeds, `-t 300 -j 1`, shifted
-geometric mean of the total time, shift 1 s), next to the pair-dual rule:
+**Decision: on a pair model the LP relaxation keeps the model's free
+sides of pair duals and of continuous columns outside every pair; pair
+primals keep the domain's derived bounds
+(`HighsLpRelaxation::keepModelFreeSides`).**  The infinite bound range
+derives bounds on free sides that are far from the LP point; in the LP
+they box the column. Three other scopes were measured against develop
+(10 seeds, `-t 300 -j 1`, shifted geometric mean of the total time, shift
+1 s; the shipped rule's own panel session in the last column):
 
-| panel | pair duals only | every one-sided continuous column |
-|---|---|---|
-| knapsack interdiction, 37 interKP, lp-lp | **0.905** | 1.003 |
-| satellites (6), lp-lp | 1.913 | **1.163** |
-| satellites (6), literature | 1.060 | 1.026 |
-| generalized interdiction (17), mip-lp | 1.069 | 1.005 |
-| clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 |
+| panel | pair duals only | every continuous column | every continuous column, probe LP on the pair-dual rule | shipped |
+|---|---|---|---|---|
+| knapsack interdiction, 37 interKP, lp-lp | 0.905 | 1.003 | 0.940 | 0.905 |
+| satellites (6), lp-lp | 1.913 | 1.163 | 1.162 | 1.165 |
+| satellites (6), literature | 1.060 | 1.026 | 0.977 | 0.978 |
+| generalized interdiction (17), mip-lp | 1.069 | 1.005 | 1.058 | 1.076 (pair duals only, same session: 1.071) |
+| clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 | 1.000 / 1.002 | 1.002 / 1.002 |
 
-The broader rule loses the whole knapsack-interdiction gain of the port:
-the complementarity probe at the root solves its LPs through the same
-relaxation and needs the derived bounds of non-pair columns
-(interKP-500-100-1-6, seed 0: probe 0.36 s and 7838 iterations against
-0.06 s and 1065 with the pair-dual rule).  A rule that keeps the satellites
-root LP fast without taking those bounds from the probe was then measured
-(same day, second panel session; against develop: clique 1.000 / 1.002,
-satellites lp-lp 1.162, satellites literature 0.977, generalized
-interdiction 1.058): the root and tree LPs take the broader
-rule, while the probe's LP copy keeps the pair-dual rule with the global
-domain's bounds re-pushed when it is seeded. It restores the probe (root
-time as with the pair-dual rule) and the satellites root LP, but interKP
-ends at 0.940 against 0.905. The node counts are the same and the node LPs
-cost about 30 % more without the pair primals' derived bounds. On
-satellites2-60-fs_50_50 it is 3.2x slower than develop (the pair-dual rule:
-1.5x). Not tried: the broader rule only on continuous columns outside
-every pair, so that pair primals keep their derived bounds.
+- **Pair duals only** leaves the satellites root LP 1.4-3x slower: the far
+  bounds there sit on primal continuous columns outside every pair, which
+  are free in the presolved model (the earlier range derives one side, the
+  infinite range the other).
+- **Every continuous column** loses the whole knapsack-interdiction gain.
+  The root complementarity probe solves its forced-side LPs on a copy of
+  the root LP relaxation and needs the pair primals' derived upper bounds:
+  without them both sides of a pair no longer price out at the cutoff
+  (interKP-500-100-1-6, seed 0: probe 0.35 s, 343 sides decided, no root
+  closure, 3 nodes; with them 0.06 s, closure, 1 node).
+- **Every continuous column, with the probe's LP copy on the pair-dual
+  rule** restores the probe, but the knapsack-interdiction trees then cost
+  about 30 % more per node with the same node counts: the node LPs need
+  the pair primals' bounds as well.
+- **Shipped.** Pair primals keep their bounds everywhere, which makes the
+  probe special case unnecessary: probe decisions and node counts are
+  identical with and without it on the 37 interKP and 6 satellites
+  instances (seed 0). The knapsack-interdiction and clique trees are the
+  pair-dual rule's on every panel cell, and the λ-probe counters are
+  bit-identical to it on the interKP and clique trees checked.
+
+Open: satellites2-60-fs_50_50 is 3.2x slower than develop under the
+broader scopes (1.5x with pair duals only). The DVS run from the root LP
+point fails, the no-point fallback spends about 15 s, and only then does
+the run from the leader-lifted root point find the optimum (in 0.4 s).
 
 ### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
 
