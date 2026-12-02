@@ -1105,6 +1105,22 @@ struct HighsMipSolverData {
   // Remap bilevel_.pairs indices from original to presolved column
   // space after presolve.  Pairs where either side was eliminated are dropped.
   void remapComplementarityPairs();
+  // Which bound sides of each presolved column the model leaves infinite,
+  // for the LP relaxation's free-side rule (HighsLpRelaxation::
+  // keepModelFreeSides): bit 0 the lower side, bit 1 the upper side.  A
+  // restart presolve starts from the global domain's bounds, so its model
+  // has the derived bounds as model bounds; the sides are therefore taken
+  // from the first presolve's model and carried through restarts by
+  // original column (recordModelFreeSides).  Empty on a model without
+  // complementarity pairs.
+  std::vector<uint8_t> modelFreeSides;
+  // Per original column: the first presolve's free sides (bits 0-1),
+  // bit 2 = recorded, bit 3 = presolve had transformed the column then.
+  std::vector<uint8_t> origFreeSides_;
+  // Per original column: the previous round's classification (bit 2 =
+  // the column existed then), for the restart log line.
+  std::vector<uint8_t> lastFreeSides_;
+  void recordModelFreeSides();
 
   // Map the SD projected-cut template into the presolved column space so the
   // separator can run with presolve on; drops the template if presolve broke

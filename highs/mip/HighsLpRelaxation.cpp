@@ -1135,8 +1135,15 @@ void HighsLpRelaxation::keepModelFreeSides(HighsInt num, const HighsInt* cols,
     if (col < 0 || col >= model.num_col_) continue;
     if (pairRole_[col] == kPairPrimal) continue;
     if (!(lower[k] < upper[k]) || !mipsolver.isColContinuous(col)) continue;
-    const bool infU = model.col_upper_[col] >= kHighsInf;
-    const bool infL = model.col_lower_[col] <= -kHighsInf;
+    // the model's free sides as the first presolve left them (a restart's
+    // model carries derived bounds as model bounds)
+    const std::vector<uint8_t>& free_sides =
+        mipsolver.mipdata_->modelFreeSides;
+    const bool recorded = HighsInt(free_sides.size()) == model.num_col_;
+    const bool infU = recorded ? (free_sides[col] & 2) != 0
+                               : model.col_upper_[col] >= kHighsInf;
+    const bool infL = recorded ? (free_sides[col] & 1) != 0
+                               : model.col_lower_[col] <= -kHighsInf;
     if (pairRole_[col] == kPairDual) {
       // every model-infinite side stays infinite
       if (infU) upper[k] = kHighsInf;

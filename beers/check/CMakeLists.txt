@@ -410,6 +410,21 @@ if(BUILD_BEERS)
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
+  # The LP relaxation keeps the model's free sides of pair duals and of
+  # non-pair continuous columns (HighsLpRelaxation::keepModelFreeSides).  A
+  # restart presolve starts from the global domain's bounds, so the
+  # restart's model has the tree's derived bounds as model bounds; the free
+  # sides come from the first presolve instead (recordModelFreeSides).  On
+  # interKP-400-100-4-3 at seed 0 the first restart's model has a bound on
+  # every one of the 801 free sides ("carried" must be nonzero, so the case
+  # exercises the record), and no column's classification may change from
+  # one round to the next.
+  _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
+            "_miplp_restart_free_sides"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=0
+            --require "^[[]lp-free-sides[]] restart #1: [1-9][0-9]* of [0-9]+ columns with a free side, [1-9][0-9]* carried from the first presolve, 0 changed$"
+            --forbid  "^[[]lp-free-sides[]] .* [1-9][0-9]* changed$")
   # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 3
   # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seeds 0,
   # 2, 4 and 5, where it does not fire, and the option off give the same
@@ -428,6 +443,7 @@ if(BUILD_BEERS)
   set_tests_properties(
     beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
     beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
+    beers_interKP-400-100-4-3_miplp_restart_free_sides_highs_bnb
     beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
