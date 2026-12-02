@@ -15,6 +15,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Fixed
+
+- Presolve's dependent-equations search limits its factorization by an
+  operation count instead of a share of the time limit, so the reduced
+  problem no longer depends on machine load or on the time limit (#229).
+
 ## beers-v0.3.0 - 2026-12-02
 
 ### Added
