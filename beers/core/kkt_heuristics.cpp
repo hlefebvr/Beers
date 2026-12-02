@@ -908,8 +908,8 @@ namespace beers
               // re-evaluated here -- a lane point must not newly stop PADM.
               if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0))
                 stop_ = true;
-              // the budget state the run from the root point starts from,
-              // which the run from the lifted point gets again
+              // the budget state the run from the root point starts from;
+              // the run from the lifted point shares it
               padm_root_spent0_ = m_.heur_spent_;
               padm_root_min_cap_ = padm_min_cap();
               run_padm(data_out_, "[padm-root]", "padm-root");
@@ -1510,7 +1510,8 @@ namespace beers
       }
 
       // padm_nopoint_cap (45 seconds): caps the "no point
-      // exists yet" override below IN TOTAL over padm-root + padm-alt, so
+      // exists yet" override below IN TOTAL over padm-root, the lifted run
+      // (run_padm_lifted) and padm-alt, so
       // a PADM that finds nothing leaves budget for the DVS fallback at
       // the end of root instead of taking all of the remaining effort.
       RootHeuristicPass::Real
@@ -1564,13 +1565,17 @@ namespace beers
       // first.  Under the literature preset PADM is the only root
       // heuristic, so this is the one place the lifted point is used there.
       // The run starts from the root run's recorded warm state, as the
-      // alternate seed does, and leaves that record in place for it.  It
-      // gets the budget the run from the root point had: the pool is wound
-      // back to where that run started and the same minimum cap applies,
-      // and both runs are charged.  With the pool's leftovers instead, a
-      // first run that found a point short of the bound (satellites1-25_0_100
-      // under the literature preset: -18 against -20) left the lifted run
-      // 0.4 s, and it found nothing.
+      // alternate seed does, and leaves that record in place for it.
+      // Budget: the lifted run is a second attempt at the root run's job and
+      // shares the root run's allowance.  When the root run started with no
+      // point in hand (the no-point override), the lifted run gets what the
+      // root run left of that allowance and is charged to the no-point total
+      // like it, so padm_nopoint_cap stays a total over the root, lifted and
+      // alternate runs; when the root run used it up, the lifted run does
+      // not start.  Otherwise it gets the pool left, as any run.  With only
+      // the pool left after a root run that found a point short of the bound
+      // (satellites1-25_0_100 under the literature preset: -18 against -20),
+      // the lifted run had 0.4 s and found nothing.
       void
       RootHeuristicPass::run_padm_lifted()
       {
@@ -1579,15 +1584,17 @@ namespace beers
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
         if (stopped_at_bound_ || stop_ || wall_left_now() <= Real(0))
           return;
-        const Real spent_root = m_.heur_spent_;
-        m_.heur_spent_ = padm_root_spent0_;
-        const bool had_point = have_point();
+        const bool nopoint_root = padm_root_min_cap_ > Real(0);
+        const Real root_spent = m_.heur_spent_ - padm_root_spent0_;
+        const Real min_cap =
+          nopoint_root ? padm_root_min_cap_ - root_spent : Real(0);
+        if (nopoint_root && !(min_cap > Real(0)))
+          return;
         HeurCandidate pc = h_.padm_run_root(
-          lifted_.get(), padm_pass_best_, padm_root_min_cap_, "[padm-lift]",
+          lifted_.get(), padm_pass_best_, min_cap, "[padm-lift]",
           "padm-lift", true);
-        padm_charge_nopoint(pc, had_point);
+        padm_charge_nopoint(pc, !nopoint_root);
         cands_.push_back(std::move(pc));
-        m_.heur_spent_ = spent_root + (m_.heur_spent_ - padm_root_spent0_);
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
         stop_lanes_at_bound();
       }
