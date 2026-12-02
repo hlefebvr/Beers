@@ -229,6 +229,21 @@ td.num { font-variant-numeric: tabular-nums; font-family: var(--f-mono); }
 .batch ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
 .batch .group { font-size: 0.8rem; font-weight: 600; margin-top: 8px; }
 .batch .group:first-child { margin-top: 0; }
+.card-title { font-size: 1.2rem; }
+.compare-title { font-size: 1.5rem; margin-right: auto; }
+.bench-set { display: grid; gap: 18px; }
+/* Grid items holding a scrolling table must not take the table's width. */
+.bench-set, .compare, .compare > * { min-width: 0; }
+table.bench th.num, table.bench td.num { text-align: right; white-space: nowrap; }
+table.bench tbody th { font-family: var(--f-mono); font-size: 0.85rem; letter-spacing: 0; text-transform: none; color: var(--ink); background: none; white-space: nowrap; }
+table.bench td.dl { white-space: nowrap; }
+table.bench td.worse { color: var(--warn); font-weight: 600; }
+table.bench td.better { color: var(--good); font-weight: 600; }
+.settings { background: var(--sunk); border-radius: 12px; padding: 18px 22px; }
+.settings h2 { margin: 0 0 10px; }
+.settings dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; font-size: 0.9rem; }
+.settings dt { color: var(--muted); }
+.settings dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font: 0.78rem var(--f-mono); padding: 6px 9px; border-radius: 6px; z-index: 20; }
 
 /* ---------- spilled ---------- */
@@ -255,6 +270,8 @@ footer .badge { font-family: var(--f-mono); border: 1px solid var(--line); borde
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .pint { max-width: 280px; }
   .batch { grid-template-columns: 1fr; gap: 4px; }
+  .settings dl { grid-template-columns: 1fr; gap: 0; }
+  .settings dd { margin-bottom: 8px; }
 }
 @media (max-width: 560px) {
   .top .wrap { flex-wrap: wrap; gap: 10px; }
