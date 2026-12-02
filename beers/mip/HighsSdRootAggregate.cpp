@@ -802,15 +802,51 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // can hold for at most one family once the total facet count equals nl.
   // The aggregated row could only be a positive multiple of that corner,
   // so there is nothing for the test below to decide: the corner is
-  // appended and the root LP is solved directly.
+  // appended once and the root LP is solved directly.
+  //
+  // The same projection holds when the single surviving facets belong to
+  // DIFFERENT families: then no corner exists (a corner needs its family
+  // on every link), and the projection row is built here in closed form
+  // -- it is the row the EF would aggregate to -- and appended in the
+  // corner's place.  No LP is solved for it at any model size.
   const bool one_facet_per_link =
-      d.nl >= 1 && (HighsInt)(d.block.size() - 1) == d.nl &&
-      d.corners.size() == 1;
+      d.nl >= 1 && (HighsInt)(d.block.size() - 1) == d.nl;
+  bool mixed_projection = false;
+  if (one_facet_per_link && d.corners.empty()) {
+    std::map<HighsInt, double> acc;
+    for (size_t k = 0; k < tmpl.base_index.size(); ++k)
+      acc[tmpl.base_index[k]] += tmpl.base_value[k];
+    SdAggDerivation::Corner row;
+    row.family = 0;
+    row.rhs = -tmpl.base_const;
+    for (const BlockRow& r : d.block) {
+      if (r.link < 0) continue;
+      row.rhs -= r.up;
+      for (size_t k = 0; k < r.index.size(); ++k)
+        if (r.index[k] < d.ncol0) acc[r.index[k]] -= r.value[k];
+    }
+    for (const auto& t : acc)
+      if (t.second != 0.0) {
+        row.inds.push_back(t.first);
+        row.vals.push_back(t.second);
+      }
+    // The same permanent-row contract as the corners: a dropped tiny
+    // coefficient is paid for by an rhs weakening over the column box.
+    highsSafeDropTinyCoefficientsOverBox(
+        row.inds, row.vals, row.rhs, HighsCutSense::kGe,
+        mipdata.presolvedModel.col_lower_, mipdata.presolvedModel.col_upper_,
+        1e-11, drop_shift_cap);
+    if (!row.inds.empty()) {
+      d.corners.push_back(std::move(row));
+      mixed_projection = true;
+    }
+  }
   if (one_facet_per_link && sdVerbose())
     highsLogUser(log_options, HighsLogType::kInfo,
-                 "[sd-root-agg] one facet per link (%d links): the corner "
-                 "is the exact projection, no LP here\n",
-                 (int)d.nl);
+                 "[sd-root-agg] one facet per link (%d links, %s): the "
+                 "projection row is %s, no LP here\n",
+                 (int)d.nl, mixed_projection ? "mixed families" : "one family",
+                 mixed_projection ? "built in closed form" : "the corner");
 
   // Every corner must address the presolved columns before it enters any
   // LP; a refused corner is left out of the first LP and of the model
@@ -853,7 +889,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // reportRoot).
   std::string verdict;
   if (one_facet_per_link)
-    verdict = "one facet per link, the corner is the projection";
+    verdict = mixed_projection
+                  ? "one facet per link, mixed families, projection row built"
+                  : "one facet per link, the corner is the projection";
   else if (!ef_enabled)
     verdict = "EF off (bilevel_sd_root_ef=off), corners only";
   // The first LP's basis, kept until the model rows are known.
