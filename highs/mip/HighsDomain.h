@@ -1181,6 +1181,12 @@ class HighsDomain {
 
   double feastol() const;
 
+  // A column's bound range for the capacity thresholds of propagation
+  // (HighsDomain.cpp: infinite for a column with an infinite bound, except
+  // for a continuous column while the MIP presolve runs).
+  double boundRange(double upper_bound, double lower_bound, double tolerance,
+                    HighsVarType var_type) const;
+
   // Walk the prevboundval_ chain from pos to the first position whose
   // previous bound value is strictly past the target in the given direction
   // (+1: walk while the previous lower bound is >= target, -1: walk while the

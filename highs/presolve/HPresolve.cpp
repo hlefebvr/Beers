@@ -10128,6 +10128,20 @@ bool HPresolve::silentLog() const {
 }
 
 HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
+  // The MIP domain's bound ranges keep the earlier rule while presolve runs
+  // (HighsDomain::boundRange); restored on every return.
+  struct MipPresolveRunning {
+    HighsMipSolver* mipsolver;
+    bool previous;
+    explicit MipPresolveRunning(HighsMipSolver* m)
+        : mipsolver(m && m->mipdata_ ? m : nullptr),
+          previous(mipsolver && mipsolver->mipdata_->mipPresolveRunning) {
+      if (mipsolver) mipsolver->mipdata_->mipPresolveRunning = true;
+    }
+    ~MipPresolveRunning() {
+      if (mipsolver) mipsolver->mipdata_->mipPresolveRunning = previous;
+    }
+  } mipPresolveRunning(mipsolver);
   runPostsolveStack = &postsolve_stack;
   presolve_status_ = HighsPresolveStatus::kNotSet;
   shrinkProblemEnabled = true;

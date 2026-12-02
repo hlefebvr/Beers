@@ -125,10 +125,21 @@ struct BoundMoveDelta {
 };
 }  // namespace
 
-static inline double boundRange(double upper_bound, double lower_bound,
-                                double tolerance, HighsVarType var_type) {
-  // the range is infinite if one of the bounds is infinite
-  if (lower_bound <= -kHighsInf || upper_bound >= kHighsInf) return kHighsInf;
+// The range of a column for the capacity thresholds of propagation.
+double HighsDomain::boundRange(double upper_bound, double lower_bound,
+                               double tolerance, HighsVarType var_type) const {
+  // The range is infinite if one of the bounds is infinite, except while the
+  // MIP presolve runs.  There a continuous column with an infinite bound
+  // keeps the earlier rule: its range evaluates to NaN, which every
+  // std::max over thresholds drops, so the column does not raise a row's
+  // capacity threshold.  Presolve probing then derives no reductions from
+  // rows that only such a column makes propagable: on models with
+  // complementarity pairs those reductions changed the presolved model and
+  // cost the early incumbents of the search.  The tree and the root use the
+  // infinite range.
+  if ((lower_bound <= -kHighsInf || upper_bound >= kHighsInf) &&
+      !mipsolver->mipdata_->mipPresolveRunning)
+    return kHighsInf;
   double range = upper_bound - lower_bound;
   return range - (var_type == HighsVarType::kContinuous
                       ? std::max(0.3 * range, 1000.0 * tolerance)
@@ -514,7 +525,7 @@ void HighsDomain::CutpoolPropagation::recomputeCapacityThreshold(HighsInt cut) {
       continue;
 
     double threshold =
-        std::fabs(arvalue[i]) * boundRange(domain->col_upper_[arindex[i]],
+        std::fabs(arvalue[i]) * domain->boundRange(domain->col_upper_[arindex[i]],
                                            domain->col_lower_[arindex[i]],
                                            domain->feastol(),
                                            domain->variableType(arindex[i]));
@@ -899,7 +910,7 @@ void HighsDomain::ObjectivePropagation::recomputeCapacityThreshold() {
     capacityThreshold = std::max(
         capacityThreshold,
         std::fabs(cost[col]) *
-            boundRange(domain->col_upper_[col], domain->col_lower_[col],
+            domain->boundRange(domain->col_upper_[col], domain->col_lower_[col],
                        domain->feastol(), domain->variableType(col)));
   }
 }
@@ -910,7 +921,7 @@ void HighsDomain::ObjectivePropagation::updateActivityLbChange(
     if (cost[col] != 0.0 && newbound < oldbound) {
       capacityThreshold =
           std::max(capacityThreshold,
-                   -cost[col] * boundRange(domain->col_upper_[col], newbound,
+                   -cost[col] * domain->boundRange(domain->col_upper_[col], newbound,
                                            domain->feastol(),
                                            domain->variableType(col)));
       isPropagated = false;
@@ -938,7 +949,7 @@ void HighsDomain::ObjectivePropagation::updateActivityLbChange(
     if (newbound < oldbound) {
       capacityThreshold = std::max(
           capacityThreshold,
-          cost[col] * boundRange(domain->col_upper_[col],
+          cost[col] * domain->boundRange(domain->col_upper_[col],
                                  domain->col_lower_[col], domain->feastol(),
                                  domain->variableType(col)));
     } else if (numInfObjLower == 0 &&
@@ -1031,7 +1042,7 @@ void HighsDomain::ObjectivePropagation::updateActivityUbChange(
     if (cost[col] != 0.0 && newbound > oldbound) {
       capacityThreshold = std::max(
           capacityThreshold,
-          cost[col] * boundRange(newbound, domain->col_lower_[col],
+          cost[col] * domain->boundRange(newbound, domain->col_lower_[col],
                                  domain->feastol(), domain->variableType(col)));
       isPropagated = false;
     }
@@ -1058,7 +1069,7 @@ void HighsDomain::ObjectivePropagation::updateActivityUbChange(
     if (newbound > oldbound) {
       capacityThreshold = std::max(
           capacityThreshold,
-          -cost[col] * boundRange(domain->col_upper_[col],
+          -cost[col] * domain->boundRange(domain->col_upper_[col],
                                   domain->col_lower_[col], domain->feastol(),
                                   domain->variableType(col)));
     } else if (numInfObjLower == 0 &&
