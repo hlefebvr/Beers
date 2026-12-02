@@ -889,8 +889,12 @@ HighsInt HFactor::buildKernel() {
   // time limit stops it at that wall-clock time
   const bool check_for_work = this->work_limit_ < kHighsInf;
   const bool check_for_timeout = this->time_limit_ < kHighsInf;
+  // Read the clock every 100 pivots, and sooner once a million entries
+  // have been visited since the last read, since dense pivots are slow
   const HighsInt timer_frequency = 100;
+  const double timer_work_interval = 1e6;
   double kernel_work = 0;
+  double timer_work = 0;
   build_kernel_work = 0;
   HighsInt search_k = 0;
 
@@ -902,11 +906,18 @@ HighsInt HFactor::buildKernel() {
     }
     // Determine whether to return due to exceeding the work limit or
     // the time limit
-    if ((check_for_work && kernel_work > this->work_limit_) ||
-        (check_for_timeout && search_k % timer_frequency == 0 &&
-         build_timer_->read() > this->time_limit_)) {
+    if (check_for_work && kernel_work > this->work_limit_) {
       build_kernel_work = kernel_work;
       return kBuildKernelReturnTimeout;
+    }
+    if (check_for_timeout &&
+        (search_k % timer_frequency == 0 ||
+         kernel_work >= timer_work + timer_work_interval)) {
+      timer_work = kernel_work;
+      if (build_timer_->read() > this->time_limit_) {
+        build_kernel_work = kernel_work;
+        return kBuildKernelReturnTimeout;
+      }
     }
 
     /**
