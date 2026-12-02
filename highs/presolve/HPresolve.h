@@ -786,6 +786,9 @@ class HPresolve {
   // enumerateSolutions checks once per this many branch or backtrack steps
   // of a row's enumeration: a leaf propagates the domain.
   static constexpr size_t kEnumerationTimeCheckInterval = 16;
+  // removeDependentEquations stops its factorization once it has visited
+  // this many matrix entries, which bounds the search to a few seconds.
+  static constexpr double kDependentEquationsWorkLimit = 3.2e9;
 
   Result checkLimits(HighsPostsolveStack& postsolve_stack);
 
