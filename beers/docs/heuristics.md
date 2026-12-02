@@ -1290,6 +1290,30 @@ then 0.04-0.19 s), and on satellites2-60-fs_50_50 the root-point DVS runs
 took 15-47 s on three seeds before the lifted run closed the root in under
 1 s.
 
+**The lifted PADM run, measured** (2026-12-02, #247; `--preset
+literature -r lp-lp -j 1 -t 300`, seeds 0-9, the six satellites instances,
+on the ports branch with the pair-dual LP rule and the presolve range rule
+of the same pull request). Solved at the root (1 node), with the lifted
+PADM run, develop, and the ports branch before it:
+
+| instance | with the lifted run | PADM (lift) injected | develop | ports branch without it |
+|---|---|---|---|---|
+| satellites1-25_0_100 | 9/10 | 5/10 | 7/10 | 4/10 |
+| satellites1-25_50_50 | 10/10 | 10/10 | 10/10 | 0/10 |
+| satellites2-60-fs_50_50 | 10/10 | 10/10 | 10/10 | 0/10 |
+| satellites2-60-fs_0_100 | 1/10 | 1/10 | 0/10 | 0/10 |
+| satellites2-40_0_100, satellites2-40_50_50 | 0/10 | 0 | 0/10 | 0/10 |
+
+The satellites2-40 instances and satellites2-60-fs_0_100 hit the time
+limit under the literature preset in every arm (PADM finds nothing from
+either point there). The root closes again where develop closes it, but
+later: the lifted run comes after a full PADM run from the root point
+(satellites1-25_50_50 2.4 s against develop's 1.5 s, satellites2-60-fs_50_50
+34 s against 22 s, shifted geometric means). Under the default preset the
+lifted PADM run happened on 2 of 60 satellites runs (Completion or DVS
+reach the bound first), and on none of the 370 interKP, 120 clique and 170
+generalized-interdiction runs of the same panels.
+
 On 18 instances of other families (with Completion, Polish, PADM,
 PADM (alt), DVS (root LP), DVS (seeded) or nothing as the root winner, and
 the two other instances with twins; seed 0) status, objective, nodes and LP

@@ -115,7 +115,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3324 | postsolve | Sparsify records original row indices for dual postsolve | yes | skip | | Only LPs solved by IPM or PDLP without crossover, which Beers never postsolves |
 | #3325 | qp | Convex QPs no longer reported non-convex | yes | skip | | Beers solves no QPs |
 | #3327 | domain | Hash tree `findCommonInLeaf` misses common elements | no | present | | Backported on develop |
-| #3332 | presolve | Clear implied row-dual bounds when a column bound changes | yes | ported | #226 | Wrong optimum upstream (pairless); about 60 lines |
+| #3332 | presolve | Clear implied row-dual bounds when a column bound changes | yes | ported | #226, #247 | Wrong optimum upstream (pairless); about 60 lines. It moves the satellites twins' value onto the follower in the root LP; #241 and #247 run Completion, DVS and PADM again from the leader-lifted point |
 | #3336 | search | Cap a dive at 10000 nodes; faster reduction of long domain stacks | | open | | Stack part superseded by the fork; measure dive lengths first |
 | #3342 | presolve | No dual fixing when an LP needs primal-dual postsolve | yes | skip | | Path Beers never takes |
 | #3343 | io | LP reader rejects some invalid files | yes | skip | | Beers reads MPS only |
@@ -177,7 +177,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3521 | search | Primal-dual integral bounded by the solve time | no | skip | | Reporting only |
 | #3522 | domain | Analytic centre always by IPX | yes | ported | #228 | Only with `mip_ipm_solver=hipo`; with #3456 |
 | #3523 | search | MIP-start objective taken from the presolved incumbent | yes | ported | #228 | Upper bound can be set below the incumbent's value; about 40 lines |
-| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225 | Rows that could bound free duals are not propagated; changes pair-model trees |
+| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225, #247 | Rows that could bound free duals are not propagated; changes pair-model trees. #247: pair duals keep their model-infinite sides in the LP, and the MIP presolve keeps the earlier range |
 | #3529 | presolve | 64-bit signatures and a tighter filter in enumeration presolve | | open | | Same results; measure presolve time |
 | #3535 | domain | Symmetry detection stops at the time limit | no | present | | The fork has its own stop check |
 | #3540 | domain | Removing one of two identical two-cliques keeps the other's edge | yes | ported | #225 | Lost implications; about 60 lines |

@@ -21,6 +21,33 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Keeping every one-sided continuous column one-sided in the LP (2026-12-02, #247)
+
+**Decision: only pair dual columns keep their model-infinite sides in the
+LP relaxation (`HighsLpRelaxation::keepPairDualFreeSides`).**  The broader
+rule was measured as the alternative: on a model with pairs, a continuous
+column that the model leaves one-sided keeps its free side infinite in the
+LP, and a free column gets at most its derived upper bound (so a derived
+bound never boxes it).  It removes the far bounds that the infinite bound
+range derives on primal continuous columns, which slow the satellites root
+LP.  Seed panels against develop (10 seeds, `-t 300 -j 1`, shifted
+geometric mean of the total time, shift 1 s), next to the pair-dual rule:
+
+| panel | pair duals only | every one-sided continuous column |
+|---|---|---|
+| knapsack interdiction, 37 interKP, lp-lp | **0.905** | 1.003 |
+| satellites (6), lp-lp | 1.913 | **1.163** |
+| satellites (6), literature | 1.060 | 1.026 |
+| generalized interdiction (17), mip-lp | 1.069 | 1.005 |
+| clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 |
+
+The broader rule loses the whole knapsack-interdiction gain of the port:
+the complementarity probe at the root solves its LPs through the same
+relaxation and needs the derived bounds of non-pair columns
+(interKP-500-100-1-6, seed 0: probe 0.36 s and 7838 iterations against
+0.06 s and 1065 with the pair-dual rule).  A rule that keeps the satellites
+root LP fast without taking those bounds from the probe was not tried.
+
 ### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
 
 **Decision: `bilevel_mixed_pair_restarts` ships the incumbent trigger alone
