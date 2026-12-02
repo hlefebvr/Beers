@@ -27,6 +27,8 @@ using std::max;
 // using std::min;
 using std::vector;
 
+// Returned by HFactor::build when its kernel stops at the work limit
+// or the time limit
 const HighsInt kBuildKernelReturnTimeout = -1;
 
 struct InvertibleRepresentation {
@@ -105,6 +107,7 @@ class HFactor {
   HFactor()
       : build_realTick(0.0),
         build_synthetic_tick(0.0),
+        build_kernel_work(0.0),
         rank_deficiency(0),
         basis_matrix_num_el(0),
         invert_num_el(0),
@@ -122,6 +125,7 @@ class HFactor {
         pivot_tolerance(0.0),
         highs_debug_level(0),
         time_limit_(0.0),
+        work_limit_(0.0),
         use_original_HFactor_logic(false),
         debug_report_(false),
         basis_matrix_limit_size(0),
@@ -242,9 +246,18 @@ class HFactor {
       const double new_pivot_threshold = kDefaultPivotThreshold);
 
   /**
-   * @brief Sets a time limit
+   * @brief Sets a wall-clock limit in seconds on build: its kernel
+   * stops once build has run that long
    */
   void setTimeLimit(const double time_limit);
+
+  /**
+   * @brief Sets a limit on the work of build's kernel, counted in
+   * matrix entries visited: the kernel stops once its work exceeds
+   * the limit. Unlike the time limit, the outcome does not depend on
+   * the machine or its load
+   */
+  void setWorkLimit(const double work_limit);
 
   /**
    * @brief Updates instance with respect to new columns in the
@@ -273,6 +286,11 @@ class HFactor {
    * @brief The synthetic clock for INVERT
    */
   double build_synthetic_tick;
+
+  /**
+   * @brief Work of the last build's kernel, in matrix entries visited
+   */
+  double build_kernel_work;
 
   // Rank deficiency information
 
@@ -358,6 +376,7 @@ class HFactor {
   double pivot_tolerance;
   HighsInt highs_debug_level;
   double time_limit_;
+  double work_limit_;
 
   struct LogData {
     bool output_flag;

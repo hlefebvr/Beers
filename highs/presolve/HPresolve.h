@@ -786,6 +786,13 @@ class HPresolve {
   // enumerateSolutions checks once per this many branch or backtrack steps
   // of a row's enumeration: a leaf propagates the domain.
   static constexpr size_t kEnumerationTimeCheckInterval = 16;
+  // removeDependentEquations stops its factorization once it has visited
+  // this many matrix entries. Measured on the 434-instance bilevel set
+  // (2026-12): the largest search that finishes needs 4.0e8 entries
+  // (0.4 s), and one that would need 2.6e11 (97 s) is stopped. At the
+  // rates seen there, 3e8 to 4e9 entries per second, the limit costs at
+  // most a few seconds.
+  static constexpr double kDependentEquationsWorkLimit = 2e9;
 
   Result checkLimits(HighsPostsolveStack& postsolve_stack);
 

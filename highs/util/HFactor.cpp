@@ -220,6 +220,7 @@ void HFactor::setupGeneral(
       max(kMinPivotTolerance, min(pivot_tolerance_, kMaxPivotTolerance));
   highs_debug_level = highs_debug_level_;
   time_limit_ = kHighsInf;
+  work_limit_ = kHighsInf;
   log_data = decltype(log_data)(new LogData());
   log_options.output_flag = &log_data->output_flag;
   log_options.log_to_console = &log_data->log_to_console;
@@ -356,7 +357,7 @@ void HFactor::setupMatrix(const HighsSparseMatrix* a_matrix) {
 HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   // Set up a timer to prevent build running longer than time_limit_,
   // which is kHighsInf by default, and only set to a finite value in
-  // HPresolve::removeDependentEquations
+  // HPresolve::removeDependentEquations, as is work_limit_
   HighsTimer build_timer;
   build_timer_ = &build_timer;
   build_timer.start();
@@ -541,6 +542,12 @@ void HFactor::setTimeLimit(const double time_limit) {
   this->time_limit_ = kHighsInf;
   if (time_limit < 0) return;
   this->time_limit_ = time_limit;
+}
+
+void HFactor::setWorkLimit(const double work_limit) {
+  this->work_limit_ = kHighsInf;
+  if (work_limit < 0) return;
+  this->work_limit_ = work_limit;
 }
 
 void HFactor::luClear() {
@@ -877,11 +884,14 @@ HighsInt HFactor::buildKernel() {
 
   const bool progress_report = false;  // num_basic != num_row;
   const HighsInt progress_frequency = 10000;
-  // Initial timer frequency: may be reduced if iterations get slow
-  HighsInt timer_frequency = 100;
-  double previous_iteration_time = 0;
-  double average_iteration_time = 0;
+  // The work limit stops the kernel once the matrix entries it has
+  // visited exceed the limit, whatever the machine and its load; the
+  // time limit stops it at that wall-clock time
+  const bool check_for_work = this->work_limit_ < kHighsInf;
   const bool check_for_timeout = this->time_limit_ < kHighsInf;
+  const HighsInt timer_frequency = 100;
+  double kernel_work = 0;
+  build_kernel_work = 0;
   HighsInt search_k = 0;
 
   const HighsInt check_nwork = -11;
@@ -890,23 +900,13 @@ HighsInt HFactor::buildKernel() {
     if (nwork == check_nwork) {
       reportAsm();
     }
-    // Determine whether to return due to exceeding the time limit
-    if (check_for_timeout && search_k % timer_frequency == 0) {
-      double current_time = build_timer_->read();
-      double time_difference = current_time - previous_iteration_time;
-      previous_iteration_time = current_time;
-      double iteration_time = time_difference / (1.0 * timer_frequency);
-      average_iteration_time =
-          0.9 * average_iteration_time + 0.1 * iteration_time;
-
-      if (time_difference > this->time_limit_ / 1e3)
-        timer_frequency = std::max(HighsInt(1), timer_frequency / 10);
-      HighsInt iterations_left = kernel_dim - search_k + 1;
-      double remaining_time_bound = average_iteration_time * iterations_left;
-      double total_time_bound = current_time + remaining_time_bound;
-      if (current_time > this->time_limit_ ||
-          total_time_bound > this->time_limit_)
-        return kBuildKernelReturnTimeout;
+    // Determine whether to return due to exceeding the work limit or
+    // the time limit
+    if ((check_for_work && kernel_work > this->work_limit_) ||
+        (check_for_timeout && search_k % timer_frequency == 0 &&
+         build_timer_->read() > this->time_limit_)) {
+      build_kernel_work = kernel_work;
+      return kBuildKernelReturnTimeout;
     }
 
     /**
@@ -994,6 +994,7 @@ HighsInt HFactor::buildKernel() {
               }
             }
           }
+          kernel_work += end - start;
 
           if (searchCount++ >= searchLimit && merit_pivot < merit_limit)
             foundPivot = true;
@@ -1017,6 +1018,7 @@ HighsInt HFactor::buildKernel() {
             if (merit_local < merit_pivot) {
               HighsInt ifind = mc_start[j];
               while (mc_index[ifind] != i) ifind++;
+              kernel_work += ifind - mc_start[j];
               if (fabs(mc_value[ifind]) >= mc_min_pivot[j]) {
 #ifndef NDEBUG
                 candidate_pivot_value = fabs(mc_value[ifind]);
@@ -1028,6 +1030,7 @@ HighsInt HFactor::buildKernel() {
               }
             }
           }
+          kernel_work += end - start;
           if (searchCount++ >= searchLimit && merit_pivot < merit_limit)
             foundPivot = true;
           if (foundPivot) break;
@@ -1044,6 +1047,7 @@ HighsInt HFactor::buildKernel() {
       assert(jColPivot < 0);
       assert(!foundPivot);
       rank_deficiency = nwork + 1;
+      build_kernel_work = kernel_work;
       highsLogDev(log_options, HighsLogType::kWarning,
                   "Factorization identifies rank deficiency of %d\n",
                   (int)rank_deficiency);
@@ -1137,6 +1141,8 @@ HighsInt HFactor::buildKernel() {
     u_pivot_value.push_back(pivot_multiplier);
     u_start.push_back(u_index.size());
     fake_fill += end_N - start_N;
+    // Pivot column to L (with the mark and row-link passes) and to U
+    kernel_work += 3 * (end_A - start_A) + (end_N - start_N);
 
     // 2.4. Loop over pivot row to eliminate other column
     const HighsInt row_start = mr_start[iRowPivot];
@@ -1169,6 +1175,11 @@ HighsInt HFactor::buildKernel() {
       }
       fake_eliminate += mwz_column_count;
       fake_eliminate += nFillin * 2;
+      // Overlap pass and mark reset, then the cancellation and fill-in
+      // passes when they run
+      kernel_work += my_count + mwz_column_count;
+      if (nCancel > 0) kernel_work += my_count;
+      if (nFillin > 0) kernel_work += 2 * mwz_column_count;
 
       // 2.4.3. Remove cancellation gaps
       if (nCancel > 0) {
@@ -1256,6 +1267,7 @@ HighsInt HFactor::buildKernel() {
   }
   build_synthetic_tick +=
       fake_search * 20 + fake_fill * 160 + fake_eliminate * 80;
+  build_kernel_work = kernel_work;
   rank_deficiency = 0;
   return rank_deficiency;
 }
