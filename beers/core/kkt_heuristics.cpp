@@ -908,6 +908,10 @@ namespace beers
               // re-evaluated here -- a lane point must not newly stop PADM.
               if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0))
                 stop_ = true;
+              // the budget state the run from the root point starts from,
+              // which the run from the lifted point gets again
+              padm_root_spent0_ = m_.heur_spent_;
+              padm_root_min_cap_ = padm_min_cap();
               run_padm(data_out_, "[padm-root]", "padm-root");
               run_padm_lifted();
               // SECOND between-engine check: PADM is through.
@@ -1560,9 +1564,13 @@ namespace beers
       // first.  Under the literature preset PADM is the only root
       // heuristic, so this is the one place the lifted point is used there.
       // The run starts from the root run's recorded warm state, as the
-      // alternate seed does, and leaves that record in place for it.  Its
-      // budget is the one run_padm hands any PADM run at this point: the
-      // pool left, or the no-point allowance while no point is in hand.
+      // alternate seed does, and leaves that record in place for it.  It
+      // gets the budget the run from the root point had: the pool is wound
+      // back to where that run started and the same minimum cap applies,
+      // and both runs are charged.  With the pool's leftovers instead, a
+      // first run that found a point short of the bound (satellites1-25_0_100
+      // under the literature preset: -18 against -20) left the lifted run
+      // 0.4 s, and it found nothing.
       void
       RootHeuristicPass::run_padm_lifted()
       {
@@ -1571,7 +1579,15 @@ namespace beers
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
         if (stopped_at_bound_ || stop_ || wall_left_now() <= Real(0))
           return;
-        run_padm(lifted_.get(), "[padm-lift]", "padm-lift", true);
+        const Real spent_root = m_.heur_spent_;
+        m_.heur_spent_ = padm_root_spent0_;
+        const bool had_point = have_point();
+        HeurCandidate pc = h_.padm_run_root(
+          lifted_.get(), padm_pass_best_, padm_root_min_cap_, "[padm-lift]",
+          "padm-lift", true);
+        padm_charge_nopoint(pc, had_point);
+        cands_.push_back(std::move(pc));
+        m_.heur_spent_ = spent_root + (m_.heur_spent_ - padm_root_spent0_);
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
         stop_lanes_at_bound();
       }

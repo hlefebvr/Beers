@@ -1108,6 +1108,10 @@ namespace beers
       // alternate pass's budget would depend on how long the primary
       // happened to take.
       Real heur_spent_before_seed_pass_ = Real(0);
+      // Pool spent and minimum cap at the start of the PADM run from the
+      // root point; the run from the lifted point gets them again.
+      Real padm_root_spent0_ = Real(0);
+      Real padm_root_min_cap_ = Real(0);
       int  n_lanes_ = 0;
       bool lanes_seq_ = false;
       // The joined lane candidates, held apart until the round's own DVS
