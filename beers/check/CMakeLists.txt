@@ -1869,20 +1869,29 @@ if(BUILD_BEERS)
   add_test(NAME beers_unit_symmetry_time_limit
            COMMAND beers-test-symmetry-time-limit)
   set_tests_properties(beers_unit_symmetry_time_limit PROPERTIES TIMEOUT 60)
-  # Presolve's dependent-equations search gives the same result at any time
-  # limit and machine load (issue #229): its factorization stops at a fixed
-  # work limit instead of a share of the time limit.  Presolves a model of
-  # 1800 random equations, 20 of them sums of two others, at time limits of
-  # 60 s and 1e6 s and asserts both remove the 20 dependent rows and agree.
-  # Before, the 60 s run stopped the search after about 0.1 s and removed
-  # none.  About 2 s in a Release build.
+  # Presolve's dependent-equations search (issue #229), one test per part:
+  # "agree" presolves 1800 random equations, 20 of them sums of two others,
+  # at time limits of 60 s and 1e6 s and asserts both remove the 20 rows
+  # and agree; "work-limit" presolves a cycle of 1e6 equations whose search
+  # needs about ten times the work limit and asserts the search stops there,
+  # presolve returns ok and no row is removed; "deadline" solves the cycle
+  # under a 1.8 s time limit and asserts the time-limit status, no simplex
+  # iteration and an unchanged model, plus presolve's time-limit report when
+  # the stop falls in the search.  Each takes a few seconds in Release.
   add_executable(beers-test-dependent-equations-work TestDependentEquationsWork.cpp)
   target_link_libraries(beers-test-dependent-equations-work PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-dependent-equations-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-dependent-equations-work PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME beers_unit_dependent_equations_work
-           COMMAND beers-test-dependent-equations-work)
-  set_tests_properties(beers_unit_dependent_equations_work PROPERTIES TIMEOUT 120)
+  add_test(NAME beers_unit_dependent_equations_agree
+           COMMAND beers-test-dependent-equations-work agree)
+  add_test(NAME beers_unit_dependent_equations_work_limit
+           COMMAND beers-test-dependent-equations-work work-limit)
+  add_test(NAME beers_unit_dependent_equations_deadline
+           COMMAND beers-test-dependent-equations-work deadline)
+  set_tests_properties(beers_unit_dependent_equations_agree
+                       beers_unit_dependent_equations_work_limit
+                       beers_unit_dependent_equations_deadline
+                       PROPERTIES TIMEOUT 120)
   # Two presolve loops stop at the time limit (issue #131), one test each:
   # the column loops that call colPresolve (singletonCol) on binaries in
   # pair cliques plus one dense knapsack row, 3 s limit, and
