@@ -1150,7 +1150,8 @@ void HighsLpRelaxation::keepModelFreeSides(HighsInt num, const HighsInt* cols,
       if (infU) upper[k] = kHighsInf;
       if (infL) lower[k] = -kHighsInf;
     } else if (infU && infL) {
-      // free in the model: at most one derived side, so it is never boxed
+      // free in the model: with both sides derived, the upper one only
+      // (see the header for why the upper side)
       if (upper[k] < kHighsInf && lower[k] > -kHighsInf) lower[k] = -kHighsInf;
     } else if (infU) {
       upper[k] = kHighsInf;

@@ -879,9 +879,18 @@ class HighsLpRelaxation {
   //    bounds (knapsack interdiction closes its root in the probe with
   //    them, and its node LPs cost about 30 % more without them);
   //  - any other column that the model leaves one-sided gets its free side
-  //    as infinite, and a column free in the model keeps at most its upper
-  //    derived bound, so a derived bound never boxes a column the model
-  //    left unboxed.
+  //    as infinite;
+  //  - any other column free in the model keeps a derived bound only while
+  //    it has one: with both sides derived the LP gets the upper one and
+  //    the lower side infinite.  The choice of the upper side is measured,
+  //    not structural: on the satellites models, the far bounds that the
+  //    infinite bound range derives on free columns are mostly lower sides
+  //    (236 of 257 on satellites1-25), and the tighter bounds the earlier
+  //    range derives are mostly upper sides.  The rule is not monotone: a
+  //    column with only a derived lower bound has it in the LP and loses
+  //    it once an upper bound is derived.  That only loosens the LP; the
+  //    simplex re-places a nonbasic column whose side becomes infinite
+  //    (TestBeersObjectLpCalls, LpIfaceConformanceEdits).
   // Bounds that propagation derives on such sides stay in the domain, which
   // propagates, prunes and analyses conflicts with them.  In the LP they
   // are mostly far from the LP point and box the column: the dual simplex

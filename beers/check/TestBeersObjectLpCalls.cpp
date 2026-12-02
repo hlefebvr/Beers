@@ -248,6 +248,20 @@ LpIndex basicColumnAboveLower(const BeersTestLp& be) {
   return -1;
 }
 
+// A column nonbasic at its finite lower bound with a reduced cost above
+// `min_dual` (the LP pushes it against that bound), or -1.
+LpIndex nonbasicAtLowerPushed(const BeersTestLp& be, double min_dual) {
+  LpBasis basis;
+  be.getBasis(basis);
+  const LpIndex n = be.numCols();
+  const std::vector<double>& lower = be.highs().getLp().col_lower_;
+  for (LpIndex j = 0; j < n; j++)
+    if (basis.col_status[j] == LpBasisStatus::kLower &&
+        lower[j] > -kLpInf && be.colDuals()[j] > min_dual)
+      return j;
+  return -1;
+}
+
 HighsStatus solveRaw(Highs& h, BeersTestEntry entry) {
   if (entry == BeersTestEntry::kRun) return h.run();
   return h.optimizeLp();
@@ -3519,6 +3533,29 @@ TEST_CASE("LpIfaceConformanceEdits", "[lp_iface]") {
         if (model.row_upper[i] < kLpInf)
           edit.rowBounds(i, model.row_lower[i], model.row_upper[i] * 1.1 + 1);
       requireMatchesScratch(*be, kind, model);
+      // A nonbasic column whose bound side becomes infinite: the LP
+      // relaxation of a pair model drops a domain bound from a column's
+      // model-free side, and a column that sat at its derived lower bound
+      // then has no lower bound.  Its upper bound is made finite first, so
+      // the column moves to it (or the simplex repairs a dual
+      // infeasibility); then both sides go infinite.
+      {
+        LpSolveResult r;
+        REQUIRE(be->solve(LpSolveRequest(), r) == LpReturn::kOk);
+        const LpIndex k = nonbasicAtLowerPushed(*be, 1e-7);
+        REQUIRE(k >= 0);
+        const double lk = model.col_lower[k];
+        const double uk = model.col_upper[k] < kLpInf ? model.col_upper[k]
+                                                      : lk + 10.0;
+        edit.colBounds(k, lk, uk);
+        requireMatchesScratch(*be, kind, model);
+        edit.colBounds(k, -kLpInf, uk);
+        requireMatchesScratch(*be, kind, model);
+        edit.colBounds(k, -kLpInf, kLpInf);
+        requireMatchesScratch(*be, kind, model);
+        edit.colBounds(k, lk, uk);
+        requireMatchesScratch(*be, kind, model);
+      }
       // A coefficient change.
       const LpIndex row = model.a_index[model.a_start[2]];
       REQUIRE(be->changeCoefficient(row, 2, 0.75) == LpReturn::kOk);
