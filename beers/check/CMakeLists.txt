@@ -803,7 +803,7 @@ if(BUILD_BEERS)
             --threads 2
             --require "SD root block +.*EF: aggregated row derived"
             --require "[[]lambda-cleanup[]] calls=[1-9]"
-            --forbid  "SD root block +.*plain probe solve failed"
+            --forbid  "SD root block +.*first LP solve failed"
             --forbid  "error=[1-9]")
   set_tests_properties(
     beers_general20-20-20-20-20-2_j2_highs_bnb

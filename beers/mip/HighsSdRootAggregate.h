@@ -53,18 +53,17 @@ struct HighsMipSolverData;
 /// mappable (6 of the 45 such espresso templates got a root block).
 bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl);
 
-/// PRESOLVE-END stage (bilevel_sd_root_block, default 1), the only stage:
-/// assemble the z-block from the mapped template, probe the plain
-/// presolved LP and evaluate the vacuity gate at its optimum (vacuous on
-/// 252/434 measured -- the EF is then never solved), and append the
-/// dual-aggregated EF row plus the pure-family regime corners to
-/// presolvedModel as PERMANENT MODEL ROWS.  Cut-pool delivery of the same
-/// content measured 1.8-2.3x tree inflation for the corners and 1.65-3x
-/// on interKP/OR for the aggregate, so there is no cut path any more.
-/// Nothing seeds any basis: every externally-set firstrootbasis measured
-/// 4-10x tree inflation family-wide on degenerate LPs (xuLarge), plain-LP
-/// vertex included -- the root's own presolve+crash is the vertex
-/// selector.  Returns the number of rows appended.
+/// PRESOLVE-END stage (bilevel_sd_root_block, default 1), the only stage,
+/// in this order: derive the corner rows (box arithmetic, no LP), solve the
+/// first root LP with them, test at its optimum whether the aggregated row
+/// could add anything, and only if so solve the extended formulation and
+/// derive the aggregated row.  The corners and the aggregated row are
+/// appended to presolvedModel as PERMANENT MODEL ROWS.  Cut-pool delivery
+/// of the same content measured 1.8-2.3x tree inflation for the corners
+/// and 1.65-3x on interKP/OR for the aggregate, so there is no cut path.
+/// Without an aggregated row the root LP is the first LP and is seeded
+/// with its basis; with one it is solved cold.  Returns the number of rows
+/// appended.
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata);
 
 #endif
