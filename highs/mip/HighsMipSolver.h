@@ -197,30 +197,22 @@ class HighsMipSolver {
     }
     const HighsInt nthreads =
         static_cast<HighsInt>(highs::parallel::num_threads());
-    // Complementarity (bilevel) nodes are heavyweight: each worker keeps a full
-    // LP-relaxation + cut/conflict pool + domain copy (dense KKT). The upstream
-    // 1.7x oversubscription then just multiplies memory -- ceil(1.7*4)=7 copies
-    // at -j4 OOMs on hard instances -- for little scheduling gain, since node
-    // LPs are long enough that idle threads are rare. Cap at nthreads + 1 (one
-    // spare to cover a stalled worker without a 7x memory blow-up).
-    const bool has_pairs =
-        model_ && (!model_->bilevel_.pairs.empty() ||
-                   !model_->bilevel_.row_pairs.empty());
-    if (has_pairs) return nthreads + 1;
+    // Upstream's oversubscription for the barrier loop.  A pair model runs
+    // the asynchronous tree, which takes one worker per thread
+    // (getNumTreeWorkers).
     return static_cast<HighsInt>(std::ceil(1.7 * nthreads));
   }
 
   // The workers the tree search runs at most: the asynchronous tree (pair
-  // models without mip_search_simulate_concurrency) takes one per scheduler
-  // thread, the barrier loop up to getMaxNumWorkers().  The log and the
+  // models) takes one per scheduler thread, the barrier loop up to
+  // getMaxNumWorkers().  The log and the
   // solving report state this number.
   HighsInt getNumTreeWorkers() const {
     const HighsInt max_workers = getMaxNumWorkers();
     const bool has_pairs =
         model_ && (!model_->bilevel_.pairs.empty() ||
                    !model_->bilevel_.row_pairs.empty());
-    if (max_workers > 1 && has_pairs &&
-        !options_mip_->mip_search_simulate_concurrency)
+    if (max_workers > 1 && has_pairs)
       return std::min(max_workers,
                       static_cast<HighsInt>(highs::parallel::num_threads()));
     return max_workers;

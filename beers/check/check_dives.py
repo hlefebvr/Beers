@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """
-CTest helper: the dive route (bilevel_node_lp_dives).  The instance is
-solved twice, with the route on and off, with the same reformulation and
-extra options.  Both arms must prove the same status and objective (and,
-under -r lp-lp, the reference optimum when reference_optima.txt knows the
-instance).  The ON arm must have answered heuristic-search node LPs on the
-engine: the `dive` row of the solving report's LP routes block with
-answered > 0 and BEERS_LP_NODE_DIVE lines; the OFF arm must have no dive
-row.
+CTest helper: the dive route.  The instance is solved with the given
+reformulation and extra options.  The run must prove an optimum (under
+-r lp-lp the reference optimum when reference_optima.txt knows the
+instance) and must have answered heuristic-search node LPs on the engine:
+the `dive` row of the solving report's LP routes block with answered > 0
+and BEERS_LP_NODE_DIVE lines.
 
-  --work-limited  the ON arm's dive solves must have carried a work limit
+  --work-limited  the dive solves must have carried a work limit
                   (the deterministic budget of the neighbourhood search),
                   and their charged work must stay within the allowed work;
   --shared        ... and at least one LP copy must have taken its
                   workspace from the shared table of its model
                   (shared_loads > 0);
-  --threads       run both arms at this many threads in wall-clock mode
+  --threads       run at this many threads in wall-clock mode
                   (BEERS_DETERMINISTIC=0), where heuristic searches run on
                   worker threads, each on its own LP copy.
 
@@ -30,7 +28,6 @@ import re
 import subprocess
 import sys
 
-REL_TOL = 1e-6
 REF_TOL = 1e-4
 REF_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "reference_optima.txt")
@@ -96,10 +93,9 @@ def main():
     ap.add_argument("--shared", action="store_true")
     ap.add_argument("-o", dest="options", action="append", default=[])
     args = ap.parse_args()
-    on = run(args, args.options + ["bilevel_node_lp_dives=on"])
-    off = run(args, args.options + ["bilevel_node_lp_dives=off"])
+    on = run(args, args.options)
     ok = True
-    for name, r in (("ON", on), ("OFF", off)):
+    for name, r in (("ON", on),):
         print(f"{name}: status={r['status']} objective={r['objective']} "
               f"dive={r['dive_row']} lines={r['lines']} "
               f"work_limited={r['work_limited']:.0f} "
@@ -114,9 +110,6 @@ def main():
     if not on["dive_row"] or on["dive_row"][1] <= 0 or on["lines"] == 0:
         print("FAIL: the ON arm answered no dive node LP on the engine (vacuous)")
         ok = False
-    if off["dive_row"] is not None or off["lines"] != 0:
-        print("FAIL: the OFF arm has a dive row")
-        ok = False
     if args.work_limited:
         if on["work_limited"] <= 0:
             print("FAIL: no dive solve of the ON arm carried a work limit")
@@ -127,18 +120,14 @@ def main():
     if args.shared and on["shared_loads"] <= 0:
         print("FAIL: no LP copy of the ON arm took the shared table")
         ok = False
-    if ok and abs(on["objective"] - off["objective"]) > REL_TOL * max(1.0, abs(off["objective"])):
-        print(f"FAIL: objectives differ: ON {on['objective']!r} OFF {off['objective']!r}")
-        ok = False
     ref = reference(args.instance) if args.reformulation == "lp-lp" else None
     if ok and ref is not None:
-        for name, r in (("ON", on), ("OFF", off)):
+        for name, r in (("ON", on),):
             if abs(r["objective"] - ref) > REF_TOL * max(1.0, abs(ref)):
                 print(f"FAIL: {name} objective {r['objective']!r} != reference {ref!r}")
                 ok = False
     if not ok:
         print("---- ON output tail ----\n" + "\n".join(on["out"].splitlines()[-40:]))
-        print("---- OFF output tail ----\n" + "\n".join(off["out"].splitlines()[-40:]))
     print("PASS" if ok else "FAILED")
     return 0 if ok else 1
 

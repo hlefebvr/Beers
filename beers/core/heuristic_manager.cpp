@@ -66,22 +66,14 @@ HeuristicManager::heur_pool_left() const
       }
 
 HeuristicManager::Real
-HeuristicManager::heur_pool_size(const HighsCallbackOutput* d) const
+HeuristicManager::heur_pool_size() const
       {
-        // Strict parse: a word (off, ...) keeps 0.05 instead of selecting
-        // the legacy pool below, which only a number <= 0 does.
+        // Strict parse: a word (off, ...) warns and keeps 0.05.  A number
+        // <= 0 stops the run at startup (retired_environment_error).
         const Real frac =
           Real(::beers::util::beers_env_number("BEERS_HEUR_POOL_FRAC",
                                                       0.05));
-        if (frac > Real(0))
-          return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
-        // --- legacy (BEERS_HEUR_POOL_FRAC <= 0): pool sized from the root work
-        // already spent, kHeurPoolRootWorkMult times it -------------------
-        constexpr Real kHeurPoolRootWorkMult = Real(1.5);
-        const Real root_work = heur_clock(d);
-        const Real ceiling = std::min(kHeurPoolRootWorkMult * root_work,
-                                      padm_opts_.bnb_time_limit - root_work);
-        return std::max(Real(2), ceiling);
+        return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
       }
 
 HeuristicManager::Real

@@ -77,29 +77,6 @@ make_aux_lp(const LpSettings& settings)
 // Named, not anonymous: the library is a unity build.
 namespace aux_lp_detail
 {
-// The control that routes an LP of `owner` (with
-// bilevel_simplex_solver=beers-lp).
-inline bool
-aux_lp_owner_routed(const ::beers::core::FeatureControlFields& controls,
-                    AuxLpOwner owner)
-    {
-      if (!::beers::core::beers_lp_selected(controls)) return false;
-      switch (owner)
-        {
-        case AuxLpOwner::kDvs:
-        case AuxLpOwner::kCompletion:
-        case AuxLpOwner::kPolish:
-          return controls.bilevel_node_lp_heuristic_lps;
-        case AuxLpOwner::kStrategyCuts:
-          return controls.bilevel_node_lp_strategy_cut_lps;
-        case AuxLpOwner::kFollowerCheck:
-          return controls.bilevel_node_lp_follower_check;
-        case AuxLpOwner::kUserDuals:
-          return controls.bilevel_node_lp_user_duals;
-        }
-      return false;
-    }
-
 // The tally class of an LP of `owner`.
 inline LpRouteClass
 aux_lp_owner_class(AuxLpOwner owner)
@@ -122,7 +99,7 @@ make_aux_lp(const LpSettings& settings,
             const ::beers::core::FeatureControlFields& controls,
             AuxLpOwner owner)
     {
-      if (!aux_lp_detail::aux_lp_owner_routed(controls, owner))
+      if (!::beers::core::beers_lp_selected(controls))
         {
           std::unique_ptr<BeersObjectLp> lp = make_aux_lp(settings);
           if (lp) lp->selectSimplexSolver(controls);
@@ -151,7 +128,7 @@ set_up_owned_lp(BeersObjectLp& lp,
                 const ::beers::core::FeatureControlFields& controls,
                 AuxLpOwner owner)
     {
-      if (aux_lp_detail::aux_lp_owner_routed(controls, owner))
+      if (::beers::core::beers_lp_selected(controls))
         lp.takeEngineRoutes();
       lp.setAuxiliaryRoutes(aux_lp_detail::aux_lp_owner_class(owner));
       lp.selectSimplexSolver(controls);

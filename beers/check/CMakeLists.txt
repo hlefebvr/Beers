@@ -880,7 +880,8 @@ if(BUILD_BEERS)
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
                      ${_mode} "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   endforeach()
-  set_tests_properties(beers_node_hook_parallel_async PROPERTIES PROCESSORS 2)
+  set_tests_properties(beers_node_hook_parallel_async
+    beers_node_hook_parallel_barrier PROPERTIES PROCESSORS 2)
 
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in
@@ -1114,11 +1115,10 @@ if(BUILD_BEERS)
       ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
   endforeach()
 
-  # The root route (bilevel_node_lp_root_resolves): the root LP's
-  # re-solves after its first solve on Beers LP.  Route on and off must
-  # prove the same optimum (the reference optimum where known); the ON arm's
-  # LP routes block must have a root row with answered re-solves, the OFF
-  # arm none.  OR10x100-0.50_10.dat-50 without the root PADM, CLNS and DVS
+  # The root route: the root LP's re-solves after its first solve on Beers
+  # LP.  The run must prove the optimum (the reference optimum where known)
+  # and its LP routes block must have a root row with answered re-solves.
+  # OR10x100-0.50_10.dat-50 without the root PADM, CLNS and DVS
   # finds its incumbent in the tree and restarts (pair restart at node 675):
   # the route must be rebuilt for the restarted root (BEERS_LP_NODE_ROOT
   # loads >= 2) and the run must still prove the optimum.
@@ -1140,12 +1140,10 @@ if(BUILD_BEERS)
             -o bilevel_dvs_seeded=off)
   set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
     PROPERTIES TIMEOUT 300)
-  # Roots of models the pair-tree route does not serve, under the same
-  # control: hp1.dat-100 under -r mip-lp (integer columns in the main
+  # Roots of models the pair-tree route does not serve: hp1.dat-100 under -r mip-lp (integer columns in the main
   # MIP: its root re-solves run on the engine and hand the basis over to
   # the integer tree) and tree-25_1-3-3_001 (binarized leader, RINS / RENS
-  # sub-MIPs: their roots' re-solves).  With bilevel_node_lp_mip_trees=off
-  # such a root sends no hint.
+  # sub-MIPs: their roots' re-solves).
   # (hp1.dat-100, not interdiction55-10: from the cold route's root vertex
   # the root of interdiction55-10 separates no cut and has no re-solve.)
   add_test(NAME beers_lp_root_resolves_integer_hp1.dat-100
@@ -1237,9 +1235,9 @@ if(BUILD_BEERS)
     endforeach()
   endforeach()
 
-  # The integer-tree route (bilevel_node_lp_mip_trees, check_mip_trees.py):
-  # route on and off must prove the same optimum; the ON arm's LP routes
-  # block must have a mip row with answered node LPs, the OFF arm none.
+  # The integer-tree route (check_mip_trees.py): the run must prove the
+  # optimum and its LP routes block must have a mip row with answered node
+  # LPs.
   # interdiction55-10 under -r mip-lp branches on its binary leader with
   # strong-branching trials; bmilplib_110_10 under -r mip-lp restarts twice
   # (the main tree's workspace is reloaded after each restart);
@@ -1271,18 +1269,15 @@ if(BUILD_BEERS)
     beers_lp_mip_trees_submip_tree-25_1-3-3_001
     beers_lp_mip_trees_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
 
-  # The dive route (bilevel_node_lp_dives, check_dives.py): route on and off
-  # must prove the same optimum; the ON arm's LP routes block must have a
-  # dive row with answered node LPs, the OFF arm none.  bmilplib_110_10 and
+  # The dive route (check_dives.py): the run must prove the optimum and its
+  # LP routes block must have a dive row with answered node LPs.  bmilplib_110_10 and
   # bmilplib_410_8 run the complementarity neighbourhood search at the
   # root: its node LPs carry the search's work deadline, and its LP copies
   # take the engine's table of the root LP from the shared slot;
   # bmilplib_110_10 under -r mip-lp runs the same search on a model with
   # integer columns; rndgraph-25_1-3-3_002 (binarized leader, no pairs)
   # runs the dives of the stock neighbourhood heuristics, at three threads
-  # in wall-clock mode on worker threads with their own LP copies; PADM
-  # is on there, and its MIP blocks take the host's controls, so their dives
-  # leave the route in the OFF arm too.
+  # in wall-clock mode on worker threads with their own LP copies.
   add_test(NAME beers_lp_dives_bmilplib_110_10
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_dives.py"
             --solver "$<TARGET_FILE:beers>"
@@ -1312,8 +1307,7 @@ if(BUILD_BEERS)
   # (check_padm_blocks.py).  rndgraph-25_1-3-3_002 has a binarized leader,
   # so PADM's first block is a MIP with LPs of its own.  The default run
   # must show them attempted by the engine in the LP routes block (`padm
-  # block LPs`, none refused); with bilevel_node_lp_dives=off no dive node
-  # LP of the run, block solves included, may reach the engine; with
+  # block LPs`, none refused, dives among them); with
   # bilevel_simplex_solver=highs the run has no LP routes block.  The second
   # block is a continuous LP: the default run must show the `padm block`
   # row with every request attempted by the engine, and with
@@ -1973,7 +1967,7 @@ if(BUILD_BEERS)
 
   # Face-canonical LP lane: BEERS_FACE_CANON_STATS keeps forced-face
   # solves bit-identical; the node-basis start rule fires on the cleanup
-  # lane and natively and keeps the optimum.
+  # lane and keeps the optimum.
   add_test(NAME beers_face_lane_start
     COMMAND ${Python3_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/check_face_lane.py"

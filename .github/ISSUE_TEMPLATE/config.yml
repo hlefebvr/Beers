@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Not for a public tab
+    url: https://beers-solver.com/bar-staff/#contact
+    about: Security problems, confidential instances and conduct reports. Write to us instead.
+  - name: Plain LP, QP or MIP problem
+    url: https://github.com/ERGO-Code/HiGHS/issues
+    about: Reproducible with upstream HiGHS and no bilevel model? Report it there.

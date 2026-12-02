@@ -750,8 +750,8 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
                           LpCount iteration_limit) {
   if (worker.lp) worker.ticks_retired += worker.lp->effort();
   // The elastic LP is the dual repair LP of repairAtFixedPrimal: an LP of
-  // the user-heuristic services' dual completion (the engine answers it
-  // under bilevel_node_lp_user_duals, its solves carrying aux_lp_hints).
+  // the user-heuristic services' dual completion (the engine answers it,
+  // its solves carrying aux_lp_hints).
   worker.lp.reset(new BeersObjectLp());
   if (elastic)
     ::beers::util::set_up_owned_lp(*worker.lp, *mipdata.mipsolver.options_mip_,

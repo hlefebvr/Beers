@@ -630,6 +630,9 @@ if(BEERS_PRISTINE_LP_REFERENCE)
  # (beers/cmake/pristine-lp-reference.cmake): the outputs must be identical.
  add_executable(beers-lp-sequence-driver ../beers/check/LpSequenceDriver.cpp)
  target_link_libraries(beers-lp-sequence-driver PRIVATE highs)
+ # Selects the built-in simplex, the solver the reference checks.
+ target_compile_definitions(beers-lp-sequence-driver PRIVATE
+  BEERS_LP_SEQUENCE_IN_TREE)
  # pthread_create after LTO before glibc 2.34 (see unit_tests above).
  find_package(Threads REQUIRED)
  target_link_libraries(beers-lp-sequence-driver PRIVATE Threads::Threads)

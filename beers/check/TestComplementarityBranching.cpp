@@ -311,16 +311,18 @@ TEST_CASE("compl-branching-registry", "[compl_branching]") {
 TEST_CASE("compl-branching-option-resolution", "[compl_branching]") {
   HighsOptions options;
   REQUIRE(options.mip_complementarity_branching_policy.empty());
-  const char* expect[] = {"max-product", "pseudocost", "probe",
-                          "maxminviolation"};
-  for (HighsInt rule = 0; rule <= 3; ++rule) {
-    options.mip_complementarity_branching_rule = rule;
-    REQUIRE(complementarityBranchingPolicyName(options) == expect[rule]);
-    // only rule 2 warm-starts pseudocosts from the root probe
-    REQUIRE(complementarityBranchingSeedsPseudocost(options) == (rule == 2));
+  // empty selects max-product
+  REQUIRE(complementarityBranchingPolicyName(options) == "max-product");
+  REQUIRE(!complementarityBranchingSeedsPseudocost(options));
+  for (const std::string name :
+       {"max-product", "pseudocost", "probe", "maxminviolation"}) {
+    options.mip_complementarity_branching_policy = name;
+    REQUIRE(complementarityBranchingPolicyName(options) == name);
+    // only probe warm-starts pseudocosts from the root probe
+    REQUIRE(complementarityBranchingSeedsPseudocost(options) ==
+            (name == "probe"));
   }
-  // a registered name wins over the int rule
-  options.mip_complementarity_branching_rule = 3;
+  // a registered name
   options.mip_complementarity_branching_policy = "probe";
   REQUIRE(complementarityBranchingPolicyName(options) == "probe");
   REQUIRE(complementarityBranchingSeedsPseudocost(options));
@@ -328,11 +330,11 @@ TEST_CASE("compl-branching-option-resolution", "[compl_branching]") {
   REQUIRE(complementarityBranchingPolicyName(options) ==
           "example-largest-dual");
   REQUIRE(!complementarityBranchingSeedsPseudocost(options));
-  // an unknown name falls back to the int rule
+  // an unknown name falls back to max-product
   bool unknown = false;
   options.mip_complementarity_branching_policy = "no-such-policy";
   REQUIRE(complementarityBranchingPolicyName(options, &unknown) ==
-          "maxminviolation");
+          "max-product");
   REQUIRE(unknown);
   // and the option is settable through Highs by name
   Highs highs;
@@ -516,13 +518,11 @@ void branchWithNodeCuts(Highs& h) {
           HighsStatus::kOk);
 }
 
-double solveWithPolicy(const ComplModel& m, const std::string& policy,
-                       HighsInt rule = 0) {
+double solveWithPolicy(const ComplModel& m, const std::string& policy) {
   Highs h;
   h.setOptionValue("output_flag", false);
   branchWithNodeCuts(h);
   h.setOptionValue("presolve", "off");
-  h.setOptionValue("mip_complementarity_branching_rule", rule);
   REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
   REQUIRE(h.passModel(m.lp) == HighsStatus::kOk);
@@ -545,9 +545,8 @@ TEST_CASE("compl-branching-end-to-end", "[compl_branching]") {
   REQUIRE(expected < 0.0);
   const double tol = 1e-6 * (1.0 + std::fabs(expected));
 
-  // the built-ins, by int rule and by name
-  for (HighsInt rule = 0; rule <= 3; ++rule)
-    REQUIRE(std::fabs(solveWithPolicy(m, "", rule) - expected) <= tol);
+  // the built-ins, by default and by name
+  REQUIRE(std::fabs(solveWithPolicy(m, "") - expected) <= tol);
   for (const char* n :
        {"max-product", "pseudocost", "probe", "maxminviolation"})
     REQUIRE(std::fabs(solveWithPolicy(m, n) - expected) <= tol);
@@ -576,8 +575,8 @@ TEST_CASE("compl-branching-end-to-end", "[compl_branching]") {
   REQUIRE(abstainCalls() > 0);
   REQUIRE(std::fabs(solveWithPolicy(m, "test-garbage") - expected) <= tol);
 
-  // an unknown name falls back to the int rule (and still solves)
-  REQUIRE(std::fabs(solveWithPolicy(m, "no-such-policy", 3) - expected) <= tol);
+  // an unknown name falls back to max-product (and still solves)
+  REQUIRE(std::fabs(solveWithPolicy(m, "no-such-policy") - expected) <= tol);
 }
 
 TEST_CASE("compl-branching-pin-flip-and-noop-guard", "[compl_branching]") {

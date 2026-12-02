@@ -229,6 +229,8 @@ class BasisFactor {
                 std::vector<Replacement>* repaired = nullptr);
   // Markowitz threshold for the following builds (u or the raised value).
   void setRaisedThreshold(bool raised) { raised_ = raised; }
+  // Column floors for the following builds (MinorFactor::build).
+  void setColumnPivotFloor(bool on) { columnFloor_ = on; }
 
   // ---- Row events ----
   // The live LP (the object passed to setup) may hold a newer table than
@@ -579,6 +581,7 @@ class BasisFactor {
   Tolerances tol_;
   bool rowIndex_ = true;
   bool raised_ = false;
+  bool columnFloor_ = false;
   bool accuracyFailure_ = false;
   // Hit factor kappa: eta entries touched by the iteration solves
   // (column, tau, flip, row classes; not paused) since the last update,

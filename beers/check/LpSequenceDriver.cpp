@@ -9,12 +9,18 @@
 // that is the check that the in-tree LP side is 1.15.1 plus counters, fixes
 // and bilevel code (beers/check/check_untuned_agreement.py).
 //
+// The in-tree build (compiled with BEERS_LP_SEQUENCE_IN_TREE) selects the
+// built-in simplex with bilevel_simplex_solver = highs: the option's
+// default is the Beers LP engine, which is not the solver under check.
+// Pristine HiGHS has no such option and only the built-in simplex.
+//
 // Usage: driver run|optimizelp <model.mps>...
 // Available under the MIT License.
 #include <algorithm>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -92,6 +98,13 @@ void tightened(const Highs& h, HighsInt j, double& new_lo, double& new_up) {
 
 void sequence(const char* path) {
   Highs h;
+#ifdef BEERS_LP_SEQUENCE_IN_TREE
+  if (h.setOptionValue("bilevel_simplex_solver", "highs") !=
+      HighsStatus::kOk) {
+    std::printf("%s: cannot select the built-in simplex\n", path);
+    std::exit(1);
+  }
+#endif
   h.setOptionValue("output_flag", false);
   h.setOptionValue("presolve", "off");
   h.setOptionValue("threads", 1);

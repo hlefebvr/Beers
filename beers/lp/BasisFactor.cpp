@@ -267,7 +267,7 @@ bool BasisFactor::refactor(int32_t* head, const double* rowLower, const double* 
     }
     const uint64_t rb0 = tsc();
     const bool full = e.minor.build(k, mStart_.data(), mEnd_.data(), rindex, cval, minorRowOfRow_.data(), tol_,
-                                    threshold, ws_, &e.a21Col);
+                                    threshold, ws_, &e.a21Col, columnFloor_);
     const uint64_t rb1 = tsc();
     rMinor += rb1 - rb0;
     e.a21Nnz = int64_t(e.a21Col.target.size());

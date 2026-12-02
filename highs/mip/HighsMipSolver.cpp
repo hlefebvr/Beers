@@ -123,10 +123,8 @@ void HighsMipSolver::reportRunBanner() {
   const bool has_pairs = !model_->bilevel_.pairs.empty() ||
                          !model_->bilevel_.row_pairs.empty();
   const bool tree_on = getMaxNumWorkers() > 1;
-  // The loop HighsTreeSearchDriver selects: mip_search_simulate_concurrency
-  // replays the barrier loop on pair models too.
-  const bool tree_async =
-      tree_on && has_pairs && !options_mip_->mip_search_simulate_concurrency;
+  // The loop HighsTreeSearchDriver selects.
+  const bool tree_async = tree_on && has_pairs;
   std::cout << "[parallel] threads=" << nthreads
             << "  tree-search=" << (tree_on ? "on" : "off");
   if (tree_on) std::cout << (tree_async ? " (async)" : " (barrier)");
@@ -155,8 +153,6 @@ void HighsMipSolver::reportRunBanner() {
             << beers::core::compl_root_cuts_lane(*options_mip_)
             << " node="
             << beers::core::compl_node_cuts_lane(*options_mip_)
-            << " branch-rule="
-            << options_mip_->mip_complementarity_branching_rule
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)
             << " point=" << complementarityBranchingPointName(*options_mip_)
             << " freq=" << options_mip_->mip_complementarity_cut_frequency
@@ -337,9 +333,7 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
         std::string tree;
         if (workers > 1)
           tree = std::string("parallel, ") +
-                 (has_pairs && !options_mip_->mip_search_simulate_concurrency
-                      ? "asynchronous"
-                      : "barrier loop") +
+                 (has_pairs ? "asynchronous" : "barrier loop") +
                  ", " + std::to_string((long long)workers) + " workers";
         else
           tree = "serial";
@@ -1775,10 +1769,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       cont(line);
       std::snprintf(line, sizeof(line),
                     "recovery: %lld solves restarted from the reached basis, "
-                    "%lld from the entry basis, %lld as a standalone solve",
+                    "%lld from the entry basis, %lld as a standalone solve; "
+                    "%lld through a pivot small only in the scaled LP "
+                    "(%lld answered)",
                     (long long)rc.recovered_fresh,
                     (long long)rc.recovered_entry,
-                    (long long)rc.recovered_standalone);
+                    (long long)rc.recovered_standalone,
+                    (long long)rc.small_pivot_restarts,
+                    (long long)rc.small_pivot_answered);
       cont(line);
       std::snprintf(line, sizeof(line),
                     "standard: %lld solves, %lld it, %.2fs",

@@ -29,7 +29,6 @@ void checkRestarts(HighsProfiling& profiling, bool appendInitially,
   original.setMatrixDimensions();
   auto& sd = original.bilevel_.sd_template;
   sd.aggregate_root = true;
-  sd.presolve_transform = true;
   sd.base_index = {0, 1};
   sd.base_value = {2, 1};
   sd.base_const = -2;
@@ -132,7 +131,6 @@ void checkPairBound(HighsProfiling& profiling) {
   original.bilevel_.pairs.emplace_back(0, 1);
   auto& sd = original.bilevel_.sd_template;
   sd.aggregate_root = true;
-  sd.presolve_transform = true;
   sd.base_index = {0, 1};
   sd.base_value = {-1, -1};
   sd.base_const = 6;

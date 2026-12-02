@@ -449,7 +449,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   HighsInt restart_presolve_reduction_limit;
   HighsInt presolve_substitution_maxfillin;
   HighsInt presolve_rule_off;
-  bool presolve_rule_off_allow_all;
   HighsInt presolve_rule_test;
   bool presolve_rule_logging;
   bool presolve_remove_slacks;
@@ -495,7 +494,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   HighsInt mip_pool_soft_limit;
   HighsInt mip_pscost_minreliable;
   HighsInt mip_best_bound_node_interval;
-  HighsInt mip_complementarity_branching_rule;
   std::string mip_complementarity_branching_policy;
   std::string mip_complementarity_branching_point;
   HighsInt mip_min_cliquetable_entries_for_parallelism;
@@ -628,7 +626,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         restart_presolve_reduction_limit(0),
         presolve_substitution_maxfillin(0),
         presolve_rule_off(0),
-        presolve_rule_off_allow_all(false),
         presolve_rule_test(0),
         presolve_rule_logging(false),
         presolve_remove_slacks(false),
@@ -670,7 +667,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         mip_pool_soft_limit(0),
         mip_pscost_minreliable(0),
         mip_best_bound_node_interval(0),
-        mip_complementarity_branching_rule(0),
         mip_complementarity_branching_policy(""),
         mip_complementarity_branching_point(""),
         mip_min_cliquetable_entries_for_parallelism(0),
@@ -1227,28 +1223,13 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &mip_best_bound_node_interval, 0, 0, kHighsIInf);
     records.push_back(record_int);
 
-    record_int = new OptionRecordInt(
-        "mip_complementarity_branching_rule",
-        "Branching rule for complementarity pairs: 0 = maximum product "
-        "(select pair with largest s*lambda in LP solution), "
-        "1 = pseudocost (select pair with best estimated dual improvement), "
-        "2 = probe-seeded pseudocost (same as 1, but the pseudocosts are warm "
-        "-started from LP-backed root probing: each probe's per-side objective "
-        "degradation is injected as a down-branch observation; needs "
-        "bilevel_root_probing), "
-        "3 = maxminviolation (branch on argmax over pairs of "
-        "min(|s|,|lambda|), i.e. the most two-sided-infeasible pair; "
-        "scale-robust vs the product, which a large side can inflate)",
-        advanced, &mip_complementarity_branching_rule, 0, 0, 3);
-    records.push_back(record_int);
-
     record_string = new OptionRecordString(
         "mip_complementarity_branching_policy",
         "Named complementarity branching policy (see "
         "beers/mip/HighsComplementarityBranching.h for the registry): "
         "\"max-product\", \"pseudocost\", \"probe\", \"maxminviolation\" or "
-        "any policy registered by the application. Empty (default) = use "
-        "mip_complementarity_branching_rule",
+        "any policy registered by the application. Empty (default) = "
+        "\"max-product\"",
         advanced, &mip_complementarity_branching_policy, "");
     records.push_back(record_string);
 
@@ -1732,14 +1713,6 @@ class HighsOptions : public HighsOptionsStruct {
         "presolve_rule_off", "Bit mask of presolve rules that are not allowed",
         advanced, &presolve_rule_off, 0, 0, kHighsIInf);
     records.push_back(record_int);
-
-    record_bool = new OptionRecordBool(
-        "presolve_rule_off_allow_all",
-        "Let presolve_rule_off also switch off the normally always-on rules "
-        "(EmptyCol, DominatedCol, ...). Needed to make presolve objective-"
-        "independent for reduced models re-solved with changing objectives.",
-        advanced, &presolve_rule_off_allow_all, false);
-    records.push_back(record_bool);
 
     record_int = new OptionRecordInt(
         "presolve_rule_test", "Presolve rule to test - DEV only!", advanced,
