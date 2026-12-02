@@ -387,19 +387,21 @@ if(BUILD_BEERS)
             --forbid  "enabled under mip-lp")
   # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
-  # interKP-400-100-4-3 at seed 2 the second stock restart's rebuild is
+  # interKP-400-100-4-3 at seed 0 the second stock restart's rebuild is
   # unchanged (the stall flag is set), and the incumbent trigger still fires
-  # after it, at node 22879 and pruned tree weight 0.000; the first
-  # --require checks that order.  Seed 0 fired it at node 10428 until rows
-  # holding a column with an infinite bound began to propagate (upstream
-  # HiGHS #3525), which changes this tree.  The control turns the option
+  # after it, at node 13242 and pruned tree weight 0.000; the first
+  # --require checks that order.  The seed follows the presolved model:
+  # while the MIP presolve propagated rows holding a column with an
+  # infinite bound (upstream HiGHS #3525 before presolve kept the earlier
+  # bound range) the presolve left 806 rows instead of 805, seed 0 lost the
+  # order and seed 2 showed it (trigger at node 22879).  The control turns the option
   # off: no trigger, and the stock restarts still happen, so the --forbid is
   # not vacuous.  Restarts follow node counts, so the lines do not depend on
   # the machine's speed (all appear within 8 s here).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
-            --solver-arg=--seed --solver-arg=2
+            --solver-arg=--seed --solver-arg=0
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node "
             --require "^  Solution status +feasible")
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
