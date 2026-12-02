@@ -1236,14 +1236,24 @@ do they run again from the lifted point:
   only if it ran from the root point and the lifted lane left no point. The
   lifted lane's walk-out record, which decides whether the seeded DVS may
   continue from a lane point, replaces the root-point lane's record only
-  when the lifted lane found a strictly better point.
+  when the lifted lane found a strictly better point;
+- PADM: a second root PADM run from the lifted point, right after the run
+  from the root point and before the alternate-seed pass, when that run
+  missed the root bound and was seeded at the root point. With a
+  completion in hand PADM is seeded at the completion on both runs, so the
+  second run would repeat the first and does not happen. The lifted run
+  starts from the root run's recorded warm state, as the alternate seed
+  does, and leaves the record to the alternate seed; its budget is what any
+  PADM run gets at that point (the pool left, or the no-point allowance
+  while no point is in hand). Under the literature preset PADM is the only
+  root heuristic, so this is the only lifted run there.
 
 So a model without twins, and a root where the first attempt reaches the
 root bound, run exactly as before. The table shows the lifted runs as
-`Completion (lift)`, `DVS (lifted LP)` and `DVS (lift, no pt)`; with
-`BEERS_ROOT_PRIMAL_LOG=1` (or `-V`) a `[leader-lift]` line reports the twin
-classes and the number of moves. PADM, CLNS, the alternate-seed pass and the
-seeded DVS keep their seeds.
+`Completion (lift)`, `DVS (lifted LP)`, `DVS (lift, no pt)` and
+`PADM (lift)`; with `BEERS_ROOT_PRIMAL_LOG=1` (or `-V`) a `[leader-lift]`
+line reports the twin classes and the number of moves. CLNS, the
+alternate-seed pass and the seeded DVS keep their seeds.
 
 **Where it fires.** A static census of the 434 curated instances (identical
 columns in the original rows, same leader cost, follower cost 0) finds twins

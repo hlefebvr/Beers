@@ -975,6 +975,9 @@ namespace beers
       // run_greedy; `alt_seed` marks the alternate-seed run (padm_run_root).
       void run_padm(const HighsCallbackOutput* seed, const char* tag,
                     const char* row, bool alt_seed = false);
+      // PADM again from the leader-lifted root point when the run from the
+      // root point missed the root bound (kkt_heuristics.cpp).
+      void run_padm_lifted();
       // The alternate-seed re-run of the two SEED-DEPENDENT producers,
       // on the primary pass's starting pool state.
       void run_alt_seed_pass();

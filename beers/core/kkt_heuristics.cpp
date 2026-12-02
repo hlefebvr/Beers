@@ -835,9 +835,9 @@ namespace beers
         // Options::builtin_root_heuristics(false): no built-in engine runs
         // and none is built -- the round is the user heuristics' slots.
         const bool builtin = m_.builtin_root_;
-        // The leader-lifted root point, the second seed of the completion
-        // and the DVS root-LP runs (KktHeuristics::leader_lift).  Null on a
-        // model without twins, and whenever the lift moves nothing.
+        // The leader-lifted root point, the second seed of the completion,
+        // the DVS root-LP runs and PADM (KktHeuristics::leader_lift).  Null
+        // on a model without twins, and whenever the lift moves nothing.
         {
           RealVector lifted;
           if (builtin && !stopped_at_bound_
@@ -909,6 +909,7 @@ namespace beers
               if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0))
                 stop_ = true;
               run_padm(data_out_, "[padm-root]", "padm-root");
+              run_padm_lifted();
               // SECOND between-engine check: PADM is through.
               budget_check();
 
@@ -1549,6 +1550,30 @@ namespace beers
           seed, padm_pass_best_, padm_min_cap(), tag, row, alt_seed);
         padm_charge_nopoint(pc, had_point);
         cands_.push_back(std::move(pc));
+      }
+
+      // The leader-lifted second seed of PADM (docs/heuristics.md,
+      // "Leader-lifted second seed"): PADM again from the lifted root point,
+      // only when the run from the root point missed the root bound, and
+      // only when that run was seeded at the root point -- a completion in
+      // hand is PADM's seed on both runs, so a second run would repeat the
+      // first.  Under the literature preset PADM is the only root
+      // heuristic, so this is the one place the lifted point is used there.
+      // The run starts from the root run's recorded warm state, as the
+      // alternate seed does, and leaves that record in place for it.  Its
+      // budget is the one run_padm hands any PADM run at this point: the
+      // pool left, or the no-point allowance while no point is in hand.
+      void
+      RootHeuristicPass::run_padm_lifted()
+      {
+        if (!lifted_ || m_.have_greedy_seed_ || !m_.padm_opts_.root)
+          return;
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+        if (stopped_at_bound_ || stop_ || wall_left_now() <= Real(0))
+          return;
+        run_padm(lifted_.get(), "[padm-lift]", "padm-lift", true);
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+        stop_lanes_at_bound();
       }
 
       // VOCABULARY.  The three DVS runs are named for WHAT THEY WALK
@@ -3764,6 +3789,7 @@ namespace beers
         if (tag == "greedy-lift")       return suffix("Completion", "lift");
         if (tag == "dvs-rootlp-lift")   return suffix("DVS", "lifted LP");
         if (tag == "dvs-nopoint-lift")  return suffix("DVS", "lift, no pt");
+        if (tag == "padm-lift")         return suffix("PADM", "lift");
         return tag;  // anything new shows its tag rather than vanishing
       }
 

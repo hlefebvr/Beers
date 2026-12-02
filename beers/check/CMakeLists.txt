@@ -1683,6 +1683,23 @@ if(BUILD_BEERS)
   )
   set_tests_properties(beers_leader_lift_root
     PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1")
+  # The same instance under the literature preset, where PADM is the only
+  # root heuristic (docs/heuristics.md, "Leader-lifted second seed"): PADM
+  # from the root point finds nothing, PADM from the lifted point reaches
+  # -20, and the solve closes at the root.  Without the lifted PADM run the
+  # solve does not finish within the limit.  About 16 s.
+  add_test(
+    NAME beers_leader_lift_root_padm
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
+            --kkt-solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/satellites1-25_0_100"
+            --time-limit 60
+            --expect-tag "[leader-lift]" --root-opt -20
+            --expect-line "^ +\\* PADM \\(lift\\) "
+            "--solver-arg=--preset" "--solver-arg=literature"
+  )
+  set_tests_properties(beers_leader_lift_root_padm
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1")
   # Node PADM stops on its WORK budget under BEERS_DETERMINISTIC
   # (check_node_padm_budget.py; docs/determinism.md, "Node-PADM work
   # budget").  neos-1337307_0_100's node-PADM 1st block refactorizes every
