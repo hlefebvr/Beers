@@ -811,7 +811,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // corner's place.  No LP is solved for it at any model size.
   const bool one_facet_per_link =
       d.nl >= 1 && (HighsInt)(d.block.size() - 1) == d.nl;
-  bool mixed_projection = false;
+  // Built here only when no corner covers the links: mixed families, or
+  // bilevel_sd_root_corners=off.
+  bool projection_built = false;
   if (one_facet_per_link && d.corners.empty()) {
     std::map<HighsInt, double> acc;
     for (size_t k = 0; k < tmpl.base_index.size(); ++k)
@@ -838,15 +840,15 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         1e-11, drop_shift_cap);
     if (!row.inds.empty()) {
       d.corners.push_back(std::move(row));
-      mixed_projection = true;
+      projection_built = true;
     }
   }
   if (one_facet_per_link && sdVerbose())
     highsLogUser(log_options, HighsLogType::kInfo,
-                 "[sd-root-agg] one facet per link (%d links, %s): the "
+                 "[sd-root-agg] one facet per link (%d links): the "
                  "projection row is %s, no LP here\n",
-                 (int)d.nl, mixed_projection ? "mixed families" : "one family",
-                 mixed_projection ? "built in closed form" : "the corner");
+                 (int)d.nl,
+                 projection_built ? "built in closed form" : "the corner");
 
   // Every corner must address the presolved columns before it enters any
   // LP; a refused corner is left out of the first LP and of the model
@@ -889,8 +891,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // reportRoot).
   std::string verdict;
   if (one_facet_per_link)
-    verdict = mixed_projection
-                  ? "one facet per link, mixed families, projection row built"
+    verdict = projection_built
+                  ? "one facet per link, projection row built"
                   : "one facet per link, the corner is the projection";
   else if (!ef_enabled)
     verdict = "EF off (bilevel_sd_root_ef=off), corners only";
