@@ -1105,32 +1105,50 @@ void HighsLpRelaxation::setBeersLpHeuristicLp() {
   }
 }
 
-void HighsLpRelaxation::keepPairDualFreeSides(HighsInt num,
-                                              const HighsInt* cols,
-                                              HighsInt from, double* lower,
-                                              double* upper) {
+void HighsLpRelaxation::keepModelFreeSides(HighsInt num, const HighsInt* cols,
+                                           HighsInt from, double* lower,
+                                           double* upper) {
   const HighsLp& model = *mipsolver.model_;
   const auto& pairs = model.bilevel_.pairs;
   const auto& row_pairs = model.bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return;
-  if (pairDualNumCol_ != model.num_col_ ||
-      pairDualNumPairs_ != pairs.size() ||
-      pairDualNumRowPairs_ != row_pairs.size()) {
-    pairDualNumCol_ = model.num_col_;
-    pairDualNumPairs_ = pairs.size();
-    pairDualNumRowPairs_ = row_pairs.size();
-    pairDualCol_.assign(model.num_col_, 0);
+  if (pairRoleNumCol_ != model.num_col_ ||
+      pairRoleNumPairs_ != pairs.size() ||
+      pairRoleNumRowPairs_ != row_pairs.size()) {
+    pairRoleNumCol_ = model.num_col_;
+    pairRoleNumPairs_ = pairs.size();
+    pairRoleNumRowPairs_ = row_pairs.size();
+    pairRole_.assign(model.num_col_, kNotInPair);
     for (const auto& p : pairs)
-      if (p.second >= 0 && p.second < model.num_col_) pairDualCol_[p.second] = 1;
+      if (p.first >= 0 && p.first < model.num_col_)
+        pairRole_[p.first] = kPairPrimal;
+    // a dual role wins over a primal one
+    for (const auto& p : pairs)
+      if (p.second >= 0 && p.second < model.num_col_)
+        pairRole_[p.second] = kPairDual;
     for (const auto& p : row_pairs)
-      if (p.second >= 0 && p.second < model.num_col_) pairDualCol_[p.second] = 1;
+      if (p.second >= 0 && p.second < model.num_col_)
+        pairRole_[p.second] = kPairDual;
   }
   for (HighsInt k = 0; k < num; ++k) {
     const HighsInt col = cols ? cols[k] : from + k;
-    if (col < 0 || col >= model.num_col_ || !pairDualCol_[col]) continue;
+    if (col < 0 || col >= model.num_col_) continue;
+    if (pairRole_[col] == kPairPrimal) continue;
     if (!(lower[k] < upper[k]) || !mipsolver.isColContinuous(col)) continue;
-    if (model.col_upper_[col] >= kHighsInf) upper[k] = kHighsInf;
-    if (model.col_lower_[col] <= -kHighsInf) lower[k] = -kHighsInf;
+    const bool infU = model.col_upper_[col] >= kHighsInf;
+    const bool infL = model.col_lower_[col] <= -kHighsInf;
+    if (pairRole_[col] == kPairDual) {
+      // every model-infinite side stays infinite
+      if (infU) upper[k] = kHighsInf;
+      if (infL) lower[k] = -kHighsInf;
+    } else if (infU && infL) {
+      // free in the model: at most one derived side, so it is never boxed
+      if (upper[k] < kHighsInf && lower[k] > -kHighsInf) lower[k] = -kHighsInf;
+    } else if (infU) {
+      upper[k] = kHighsInf;
+    } else if (infL) {
+      lower[k] = -kHighsInf;
+    }
   }
 }
 
@@ -1139,7 +1157,7 @@ void HighsLpRelaxation::changeColBounds(HighsInt num, const HighsInt* cols,
                                         const double* upper) {
   boundEditLower_.assign(lower, lower + num);
   boundEditUpper_.assign(upper, upper + num);
-  keepPairDualFreeSides(num, cols, 0, boundEditLower_.data(),
+  keepModelFreeSides(num, cols, 0, boundEditLower_.data(),
                         boundEditUpper_.data());
   lpsolver.changeColsBounds(num, cols, boundEditLower_.data(),
                             boundEditUpper_.data());
@@ -1152,7 +1170,7 @@ void HighsLpRelaxation::changeColBoundsRange(HighsInt from, HighsInt to,
   const HighsInt num = to - from + 1;
   boundEditLower_.assign(lower, lower + num);
   boundEditUpper_.assign(upper, upper + num);
-  keepPairDualFreeSides(num, nullptr, from, boundEditLower_.data(),
+  keepModelFreeSides(num, nullptr, from, boundEditLower_.data(),
                         boundEditUpper_.data());
   lpsolver.changeColsBounds(from, to, boundEditLower_.data(),
                             boundEditUpper_.data());
@@ -1169,7 +1187,7 @@ void HighsLpRelaxation::loadModel() {
                                : mipsolver.mipdata_->getDomain().col_lower_;
   lpmodel.col_upper_ = worker_ ? worker_->getGlobalDomain().col_upper_
                                : mipsolver.mipdata_->getDomain().col_upper_;
-  keepPairDualFreeSides(lpmodel.num_col_, nullptr, 0,
+  keepModelFreeSides(lpmodel.num_col_, nullptr, 0,
                         lpmodel.col_lower_.data(), lpmodel.col_upper_.data());
   lpmodel.offset_ = 0;
   lprows.clear();
@@ -1745,7 +1763,7 @@ void HighsLpRelaxation::flushDomain(HighsDomain& domain, bool continuous) {
         colLbBuffer[i] = domain.col_lower_[col];
         colUbBuffer[i] = domain.col_upper_[col];
       }
-      keepPairDualFreeSides(numChgCols, chgCols, 0, colLbBuffer.data(),
+      keepModelFreeSides(numChgCols, chgCols, 0, colLbBuffer.data(),
                             colUbBuffer.data());
 
       lpsolver.changeColsBounds(numChgCols, chgCols, colLbBuffer.data(),

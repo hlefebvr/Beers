@@ -115,16 +115,19 @@ class HighsLpRelaxation {
   std::vector<double> dualproofbuffer;
   std::vector<double> colLbBuffer;
   std::vector<double> colUbBuffer;
-  // Pair dual columns of the model (the second member of each column and
-  // row complementarity pair), for keepPairDualFreeSides.  Rebuilt whenever
-  // the model's column or pair counts differ from the ones it was built for.
-  std::vector<uint8_t> pairDualCol_;
+  // Role of each model column in the complementarity pairs, for
+  // keepModelFreeSides: a pair dual (the second member of a column or row
+  // pair), a pair primal (the first member of a column pair) or neither.
+  // Rebuilt whenever the model's column or pair counts differ from the ones
+  // it was built for.
+  enum PairRole : uint8_t { kNotInPair = 0, kPairPrimal = 1, kPairDual = 2 };
+  std::vector<uint8_t> pairRole_;
+  HighsInt pairRoleNumCol_ = -1;
+  size_t pairRoleNumPairs_ = 0;
+  size_t pairRoleNumRowPairs_ = 0;
   // The bounds changeColBounds / changeColBoundsRange pass to the LP.
   std::vector<double> boundEditLower_;
   std::vector<double> boundEditUpper_;
-  HighsInt pairDualNumCol_ = -1;
-  size_t pairDualNumPairs_ = 0;
-  size_t pairDualNumRowPairs_ = 0;
   // B^{-1} row / Farkas ray scratch.
   LpSparseVector row_ep;
   HighsSparseVectorSum row_ap;
@@ -859,22 +862,32 @@ class HighsLpRelaxation {
   }
 
   // ---- Edits -------------------------------------------------------------------
-  // Column bounds from a domain: both apply keepPairDualFreeSides.
+  // Column bounds from a domain: both apply keepModelFreeSides.
   void changeColBounds(HighsInt num, const HighsInt* cols, const double* lower,
                        const double* upper);
   void changeColBoundsRange(HighsInt from, HighsInt to, const double* lower,
                             const double* upper);
-  // The LP bounds of a pair's dual column keep the model's infinite sides:
-  // for each listed column (cols[k], or from + k without a list) that is a
-  // pair dual, is continuous and is not fixed (lower < upper), a side whose
-  // model bound is infinite is set to infinity in lower / upper.  Bounds
-  // that propagation derives on such a side stay in the domain, which
-  // propagates, prunes and analyses conflicts with them; in the LP they
-  // only box the column (more iterations per node LP, different LP
-  // solutions to branch on) without moving the bound.  A fixed column,
-  // e.g. a pair branching decision, is passed as it is.
-  void keepPairDualFreeSides(HighsInt num, const HighsInt* cols,
-                             HighsInt from, double* lower, double* upper);
+  // On a model with complementarity pairs, the LP bounds of a continuous
+  // column keep the model's infinite sides.  For each listed column
+  // (cols[k], or from + k without a list) that is continuous and not fixed
+  // (lower < upper):
+  //  - a pair dual gets every model-infinite side as infinite;
+  //  - a pair primal keeps the domain's bounds: the complementarity probe's
+  //    forced-side LPs and the node LPs of pair trees need its derived
+  //    bounds (knapsack interdiction closes its root in the probe with
+  //    them, and its node LPs cost about 30 % more without them);
+  //  - any other column that the model leaves one-sided gets its free side
+  //    as infinite, and a column free in the model keeps at most its upper
+  //    derived bound, so a derived bound never boxes a column the model
+  //    left unboxed.
+  // Bounds that propagation derives on such sides stay in the domain, which
+  // propagates, prunes and analyses conflicts with them.  In the LP they
+  // are mostly far from the LP point and box the column: the dual simplex
+  // then starts far from feasibility (the satellites root LP) and needs
+  // more iterations per node LP (the clique-interdiction trees).  A fixed
+  // column, e.g. a pair branching decision, is passed as it is.
+  void keepModelFreeSides(HighsInt num, const HighsInt* cols, HighsInt from,
+                          double* lower, double* upper);
   void changeRowBoundsRange(HighsInt from, HighsInt to, const double* lower,
                             const double* upper) {
     lpsolver.changeRowsBounds(from, to, lower, upper);
