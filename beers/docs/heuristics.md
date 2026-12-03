@@ -1243,12 +1243,14 @@ do they run again from the lifted point:
   completion in hand PADM is seeded at the completion on both runs, so the
   second run would repeat the first and does not happen. The lifted run
   starts from the root run's recorded warm state, as the alternate seed
-  does, and leaves the record to the alternate seed. It gets the budget the
-  run from the root point had: the pool is wound back to where that run
-  started, the same minimum cap applies, and both runs are charged. With
-  the pool's leftovers instead, a first run that found a point short of
-  the bound (satellites1-25_0_100: -18 against -20) left the lifted run
-  0.4 s. Under the literature preset PADM is the only
+  does, and leaves the record to the alternate seed. It shares the root
+  run's allowance: when the root run started with no point in hand, the
+  lifted run gets what the root run left of the no-point allowance
+  (`padm_nopoint_cap` stays a total over the root, lifted and alternate
+  runs) and does not start when nothing is left; otherwise it gets the pool
+  left. With only the pool's leftovers after a root run that found a point
+  short of the bound (satellites1-25_0_100: -18 against -20), the lifted run
+  had 0.4 s and found nothing. Under the literature preset PADM is the only
   root heuristic, so this is the only lifted run there.
 
 So a model without twins, and a root where the first attempt reaches the
@@ -1308,8 +1310,8 @@ PADM run, develop, and the ports branch before it:
 | satellites2-40_0_100, satellites2-40_50_50 | 0/10 | 0 | 0/10 | 0/10 |
 
 With the LP rule that also keeps the free sides of non-pair continuous
-columns unboxed, and the lifted run on the root run's budget (same panel
-form, second session): satellites1-25_0_100 10/10 at the root, all by
+columns unboxed, and the lifted run sharing the root run's allowance
+(same panel form): satellites1-25_0_100 10/10 at the root, all by
 PADM (lift), 0.45x develop's time; satellites1-25_50_50 and
 satellites2-60-fs_50_50 10/10 by PADM (lift), 1.35x and 1.45x develop's
 time; satellites2-60-fs_0_100 0/10 (time limit, as develop).

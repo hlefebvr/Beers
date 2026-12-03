@@ -27,10 +27,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   model's free sides of pair duals and of continuous columns outside every
   pair, the MIP presolve keeps the bound range from before the
   infinite-range port, and PADM runs again from the leader-lifted root
-  point when its run from the root point misses the root bound: against
-  develop, clique interdiction 1.002 (lp-lp and literature), satellites
-  1.165 (lp-lp) and 0.978 (literature), knapsack interdiction 0.905 and
-  generalized interdiction under mip-lp 1.076 (10 seeds) (#247).
+  point when its run from the root point misses the root bound; the free
+  sides are carried through restarts, and an unbounded root LP is checked
+  against the domain's bounds: against develop, clique interdiction 1.002
+  (lp-lp) and 1.001 (literature), satellites 1.174 (lp-lp) and 0.980
+  (literature), knapsack interdiction 0.903 (lp-lp) and 0.984 (literature),
+  generalized interdiction under mip-lp 1.093 (10 seeds) (#247).
 - CI builds a pull request only once it is ready for review and targets
   `develop` or `main`, skips website-only changes, and keeps its compiler
   cache when a test fails.

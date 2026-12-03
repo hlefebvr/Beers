@@ -30,20 +30,24 @@ primals keep the domain's derived bounds
 derives bounds on free sides that are far from the LP point; in the LP
 they box the column. Three other scopes were measured against develop
 (10 seeds, `-t 300 -j 1`, shifted geometric mean of the total time, shift
-1 s; the shipped rule's own panel session in the last column):
+1 s; the shipped rule in the last column, measured beside the other
+scopes against the same develop build):
 
 | panel | pair duals only | every continuous column | every continuous column, probe LP on the pair-dual rule | shipped |
 |---|---|---|---|---|
 | knapsack interdiction, 37 interKP, lp-lp | 0.905 | 1.003 | 0.940 | 0.905 |
 | satellites (6), lp-lp | 1.913 | 1.163 | 1.162 | 1.165 |
 | satellites (6), literature | 1.060 | 1.026 | 0.977 | 0.978 |
-| generalized interdiction (17), mip-lp | 1.069 | 1.005 | 1.058 | 1.076 (pair duals only, same session: 1.071) |
+| generalized interdiction (17), mip-lp | 1.069 | 1.005 | 1.058 | 1.076 (pair duals only beside it: 1.071) |
 | clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 | 1.000 / 1.002 | 1.002 / 1.002 |
 
 - **Pair duals only** leaves the satellites root LP 1.4-3x slower: the far
-  bounds there sit on primal continuous columns outside every pair, which
-  are free in the presolved model (the earlier range derives one side, the
-  infinite range the other).
+  bounds there sit on primal continuous columns outside every pair, many of
+  them free in the presolved model. On satellites1-25 the infinite range
+  adds 257 bounds, 236 of them lower sides, on columns that had a bound on
+  the other side. The shipped rule therefore keeps a free column's upper
+  derived bound when both sides are derived. That choice is measured on
+  these models, not derived from their structure.
 - **Every continuous column** loses the whole knapsack-interdiction gain.
   The root complementarity probe solves its forced-side LPs on a copy of
   the root LP relaxation and needs the pair primals' derived upper bounds:
@@ -60,6 +64,15 @@ they box the column. Three other scopes were measured against develop
   instances (seed 0). The knapsack-interdiction and clique trees are the
   pair-dual rule's on every panel cell, and the λ-probe counters are
   bit-identical to it on the interKP and clique trees checked.
+
+Under the literature preset (no root complementarity probe), the pair
+primals' derived upper bounds in the root LP move its vertex: on
+interKP-500-100-3-1 the root LP takes 534 instead of 563 iterations at the
+same value, and the tree finds its optimum later on six of ten seeds
+(2.06x develop over 10 seeds; with the pair primals' bounds left out of the
+LP, 1.09x). Over the 37 interKP instances the shipped rule is 0.984 under
+literature against 0.995 with the pair primals' bounds left out, so the
+pair primals keep their bounds there too.
 
 Open: satellites2-60-fs_50_50 is 3.2x slower than develop under the
 broader scopes (1.5x with pair duals only). The DVS run from the root LP
