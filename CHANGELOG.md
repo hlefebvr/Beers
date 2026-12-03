@@ -15,6 +15,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+## beers-v0.3.1 - 2026-12-02
+
 ### Changed
 
 - The strong-duality root block solves its first LP with the corner rows and
@@ -25,6 +27,18 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - The website's Brewing history shows SGM(10) over all instances, solved
   instances and wrong answers per release, compares any two releases, offers
   every run as JSON and CSV, and checks runs against `website/data/optima.csv`.
+
+### Fixed
+
+- Presolve's dependent-equations search limits its factorization by a
+  count of the matrix entries it visits (3.2e9, a few seconds) instead of
+  1 % of the time limit in wall-clock seconds (at least 1 s, at most
+  1000 s), so the reduced problem no longer depends on machine load or on
+  the time limit. This applies to plain HiGHS too: a search that needs more
+  than that work, which was allowed up to 1000 s without a time limit and
+  36 s at a time limit of 3600 s, now stops and removes no row. When the
+  time limit falls inside the search, presolve now stops there instead of
+  continuing to its next time check (#229).
 
 ## beers-v0.3.0 - 2026-12-02
 
