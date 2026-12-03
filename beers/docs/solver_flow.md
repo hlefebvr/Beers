@@ -173,7 +173,7 @@ Dual simplex on the model with its strong-duality rows; primal simplex when ever
 
 The simplex solver of this and every other LP of the run is Beers LP, the project's own dual simplex, by default (`bilevel_simplex_solver=beers-lp`, [beers_lp.md](beers_lp.md)); `bilevel_simplex_solver=highs` selects the built-in HiGHS simplex instead. The interior-point solvers of the race below are not affected.
 
-When the strong-duality block was found vacuous, the LP is warm-started from that basis instead.
+When the strong-duality block appended no aggregated row, the root LP is the block's first LP and is warm-started from its basis instead.
 
 At `-j 2` and above, the first cold root solve of a model up to 50 million nonzeros is a race, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex runs alone for a 1 s grace period, which most roots finish inside. If it is still running, IPX starts on a private copy, and HiPO from `-j 3` when built in. The first lane to finish wins; the others are interrupted.
 
@@ -216,7 +216,7 @@ The presolved boxes are first mapped back onto the original columns, so the engi
 3. **Greedy follower response.** Fix x, solve the true follower LP: bilevel feasible by construction, and its duals complete the KKT point. Skipped above the coupling threshold where PADM dominates. Each candidate is polished, and the polished point seeds PADM.
 4. **DVS from the root LP point,** where greedy does not open the chain. After an expensive root LP it is skipped and DVS in feasibility mode runs early instead.
 5. **PADM** from the root LP point.
-6. **Alternate seed.** Greedy, then PADM, from the plain LP optimum kept by the strong-duality gate (`bilevel_plain_optimum_seed`), so a second starting basin gets its own pass.
+6. **Alternate seed.** Greedy, then PADM, from the strong-duality block's first LP optimum (`bilevel_plain_optimum_seed`), so a second starting basin gets its own pass. It exists only where an aggregated row was appended and moved the root vertex.
 7. **User heuristics,** last slot.
 8. **Lanes joined.**
 9. **Seeded DVS** from the best point so far, plus a chained DVS from the best lane point. Skipped on large presolved models.
