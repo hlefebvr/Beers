@@ -412,21 +412,20 @@ if(BUILD_BEERS)
             --forbid  "enabled under mip-lp")
   # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
-  # interKP-400-100-4-3 at seed 0 the second stock restart's rebuild is
+  # interKP-400-100-4-3 at seed 1 the second stock restart's rebuild is
   # unchanged (the stall flag is set), and the incumbent trigger still fires
-  # after it, at node 13242 and pruned tree weight 0.000; the first
-  # --require checks that order.  The seed follows the presolved model:
-  # while the MIP presolve propagated rows holding a column with an
-  # infinite bound (upstream HiGHS #3525 before presolve kept the earlier
-  # bound range) the presolve left 806 rows instead of 805, seed 0 lost the
-  # order and seed 2 showed it (trigger at node 22879).  The control turns the option
+  # after it, at node 18594 and pruned tree weight 0.000; the first
+  # --require checks that order.  The seed follows the tree: seeds 1, 3, 7, 8
+  # and 9 show the order with the root starting warm from the strong-duality
+  # block's first LP and the MIP presolve on the earlier bound range; seeds
+  # 0 and 2 restart a third time unchanged without the trigger.  The control turns the option
   # off: no trigger, and the stock restarts still happen, so the --forbid is
   # not vacuous.  Restarts follow node counts, so the lines do not depend on
   # the machine's speed (all appear within 8 s here).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
-            --solver-arg=--seed --solver-arg=0
+            --solver-arg=--seed --solver-arg=1
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node "
             --require "^  Solution status +feasible")
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
@@ -451,18 +450,17 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=0
             --require "^[[]lp-free-sides[]] restart #1: [1-9][0-9]* of [0-9]+ columns with a free side, [1-9][0-9]* carried from the first presolve, 0 changed$"
             --forbid  "^[[]lp-free-sides[]] .* [1-9][0-9]* changed$")
-  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 3
-  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seeds 0,
-  # 2, 4 and 5, where it does not fire, and the option off give the same
-  # value).  The seed follows the tree: seed 1 stopped firing when dual
-  # proofs kept tiny terms on big domains (upstream HiGHS #3223), and seed 2
-  # when rows holding a column with an infinite bound began to propagate
-  # (upstream HiGHS #3525).
+  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 2
+  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seeds 3,
+  # 4, 5, 6, 7 and 9, where it does not fire, and the option off give the
+  # same value).  The seed follows the tree: seed 1 stopped firing once when
+  # dual proofs kept tiny terms on big domains (upstream HiGHS #3223), seed 3
+  # when the root started warm from the strong-duality block's first LP.
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4562
-            --solver-arg=--seed --solver-arg=3
+            --solver-arg=--seed --solver-arg=2
             --require "^.pair-restart. incumbent trigger at node ")
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
