@@ -149,12 +149,15 @@ At any follower optimum the primal and dual objectives agree. That condition is 
 
 The rows are permanent, not pool cuts, so every later root snapshot (first LP solution, root basis, heuristic seeds) is conditioned on them.
 
+The order: derive the corner rows, solve the first root LP with them, test whether the aggregated row could add anything, and only if so solve the extended formulation, append the aggregated row and re-solve the root. No LP is solved without the corner rows.
+
 1. **Fold and cover.** Links whose factor has collapsed to a point join the linear part. One link without a usable facet would make the sum vacuous, so the block is dropped.
-2. **One-facet shortcut.** On large models where the corner is already the exact projection, it is used without solving any LP.
-3. **Vacuity gate.** The plain presolved LP is solved and the family is evaluated in closed form at its optimum. If that already clears the bound, the block is vacuous: no further LP is solved, and the LP's basis warm-starts the root LP. Its optimum is kept as a second starting point for the heuristics.
-4. **Extended formulation.** Otherwise one LP: the presolved model plus a free zero-cost column per link, every facet row, and the linearized strong-duality row.
-5. **Dual aggregation.** The block rows combined with the LP's duals. The link columns must cancel exactly; a row where they do not is not a valid projection and is discarded.
-6. **Append.** The aggregated row and the pure-facet corner rows go into the model before any row-indexed structure is built.
+2. **Corners.** One row per facet family that every link has, by box arithmetic, no LP.
+3. **Single surviving type.** When every link keeps exactly one facet, the extended formulation projects onto one row. With one family on every link it is that family's corner; with different families it is built in closed form (not with `bilevel_sd_root_ef=off`, which keeps corner rows only). No LP is solved in the block, at any model size.
+4. **First root LP and test.** The presolved model with the corner rows is solved, and the family is evaluated in closed form at its optimum. If the optimum satisfies the block, the aggregated row cannot add anything beyond the corners: no further LP is solved, and the root LP, which is this LP, starts from its basis. The optimum is kept as a second starting point for the heuristics.
+5. **Extended formulation.** Otherwise one LP: the presolved model plus a free zero-cost column per link, every facet row, and the linearized strong-duality row, solved cold.
+6. **Dual aggregation.** The block rows combined with the LP's duals. The link columns must cancel exactly; a row where they do not is not a valid projection and is discarded.
+7. **Append.** The aggregated row (when there is one), then the corner rows, go into the model before any row-indexed structure is built. With an aggregated row the root LP is solved cold.
 
 ### 2.9 Setup
 
@@ -170,7 +173,7 @@ Dual simplex on the model with its strong-duality rows; primal simplex when ever
 
 The simplex solver of this and every other LP of the run is Beers LP, the project's own dual simplex, by default (`bilevel_simplex_solver=beers-lp`, [beers_lp.md](beers_lp.md)); `bilevel_simplex_solver=highs` selects the built-in HiGHS simplex instead. The interior-point solvers of the race below are not affected.
 
-When the strong-duality block was found vacuous, the LP is warm-started from that basis instead.
+When the strong-duality block appended no aggregated row, the root LP is the block's first LP and is warm-started from its basis instead.
 
 At `-j 2` and above, the first cold root solve of a model up to 50 million nonzeros is a race, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex runs alone for a 1 s grace period, which most roots finish inside. If it is still running, IPX starts on a private copy, and HiPO from `-j 3` when built in. The first lane to finish wins; the others are interrupted.
 
@@ -213,7 +216,7 @@ The presolved boxes are first mapped back onto the original columns, so the engi
 3. **Greedy follower response.** Fix x, solve the true follower LP: bilevel feasible by construction, and its duals complete the KKT point. Skipped above the coupling threshold where PADM dominates. Each candidate is polished, and the polished point seeds PADM.
 4. **DVS from the root LP point,** where greedy does not open the chain. After an expensive root LP it is skipped and DVS in feasibility mode runs early instead.
 5. **PADM** from the root LP point.
-6. **Alternate seed.** Greedy, then PADM, from the plain LP optimum kept by the strong-duality gate (`bilevel_plain_optimum_seed`), so a second starting basin gets its own pass.
+6. **Alternate seed.** Greedy, then PADM, from the strong-duality block's first LP optimum (`bilevel_plain_optimum_seed`), so a second starting basin gets its own pass. It exists only where an aggregated row was appended and moved the root vertex.
 7. **User heuristics,** last slot.
 8. **Lanes joined.**
 9. **Seeded DVS** from the best point so far, plus a chained DVS from the best lane point. Skipped on large presolved models.

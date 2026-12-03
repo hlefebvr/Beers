@@ -987,7 +987,7 @@ double HighsLpRelaxation::slackUpper(HighsInt row,
 }
 
 // The MIP's simplex options every relaxation instance gets (and the SD root
-// aggregate's plain probe); see the header.  The settings that have a
+// block's first LP); see the header.  The settings that have a
 // neutral meaning (log output, seed, feasibility tolerances) are not written
 // here: they reach every LP through LpSettings (relaxationSettings).
 void HighsLpRelaxation::applyRelaxationTuning(Highs& lp,
