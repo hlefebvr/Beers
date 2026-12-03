@@ -122,7 +122,8 @@ class HighsLpRelaxation {
   // it was built for.
   enum PairRole : uint8_t { kNotInPair = 0, kPairPrimal = 1, kPairDual = 2 };
   std::vector<uint8_t> pairRole_;
-  // keepModelFreeSides is off on this relaxation (passDomainBoundsExactly).
+  // keepModelFreeSides is off on this relaxation (passDomainBoundsExactly)
+  // until the next model load.
   bool domainBoundsExact_ = false;
   // Columns whose LP bounds keepModelFreeSides left looser than the
   // domain's at the last model load.
@@ -906,7 +907,8 @@ class HighsLpRelaxation {
   // domain's at the last model load.
   HighsInt numFreeSideCols() const { return numFreeSideCols_; }
   // Pass the domain's column bounds to the LP as they are, and stop
-  // applying keepModelFreeSides on this relaxation.  Returns true iff some
+  // applying keepModelFreeSides on this relaxation until the next model
+  // load.  Returns true iff some
   // column's LP bound was looser than the domain's.  For an unbounded
   // answer: a bound that the LP leaves out (from complementarity
   // propagation, probing, a conflict or the cutoff) can be all that blocks

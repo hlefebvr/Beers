@@ -1209,6 +1209,9 @@ void HighsLpRelaxation::loadModel() {
                                : mipsolver.mipdata_->getDomain().col_lower_;
   lpmodel.col_upper_ = worker_ ? worker_->getGlobalDomain().col_upper_
                                : mipsolver.mipdata_->getDomain().col_upper_;
+  // A new model (a restart's) starts without the exact-bounds state of an
+  // unbounded root LP (passDomainBoundsExactly).
+  domainBoundsExact_ = false;
   {
     const std::vector<double> dom_lower = lpmodel.col_lower_;
     const std::vector<double> dom_upper = lpmodel.col_upper_;
