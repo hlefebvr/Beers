@@ -132,6 +132,7 @@ class HighsLpRelaxation {
   Status status;
   bool adjustSymBranchingCol;
   bool solved_first_lp;
+  HighsInt root_seed_later_rows_ = -1;
   HighsMipWorker* worker_;
   // Side-thread copy (a parallel root-probe worker): run/resolveLp must never touch
   // shared MIP state -- no addIncumbent/trySolution, no clique extraction,
@@ -1012,14 +1013,29 @@ class HighsLpRelaxation {
     double lane_crossover_wall = 0.0;
     LpBasis lane_basis;  // the winning lane's basis, statuses only
   };
+  // Grace period: the dual runs alone this long before the lanes start
+  // (wall clock).  `lane_finish_hints`: the hints under which the node-LP
+  // engine finishes a barrier lane's crossover basis
+  // (rootRaceFinishHints for the MIP's root LPs).  The race reads only the
+  // options and the clock it is given.
+  static constexpr double kRootRaceGraceSecs = 1.0;
   static RaceOutcome raceLp(
-      const HighsMipSolver& mipsolver, const HighsLp& lp,
+      const HighsOptions& options, const HighsTimer& timer,
+      uint32_t lane_finish_hints, const HighsLp& lp,
       const LpSettings& lane_settings, double objective_cutoff,
       const std::function<LpSolveResult(const std::atomic<bool>*)>& dual_solve,
-      const std::string& what, const std::string& dual_label);
-  // The gate of the strong-duality block's first root LP: the race is on,
-  // the main MIP's first root (no sub-MIP, no restart), two or more
-  // threads, and the LP within the race size limit.
+      const std::string& what, const std::string& dual_label,
+      double grace = kRootRaceGraceSecs);
+  static uint32_t rootRaceFinishHints(const HighsMipSolver& mipsolver);
+  // The reason shared by both races to stay out (nullptr: none): the
+  // switch, an IPM request (mip_lp_solver), a sub-MIP, a restart, a model
+  // without pairs, fewer than two threads, the size limit.
+  static const char* raceGateReason(const HighsMipSolver& mipsolver,
+                                    double num_nz);
+  // Rows appended to the model after the strong-duality block's first LP
+  // when its basis seeds the root (-1: the root was not seeded from it).
+  void setRootSeedLaterRows(HighsInt n) { root_seed_later_rows_ = n; }
+  // The gate of the strong-duality block's first root LP: raceGateReason.
   static bool firstLpRaceEligible(const HighsMipSolver& mipsolver,
                                   const HighsLp& lp);
   // Whether the next run() would race: the same gate, evaluated on the

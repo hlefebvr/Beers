@@ -649,6 +649,59 @@ void sdSingleFacetProjection(
     }
 }
 
+LpSolveResult sdFirstLpRaceAnswer(BeersObjectLp& first,
+                                  const HighsLpRelaxation::RaceOutcome& race,
+                                  double time_left,
+                                  const HighsLogOptions& log_options,
+                                  bool verbose, bool& errored) {
+  LpSolveResult answer = race.dual_result;
+  if (race.winner <= 0) return answer;
+  // A dual that reached its optimum after a lane had won (it stops only
+  // where it polls the flag) leaves the first LP optimal already: its
+  // answer stands, and the lane's basis is not installed and re-solved.
+  if (race.dual_result.call_status != LpReturn::kError &&
+      race.dual_result.status == LpStatus::kOptimal) {
+    if (verbose)
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "[root-race] first LP: lane %s won, but the dual reached "
+                   "its optimum first on its own object; its answer stands\n",
+                   race.lane_name.c_str());
+    return answer;
+  }
+  LpSolveRequest warm_request;
+  if (time_left < kHighsInf) warm_request.time_limit = time_left;
+  LpSolveResult warm_result;
+  if (first.setBasis(race.lane_basis) != LpReturn::kError &&
+      first.solve(warm_request, warm_result) != LpReturn::kError) {
+    // The dual's discarded iterations, the winner's own pivots and the warm
+    // re-solve are the simplex work behind this LP, and the dual's work and
+    // the re-solve's are the work done on this thread: both are credited to
+    // the root with the first LP's basis (the yardstick of the root
+    // heuristics' budgets).  A lane's work ran on another thread and stays
+    // out, as in the main root's race.
+    const LpCount lane_pivots =
+        race.lane_method == LpMethod::kBarrier
+            ? race.lane_result.crossover_iterations +
+                  race.lane_finish_iterations
+            : race.lane_result.simplex_iterations;
+    warm_result.simplex_iterations =
+        std::max<LpCount>(0, race.dual_result.simplex_iterations) +
+        std::max<LpCount>(0, lane_pivots) +
+        std::max<LpCount>(0, warm_result.simplex_iterations);
+    warm_result.work =
+        std::max(0.0, race.dual_result.work) + std::max(0.0, warm_result.work);
+    answer = warm_result;
+  } else {
+    errored = true;
+  }
+  if (verbose)
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[root-race] first LP: winner %s installed: warm re-solve "
+                 "%s\n",
+                 race.lane_name.c_str(), lpStatusToString(answer.status));
+  return answer;
+}
+
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
@@ -1010,7 +1063,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // re-solved warm, so its optimum, basis and duals read as after a
       // plain solve.
       const HighsLpRelaxation::RaceOutcome race = HighsLpRelaxation::raceLp(
-          mipsolver, first->highs().getLp(), first_settings, kHighsInf,
+          *mipsolver.options_mip_, mipsolver.timer_,
+          HighsLpRelaxation::rootRaceFinishHints(mipsolver),
+          first->highs().getLp(), first_settings, kHighsInf,
           [&](const std::atomic<bool>* stop) {
             LpSolveRequest request = first_request;
             request.interrupt = stop;
@@ -1020,44 +1075,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             return result;
           },
           "first LP", "dual simplex");
-      first_result = race.dual_result;
-      // A dual that reached its optimum after a lane had won (it stops only
-      // where it polls the flag) leaves the first LP optimal already: its
-      // answer stands, and the lane's basis is not installed and re-solved.
-      const bool dual_optimal =
-          race.dual_result.call_status != LpReturn::kError &&
-          race.dual_result.status == LpStatus::kOptimal;
-      if (race.winner > 0 && !dual_optimal) {
-        LpSolveRequest warm_request;
-        if (tl < kHighsInf)
-          warm_request.time_limit =
-              std::max(0.0, tl - mipsolver.timer_.read());
-        LpSolveResult warm_result;
-        if (first->setBasis(race.lane_basis) != LpReturn::kError &&
-            first->solve(warm_request, warm_result) != LpReturn::kError) {
-          // The dual's discarded iterations, the winner's own pivots and the
-          // warm re-solve are the simplex work behind this LP; they are
-          // credited to the root with its basis.
-          const LpCount lane_pivots =
-              race.lane_method == LpMethod::kBarrier
-                  ? race.lane_result.crossover_iterations +
-                        race.lane_finish_iterations
-                  : race.lane_result.simplex_iterations;
-          warm_result.simplex_iterations =
-              std::max<LpCount>(0, race.dual_result.simplex_iterations) +
-              std::max<LpCount>(0, lane_pivots) +
-              std::max<LpCount>(0, warm_result.simplex_iterations);
-          first_result = warm_result;
-        } else {
-          first_errored = true;
-        }
-        if (beers::util::beers_verbose())
-          highsLogUser(log_options, HighsLogType::kInfo,
-                       "[root-race] first LP: winner %s installed: warm "
-                       "re-solve %s\n",
-                       race.lane_name.c_str(),
-                       lpStatusToString(first_result.status));
-      }
+      first_result = sdFirstLpRaceAnswer(
+          *first, race,
+          tl < kHighsInf ? std::max(0.0, tl - mipsolver.timer_.read())
+                         : kHighsInf,
+          log_options, beers::util::beers_verbose(), first_errored);
       first_errored =
           first_errored || first_result.call_status == LpReturn::kError;
     } else {

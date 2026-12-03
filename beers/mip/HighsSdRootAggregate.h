@@ -31,6 +31,8 @@
 
 #include "lp_data/HighsLp.h"
 #include "util/HighsInt.h"
+#include "mip/HighsLpRelaxation.h"
+#include "beers/lp_iface/BeersObjectLp.h"
 
 struct HighsMipSolverData;
 
@@ -68,6 +70,19 @@ void sdSingleFacetProjection(
     const std::vector<std::vector<double>>& facet_value,
     const std::vector<double>& facet_up, std::vector<HighsInt>& inds,
     std::vector<double>& vals, double& rhs);
+
+/// The strong-duality block's first root LP after its race
+/// (HighsLpRelaxation::raceLp on `first`): the dual's answer, unless a
+/// lane won before the dual reached its optimum; then the lane's basis is
+/// installed on `first` and re-solved warm (within `time_left`), and the
+/// answer carries the dual's and the re-solve's work and the iterations of
+/// the dual, the lane and the re-solve.  `errored` is set when the install
+/// or the re-solve fails.
+LpSolveResult sdFirstLpRaceAnswer(BeersObjectLp& first,
+                                  const HighsLpRelaxation::RaceOutcome& race,
+                                  double time_left,
+                                  const HighsLogOptions& log_options,
+                                  bool verbose, bool& errored);
 
 /// PRESOLVE-END stage (bilevel_sd_root_block, default 1), the only stage,
 /// in this order: derive the corner rows (box arithmetic, no LP), solve the

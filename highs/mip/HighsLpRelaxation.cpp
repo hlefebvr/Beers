@@ -2798,7 +2798,6 @@ struct RootRaceLane {
   double wall = 0.0;
   std::thread thread;
 };
-constexpr double kRootRaceGraceSecs = 1.0;
 // Largest LP that is raced (memory gate: every lane holds a copy).
 constexpr double kRootRaceMaxNnz = 50e6;
 // The per-lane trace is -V output; the default log carries the method list
@@ -2845,30 +2844,54 @@ bool rootRaceLaneMultithreaded(const std::string& name) {
 }
 }  // namespace
 
+const char* HighsLpRelaxation::raceGateReason(const HighsMipSolver& mipsolver,
+                                              double num_nz) {
+  const HighsOptions& mo = *mipsolver.options_mip_;
+  const auto& bl = mipsolver.model_->bilevel_;
+  const HighsInt nthreads =
+      mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
+  if (!mo.bilevel_root_lp_race) return "bilevel_root_lp_race=off";
+  if (useIpm(mo.mip_lp_solver)) return "IPM requested via mip_lp_solver";
+  if (mipsolver.submip) return "sub-MIP";
+  if (mipsolver.mipdata_->numRestarts > 0) return "root after a restart";
+  if (bl.pairs.empty() && bl.row_pairs.empty()) return "no pairs (plain MIP)";
+  if (nthreads < 2) return "threads < 2";
+  if (num_nz > kRootRaceMaxNnz) return "LP above the race size limit";
+  return nullptr;
+}
+
 bool HighsLpRelaxation::rootRaceEligible(bool valid_basis, bool use_simplex,
                                           bool log_reason) const {
-  const bool race_on = mipsolver.options_mip_->bilevel_root_lp_race;
-  const char* why = nullptr;
-  const auto& bl = mipsolver.model_->bilevel_;
+  (void)use_simplex;  // an IPM request is read from mip_lp_solver itself
   const HighsInt nthreads = mipsolver.options_mip_->threads > 0
                                 ? mipsolver.options_mip_->threads
                                 : (HighsInt)highs::parallel::num_threads();
-  if (!race_on) why = "bilevel_root_lp_race=off";
-  else if (!use_simplex) why = "IPM requested via mip_lp_solver";
-  else if (mipsolver.submip) why = "sub-MIP";
-  else if (side_thread_mode_) why = "side thread";
+  const char* why = nullptr;
+  if (side_thread_mode_) why = "side thread";
   else if (this->solved_first_lp) why = "not the first root solve";
-  else if (mipsolver.mipdata_->numRestarts > 0) why = "root after a restart";
-  else if (bl.pairs.empty() && bl.row_pairs.empty()) why = "no pairs (plain MIP)";
-  else if (nthreads < 2) why = "threads < 2";
-  else if ((double)lpsolver.getNumNz() > kRootRaceMaxNnz)
-    why = "LP above the race size limit";
-  if (why && log_reason && rootRaceLog() && !mipsolver.submip &&
-      !side_thread_mode_ &&
-      !this->solved_first_lp)
-    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "[root-race] not racing: %s (solved_first_lp=%d threads=%d)\n",
-                 why, (int)this->solved_first_lp, (int)nthreads);
+  else why = raceGateReason(mipsolver, (double)lpsolver.getNumNz());
+  // A first root solve with a basis is the root seeded from the
+  // strong-duality block's first LP.  Without rows after it the root LP is
+  // that LP (0 iterations): the first LP's own race already covered it.
+  if (!why && valid_basis) {
+    if (root_seed_later_rows_ == 0)
+      why = "root is the first LP (no row after it)";
+    else if (root_seed_later_rows_ < 0)
+      why = "warm solve (basis not from the first LP)";
+  }
+  if (rootRaceLog() && log_reason && !mipsolver.submip &&
+      !side_thread_mode_ && !this->solved_first_lp) {
+    if (why)
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "[root-race] not racing: %s (solved_first_lp=%d "
+                   "threads=%d)\n",
+                   why, (int)this->solved_first_lp, (int)nthreads);
+    else
+      highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                   "[root-race] racing the root LP (%s, %d threads)\n",
+                   valid_basis ? "warm from the first LP's basis" : "cold",
+                   (int)nthreads);
+  }
   return why == nullptr;
 }
 
@@ -2905,20 +2928,26 @@ void HighsLpRelaxation::resetRootLpMethod() {
   root_lp_crossover_iters_ = -1;
 }
 
+uint32_t HighsLpRelaxation::rootRaceFinishHints(
+    const HighsMipSolver& mipsolver) {
+  const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
+                          mipsolver.mipdata_->numComplementarityPairs() > 0;
+  return kLpHintBilevelRoot |
+         (pair_model ? kLpHintBilevelPairTree : kLpHintMipTree);
+}
+
 HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
-    const HighsMipSolver& mipsolver, const HighsLp& lp,
-    const LpSettings& lane_settings, double objective_cutoff,
+    const HighsOptions& mo, const HighsTimer& timer, uint32_t lane_finish_hints,
+    const HighsLp& lp, const LpSettings& lane_settings, double objective_cutoff,
     const std::function<LpSolveResult(const std::atomic<bool>*)>& dual_solve,
-    const std::string& what, const std::string& dual_label) {
+    const std::string& what, const std::string& dual_label, double grace) {
   RaceOutcome out;
-  // -V trace prefix: empty for the main root LP, so its lines read as
-  // before; "first LP: " for the strong-duality block's first LP.
+  // -V trace prefix: empty for the main root LP, "first LP: " for the
+  // strong-duality block's first LP.
   const std::string tag = what.empty() ? std::string() : what + ": ";
-  const HighsOptions& mo = *mipsolver.options_mip_;
   const HighsInt nthreads =
       mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
-  const double race_t0 = mipsolver.timer_.read();
-  const double grace = kRootRaceGraceSecs;
+  const double race_t0 = timer.read();
   // Every lane is an LP on its own solver object.  Dual simplex runs ONCE, start to finish, on this
   // thread; the lanes join it after the grace period if it is still going.
   // Stopping it at the grace point and re-entering the solve looked free
@@ -2936,14 +2965,8 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
   // hints of the root LP's re-solves (those of the winner's re-solve
   // below), so a lane still wins only with an optimal basis.
   const bool lane_basis_only = ::beers::core::beers_lp_selected(mo);
-  uint32_t finish_hints = kLpHintNone;
-  {
-    const bool pair_model = mipsolver.mipdata_->integral_cols.empty() &&
-                            mipsolver.mipdata_->numComplementarityPairs() > 0;
-    if (lane_basis_only)
-      finish_hints = kLpHintBilevelRoot | (pair_model ? kLpHintBilevelPairTree
-                                                      : kLpHintMipTree);
-  }
+  const uint32_t finish_hints =
+      lane_basis_only ? lane_finish_hints : (uint32_t)kLpHintNone;
   const LpSettings finish_settings = lane_settings;
   // The lanes stop when another has won AND when the MIP's own deadline
   // has passed: on netdiversion_0_100 at j = 2 both HiGHS lanes reported
@@ -2979,7 +3002,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
       if (rootRaceLaneMultithreaded(name))
         lane.threads = std::max<HighsInt>(1, spare - std::min(singles, spare - 1));
       lane.lp.reset(new BeersObjectLp());
-      lane.lp->selectSimplexSolver(*mipsolver.options_mip_);
+      lane.lp->selectSimplexSolver(mo);
       // The lane solves in the relaxation's environment: its LpSettings
       // (tolerances, seed, LP presolve: the relaxation's first root solve
       // runs with presolve as configured, and on ex10_0_100 IPX costs
@@ -2995,14 +3018,15 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
         lane.lp->setBarrierSolver(name == "hipo" ? kHipoString : kIpxString);
         applyRelaxationTuning(lane.lp->highs(), mo);
         std::shared_ptr<RootRaceLaneClock> clock = lane.clock;
-        const HighsTimer* timer = &mipsolver.timer_;
+        const HighsTimer* lane_timer = &timer;
         lane.lp->setCallbackChain(
-            [clock, timer](int type, const std::string&,
+            [clock, lane_timer](int type, const std::string&,
                            const HighsCallbackOutput* out,
                            HighsCallbackInput*, void*) {
               if (type == kCallbackIpmInterrupt && out &&
                   out->ipm_iteration_count >= 0)
-                clock->ipm_end.store(timer->read(), std::memory_order_relaxed);
+                clock->ipm_end.store(lane_timer->read(),
+                                     std::memory_order_relaxed);
             },
             nullptr);
       }
@@ -3020,10 +3044,10 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
         BeersObjectLp::fromHighsLp(lp, lp_copy) != LpReturn::kOk)
       lanes.clear();
   }
-  // The dual simplex solve is the root's first solve without a basis, as
-  // without a race: it carries the cold hint (the node-LP engine's cold
-  // route where bilevel_node_lp_cold_solves is on), and the winner's warm
-  // re-solve below the hints of the root LP's re-solves.
+  // The dual simplex solve is the caller's (dual_solve), on the caller's LP
+  // object and with the caller's hints: without a basis the cold hint (the
+  // node-LP engine's cold route where bilevel_node_lp_cold_solves is on),
+  // from a seeded basis none.  The lanes always start cold.
   if (lanes.empty()) {  // nothing to race
     out.dual_result = dual_solve(nullptr);
     return out;
@@ -3059,7 +3083,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
         launch.lanes_started = true;
       }
       const double remaining_wall =
-          std::max(0.0, mo.time_limit - mipsolver.timer_.read());
+          std::max(0.0, mo.time_limit - timer.read());
       lanes_running.store((int)lanes.size());
       for (size_t k = 0; k < lanes.size(); ++k) {
         RootRaceLane& lane = lanes[k];
@@ -3068,7 +3092,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
           lane.thread = std::thread([&lane, &lp_copy, &failLane, shared, id,
                                      remaining_wall, objective_cutoff, &lanes_running,
                                      lane_basis_only, finish_hints,
-                                     &finish_settings, &mo, &mipsolver]() {
+                                     &finish_settings, &mo, &timer]() {
             struct Done {
               std::atomic<int>& n;
               ~Done() { n.fetch_sub(1); }
@@ -3102,10 +3126,10 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
               lane_request.objective_cutoff = objective_cutoff;
               if (remaining_wall > 0) lane_request.time_limit = remaining_wall;
               lane_request.interrupt = &shared->lane_stop;
-              const double t0 = mipsolver.timer_.read();
+              const double t0 = timer.read();
               lane.ran = true;
               lane.lp->solve(lane_request, lane.result);
-              lane.wall = mipsolver.timer_.read() - t0;
+              lane.wall = timer.read() - t0;
               const double ipm_end = lane.clock->ipm_end.load();
               lane.ipm_wall = lane.method != LpMethod::kBarrier ? 0.0
                               : ipm_end >= 0.0                  ? ipm_end - t0
@@ -3156,7 +3180,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
                 } else {
                   lane.finish.reset();
                 }
-                lane.wall = mipsolver.timer_.read() - t0;
+                lane.wall = timer.read() - t0;
               }
               BeersObjectLp* answer =
                   lane.finish ? lane.finish.get() : lane.lp.get();
@@ -3184,7 +3208,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
       // The MIP deadline bounds the lanes whatever their own clocks say.
       while (lanes_running.load() > 0) {
         if (race_deadline < kHighsInf &&
-            mipsolver.timer_.read() >= race_deadline)
+            timer.read() >= race_deadline)
           shared->lane_stop.store(true, std::memory_order_release);
         std::unique_lock<std::mutex> lk(launch.m);
         highs::condVarWaitFor(launch.cv, lk, std::chrono::milliseconds(20));
@@ -3229,7 +3253,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
   } stop_on_unwind(*shared);
   const LpSolveResult dual_result = dual_solve(&shared->dual_stop);
   stop_on_unwind.armed = false;
-  const double dual_wall = mipsolver.timer_.read() - race_t0;
+  const double dual_wall = timer.read() - race_t0;
   const LpStatus dual_status = dual_result.status;
   const LpCount dual_iters = std::max<LpCount>(0, dual_result.simplex_iterations);
   // The dual wins only with a verdict.  One that FAILED -- a solver error,
@@ -3332,7 +3356,8 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   // solve, as without a race.  The lanes always start cold.
   const uint32_t dual_hints = warm_start ? kLpHintNone : kLpHintColdStart;
   const RaceOutcome race = raceLp(
-      mipsolver, lpsolver.getLp(), lp_settings_, request.objective_cutoff,
+      mo, mipsolver.timer_, rootRaceFinishHints(mipsolver), lpsolver.getLp(),
+      lp_settings_, request.objective_cutoff,
       [&](const std::atomic<bool>* stop) {
         return solveLpWith(request.method, dual_hints, /*trace=*/true, stop);
       },
@@ -3386,16 +3411,16 @@ bool HighsLpRelaxation::firstLpRaceEligible(const HighsMipSolver& mipsolver,
   const HighsOptions& mo = *mipsolver.options_mip_;
   const HighsInt nthreads =
       mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
-  const char* why = nullptr;
-  if (!mo.bilevel_root_lp_race) why = "bilevel_root_lp_race=off";
-  else if (mipsolver.submip) why = "sub-MIP";
-  else if (mipsolver.mipdata_->numRestarts > 0) why = "after a restart";
-  else if (nthreads < 2) why = "threads < 2";
-  else if ((double)lp.a_matrix_.numNz() > kRootRaceMaxNnz)
-    why = "LP above the race size limit";
-  if (why && rootRaceLog() && nthreads >= 2)
-    highsLogUser(mo.log_options, HighsLogType::kInfo,
-                 "[root-race] first LP: not racing: %s\n", why);
+  const char* why = raceGateReason(mipsolver, (double)lp.a_matrix_.numNz());
+  if (rootRaceLog() && !mipsolver.submip) {
+    if (why)
+      highsLogUser(mo.log_options, HighsLogType::kInfo,
+                   "[root-race] first LP: not racing: %s\n", why);
+    else
+      highsLogUser(mo.log_options, HighsLogType::kInfo,
+                   "[root-race] first LP: racing (%d threads)\n",
+                   (int)nthreads);
+  }
   return why == nullptr;
 }
 

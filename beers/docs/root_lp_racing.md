@@ -28,19 +28,23 @@ root LP solved from scratch, and the main MIP's first root solve
 node-resolve fast lane, because the root's first solve also arrives
 through `resolveLp` with that flag armed.
 
-1. **Gate.**  The main root (`rootRaceEligible`): pair model, main MIP (no
-   sub-MIP, no side thread), first root solve, not after a restart,
-   `threads >= 2`, `bilevel_root_lp_race` on, LP within 50e6 nonzeros.  A
-   basis does not keep it out: a root seeded from the first LP's basis
-   starts its dual simplex warm, and the lanes start cold after the grace
-   only if that warm solve outlives it.  The first LP
-   (`firstLpRaceEligible`): the same switch, main MIP, not after a
-   restart, `threads >= 2`, the same size limit.  j = 1 and plain MIPs
-   never enter either race.  (j = 1 is still not byte-identical to the pre-branch solver: the
+1. **Gate.**  Shared by both LPs (`raceGateReason`): `bilevel_root_lp_race`
+   on, no IPM requested (`mip_lp_solver`), main MIP (no sub-MIP), not
+   after a restart, a pair model, `threads >= 2`, LP within 50e6 nonzeros.
+   The main root (`rootRaceEligible`) adds: no side thread, the first root
+   solve, and for a root seeded from the first LP's basis, rows appended
+   after the first LP (the aggregated row).  Such a root starts its dual
+   simplex warm, and the lanes start cold after the grace only if that warm
+   solve outlives it.  A seeded root without rows after the first LP is
+   the first LP itself (0 iterations), whose race already ran: it is not
+   raced again ("root is the first LP").  The first LP
+   (`firstLpRaceEligible`) uses the shared gate as it is.  j = 1 and plain
+   MIPs never enter either race.  (j = 1 is still not byte-identical to the pre-branch solver: the
    two root changes below apply at every thread count.)  `-V` prints the reason
-   when the race is skipped.
-2. **Grace**: dual simplex runs on `lpsolver` exactly once, start to
-   finish; a launcher thread starts the lanes after a
+   when the race is skipped, and `racing ...` when it arms.
+2. **Grace**: dual simplex runs on the caller's LP object (the
+   relaxation's `lpsolver`, or the first LP's own object) exactly once,
+   start to finish; a launcher thread starts the lanes after a
    grace of 1.0 s (static; wall clock, hence nondeterministic -- to become
    ticks) if it is still running.  Roughly 400 of the 434 curated roots
    finish inside it and pay only the LP copy the lanes would have used.
