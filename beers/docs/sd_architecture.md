@@ -129,7 +129,8 @@ the base form (`foldConstantSdLinks`); the same fold already runs at template
 install on the stored boxes.  This is not the forbidden term drop: the term
 is moved exactly, not estimated away.  The root prints one default-view row,
 `SD root block`, with the verdict (skipped: link N uncovered / linear /
-vacuous / one-facet / EF outcome), corner rows and remap/probe/EF seconds.
+one facet per link / no gain over the corners at the first LP optimum / EF
+outcome), corner rows and, under `-V`, the remap, first-LP and EF seconds.
 
 PROTECTION POLICY (a cost decision, not a gate): HPresolve's mappability
 veto and the extra root separation rounds are spent only on templates whose
