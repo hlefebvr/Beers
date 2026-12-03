@@ -1270,6 +1270,24 @@ if(BUILD_BEERS)
     endforeach()
   endforeach()
 
+  # The root LP race at two threads covers the strong-duality block's first
+  # root LP and a root started from its basis.  neos-934278_0_100: the first
+  # LP's dual simplex outlives the grace, the IPM lanes start on a copy and
+  # one lane or the dual wins; a winning lane's basis is installed on the
+  # first LP.  nexp-150-20-8-5_0_100: the first LP's race arms (its dual
+  # finishes inside the grace), and the root, seeded from the first LP's
+  # basis with the aggregated row basic, arms its own race.
+  _beers_test(beers_neos-934278_0_100 "benchmark-mixed-integer/neos-934278_0_100" 60
+            "_first_lp_race_j2"
+            --threads 2 --solver-arg=-V
+            --require "^[[]root-race[]] first LP: lane .*<- winner$"
+            --require "^[[]sd-root-agg[]] test at the first LP optimum: ")
+  _beers_test(beers_nexp-150-20-8-5_0_100 "benchmark-mixed-integer/nexp-150-20-8-5_0_100" 30
+            "_seeded_root_race_j2"
+            --threads 2 --solver-arg=-V
+            --require "^[[]root-race[]] first LP: dual simplex finished inside the "
+            --require "(?s)^[[]sd-root-agg[]] root LP seeded with the first LP's basis .*^[[]root-race[]] (dual simplex finished inside the |lane dual: )")
+
   # The integer-tree route (check_mip_trees.py): the run must prove the
   # optimum and its LP routes block must have a mip row with answered node
   # LPs.
