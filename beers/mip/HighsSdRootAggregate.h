@@ -53,6 +53,22 @@ struct HighsMipSolverData;
 /// mappable (6 of the 45 such espresso templates got a root block).
 bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl);
 
+/// The single inequality the strong-duality extended formulation projects
+/// onto when every link keeps exactly one facet  z_p + G_p'w <= up_p
+/// (Fourier-Motzkin on the free z_p, whose only other occurrence is the +1
+/// of lin_sd  base'w + sum_p z_p >= -base_const):
+///     base'w - sum_p G_p'w >= -base_const - sum_p up_p.
+/// facet_index / facet_value hold G_p over the base columns only.  Entries
+/// that cancel exactly are dropped; nothing else is (the caller applies the
+/// permanent-row tiny-coefficient rule).
+void sdSingleFacetProjection(
+    const std::vector<HighsInt>& base_index,
+    const std::vector<double>& base_value, double base_const,
+    const std::vector<std::vector<HighsInt>>& facet_index,
+    const std::vector<std::vector<double>>& facet_value,
+    const std::vector<double>& facet_up, std::vector<HighsInt>& inds,
+    std::vector<double>& vals, double& rhs);
+
 /// PRESOLVE-END stage (bilevel_sd_root_block, default 1), the only stage,
 /// in this order: derive the corner rows (box arithmetic, no LP), solve the
 /// first root LP with them, test at its optimum whether the aggregated row

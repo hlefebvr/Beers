@@ -624,6 +624,31 @@ bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl) {
   return true;
 }
 
+void sdSingleFacetProjection(
+    const std::vector<HighsInt>& base_index,
+    const std::vector<double>& base_value, double base_const,
+    const std::vector<std::vector<HighsInt>>& facet_index,
+    const std::vector<std::vector<double>>& facet_value,
+    const std::vector<double>& facet_up, std::vector<HighsInt>& inds,
+    std::vector<double>& vals, double& rhs) {
+  std::map<HighsInt, double> acc;
+  for (size_t k = 0; k < base_index.size(); ++k)
+    acc[base_index[k]] += base_value[k];
+  rhs = -base_const;
+  for (size_t p = 0; p < facet_up.size(); ++p) {
+    rhs -= facet_up[p];
+    for (size_t k = 0; k < facet_index[p].size(); ++k)
+      acc[facet_index[p][k]] -= facet_value[p][k];
+  }
+  inds.clear();
+  vals.clear();
+  for (const auto& t : acc)
+    if (t.second != 0.0) {
+      inds.push_back(t.first);
+      vals.push_back(t.second);
+    }
+}
+
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
@@ -818,23 +843,25 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   bool projection_built = false;
   if (one_facet_per_link && d.corners.empty() &&
       mipsolver.options_mip_->bilevel_sd_root_ef) {
-    std::map<HighsInt, double> acc;
-    for (size_t k = 0; k < tmpl.base_index.size(); ++k)
-      acc[tmpl.base_index[k]] += tmpl.base_value[k];
-    SdAggDerivation::Corner row;
-    row.family = 0;
-    row.rhs = -tmpl.base_const;
+    std::vector<std::vector<HighsInt>> facet_index;
+    std::vector<std::vector<double>> facet_value;
+    std::vector<double> facet_up;
     for (const BlockRow& r : d.block) {
       if (r.link < 0) continue;
-      row.rhs -= r.up;
+      facet_index.emplace_back();
+      facet_value.emplace_back();
       for (size_t k = 0; k < r.index.size(); ++k)
-        if (r.index[k] < d.ncol0) acc[r.index[k]] -= r.value[k];
+        if (r.index[k] < d.ncol0) {
+          facet_index.back().push_back(r.index[k]);
+          facet_value.back().push_back(r.value[k]);
+        }
+      facet_up.push_back(r.up);
     }
-    for (const auto& t : acc)
-      if (t.second != 0.0) {
-        row.inds.push_back(t.first);
-        row.vals.push_back(t.second);
-      }
+    SdAggDerivation::Corner row;
+    row.family = 0;
+    sdSingleFacetProjection(tmpl.base_index, tmpl.base_value,
+                            tmpl.base_const, facet_index, facet_value,
+                            facet_up, row.inds, row.vals, row.rhs);
     // The same permanent-row contract as the corners: a dropped tiny
     // coefficient is paid for by an rhs weakening over the column box.
     highsSafeDropTinyCoefficientsOverBox(
@@ -851,7 +878,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                  "[sd-root-agg] one facet per link (%d links): the "
                  "projection row is %s, no LP here\n",
                  (int)d.nl,
-                 projection_built ? "built in closed form" : "the corner");
+                 projection_built   ? "built in closed form"
+                 : d.corners.empty() ? "not built (no corner covers the links)"
+                                     : "the corner");
 
   // Every corner must address the presolved columns before it enters any
   // LP; a refused corner is left out of the first LP and of the model
@@ -893,12 +922,12 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // known (ef_solved / ef_secs / first_lp_secs are declared with
   // reportRoot).
   std::string verdict;
-  if (one_facet_per_link)
+  if (!ef_enabled)
+    verdict = "EF off (bilevel_sd_root_ef=off), corners only";
+  else if (one_facet_per_link)
     verdict = projection_built
                   ? "one facet per link, projection row built"
                   : "one facet per link, the corner is the projection";
-  else if (!ef_enabled)
-    verdict = "EF off (bilevel_sd_root_ef=off), corners only";
   // The first LP's basis, kept until the model rows are known.
   bool first_lp_basis_kept = false;
   mipdata.sd_seed_root_lp = false;
@@ -1051,6 +1080,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (cold_route && ef && ef->routesHints(kLpHintColdStart))
         ef_request.hints = kLpHintColdStart;
       if (tl < kHighsInf && tl - ta <= 0) {
+        mipdata.sd_first_lp_basis = HighsBasis();
         reportRoot("time limit reached before the EF");
         return 0;
       }
@@ -1119,12 +1149,14 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // hand-editing the matrix).  Without an aggregated row the corners follow
   // the presolved rows exactly as in the first LP, whose basis then starts
   // the root LP.  With one, the aggregated row comes first and the corners
-  // after it: the root LP is solved cold there, so the order is free, and
-  // this order keeps the row layout the search was tuned and tested on.  The
-  // order still matters for the search -- it decides which of several
-  // optimal vertices the cold root LP returns, and the tree follows.
+  // after it, and the root LP is solved cold.  The order decides which of
+  // several optimal vertices that cold solve returns, and the search
+  // follows that vertex.
   HighsInt nnew = (have_agg_row ? 1 : 0) + (HighsInt)d.corners.size();
   HighsInt appended_corners = 0;
+  // The closed-form projection row travels with the corners (family 0)
+  // but is reported as what it is.
+  HighsInt appended_projection = 0;
   if (nnew > 0) {
     Highs h;
     h.setOptionValue("output_flag", false);
@@ -1162,6 +1194,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         continue;
       }
       ++appended_corners;
+      if (cr.family == 0) ++appended_projection;
     }
     have_agg_row = appended_agg != 0;
     nnew = appended_agg + appended_corners;
@@ -1202,12 +1235,15 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // arithmetic on the links and are valid whether or not the EF yielded an
   // aggregate -- so the two are counted separately.
   {
-    const int corners = (int)nnew - (have_agg_row ? 1 : 0);
+    const int corners =
+        (int)nnew - (have_agg_row ? 1 : 0) - (int)appended_projection;
     if (ef_solved)
       verdict = have_agg_row ? "EF: aggregated row derived"
                              : "EF: no aggregated row";
     char v[96];
-    if (corners)
+    if (appended_projection)
+      std::snprintf(v, sizeof(v), "; 1 projection row appended");
+    else if (corners)
       std::snprintf(v, sizeof(v), "; %d corner row%s appended", corners,
                     corners == 1 ? "" : "s");
     else
@@ -1218,8 +1254,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   highsLogUser(
       log_options, HighsLogType::kInfo,
       "[sd-root-agg] %d link(s), %d facet(s): appended %d PERMANENT row(s) "
-      "(%s EF-LP row, %d corner(s))\n",
+      "(%s EF-LP row, %d corner(s), %d projection row(s))\n",
       (int)d.nl, (int)(d.block.size() - 1), (int)nnew,
-      have_agg_row ? "1" : "no", (int)d.corners.size());
+      have_agg_row ? "1" : "no",
+      (int)d.corners.size() - (int)appended_projection,
+      (int)appended_projection);
   return nnew;
 }
