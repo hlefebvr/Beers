@@ -1021,7 +1021,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
           },
           "first LP", "dual simplex");
       first_result = race.dual_result;
-      if (race.winner > 0) {
+      // A dual that reached its optimum after a lane had won (it stops only
+      // where it polls the flag) leaves the first LP optimal already: its
+      // answer stands, and the lane's basis is not installed and re-solved.
+      const bool dual_optimal =
+          race.dual_result.call_status != LpReturn::kError &&
+          race.dual_result.status == LpStatus::kOptimal;
+      if (race.winner > 0 && !dual_optimal) {
         LpSolveRequest warm_request;
         if (tl < kHighsInf)
           warm_request.time_limit =
