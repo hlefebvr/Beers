@@ -48,7 +48,12 @@ pool in work), clamped it spent the whole budget for no point.  At the
 default rate every root run must end within one block-solve step of its
 tick limit, the attempt without a point must stop on the stall far below
 it, and the alternate-seed run must start from the main run's warm-state
-record ([padm-alt-warm] installed=1) and find its point.  The clamp arm sets a
+record ([padm-alt-warm] installed=1) and find its point.  The alternate seed
+is the first root LP's optimum, and it exists only where an aggregated
+strong-duality row moves the root vertex away from it; on
+neos-1337307_0_100 none is appended, so these runs use
+OR10x100-0.50_10.dat-50 (seed 1), whose main run stalls the same way.  The
+clamp arm stays on neos-1337307_0_100.  The clamp arm sets a
 policy rate so low that the budget is smaller than the first block solve
 (progress probe disarmed): the clamp must stop a run on its ticks.  A run
 over its limit must be over by exactly its interrupted last block solve's
@@ -231,7 +236,11 @@ EVERY_NODE_ENV = {'BEERS_TEST_PADM_NODE_FREQ': '1', 'BEERS_NODE_HEUR_START': '0'
 
 
 def measure_mode():
-    _, log = solve(EVERY_NODE_ENV, STANDARD_CLOCK, 300, 60)
+    # OR10x500-0.50_6.dat-0: its root and node PADM runs include
+    # INVERT-dominated block solves (on neos-1337307_0_100 the only one was
+    # in the alternate-seed pass, which needs an appended aggregated row).
+    inst = instance.parent.parent / 'benchmark-interdiction' / 'OR10x500-0.50_6.dat-0'
+    _, log = solve(EVERY_NODE_ENV, STANDARD_CLOCK, 300, 60, inst=inst)
     subs = subsolves(log)
     check_measure(subs, 'default', per_solve_iterations=True, standard_clock=True)
     inv = [s for s in subs if s['build'] > s['update']]
@@ -309,8 +318,9 @@ ALT_WARM_RE = re.compile(r'^\[padm-alt-warm\] installed=(\d)$', re.M)
 ALT_ROW_RE = re.compile(r'^\s+\*?\s*PADM \(alt\)\s+(-?[0-9][0-9.e+-]*)\s', re.M)
 
 
-def root_runs(env, args=(), standard_clock=None):
-    _, log = solve(env, ['--seed', '1'] + list(args), 1, 120, need_runs=False)
+def root_runs(env, args=(), standard_clock=None, inst=None):
+    _, log = solve(env, ['--seed', '1'] + list(args), 1, 120, inst=inst,
+                   need_runs=False)
     subs = subsolves(log)
     check_measure(subs, 'root',
                   standard_clock=bool(args) if standard_clock is None else standard_clock)
@@ -361,7 +371,10 @@ def root_mode():
     # alternation's trajectory on this instance with the standard backend's
     # vertices (with the engine's the same run stalls after 37 alternations
     # instead of 8): that case pins the block LPs to the standard backend.
-    runs, log = root_runs(trace, STANDARD_CLOCK)
+    # The alternate seed needs an appended aggregated row (see the module
+    # docstring): an instance where one is derived.
+    alt = instance.parent.parent / 'benchmark-interdiction' / 'OR10x100-0.50_10.dat-50'
+    runs, log = root_runs(trace, STANDARD_CLOCK, inst=alt)
     stalled = [r for r in runs if r['exit'] == 'Max penalty param reached']
     assert stalled, ('no stalled root PADM run on seed 1', runs)
     for r in stalled:
@@ -370,7 +383,7 @@ def root_mode():
     assert ALT_WARM_RE.findall(log) == ['1'], log
     # Default options (the block LPs on the node-LP engine): within budget,
     # the alternate seed finds a point from the recorded warm state.
-    runs, log = root_runs(trace)
+    runs, log = root_runs(trace, inst=alt)
     assert ALT_ROW_RE.search(log), ('alternate-seed PADM found no point', log)
     # the alternate seed starts from the main run's record after its first
     # ADM iteration, not from the main run's end state

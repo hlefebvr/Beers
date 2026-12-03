@@ -357,9 +357,14 @@ if(BUILD_BEERS)
             --reference-optimum -274.985580
             --require "^.pair-restart. #2 ")
 
-  # Restart presolve merges parallel SD rows on this instance. Require SD
-  # delivery, a restart and a feasible reported incumbent.
-  _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 10
+  # Restart presolve reduces the appended SD rows with the rest of the model
+  # (K5050W12.KNP: the first restart at node ~1300 cuts the matrix from 754
+  # to 695 nonzeros). Require SD delivery (the aggregated row and corner
+  # rows), a restart and a feasible reported incumbent.
+  # (general20-20-10-20-20-4, used before, keeps a single overestimator type
+  # per link: its corner is the exact projection and no aggregated row is
+  # appended.)
+  _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 10
             "_miplp_sd_parallel_restart"
             --relaxation mip-lp --threads 1
             --require "^  SD root block .*aggregated row derived.*[1-9] corner rows? appended"
@@ -387,31 +392,36 @@ if(BUILD_BEERS)
             --forbid  "enabled under mip-lp")
   # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
-  # interKP-400-100-4-3 the second stock restart's rebuild is unchanged (the
-  # stall flag is set), and the incumbent trigger still fires after it, at
-  # node 10428 and pruned tree weight 0.000; the first --require checks that
-  # order.  The control turns the option off: no trigger, and the stock restarts still happen, so the
+  # interKP-400-100-4-3 at seed 6 the second stock restart's rebuild is
+  # unchanged (the stall flag is set), and the incumbent trigger still fires
+  # after it, at node 19628 and pruned tree weight 0.000; the first --require
+  # checks that order.  (Seed 0 no longer reaches the trigger within the
+  # limit since the strong-duality block's first LP carries the corner
+  # rows.)  The control turns the option off: no trigger, and the stock restarts still happen, so the
   # --forbid is not vacuous.  Restarts follow node counts, so the lines do
   # not depend on the machine's speed (all appear within 5 s here).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=6
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node "
             --require "^  Solution status +feasible")
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy_off"
             --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=6
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
-  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
-  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seed 0,
-  # where it does not fire, and the option off give the same value).
+  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 5
+  # fires it once (node 11528) and ends Optimal at 4562, the -r mip-lp
+  # optimum (seed 0, where it does not fire, and the option off give the
+  # same value).
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4562
-            --solver-arg=--seed --solver-arg=1
+            --solver-arg=--seed --solver-arg=5
             --require "^.pair-restart. incumbent trigger at node ")
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
@@ -420,7 +430,7 @@ if(BUILD_BEERS)
     beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
     beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
-    beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
+    beers_K5050W12.KNP_miplp_sd_parallel_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
     beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
@@ -798,15 +808,17 @@ if(BUILD_BEERS)
   # instance must still derive the EF row and run lambda-cleanup without a
   # single errored solve.  The --require patterns keep the check from
   # passing vacuously if either feature stops running here for any reason.
-  _beers_test(beers_general20-20-20-20-20-2
-            "benchmark-interdiction/general20-20-20-20-20-2" 30 "_j2"
+  # (OR10x100-0.50_10.dat-50: general20-20-20-20-20-2, used before, keeps a
+  # single overestimator type per link, so no EF row is derived there.)
+  _beers_test(beers_OR10x100-0.50_10.dat-50
+            "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30 "_j2"
             --threads 2
             --require "SD root block +.*EF: aggregated row derived"
             --require "[[]lambda-cleanup[]] calls=[1-9]"
             --forbid  "SD root block +.*first LP solve failed"
             --forbid  "error=[1-9]")
   set_tests_properties(
-    beers_general20-20-20-20-20-2_j2_highs_bnb
+    beers_OR10x100-0.50_10.dat-50_j2_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1;BEERS_DETERMINISTIC=0")
   # The node-LP engine end to end on the parallel tree (-j 3, wall mode):
   # tree workers each solve their node LPs on their own engine.  The run
@@ -1118,10 +1130,13 @@ if(BUILD_BEERS)
   # The root route: the root LP's re-solves after its first solve on Beers
   # LP.  The run must prove the optimum (the reference optimum where known)
   # and its LP routes block must have a root row with answered re-solves.
-  # OR10x100-0.50_10.dat-50 without the root PADM, CLNS and DVS
-  # finds its incumbent in the tree and restarts (pair restart at node 675):
-  # the route must be rebuilt for the restarted root (BEERS_LP_NODE_ROOT
-  # loads >= 2) and the run must still prove the optimum.
+  # OR10x100-0.50_10.dat-50 without the root PADM, CLNS, DVS and the
+  # alternate root seed finds its improving incumbent in the tree and
+  # restarts (pair restart at node ~850): the route must be rebuilt for the
+  # restarted root (BEERS_LP_NODE_ROOT loads >= 2) and the run must still
+  # prove the optimum.  (The alternate seed is the strong-duality block's
+  # first LP optimum; its completion now finds a root incumbent good enough
+  # that the tree's improvements never reach the restart trigger.)
   foreach(_inst bmilplib_110_10 bmilplib_410_8)
     add_test(NAME beers_lp_root_resolves_${_inst}
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
@@ -1137,7 +1152,7 @@ if(BUILD_BEERS)
             --time-limit 60 --restart
             -o bilevel_padm_root=off -o bilevel_clns=off
             -o bilevel_dvs_root_lp=off -o bilevel_dvs_no_point=off
-            -o bilevel_dvs_seeded=off)
+            -o bilevel_dvs_seeded=off -o bilevel_plain_optimum_seed=off)
   set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
     PROPERTIES TIMEOUT 300)
   # Roots of models the pair-tree route does not serve: hp1.dat-100 under -r mip-lp (integer columns in the main
@@ -1739,7 +1754,10 @@ if(BUILD_BEERS)
              COMMAND beers-test-user-heur ${CASE} "${INSTANCE}"
                      "$<TARGET_FILE:beers>")
   endmacro()
-  add_beers_user_heur(order   "${BEERS_UH_GEN}")   # registrations, kFirst vs kLast
+  # (hp1.dat-100: the alternate-seed pass needs an appended aggregated SD
+  # row, which general20-20-10-20-20-4, a single surviving facet type, no
+  # longer gets)
+  add_beers_user_heur(order   "${BEERS_UH_HP1}")   # registrations, kFirst vs kLast
   add_beers_user_heur(node    "${BEERS_UH_GEN}")   # kNode dispatch, freq, depth
   add_beers_user_heur(sepa    "${BEERS_UH_GEN}")   # kRootSepaRound + its pool
   add_beers_user_heur(rootdone "${BEERS_UH_GEN}")  # kRootDone second pass
