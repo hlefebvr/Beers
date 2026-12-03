@@ -89,13 +89,15 @@ solved without the corner rows.
    (without the corners: implied by the block, they only steer the EF to a
    worse certificate) plus one free zero-cost z column per link and the
    block rows, solved cold with its own LP presolve.  Its row duals give
-   the aggregated row, which is appended ahead of the corners (the root
-   LP is solved cold there, so the order is free; it fixes which optimal
-   vertex the root returns), and the root
-   LP is solved cold.
+   the aggregated row, which is appended after the corners, and the root
+   LP is re-solved warm across it: it starts from the first LP's basis
+   with the new row basic, which stays dual feasible.
 
 Without an aggregated row the root LP is the first LP itself and starts
-from its basis, so that solve costs nothing.  The first LP's optimum is
+from its basis, so that solve costs nothing.  Either way the root LP starts
+from a valid basis: it skips the LP presolve, the root LP race of `-j 2` and
+above does not arm, and the first LP's iterations and work are counted as
+the root LP's, the yardstick of the root heuristics' work budget.  The first LP's optimum is
 also kept as a second root-heuristic seed, published where an appended
 aggregated row moved the root vertex.
 

@@ -6618,9 +6618,9 @@ bool HighsMipSolverData::seedRootLpFromFirstLp() {
   const HighsInt first_rows = (HighsInt)sd_first_lp_basis.row_status.size();
   HighsBasis basis = sd_first_lp_basis;
   sd_first_lp_basis = HighsBasis();
-  // Rows appended after the first LP are basic.  The SD root block seeds
-  // only when the root LP is the first LP itself, so there are none on
-  // that path; the rule keeps any other caller's rows consistent.
+  // Rows appended after the first LP (the aggregated strong-duality row)
+  // are basic: the basis stays dual feasible and the dual simplex re-solves
+  // across them.
   basis.row_status.resize(num_row, HighsBasisStatus::kBasic);
   basis.valid = true;
   basis.alien = true;

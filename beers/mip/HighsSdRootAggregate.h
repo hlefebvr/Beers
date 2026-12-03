@@ -77,9 +77,9 @@ void sdSingleFacetProjection(
 /// appended to presolvedModel as PERMANENT MODEL ROWS.  Cut-pool delivery
 /// of the same content measured 1.8-2.3x tree inflation for the corners
 /// and 1.65-3x on interKP/OR for the aggregate, so there is no cut path.
-/// Without an aggregated row the root LP is the first LP and is seeded
-/// with its basis; with one it is solved cold.  Returns the number of rows
-/// appended.
+/// The root LP starts from the first LP's basis: without an aggregated
+/// row it is the first LP itself, with one it is a warm re-solve across
+/// that row.  Returns the number of rows appended.
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata);
 
 #endif

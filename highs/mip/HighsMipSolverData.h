@@ -395,9 +395,9 @@ struct HighsMipSolverData {
   // that size against mipsolver.numCol() and drops it on any mismatch
   // (e.g. a restart re-presolve).
   std::vector<double> sd_first_lp_sol;
-  // The first root LP's optimal basis (docs/sd_architecture.md).  When no
-  // aggregated row was appended the root LP is the first LP itself, so it
-  // is seeded with this basis and the cold solve becomes a few pivots.
+  // The first root LP's optimal basis (docs/sd_architecture.md).  The root
+  // LP is the first LP, plus the aggregated row when one was appended, so it
+  // is seeded with this basis (that row basic) and re-solved warm.
   // Consumed once by seedRootLpFromFirstLp.
   HighsBasis sd_first_lp_basis;
   // The first LP's simplex iterations behind sd_first_lp_basis: credited

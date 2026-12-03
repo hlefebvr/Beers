@@ -302,6 +302,16 @@ if(BUILD_BEERS)
   add_beers_test(beers_miblp_20_20_50_0110_15_5 "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30)
   add_beers_test(beers_general20-20-20-20-20-2  "benchmark-interdiction/general20-20-20-20-20-2"  30)
   add_beers_test(beers_general20-20-10-20-20-4  "benchmark-interdiction/general20-20-10-20-20-4"  60)
+  # The root LP re-solved warm across the aggregated row: OR10x100-0.50_10.dat-50
+  # derives an aggregated row, and the root LP must start from the first
+  # LP's basis with that one row basic (not fall back to a cold solve), and
+  # still reach the optimum.
+  _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 60
+            "_warm_root"
+            --solver-arg=-V
+            --require "^  SD root block .*EF: aggregated row derived"
+            --require "^[[]sd-root-agg[]] root LP seeded with the first LP's basis [(]1 later rows basic[)]$"
+            --require-optimal --reference-optimum 26100.1384554)
   # One facet per link, one family on every link: the corner is the
   # extended formulation's exact projection, so the strong-duality block
   # appends that corner alone and solves no LP (no first LP, no EF).
@@ -402,20 +412,22 @@ if(BUILD_BEERS)
             --forbid  "enabled under mip-lp")
   # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
-  # interKP-400-100-4-3 the second stock restart's rebuild is unchanged (the
-  # stall flag is set), and the incumbent trigger still fires after it, at
-  # node 10428 and pruned tree weight 0.000; the first --require checks that
-  # order.  The control turns the option off: no trigger, and the stock restarts still happen, so the
+  # interKP-400-100-4-3 at seed 6 the second stock restart's rebuild is
+  # unchanged (the stall flag is set), and the incumbent trigger still fires
+  # after it; the first --require checks that order.  (At seed 0 the
+  # trigger does not fire within the limit.)  The control turns the option off: no trigger, and the stock restarts still happen, so the
   # --forbid is not vacuous.  Restarts follow node counts, so the lines do
   # not depend on the machine's speed (all appear within 5 s here).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=6
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node "
             --require "^  Solution status +feasible")
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy_off"
             --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=6
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
@@ -1137,11 +1149,13 @@ if(BUILD_BEERS)
   # and its LP routes block must have a root row with answered re-solves.
   # OR10x100-0.50_10.dat-50 without the root PADM, CLNS, DVS and the
   # alternate root seed finds its improving incumbent in the tree and
-  # restarts (pair restart at node ~850): the route must be rebuilt for the
+  # restarts (the incumbent trigger fires at node 781): the route must be rebuilt for the
   # restarted root (BEERS_LP_NODE_ROOT loads >= 2) and the run must still
   # prove the optimum.  (The alternate seed, the strong-duality block's first
   # LP optimum, completes to a root incumbent good enough that the tree's
-  # improvements stay below the restart trigger; it is switched off here.)
+  # improvements stay below the restart trigger; it is switched off here.
+  # At random_seed 0 the tree's improvements also stay below the trigger;
+  # random_seed 1 gives the restart.)
   foreach(_inst bmilplib_110_10 bmilplib_410_8)
     add_test(NAME beers_lp_root_resolves_${_inst}
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
@@ -1157,7 +1171,8 @@ if(BUILD_BEERS)
             --time-limit 60 --restart
             -o bilevel_padm_root=off -o bilevel_clns=off
             -o bilevel_dvs_root_lp=off -o bilevel_dvs_no_point=off
-            -o bilevel_dvs_seeded=off -o bilevel_plain_optimum_seed=off)
+            -o bilevel_dvs_seeded=off -o bilevel_plain_optimum_seed=off
+            -o random_seed=1)
   set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
     PROPERTIES TIMEOUT 300)
   # Roots of models the pair-tree route does not serve: hp1.dat-100 under -r mip-lp (integer columns in the main
