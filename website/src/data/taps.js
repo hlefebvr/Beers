@@ -35,7 +35,7 @@ export const taps = {
   },
   bilevel_strategy_value_cuts: {
     group: "Cuts",
-    what: "Value-function minorants as root cuts, separated by exact tree dynamic programming.",
+    what: "Value-function minorants for gated-network instances, separated by exact tree dynamic programming on the high-point relaxation and added as model rows before the MIP presolve.",
   },
   bilevel_compl_root_cuts: {
     group: "Cuts",
