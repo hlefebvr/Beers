@@ -29,8 +29,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   order the root solves them.
 - On the upstream ports branch, the LP relaxation of a pair model keeps the
   model's free sides of pair duals and of continuous columns outside every
-  pair, the MIP presolve keeps the bound range from before the
-  infinite-range port, PADM runs again from the leader-lifted root point
+  pair, the MIP presolve gives a continuous column with an infinite bound no
+  capacity-threshold range, PADM runs again from the leader-lifted root point
   when its run from the root point misses the root bound, and the DVS run
   from the lifted root point comes before the DVS run without a point; the
   free sides are carried through restarts, and an unbounded root LP is

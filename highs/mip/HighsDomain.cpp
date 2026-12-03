@@ -129,21 +129,19 @@ struct BoundMoveDelta {
 double HighsDomain::boundRange(double upper_bound, double lower_bound,
                                double tolerance, HighsVarType var_type) const {
   // The range is infinite if one of the bounds is infinite, except while a
-  // MIP presolve runs on this domain's solver -- any MIP presolve: of a
-  // plain MIP, of a sub-MIP, and of a restart.  There a continuous column
-  // with an infinite bound keeps the rule from before the infinite range:
-  // its range evaluates to NaN, which every std::max over thresholds drops,
-  // so the column does not raise a row's capacity threshold, and presolve
-  // probing derives no reductions from rows that only such a column makes
-  // propagable.  Measured on models with complementarity pairs, where those
-  // reductions changed the presolved model and cost the early incumbents of
-  // the search (generalized interdiction under mip-lp); for every other
-  // model it keeps the presolve the solver had before the infinite range.
-  // The tree and the root use the infinite range.  The flag belongs to the
-  // solver's data and is set only inside HPresolve::run; no thread
-  // propagates this solver's domains while it runs (a restart presolve runs
-  // after the tree's workers have stopped, the root probe's threads are
-  // joined inside the root).
+  // MIP presolve runs on this domain's solver (any MIP presolve: of a plain
+  // MIP, of a sub-MIP, of a restart).  Inside presolve, a continuous column
+  // with an infinite bound gets the range upper - lower - 0.3 (upper -
+  // lower), which is NaN; every std::max over thresholds drops it, so the
+  // column does not raise a row's capacity threshold, and presolve probing
+  // derives no reductions from rows that only such a column makes
+  // propagable.  On models with complementarity pairs those reductions
+  // change the presolved model and cost the search its early incumbents
+  // (measured on generalized interdiction under mip-lp).  The tree and the
+  // root use the infinite range.  The flag belongs to the solver's data and
+  // is set only inside HPresolve::run; no thread propagates this solver's
+  // domains while it runs (a restart presolve runs after the tree's workers
+  // have stopped, the root probe's threads are joined inside the root).
   if ((lower_bound <= -kHighsInf || upper_bound >= kHighsInf) &&
       !mipsolver->mipdata_->mipPresolveRunning)
     return kHighsInf;

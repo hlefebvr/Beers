@@ -415,10 +415,9 @@ if(BUILD_BEERS)
   # interKP-400-100-4-3 at seed 1 the second stock restart's rebuild is
   # unchanged (the stall flag is set), and the incumbent trigger still fires
   # after it, at node 18594 and pruned tree weight 0.000; the first
-  # --require checks that order.  The seed follows the tree: seeds 1, 3, 7, 8
-  # and 9 show the order with the root starting warm from the strong-duality
-  # block's first LP and the MIP presolve on the earlier bound range; seeds
-  # 0 and 2 restart a third time unchanged without the trigger.  The control turns the option
+  # --require checks that order.  The seed is chosen for the tree: seeds 1,
+  # 3, 7, 8 and 9 show the order, seeds 0 and 2 restart a third time
+  # unchanged without the trigger.  The control turns the option
   # off: no trigger, and the stock restarts still happen, so the --forbid is
   # not vacuous.  Restarts follow node counts, so the lines do not depend on
   # the machine's speed (all appear within 8 s here).
@@ -453,9 +452,8 @@ if(BUILD_BEERS)
   # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 2
   # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seeds 3,
   # 4, 5, 6, 7 and 9, where it does not fire, and the option off give the
-  # same value).  The seed follows the tree: seed 1 stopped firing once when
-  # dual proofs kept tiny terms on big domains (upstream HiGHS #3223), seed 3
-  # when the root started warm from the strong-duality block's first LP.
+  # same value).  The seed is chosen for the tree: seeds 0, 1, 2 and 8 fire
+  # the trigger, seed 2 exactly once.
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
