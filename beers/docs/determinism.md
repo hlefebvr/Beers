@@ -591,7 +591,7 @@ provokes it with a tiny policy rate (`BEERS_TICKS_PER_SEC=1000000`, progress
 probe disarmed) and also checks the stall stop on seed 1.  Since the strong-duality
 block solves its first root LP with the corner rows, the alternate seed exists
 only where an aggregated row is appended; the stall and alternate-seed checks
-therefore run on OR10x100-0.50_10.dat-50 (seed 1), the clamp arm stays on
+therefore run on OR10x100-0.50_10.dat-50 (seed 3), the clamp arm stays on
 neos-1337307_0_100.
 
 **Since the PADM (alt) decoupling (2026-11-16) every stalled run stops**, with or without a
