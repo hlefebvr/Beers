@@ -157,7 +157,7 @@ The order: derive the corner rows, solve the first root LP with them, test wheth
 4. **First root LP and test.** The presolved model with the corner rows is solved, and the family is evaluated in closed form at its optimum. If the optimum satisfies the block, the aggregated row cannot add anything beyond the corners: no further LP is solved, and the root LP, which is this LP, starts from its basis. The optimum is kept as a second starting point for the heuristics.
 5. **Extended formulation.** Otherwise one LP: the presolved model plus a free zero-cost column per link, every facet row, and the linearized strong-duality row, solved cold.
 6. **Dual aggregation.** The block rows combined with the LP's duals. The link columns must cancel exactly; a row where they do not is not a valid projection and is discarded.
-7. **Append.** The aggregated row (when there is one), then the corner rows, go into the model before any row-indexed structure is built. With an aggregated row the root LP is solved cold.
+7. **Append.** The corner rows, then the aggregated row (when there is one), go into the model before any row-indexed structure is built. The root LP starts from the first LP's basis; with an aggregated row it is a warm dual simplex re-solve across that row.
 
 ### 2.9 Setup
 
@@ -173,7 +173,7 @@ Dual simplex on the model with its strong-duality rows; primal simplex when ever
 
 The simplex solver of this and every other LP of the run is Beers LP, the project's own dual simplex, by default (`bilevel_simplex_solver=beers-lp`, [beers_lp.md](beers_lp.md)); `bilevel_simplex_solver=highs` selects the built-in HiGHS simplex instead. The interior-point solvers of the race below are not affected.
 
-When the strong-duality block was found vacuous, the LP is warm-started from that basis instead.
+When the strong-duality block solved its first LP, the root LP is warm-started from that basis instead (with the aggregated row basic, when there is one).
 
 At `-j 2` and above, the first cold root solve of a model up to 50 million nonzeros is a race, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex runs alone for a 1 s grace period, which most roots finish inside. If it is still running, IPX starts on a private copy, and HiPO from `-j 3` when built in. The first lane to finish wins; the others are interrupted.
 

@@ -112,8 +112,8 @@ corners supply both regimes as standing rows.
   more.)
 - The cold root start — retired 2026-08.  Since the root order of
   [sd_architecture.md](sd_architecture.md#the-order-at-the-root) the root LP
-  starts from the first root LP's basis whenever no aggregated row is
-  appended, and is solved cold when one is.
+  starts from the first root LP's basis; an appended aggregated row enters
+  basic and the root is a warm re-solve across it.
 - The root-gate arm and its unprotected-cut variant — **DELETED
   2026-09**, together with `addSdRootAggregateCuts`.  The root-gate arm
   deferred the vacuity gate to the root LP and delivered the aggregate as

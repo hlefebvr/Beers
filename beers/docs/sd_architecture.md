@@ -89,10 +89,9 @@ solved without the corner rows.
    (without the corners: implied by the block, they only steer the EF to a
    worse certificate) plus one free zero-cost z column per link and the
    block rows, solved cold with its own LP presolve.  Its row duals give
-   the aggregated row, which is appended ahead of the corners (the root
-   LP is solved cold there, so the order is free; it fixes which optimal
-   vertex the root returns), and the root
-   LP is solved cold.
+   the aggregated row, which is appended after the corners, and the root
+   LP is re-solved warm across it: it starts from the first LP's basis
+   with the new row basic, which stays dual feasible.
 
 Without an aggregated row the root LP is the first LP itself and starts
 from its basis, so that solve costs nothing.  The first LP's optimum is
