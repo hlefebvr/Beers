@@ -20,14 +20,23 @@ without -- 12,626 crossover pushes against 55,254.  Dump timings taken with
 
 ## Where and how
 
-`HighsLpRelaxation::run`, at the main MIP's first basis-less root solve.
-The check sits ahead of the node-resolve fast lane, because the root's
-first solve also arrives through `resolveLp` with that flag armed.
+Two LPs are raced, through one routine (`HighsLpRelaxation::raceLp`): the
+strong-duality root block's first LP (the presolved model with the corner
+rows, solved on its own LP object in `HighsSdRootAggregate.cpp`), the only
+root LP solved from scratch, and the main MIP's first root solve
+(`HighsLpRelaxation::run`).  The root check sits ahead of the
+node-resolve fast lane, because the root's first solve also arrives
+through `resolveLp` with that flag armed.
 
-1. **Gate** (`rootRaceEligible`): pair model, main MIP (no sub-MIP, no side
-   thread), first root solve, no basis, `threads >= 2`, `bilevel_root_lp_race` on,
-   LP within 50e6 nonzeros.  j = 1 and plain MIPs never enter the
-   race.  (j = 1 is still not byte-identical to the pre-branch solver: the
+1. **Gate.**  The main root (`rootRaceEligible`): pair model, main MIP (no
+   sub-MIP, no side thread), first root solve, not after a restart,
+   `threads >= 2`, `bilevel_root_lp_race` on, LP within 50e6 nonzeros.  A
+   basis does not keep it out: a root seeded from the first LP's basis
+   starts its dual simplex warm, and the lanes start cold after the grace
+   only if that warm solve outlives it.  The first LP
+   (`firstLpRaceEligible`): the same switch, main MIP, not after a
+   restart, `threads >= 2`, the same size limit.  j = 1 and plain MIPs
+   never enter either race.  (j = 1 is still not byte-identical to the pre-branch solver: the
    two root changes below apply at every thread count.)  `-V` prints the reason
    when the race is skipped.
 2. **Grace**: dual simplex runs on `lpsolver` exactly once, start to
@@ -70,10 +79,13 @@ first solve also arrives through `resolveLp` with that flag armed.
    finish or the deadline.  A lane that has not reached them yet checks the
    stop flag first and skips them.  All lanes are joined before shared
    state is touched.
-5. **Install**: the winner's basis goes into `lpsolver` and is re-solved
-   warm (0 iterations in every observed case), the iteration-limit IPM
-   fallback's pattern, so the relaxation's state is consistent and the
-   usual status handling applies.  A lane that is not Optimal is never
+5. **Install**: the winner's basis goes into `lpsolver` (for the first LP:
+   into the first LP's own object) and is re-solved warm (0 iterations in
+   every observed case), the iteration-limit IPM fallback's pattern, so
+   the LP's state is consistent and the usual status handling applies.
+   For the first LP the dual's discarded iterations, the winner's pivots
+   and the warm re-solve are credited to the root with its basis.  The
+   first LP's `-V` race lines read `[root-race] first LP: ...`.  A lane that is not Optimal is never
    trusted; an unavailable HiPO (no extras library) or a failing one just
    drops out.
 

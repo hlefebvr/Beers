@@ -93,10 +93,15 @@ solved without the corner rows.
    LP is re-solved warm across it: it starts from the first LP's basis
    with the new row basic, which stays dual feasible.
 
+At `-j 2` and above the first LP is raced like the root LP
+([root_lp_racing.md](root_lp_racing.md)): it is the only root LP solved
+from scratch.
+
 Without an aggregated row the root LP is the first LP itself and starts
 from its basis, so that solve costs nothing.  Either way the root LP starts
-from a valid basis: it skips the LP presolve, the root LP race of `-j 2` and
-above does not arm, and the first LP's iterations and work are counted as
+from a valid basis: it skips the LP presolve, its dual simplex starts warm
+(at `-j 2` and above the root LP race arms, and its lanes start only if
+that warm solve outlives the grace), and the first LP's iterations and work are counted as
 the root LP's, the yardstick of the root heuristics' work budget.  The first LP's optimum is
 also kept as a second root-heuristic seed, published where an appended
 aggregated row moved the root vertex.

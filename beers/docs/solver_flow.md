@@ -173,9 +173,9 @@ Dual simplex on the model with its strong-duality rows; primal simplex when ever
 
 The simplex solver of this and every other LP of the run is Beers LP, the project's own dual simplex, by default (`bilevel_simplex_solver=beers-lp`, [beers_lp.md](beers_lp.md)); `bilevel_simplex_solver=highs` selects the built-in HiGHS simplex instead. The interior-point solvers of the race below are not affected.
 
-When the strong-duality block solved its first LP, the root LP is warm-started from that basis instead (with the aggregated row basic, when there is one). Like every root started from a basis, that solve skips the LP presolve, and at `-j 2` and above the race below does not arm, since it applies only to a cold first solve. The first LP's simplex iterations and work are counted as the root LP's: they are the yardstick of the root heuristics' work budget.
+When the strong-duality block solved its first LP, the root LP is warm-started from that basis instead (with the aggregated row basic, when there is one). Like every root started from a basis, that solve skips the LP presolve. The first LP's simplex iterations and work are counted as the root LP's: they are the yardstick of the root heuristics' work budget.
 
-At `-j 2` and above, the first cold root solve of a model up to 50 million nonzeros is a race, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex runs alone for a 1 s grace period, which most roots finish inside. If it is still running, IPX starts on a private copy, and HiPO from `-j 3` when built in. The first lane to finish wins; the others are interrupted.
+At `-j 2` and above, the first root solve of a model up to 50 million nonzeros is a race, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex runs alone for a 1 s grace period, which most roots finish inside; from a seeded basis it starts warm. If it is still running, IPX starts cold on a private copy, and HiPO from `-j 3` when built in. The first lane to finish wins; the others are interrupted. The strong-duality block's first LP, the only root LP solved from scratch, is raced the same way. Roots after a restart are not raced.
 
 ### 3.2 Root LP evaluation
 

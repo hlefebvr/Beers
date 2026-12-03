@@ -1001,9 +1001,64 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // The time left now, after the model copy and load.
     if (tl < kHighsInf)
       first_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
-    first_errored =
-        first_errored ||
-        first->solve(first_request, first_result) == LpReturn::kError;
+    if (!first_errored && HighsLpRelaxation::firstLpRaceEligible(
+                              mipsolver, first->highs().getLp())) {
+      // The first LP is the root's only solve without a basis: at two or
+      // more threads it is raced like the main root LP (the same lanes,
+      // grace and size limit, docs/root_lp_racing.md).  The lanes solve a
+      // copy; a winning lane's basis is installed on the first LP and
+      // re-solved warm, so its optimum, basis and duals read as after a
+      // plain solve.
+      const HighsLpRelaxation::RaceOutcome race = HighsLpRelaxation::raceLp(
+          mipsolver, first->highs().getLp(), first_settings, kHighsInf,
+          [&](const std::atomic<bool>* stop) {
+            LpSolveRequest request = first_request;
+            request.interrupt = stop;
+            LpSolveResult result;
+            if (first->solve(request, result) == LpReturn::kError)
+              result.call_status = LpReturn::kError;
+            return result;
+          },
+          "first LP", "dual simplex");
+      first_result = race.dual_result;
+      if (race.winner > 0) {
+        LpSolveRequest warm_request;
+        if (tl < kHighsInf)
+          warm_request.time_limit =
+              std::max(0.0, tl - mipsolver.timer_.read());
+        LpSolveResult warm_result;
+        if (first->setBasis(race.lane_basis) != LpReturn::kError &&
+            first->solve(warm_request, warm_result) != LpReturn::kError) {
+          // The dual's discarded iterations, the winner's own pivots and the
+          // warm re-solve are the simplex work behind this LP; they are
+          // credited to the root with its basis.
+          const LpCount lane_pivots =
+              race.lane_method == LpMethod::kBarrier
+                  ? race.lane_result.crossover_iterations +
+                        race.lane_finish_iterations
+                  : race.lane_result.simplex_iterations;
+          warm_result.simplex_iterations =
+              std::max<LpCount>(0, race.dual_result.simplex_iterations) +
+              std::max<LpCount>(0, lane_pivots) +
+              std::max<LpCount>(0, warm_result.simplex_iterations);
+          first_result = warm_result;
+        } else {
+          first_errored = true;
+        }
+        if (beers::util::beers_verbose())
+          highsLogUser(log_options, HighsLogType::kInfo,
+                       "[root-race] first LP: winner %s installed: warm "
+                       "re-solve %s\n",
+                       race.lane_name.c_str(),
+                       lpStatusToString(first_result.status));
+      }
+      first_errored =
+          first_errored || first_result.call_status == LpReturn::kError;
+    } else {
+      first_errored =
+          first_errored ||
+          first->solve(first_request, first_result) == LpReturn::kError;
+    }
     first_lp_secs = mipsolver.timer_.read() - t0;
     if (!first_errored && first_result.status == LpStatus::kOptimal) {
       double scale = 1.0;
