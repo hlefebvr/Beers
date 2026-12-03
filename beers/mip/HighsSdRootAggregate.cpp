@@ -880,10 +880,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   //    certificate) plus one free zero-cost z column per link and the block
   //    rows, cold, with its own presolve, uncapped except -t.  Its row
   //    duals give the aggregated row.
-  // 4. The rows land in the model in the same order: corners, then the
-  //    aggregated row.  Without an aggregated row the root LP is the first
-  //    LP itself and is seeded with its basis (seedRootLpFromFirstLp); with
-  //    one, the root LP is solved cold.
+  // 4. Without an aggregated row the root LP is the first LP itself, its
+  //    corners in the same place, and is seeded with its basis
+  //    (seedRootLpFromFirstLp).  With one, the aggregated row is appended
+  //    before the corners and the root LP is solved cold.
   bool have_agg_row = false;
   // bilevel_sd_root_ef=off: corners only.  Neither the first LP nor the
   // EF is solved here, so there is no aggregated row, no test, no root
@@ -1116,8 +1116,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
 
   // Append the derived rows as PERMANENT model rows through a Highs
   // wrapper (setup-time only; keeps the HighsLp invariants without
-  // hand-editing the matrix): the corners first, in the first LP's order,
-  // then the aggregated row.
+  // hand-editing the matrix).  Without an aggregated row the corners follow
+  // the presolved rows exactly as in the first LP, whose basis then starts
+  // the root LP.  With one, the aggregated row comes first and the corners
+  // after it: the root LP is solved cold there, so the order is free, and
+  // this order keeps the row layout the search was tuned and tested on.  The
+  // order still matters for the search -- it decides which of several
+  // optimal vertices the cold root LP returns, and the tree follows.
   HighsInt nnew = (have_agg_row ? 1 : 0) + (HighsInt)d.corners.size();
   HighsInt appended_corners = 0;
   if (nnew > 0) {
@@ -1140,6 +1145,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // finding C2 hazard the registration below exists to avoid).  So count
     // only what actually landed, and never count a row we refused.  The
     // corners were checked for deliverable indices before the first LP.
+    HighsInt appended_agg = 0;
+    if (have_agg_row &&
+        sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
+                                    agg_inds, "the aggregated EF-LP row") &&
+        h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
+                 agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
+      appended_agg = 1;
     for (const auto& cr : d.corners) {
       if (h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
                    cr.vals.data()) != HighsStatus::kOk) {
@@ -1151,13 +1163,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       }
       ++appended_corners;
     }
-    HighsInt appended_agg = 0;
-    if (have_agg_row &&
-        sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
-                                    agg_inds, "the aggregated EF-LP row") &&
-        h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
-                 agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
-      appended_agg = 1;
     have_agg_row = appended_agg != 0;
     nnew = appended_agg + appended_corners;
     // Adopt the model only if something actually landed.  With every append

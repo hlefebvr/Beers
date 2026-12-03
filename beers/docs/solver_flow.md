@@ -157,7 +157,7 @@ The order: derive the corner rows, solve the first root LP with them, test wheth
 4. **First root LP and test.** The presolved model with the corner rows is solved, and the family is evaluated in closed form at its optimum. If the optimum satisfies the block, the aggregated row cannot add anything beyond the corners: no further LP is solved, and the root LP, which is this LP, starts from its basis. The optimum is kept as a second starting point for the heuristics.
 5. **Extended formulation.** Otherwise one LP: the presolved model plus a free zero-cost column per link, every facet row, and the linearized strong-duality row, solved cold.
 6. **Dual aggregation.** The block rows combined with the LP's duals. The link columns must cancel exactly; a row where they do not is not a valid projection and is discarded.
-7. **Append.** The corner rows, then the aggregated row, go into the model before any row-indexed structure is built. With an aggregated row the root LP is solved cold.
+7. **Append.** The aggregated row (when there is one), then the corner rows, go into the model before any row-indexed structure is built. With an aggregated row the root LP is solved cold.
 
 ### 2.9 Setup
 
