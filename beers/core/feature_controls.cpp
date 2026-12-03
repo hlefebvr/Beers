@@ -258,8 +258,10 @@ namespace beers::core
              "the root LP point, tried as an incumbent",
              "HBS_ROOT_OVERLAY", "bilevel_root_heuristics"),
       on_off("bilevel_plain_optimum_seed", &F::bilevel_plain_optimum_seed,
-             "The plain root LP optimum (solved for the strong-duality root "
-             "block's vacuity gate) as a second seed of the root heuristics",
+             "The strong-duality root block's first LP optimum (presolved "
+             "model and corner rows) as a second seed of the root "
+             "heuristics; it exists only where an aggregated row was "
+             "appended",
              "HBS_SD_DUAL_SEED", "bilevel_sd_root_block bilevel_sd_root_ef"),
       on_off("bilevel_user_solution_dual_repair",
              &F::bilevel_user_solution_dual_repair,
@@ -404,7 +406,8 @@ namespace beers::core
              "HBS_SD_AGGREGATE_CORNERS", "bilevel_sd_root_block"),
       on_off("bilevel_sd_root_ef", &F::bilevel_sd_root_ef,
              "Strong-duality root block: the extended-formulation row (and "
-             "the plain probe LP its vacuity gate solves)",
+             "the block's first root LP, whose optimum decides whether the "
+             "extended formulation is solved)",
              "HBS_SD_AGGREGATE_EF", "bilevel_sd_root_block"),
     };
     return kControls;

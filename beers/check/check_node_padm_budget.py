@@ -369,8 +369,8 @@ def root_mode():
     trace = {'BEERS_PADM_SUBSOLVE_TRACE': '1'}
     # The stall that ends the main run early is a property of the
     # alternation's trajectory on this instance with the standard backend's
-    # vertices (with the engine's the same run stalls after 37 alternations
-    # instead of 8): that case pins the block LPs to the standard backend.
+    # vertices (with the engine's the same run stalls at a different
+    # alternation): that case pins the block LPs to the standard backend.
     # The alternate seed needs an appended aggregated row (see the module
     # docstring): an instance where one is derived.
     alt = instance.parent.parent / 'benchmark-interdiction' / 'OR10x100-0.50_10.dat-50'

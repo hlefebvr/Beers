@@ -160,13 +160,16 @@ re-measured rather than compared against pre-branch runs.
   seed, tolerances; any backend) plus `applyRelaxationTuning` (HiGHS
   simplex tuning), on the probe's own solver object
   ([simplex_interface.md](simplex_interface.md#lps-on-their-solver-objects)).
-* **Seed the root LP on vacuous gates.**  On a VACUOUS verdict the plain
-  optimum already satisfied the appended corner rows, so the probe's basis,
-  extended with those rows basic, seeded the first root LP.  EF cases never
-  seeded: warm-starting across the EF row was measured harmful on
-  n3seq24.  The SD root block now solves its first LP with the corner rows
-  and seeds the root whenever no aggregated row is added
-  (`seedRootLpFromFirstLp`, [sd_architecture.md](sd_architecture.md#the-order-at-the-root)).
+* **Seed the root LP from the strong-duality block's first LP.**  The
+  block solves its first LP with the corner rows, and its basis seeds the
+  first root solve (`seedRootLpFromFirstLp`,
+  [sd_architecture.md](sd_architecture.md#the-order-at-the-root)).  Where
+  the block appends an aggregated row, that row enters basic and the root
+  is a warm dual simplex re-solve across it.  (With the built-in simplex, a
+  warm start on n3seq24 from a basis that lacked the corner row as well took
+  13,944 cost shifts and did not finish; with the corners in the first LP
+  that case does not arise: n3seq24 keeps one facet per link and solves no
+  block LP.)
 * **Root LP timing row.**  It subtracted the *total* probe and redcost
   times from `root_lp_time_`, but `complementarityRootProbe` also runs from
   `addIncumbent`, outside that clock.  On neos-848589_0_100 the row printed
