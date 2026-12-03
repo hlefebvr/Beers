@@ -404,9 +404,8 @@ if(BUILD_BEERS)
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
   # interKP-400-100-4-3 at seed 6 the second stock restart's rebuild is
   # unchanged (the stall flag is set), and the incumbent trigger still fires
-  # after it; the first --require checks that order.  (Seed 0, from the root
-  # LP's warm re-solve across the aggregated row, no longer reaches the
-  # trigger within the limit.)  The control turns the option off: no trigger, and the stock restarts still happen, so the
+  # after it; the first --require checks that order.  (At seed 0 the
+  # trigger does not fire within the limit.)  The control turns the option off: no trigger, and the stock restarts still happen, so the
   # --forbid is not vacuous.  Restarts follow node counts, so the lines do
   # not depend on the machine's speed (all appear within 5 s here).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
