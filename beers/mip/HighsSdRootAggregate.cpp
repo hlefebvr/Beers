@@ -118,12 +118,13 @@ double envFrac(const char* name, double dflt) {
   return beers::util::beers_env_double(name, dflt);
 }
 
-// The closed-form vacuity gate at a point x of the base space: the block
-// admits x iff  base(x) + sum_p min_k OE_pk(x) >= lin_sd's lower bound --
-// then the extended formulation (EF: plain LP + z-block) has the same
-// optimum as the plain LP at x's objective, the aggregation is provably
-// vacuous, and no EF LP need ever be solved.  Returns the margin
-// (>= -tol: vacuous); `scale` returns the activity scale for the
+// The closed-form test at a point x of the base space: the block admits x
+// iff  base(x) + sum_p min_k OE_pk(x) >= lin_sd's lower bound.  At the
+// optimum x of an LP whose rows the block implies (the first root LP: the
+// presolved model and the corner rows) the extended formulation (EF: the
+// presolved model + z-block) then has the same optimum, so the aggregated
+// row cannot add anything and no EF LP need ever be solved.  Returns the
+// margin (>= -tol: no gain); `scale` returns the activity scale for the
 // caller's tolerance.
 double sdGateMargin(const std::vector<BlockRow>& block, HighsInt ncol0,
                     HighsInt nl, const std::vector<double>& x,
@@ -623,6 +624,31 @@ bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl) {
   return true;
 }
 
+void sdSingleFacetProjection(
+    const std::vector<HighsInt>& base_index,
+    const std::vector<double>& base_value, double base_const,
+    const std::vector<std::vector<HighsInt>>& facet_index,
+    const std::vector<std::vector<double>>& facet_value,
+    const std::vector<double>& facet_up, std::vector<HighsInt>& inds,
+    std::vector<double>& vals, double& rhs) {
+  std::map<HighsInt, double> acc;
+  for (size_t k = 0; k < base_index.size(); ++k)
+    acc[base_index[k]] += base_value[k];
+  rhs = -base_const;
+  for (size_t p = 0; p < facet_up.size(); ++p) {
+    rhs -= facet_up[p];
+    for (size_t k = 0; k < facet_index[p].size(); ++k)
+      acc[facet_index[p][k]] -= facet_value[p][k];
+  }
+  inds.clear();
+  vals.clear();
+  for (const auto& t : acc)
+    if (t.second != 0.0) {
+      inds.push_back(t.first);
+      vals.push_back(t.second);
+    }
+}
+
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
@@ -640,7 +666,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // Constant-factor links are linear: fold them into the base form before
   // anything reads the link list (foldConstantSdLinks).  Everything below --
   // the degenerate-linear test, the coverage gate, the block and its z
-  // layout, the corners, the probe's vacuity margin, the EF -- reads the
+  // layout, the corners, the first LP's test margin, the EF -- reads the
   // folded template `tmpl`, never tmpl0.  A local copy only when something
   // folded; the solving model's template itself is left as remapped.
   HighsLp::HighsSdTemplate folded_tmpl;
@@ -668,10 +694,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // THE root verdict row of the Single-level Reformulation block, printed
   // exactly once per derivation on every outcome (default view, not -V):
   // how many links reached the root, how many folded, the verdict, and the
-  // wall cost of the remap, the plain probe and the EF.  Reporting only;
+  // wall cost of the remap, the first LP and the EF.  Reporting only;
   // nothing reads these timings.
   const double report_start = mipsolver.timer_.read();
-  double probe_secs = -1.0;
+  double first_lp_secs = -1.0;
   double ef_secs = 0.0;
   bool ef_solved = false;
   auto reportRoot = [&](const std::string& verdict) {
@@ -687,9 +713,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     char cost[160];
     int n = std::snprintf(cost, sizeof(cost), " [remap %.2fs",
                           mipdata.sd_remap_secs);
-    if (probe_secs >= 0.0 && n > 0 && n < (int)sizeof(cost))
-      n += std::snprintf(cost + n, sizeof(cost) - n, ", probe %.2fs",
-                         probe_secs);
+    if (first_lp_secs >= 0.0 && n > 0 && n < (int)sizeof(cost))
+      n += std::snprintf(cost + n, sizeof(cost) - n, ", first LP %.2fs",
+                         first_lp_secs);
     if ((ef_solved || ef_secs > 0.0) && n > 0 && n < (int)sizeof(cost))
       n += std::snprintf(cost + n, sizeof(cost) - n, ", EF %.2fs", ef_secs);
     if (beers::util::beers_verbose()) {
@@ -787,8 +813,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // A successful derivation is final for this solve.
   mipdata.sd_root_agg_rows_done = true;
 
-  // ---- CLOSED-FORM SHORTCUT: one facet per link makes the probe and the
-  // aux LP provably redundant with a row that is already being appended.
+  // ---- One facet per link: the corner IS the projection. ----
   //
   // With a single facet  z_p <= R_p - G_p(v)  per link the extended
   // formulation
@@ -800,181 +825,242 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // builder subtracts exactly R_p from the rhs and G_p from the row for
   // every facet of the covering family, and the coverage gate nfac[f]==nl
   // can hold for at most one family once the total facet count equals nl.
-  // It is also verbatim the expression sdGateMargin() evaluates, so:
-  //   * the probe LP only re-discovers whether a row that is already in
-  //     the model is violated at the plain optimum -- the root LP settles
-  //     that for free;
-  //   * the aux LP's dual aggregation can only return a POSITIVE MULTIPLE
-  //     of that same inequality (dual feasibility of the free zero-cost
-  //     z_p forces mu_p == y0 per link), i.e. a duplicate row.
-  // Neither can change the delivered projection, so both are skipped.
-  // 103 of the 243 curated derivations land here.
+  // The aggregated row could only be a positive multiple of that corner,
+  // so there is nothing for the test below to decide: the corner is
+  // appended once and the root LP is solved directly.
   //
-  // SIZE GUARD (kOneFacetMinNnz presolved nonzeros).  The row
-  // CONTENT is redundant on every one-facet instance, but on the 55 where
-  // the aux LP does return a row we deliver that positive multiple as a
-  // SECOND model row, and a duplicated halfspace is not behaviourally
-  // inert: it perturbs row scaling and branching exactly like the
-  // model-row-vs-cut channel effect measured elsewhere.  Measured on the
-  // one-facet A/B: tick-identical (1.000) wherever the row SET is
-  // unchanged, but geomean 1.099 (0.87-1.46) where the duplicate is
-  // dropped -- and those are all tiny models (<= 2579 presolved
-  // nonzeros: general*, plusBCP*) where the two LPs cost 0.00 s anyway.
-  // So skip only where the skip actually buys time.  The test is a model
-  // count, evaluated BEFORE either LP, and fully deterministic (no wall
-  // clock, cf. the padm-root wall-race regression).
+  // The same projection holds when the single surviving facets belong to
+  // DIFFERENT families: then no corner exists (a corner needs its family
+  // on every link), and the projection row is built here in closed form
+  // -- it is the row the EF would aggregate to -- and appended in the
+  // corner's place.  No LP is solved for it at any model size.  It stands
+  // in for the aggregated row, so bilevel_sd_root_ef=off (corners only)
+  // does not build it.
   const bool one_facet_per_link =
-      d.nl >= 1 && (HighsInt)(d.block.size() - 1) == d.nl &&
-      d.corners.size() == 1;
-  const HighsInt presolved_nnz =
-      (HighsInt)mipdata.presolvedModel.a_matrix_.value_.size();
-  constexpr HighsInt kOneFacetMinNnz = 10000;
-  const bool closed_form_projection =
-      one_facet_per_link && presolved_nnz >= kOneFacetMinNnz;
+      d.nl >= 1 && (HighsInt)(d.block.size() - 1) == d.nl;
+  // Built here only when no corner covers the links: mixed families, or
+  // bilevel_sd_root_corners=off.
+  bool projection_built = false;
+  if (one_facet_per_link && d.corners.empty() &&
+      mipsolver.options_mip_->bilevel_sd_root_ef) {
+    std::vector<std::vector<HighsInt>> facet_index;
+    std::vector<std::vector<double>> facet_value;
+    std::vector<double> facet_up;
+    for (const BlockRow& r : d.block) {
+      if (r.link < 0) continue;
+      facet_index.emplace_back();
+      facet_value.emplace_back();
+      for (size_t k = 0; k < r.index.size(); ++k)
+        if (r.index[k] < d.ncol0) {
+          facet_index.back().push_back(r.index[k]);
+          facet_value.back().push_back(r.value[k]);
+        }
+      facet_up.push_back(r.up);
+    }
+    SdAggDerivation::Corner row;
+    row.family = 0;
+    sdSingleFacetProjection(tmpl.base_index, tmpl.base_value,
+                            tmpl.base_const, facet_index, facet_value,
+                            facet_up, row.inds, row.vals, row.rhs);
+    // The same permanent-row contract as the corners: a dropped tiny
+    // coefficient is paid for by an rhs weakening over the column box.
+    highsSafeDropTinyCoefficientsOverBox(
+        row.inds, row.vals, row.rhs, HighsCutSense::kGe,
+        mipdata.presolvedModel.col_lower_, mipdata.presolvedModel.col_upper_,
+        1e-11, drop_shift_cap);
+    if (!row.inds.empty()) {
+      d.corners.push_back(std::move(row));
+      projection_built = true;
+    }
+  }
   if (one_facet_per_link && sdVerbose())
-    highsLogUser(
-        log_options, HighsLogType::kInfo,
-        "[sd-root-agg] one facet per link (%d links, %d presolved nnz): "
-        "corner IS the exact projection, probe and aux LP %s\n",
-        (int)d.nl, (int)presolved_nnz,
-        closed_form_projection ? "skipped" : "kept (below size guard)");
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "[sd-root-agg] one facet per link (%d links): the "
+                 "projection row is %s, no LP here\n",
+                 (int)d.nl,
+                 projection_built   ? "built in closed form"
+                 : d.corners.empty() ? "not built (no corner covers the links)"
+                                     : "the corner");
 
-  // ---- hybrid (default): plain-LP PROBE + gate at its optimum. ----
-  // Vacuity is by definition "the block cannot move the plain optimum",
-  // so the gate is exact at the probe point.  Vacuous (252/434 measured,
-  // including the heavy tail: opm2 167s, neos-933966 40+66s, tanglegram,
-  // vpphard) -> corners only, the EF is NEVER solved.  Violated -> the
-  // monolithic cold EF (its own presolve; measured strictly better than
-  // any warm/split variant on the heavy instances), uncapped except -t,
-  // and the aggregated row is delivered as a PERMANENT row.  In the EF case
-  // the probe basis seeds nothing: every firstrootbasis seed measured 4-10x
-  // tree inflation family-wide on degenerate LPs.  Only a VACUOUS gate seeds
-  // the first root LP with it (seedRootLpFromVacuousProbe).
+  // Every corner must address the presolved columns before it enters any
+  // LP; a refused corner is left out of the first LP and of the model
+  // alike, so the two keep the same rows.
+  {
+    std::vector<SdAggDerivation::Corner> deliverable;
+    for (auto& cr : d.corners)
+      if (sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
+                                      cr.inds, "an SD corner row"))
+        deliverable.push_back(std::move(cr));
+    d.corners = std::move(deliverable);
+  }
+
+  // ---- The order: corners, first LP, test, (EF, aggregated row). ----
+  //
+  // 1. The corner rows are box arithmetic and valid without any LP, so
+  //    the first LP of the root is the presolved model WITH them; no LP is
+  //    ever solved without the corners.
+  // 2. At its optimum x the closed-form test (sdGateMargin) asks whether
+  //    the aggregated row could add anything.  The z-block implies every
+  //    corner, so the EF optimum is at least this LP's optimum; if x
+  //    satisfies the block, the two are equal and the aggregated row adds
+  //    nothing beyond the corners.  The EF is then never solved.
+  // 3. Otherwise the EF is solved: the presolved model (without the
+  //    corners: implied by the block, they only steer the EF to a worse
+  //    certificate) plus one free zero-cost z column per link and the block
+  //    rows, cold, with its own presolve, uncapped except -t.  Its row
+  //    duals give the aggregated row.
+  // 4. The root LP starts from the first LP's basis
+  //    (seedRootLpFromFirstLp).  Without an aggregated row it is the first
+  //    LP itself; with one, that row is appended after the corners and
+  //    enters basic, and the dual simplex re-solves across it.
   bool have_agg_row = false;
-  // bilevel_sd_root_ef=off: corners only.  Neither the plain probe nor the
-  // EF is solved, so there is no aggregated row, no vacuity verdict, no
-  // probe-basis seed and no plain-optimum heuristic seed.
+  // bilevel_sd_root_ef=off: corners only.  Neither the first LP nor the
+  // EF is solved here, so there is no aggregated row, no test, no root
+  // seed and no first-LP heuristic seed.
   const bool ef_enabled = mipsolver.options_mip_->bilevel_sd_root_ef;
   // The verdict, reported as the block row once the appended-row count is
-  // known (ef_solved / ef_secs / probe_secs are declared with reportRoot).
+  // known (ef_solved / ef_secs / first_lp_secs are declared with
+  // reportRoot).
   std::string verdict;
-  if (closed_form_projection)
-    verdict = "one facet per link, probe and EF skipped";
-  else if (!ef_enabled)
+  if (!ef_enabled)
     verdict = "EF off (bilevel_sd_root_ef=off), corners only";
+  else if (one_facet_per_link)
+    verdict = projection_built
+                  ? "one facet per link, projection row built"
+                  : "one facet per link, the corner is the projection";
+  // The first LP's basis, kept until the model rows are known.
+  bool first_lp_basis_kept = false;
+  mipdata.sd_seed_root_lp = false;
+  mipdata.sd_first_lp_basis = HighsBasis();
+  mipdata.sd_first_lp_iters = 0;
+  mipdata.sd_first_lp_ticks = 0.0;
   std::vector<HighsInt> agg_inds;
   std::vector<double> agg_vals;
   double agg_rhs = 0.0;
-  if (!closed_form_projection && ef_enabled) {
+  if (!one_facet_per_link && ef_enabled) {
     const double t0 = mipsolver.timer_.read();
     const double tl = mipsolver.options_mip_->time_limit;
     // Solved the way the root LP is solved (the relaxation's simplex
     // settings), not with a solver's defaults: on opm2-z10-s4 the default
-    // probe took 62 s for an LP the root then solved in 19 s.  The neutral
+    // solve took 62 s for an LP the root then solved in 19 s.  The neutral
     // part (log off, the MIP's seed and feasibility tolerances) goes to
     // every LP; the simplex tuning is HiGHS set-up.  Serial on the
-    // calling thread: a pinned threads=1 made this probe fail on every
+    // calling thread: a pinned threads=1 made this solve fail on every
     // -j >= 2 run -- no EF row, a weaker root bound (interKP-500-100-4-3:
     // 2415 vs 4212) and a 5x larger tree.
     // With the cold route on (bilevel_node_lp_cold_solves), both LPs of
     // this block are routed LPs and their one solve carries the cold hint:
     // the engine answers it behind the LP presolve.
     const bool cold_route = mipsolver.options_mip_->bilevel_node_lp_cold_solves;
-    std::unique_ptr<BeersObjectLp> probe(new BeersObjectLp());
+    std::unique_ptr<BeersObjectLp> first(new BeersObjectLp());
     if (cold_route)
-      probe->setUpRouted(*mipsolver.options_mip_);
+      first->setUpRouted(*mipsolver.options_mip_);
     else
-      probe->selectSimplexSolver(*mipsolver.options_mip_);
-    LpSettings probe_settings =
+      first->selectSimplexSolver(*mipsolver.options_mip_);
+    LpSettings first_settings =
         HighsLpRelaxation::relaxationSettings(*mipsolver.options_mip_);
-    probe_settings.threads = LpThreads::kSerial;
-    HighsLpRelaxation::applyRelaxationTuning(probe->highs(),
+    first_settings.threads = LpThreads::kSerial;
+    HighsLpRelaxation::applyRelaxationTuning(first->highs(),
                                              *mipsolver.options_mip_);
-    if (probe->configure(probe_settings) == LpReturn::kError) probe.reset();
-    LpSolveRequest probe_request;
-    if (cold_route && probe && probe->routesHints(kLpHintColdStart))
-      probe_request.hints = kLpHintColdStart;
+    if (first->configure(first_settings) == LpReturn::kError) first.reset();
+    LpSolveRequest first_request;
+    if (cold_route && first && first->routesHints(kLpHintColdStart))
+      first_request.hints = kLpHintColdStart;
     if (tl < kHighsInf) {
       const double remaining = tl - t0;
       if (remaining <= 0) {
-        reportRoot("time limit reached before the plain probe");
+        reportRoot("time limit reached before the first LP");
         return 0;
       }
     }
+    // The presolved model without integrality or bilevel data; it is the
+    // EF's base too, so the corners go onto the LP object, not this copy.
     HighsLp plainlp = mipdata.presolvedModel;
     plainlp.integrality_.clear();
     plainlp.bilevel_ = decltype(plainlp.bilevel_)();
     bool gate_violated = false;
     double margin = 0.0;
-    LpSolveResult probe_result;
-    bool probe_errored =
-        !probe ||
-        probe->loadLp(plainlp) != LpReturn::kOk;
+    LpSolveResult first_result;
+    bool first_errored = !first || first->loadLp(plainlp) != LpReturn::kOk;
+    if (!first_errored && !d.corners.empty()) {
+      std::vector<double> row_lo, row_up, row_value;
+      std::vector<LpIndex> row_start, row_index;
+      for (const auto& cr : d.corners) {
+        row_lo.push_back(cr.rhs);
+        row_up.push_back(kHighsInf);
+        row_start.push_back((LpIndex)row_index.size());
+        row_index.insert(row_index.end(), cr.inds.begin(), cr.inds.end());
+        row_value.insert(row_value.end(), cr.vals.begin(), cr.vals.end());
+      }
+      first_errored =
+          first->addRows((LpIndex)d.corners.size(), row_lo.data(),
+                         row_up.data(), (LpIndex)row_index.size(),
+                         row_start.data(), row_index.data(),
+                         row_value.data()) != LpReturn::kOk;
+    }
     // The time left now, after the model copy and load.
     if (tl < kHighsInf)
-      probe_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
-    probe_errored = probe_errored ||
-                    probe->solve(probe_request, probe_result) == LpReturn::kError;
-    probe_secs = mipsolver.timer_.read() - t0;
-    if (!probe_errored && probe_result.status == LpStatus::kOptimal) {
+      first_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
+    first_errored =
+        first_errored ||
+        first->solve(first_request, first_result) == LpReturn::kError;
+    first_lp_secs = mipsolver.timer_.read() - t0;
+    if (!first_errored && first_result.status == LpStatus::kOptimal) {
       double scale = 1.0;
-      margin = sdGateMargin(d.block, d.ncol0, d.nl, probe->colValues(), scale);
+      margin = sdGateMargin(d.block, d.ncol0, d.nl, first->colValues(), scale);
       gate_violated = margin < -1e-6 * scale;
-      // Keep the plain optimum as a SECOND root-heuristic seed.  The rows
-      // appended below move the root LP to a different vertex, and greedy's
-      // completion and the PADM warm start both read whatever vertex the
-      // root LP lands on -- measured to cost the root incumbent on 21 of
-      // 26 interKP instances (padm-root = the optimum with the old static
-      // z-block, 1-28% above it with the aggregated rows).  Free: this LP
-      // is solved for the vacuity gate regardless, and the point is only
-      // ever an ADDITIONAL candidate seed -- delivery of the rows, the
-      // root bound and the tree are untouched.
-      // bilevel_plain_optimum_seed=off: no second seed.
+      // Keep the first LP's optimum as a SECOND root-heuristic seed.  An
+      // appended aggregated row moves the root LP to a different vertex,
+      // and greedy's completion and the PADM warm start both read whatever
+      // vertex the root LP lands on.  The point is only ever an ADDITIONAL
+      // candidate seed, published only where it differs from the root
+      // point -- delivery of the rows, the root bound and the tree are
+      // untouched.  bilevel_plain_optimum_seed=off: no second seed.
       if (mipsolver.options_mip_->bilevel_plain_optimum_seed)
-        mipdata.sd_plain_rootlpsol = probe->colValues();
-      // Vacuous gate: keep the probe's basis to seed the first root LP
-      // (HighsMipSolverData::seedRootLpFromVacuousProbe).  The MIP keeps it
-      // as a HighsBasis (the restart code edits it in HiGHS's index space);
-      // the conversion works for any LP.
-      mipdata.sd_gate_vacuous = !gate_violated && probe->highs().basisValid();
-      if (mipdata.sd_gate_vacuous) {
+        mipdata.sd_first_lp_sol = first->colValues();
+      // Keep the basis; whether it seeds the root LP is decided once the
+      // model rows are known (below).  The MIP keeps it as a HighsBasis
+      // (the restart code edits it in HiGHS's index space); the conversion
+      // works for any LP.
+      if (first->highs().basisValid()) {
         LpBasis basis;
-        probe->getBasis(basis);
-        mipdata.sd_probe_basis = HighsBasis();
-        BeersObjectLp::toHighsBasis(basis, mipdata.sd_probe_basis);
+        first->getBasis(basis);
+        BeersObjectLp::toHighsBasis(basis, mipdata.sd_first_lp_basis);
         // A valid HiGHS basis is always "useful"; the neutral basis has no
         // such flag (as HighsLpRelaxation::getBasis).
-        mipdata.sd_probe_basis.useful = mipdata.sd_probe_basis.valid;
-        mipdata.sd_probe_iters = (HighsInt)probe_result.simplex_iterations;
-        // The probe's work in LP work units: the same unit as the main
+        mipdata.sd_first_lp_basis.useful = mipdata.sd_first_lp_basis.valid;
+        mipdata.sd_first_lp_iters =
+            (HighsInt)first_result.simplex_iterations;
+        // The first LP's work in LP work units: the same unit as the main
         // LP's effort(), which firstlp_ticks_ reads.
-        mipdata.sd_probe_ticks = probe_result.work;
-      } else {
-        mipdata.sd_probe_basis = HighsBasis();
-        mipdata.sd_probe_iters = 0;
-        mipdata.sd_probe_ticks = 0.0;
+        mipdata.sd_first_lp_ticks = first_result.work;
+        first_lp_basis_kept = mipdata.sd_first_lp_basis.valid;
       }
-      verdict = gate_violated ? "" : "vacuous at the plain optimum, no EF";
+      verdict = gate_violated
+                    ? ""
+                    : "no gain over the corners at the first LP optimum, no EF";
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
-                   "[sd-root-agg] gate at plain optimum: margin %.6g -> %s "
-                   "(probe %.2fs/%lld iters)\n",
-                   margin, gate_violated ? "EF" : "VACUOUS, no EF",
-                   mipsolver.timer_.read() - t0,
-                   (long long)probe_result.simplex_iterations);
-    } else if (probe_errored) {
-      // Never expected, and it silently costs the EF row and the dual seed
-      // (it did, at every -j >= 2, while the probe ran with threads=1), so
-      // it is part of the default-view verdict.
-      verdict = "plain probe solve failed, corners only";
+                     "[sd-root-agg] test at the first LP optimum: margin "
+                     "%.6g -> %s (first LP %.2fs/%lld iters, %d corner "
+                     "rows)\n",
+                     margin, gate_violated ? "EF" : "no gain, no EF",
+                     mipsolver.timer_.read() - t0,
+                     (long long)first_result.simplex_iterations,
+                     (int)d.corners.size());
+    } else if (first_errored) {
+      // Never expected, and it silently costs the EF row and the root
+      // seed (it did, at every -j >= 2, while the solve ran with
+      // threads=1), so it is part of the default-view verdict.
+      verdict = "first LP solve failed, corners only";
     } else {
-      verdict = std::string("plain probe not optimal (") +
-                lpStatusToString(probe_result.status) + "), corners only";
+      verdict = std::string("first LP not optimal (") +
+                lpStatusToString(first_result.status) + "), corners only";
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
-                   "[sd-root-agg] plain probe not optimal (%s); corners "
-                   "only\n",
-                   lpStatusToString(probe_result.status));
+                     "[sd-root-agg] first LP not optimal (%s); corners "
+                     "only\n",
+                     lpStatusToString(first_result.status));
     }
     if (gate_violated) {
       const double ta = mipsolver.timer_.read();
@@ -994,11 +1080,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (cold_route && ef && ef->routesHints(kLpHintColdStart))
         ef_request.hints = kLpHintColdStart;
       if (tl < kHighsInf && tl - ta <= 0) {
+        mipdata.sd_first_lp_basis = HighsBasis();
         reportRoot("time limit reached before the EF");
         return 0;
       }
-      // The plain probe model is reused as the EF base; z columns + block
-      // rows on top.
+      // The presolved model is the EF base; z columns + block rows on top.
       if (ef_ok)
         ef_ok = ef->loadLp(std::move(plainlp)) == LpReturn::kOk;
       if (ef_ok) {
@@ -1060,8 +1146,14 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
 
   // Append the derived rows as PERMANENT model rows through a Highs
   // wrapper (setup-time only; keeps the HighsLp invariants without
-  // hand-editing the matrix).
+  // hand-editing the matrix): the corners first, exactly where the first LP
+  // had them, then the aggregated row.  The root LP starts from the first
+  // LP's basis, with the aggregated row basic.
   HighsInt nnew = (have_agg_row ? 1 : 0) + (HighsInt)d.corners.size();
+  HighsInt appended_corners = 0;
+  // The closed-form projection row travels with the corners (family 0)
+  // but is reported as what it is.
+  HighsInt appended_projection = 0;
   if (nnew > 0) {
     Highs h;
     h.setOptionValue("output_flag", false);
@@ -1070,6 +1162,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // continues (review finding M3).  One presolved-model copy, once per
     // solve, is noise.
     if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk) {
+      mipdata.sd_first_lp_basis = HighsBasis();
       reportRoot(verdict + "; rows not appended (passModel failed)");
       return 0;
     }
@@ -1079,19 +1172,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // appendRowsToModel, and counting an append that addRow rejected would
     // desynchronise origRowIndex for every subsequent row (the very review
     // finding C2 hazard the registration below exists to avoid).  So count
-    // only what actually landed, and never count a row we refused.
-    HighsInt appended_agg = 0;
-    if (have_agg_row &&
-        sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
-                                    agg_inds, "the aggregated EF-LP row") &&
-        h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
-                 agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
-      appended_agg = 1;
-    HighsInt appended_corners = 0;
+    // only what actually landed, and never count a row we refused.  The
+    // corners were checked for deliverable indices before the first LP.
     for (const auto& cr : d.corners) {
-      if (!sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
-                                       cr.inds, "an SD corner row"))
-        continue;
       if (h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
                    cr.vals.data()) != HighsStatus::kOk) {
         highsLogUser(log_options, HighsLogType::kWarning,
@@ -1101,7 +1184,15 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         continue;
       }
       ++appended_corners;
+      if (cr.family == 0) ++appended_projection;
     }
+    HighsInt appended_agg = 0;
+    if (have_agg_row &&
+        sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
+                                    agg_inds, "the aggregated EF-LP row") &&
+        h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
+                 agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
+      appended_agg = 1;
     have_agg_row = appended_agg != 0;
     nnew = appended_agg + appended_corners;
     // Adopt the model only if something actually landed.  With every append
@@ -1123,18 +1214,33 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       mipdata.setupDomainPropagation();
     }
   }
-
+  // The root seed: the root LP is the first LP (presolved model + the same
+  // corners), plus the aggregated row when one was appended.  The first LP's
+  // basis, with that row basic, is dual feasible for it, so the root solve
+  // is a dual simplex re-solve across the row (a few pivots at most without
+  // one).  A corner the model refused would make the two LPs differ, so then
+  // nothing seeds.
+  mipdata.sd_seed_root_lp = first_lp_basis_kept &&
+                            appended_corners == (HighsInt)d.corners.size();
+  if (!mipdata.sd_seed_root_lp) {
+    mipdata.sd_first_lp_basis = HighsBasis();
+    mipdata.sd_first_lp_iters = 0;
+    mipdata.sd_first_lp_ticks = 0.0;
+  }
   // The verdict row.  nnew is the aggregate (at most one) PLUS the regime
   // corner rows, which are a different object -- corners come from box
   // arithmetic on the links and are valid whether or not the EF yielded an
   // aggregate -- so the two are counted separately.
   {
-    const int corners = (int)nnew - (have_agg_row ? 1 : 0);
+    const int corners =
+        (int)nnew - (have_agg_row ? 1 : 0) - (int)appended_projection;
     if (ef_solved)
       verdict = have_agg_row ? "EF: aggregated row derived"
                              : "EF: no aggregated row";
     char v[96];
-    if (corners)
+    if (appended_projection)
+      std::snprintf(v, sizeof(v), "; 1 projection row appended");
+    else if (corners)
       std::snprintf(v, sizeof(v), "; %d corner row%s appended", corners,
                     corners == 1 ? "" : "s");
     else
@@ -1145,8 +1251,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   highsLogUser(
       log_options, HighsLogType::kInfo,
       "[sd-root-agg] %d link(s), %d facet(s): appended %d PERMANENT row(s) "
-      "(%s EF-LP row, %d corner(s))\n",
+      "(%s EF-LP row, %d corner(s), %d projection row(s))\n",
       (int)d.nl, (int)(d.block.size() - 1), (int)nnew,
-      have_agg_row ? "1" : "no", (int)d.corners.size());
+      have_agg_row ? "1" : "no",
+      (int)d.corners.size() - (int)appended_projection,
+      (int)appended_projection);
   return nnew;
 }

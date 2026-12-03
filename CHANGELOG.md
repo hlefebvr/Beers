@@ -15,14 +15,18 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
-### Added
-
-- Issue forms, contact addresses on the website and in the README, and a
-  `CITATION.cff` that cites Beers.
-- The website's Bar staff page names Henri Lefebvre for the benchmark runs.
-
 ### Changed
 
+- The root LP is re-solved warm across the aggregated strong-duality row,
+  from the basis of the block's first LP, instead of solved cold.
+
+- The strong-duality root block solves its first LP with the corner rows and
+  runs the extended formulation only when the aggregated row can add to that
+  bound; a single surviving facet per link gives its projection row in closed
+  form, and no duplicate aggregated row is added.
+- The solver flow page and the website describe when and how the strategy-value
+  cuts are separated, and the website describes the strong-duality rows in the
+  order the root solves them.
 - On the upstream ports branch, the LP relaxation of a pair model keeps the
   model's free sides of pair duals and of continuous columns outside every
   pair, the MIP presolve keeps the bound range from before the
@@ -33,26 +37,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   (lp-lp) and 1.001 (literature), satellites 1.174 (lp-lp) and 0.980
   (literature), knapsack interdiction 0.903 (lp-lp) and 0.984 (literature),
   generalized interdiction under mip-lp 1.093 (10 seeds) (#247).
-- CI builds a pull request only once it is ready for review and targets
-  `develop` or `main`, skips website-only changes, and keeps its compiler
-  cache when a test fails.
-
-### Fixed
-
-- Beers LP no longer calls a feasible, badly scaled LP infeasible: before
-  its tolerance claim, the recovery chain restarts once from the basis that
-  pivots in an entry small only in the scaled LP, with per-column pivot
-  tolerances in the factor, and replaces the claim only with a point
-  proven feasible at tolP in exact arithmetic; the LP routes report counts
-  the restarts (#223).
-- The asynchronous restart test repeats its run until a restarted tree has
-  fanned out, instead of failing when a restart removes every pair (#234).
-- The LP agreement tests against pristine HiGHS 1.15.1 run the built-in
-  simplex again; since `beers-lp` became the default simplex solver they had
-  compared the Beers LP engine with 1.15.1 and failed.
-
-### Changed
-
 - Solves that never had complementarity pairs (plain MIPs, bilevel models
   whose pairs the bilevel presolve removes) and their sub-MIPs plunge
   depth-first, as upstream HiGHS 1.16 does: about 9 % less branch-and-bound
@@ -132,6 +116,54 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   iterators, finite sides for implied equations, and dual infeasibility
   detection in row presolve (off on models with complementarity pairs); no
   measured tree changes (#227).
+
+## beers-v0.3.1 - 2026-12-02
+
+### Changed
+
+- The website's Brewing history shows SGM(10) over all instances, solved
+  instances and wrong answers per release, compares any two releases, offers
+  every run as JSON and CSV, and checks runs against `website/data/optima.csv`.
+
+### Fixed
+
+- Presolve's dependent-equations search limits its factorization by a
+  count of the matrix entries it visits (3.2e9, a few seconds) instead of
+  1 % of the time limit in wall-clock seconds (at least 1 s, at most
+  1000 s), so the reduced problem no longer depends on machine load or on
+  the time limit. This applies to plain HiGHS too: a search that needs more
+  than that work, which was allowed up to 1000 s without a time limit and
+  36 s at a time limit of 3600 s, now stops and removes no row. When the
+  time limit falls inside the search, presolve now stops there instead of
+  continuing to its next time check (#229).
+
+## beers-v0.3.0 - 2026-12-02
+
+### Added
+
+- Issue forms, contact addresses on the website and in the README, and a
+  `CITATION.cff` that cites Beers.
+- The website's Bar staff page names Henri Lefebvre for the benchmark runs.
+
+### Changed
+
+- CI builds a pull request only once it is ready for review and targets
+  `develop` or `main`, skips website-only changes, and keeps its compiler
+  cache when a test fails.
+
+### Fixed
+
+- Beers LP no longer calls a feasible, badly scaled LP infeasible: before
+  its tolerance claim, the recovery chain restarts once from the basis that
+  pivots in an entry small only in the scaled LP, with per-column pivot
+  tolerances in the factor, and replaces the claim only with a point
+  proven feasible at tolP in exact arithmetic; the LP routes report counts
+  the restarts (#223).
+- The asynchronous restart test repeats its run until a restarted tree has
+  fanned out, instead of failing when a restart removes every pair (#234).
+- The LP agreement tests against pristine HiGHS 1.15.1 run the built-in
+  simplex again; since `beers-lp` became the default simplex solver they had
+  compared the Beers LP engine with 1.15.1 and failed.
 
 ### Removed
 

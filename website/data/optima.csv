@@ -1,0 +1,13 @@
+# Known optima for the wrong-answer check of Brewing history (data/README.md).
+# One line per instance: the instance exactly as the run files name it, then its
+# optimal objective value, or "infeasible". Order does not matter; add lines
+# anywhere. Every run file of every release is checked against this list.
+#
+# The first six are the pre-flight optima of the curated benchmark campaign.
+instance,optimum
+interdiction/assignment-interdiction/inter-assig/2AP05-1,-38.8571428571
+interdiction/knapsack-interdiction/inter-kp/K5030W09.KNP,2148.81651376
+interdiction/knapsack-interdiction/cclw/interdiction35-6,259.95505618
+interdiction/network-interdiction/inter-fire/rndgraph-80_3-3-3_002,5.28571428571
+general-bilevel/pure-integer/miplib2017/sorrell3_0_100,-256
+interdiction/multidimensional-knapsack-interdiction/imkp/weish10.dat-100,2079.5
