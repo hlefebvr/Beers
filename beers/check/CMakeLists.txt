@@ -2049,7 +2049,7 @@ if(BUILD_BEERS)
   add_test(NAME beers_simplex_never_builtin_ipm
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
             --solver "$<TARGET_FILE:beers>" --relaxation mip-lp --seam
-            --option mip_lp_solver=ipm
+            --option mip_lp_solver=ipm --time-limit 60
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2")
   add_test(NAME beers_simplex_never_builtin_miplp
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
