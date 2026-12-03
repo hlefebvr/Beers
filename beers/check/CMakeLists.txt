@@ -1270,23 +1270,43 @@ if(BUILD_BEERS)
     endforeach()
   endforeach()
 
-  # The root LP race at two threads covers the strong-duality block's first
-  # root LP and a root started from its basis.  neos-934278_0_100: the first
-  # LP's dual simplex outlives the grace, the IPM lanes start on a copy and
-  # one lane or the dual wins; a winning lane's basis is installed on the
-  # first LP.  nexp-150-20-8-5_0_100: the first LP's race arms (its dual
-  # finishes inside the grace), and the root, seeded from the first LP's
-  # basis with the aggregated row basic, arms its own race.
-  _beers_test(beers_neos-934278_0_100 "benchmark-mixed-integer/neos-934278_0_100" 60
-            "_first_lp_race_j2"
+  # The root LP race gates at two threads (-V lines; they hold at any machine
+  # speed: the race arms, and finishes inside the grace or with a winner).
+  # OR10x100-0.50_10.dat-50 derives an aggregated row: the first LP races,
+  # and the root, seeded from the first LP's basis with that row basic,
+  # races too.  bmilplib_110_10 appends no row after the first LP: the root
+  # is the first LP and is not raced again.  Under mip_lp_solver=ipm neither
+  # LP is raced.  The race itself, with lanes that start, is checked by
+  # beers_unit_root_race (grace 0).
+  _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30
+            "_race_gates_j2"
             --threads 2 --solver-arg=-V
-            --require "^[[]root-race[]] first LP: lane .*<- winner$"
-            --require "^[[]sd-root-agg[]] test at the first LP optimum: ")
-  _beers_test(beers_nexp-150-20-8-5_0_100 "benchmark-mixed-integer/nexp-150-20-8-5_0_100" 30
-            "_seeded_root_race_j2"
+            --require "^[[]root-race[]] first LP: racing [(]2 threads[)]$"
+            --require "^[[]root-race[]] first LP: (dual simplex finished inside the |lane .*<- winner$)"
+            --require "^[[]root-race[]] racing the root LP [(]warm from the first LP's basis, 2 threads[)]$"
+            --require "^[[]root-race[]] (dual simplex finished inside the |lane .*<- winner$)")
+  _beers_test(beers_bmilplib_110_10 "benchmark-mixed-integer/bmilplib_110_10" 30
+            "_race_gates_no_row_j2"
             --threads 2 --solver-arg=-V
-            --require "^[[]root-race[]] first LP: dual simplex finished inside the "
-            --require "(?s)^[[]sd-root-agg[]] root LP seeded with the first LP's basis .*^[[]root-race[]] (dual simplex finished inside the |lane dual: )")
+            --require "^[[]root-race[]] first LP: racing [(]2 threads[)]$"
+            --require "^[[]root-race[]] not racing: root is the first LP [(]no row after it[)]"
+            --forbid  "^[[]root-race[]] racing the root LP")
+  _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30
+            "_race_gates_ipm_j2"
+            --threads 2 --solver-arg=-V
+            --solver-arg=--highs-option --solver-arg=mip_lp_solver=ipm
+            --require "^[[]root-race[]] first LP: not racing: IPM requested via mip_lp_solver$"
+            --require "^[[]root-race[]] not racing: IPM requested via mip_lp_solver"
+            --forbid  "^[[]root-race[]] (first LP: )?racing")
+  # The race on an LP object of its own with a grace of 0, so the lanes
+  # start deterministically: a lane's win installs its basis on the
+  # caller's LP (optimal, valid basis, the dual's work credited), and a
+  # dual that reaches its optimum after a lane's win keeps its answer.
+  add_executable(beers-test-root-race TestRootRace.cpp)
+  target_link_libraries(beers-test-root-race PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-root-race PRIVATE cxx_std_17)
+  set_target_properties(beers-test-root-race PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_root_race COMMAND beers-test-root-race)
 
   # The integer-tree route (check_mip_trees.py): the run must prove the
   # optimum and its LP routes block must have a mip row with answered node
