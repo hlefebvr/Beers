@@ -94,7 +94,10 @@ solved without the corner rows.
    with the new row basic, which stays dual feasible.
 
 Without an aggregated row the root LP is the first LP itself and starts
-from its basis, so that solve costs nothing.  The first LP's optimum is
+from its basis, so that solve costs nothing.  Either way the root LP starts
+from a valid basis: it skips the LP presolve, the root LP race of `-j 2` and
+above does not arm, and the first LP's iterations and work are counted as
+the root LP's, the yardstick of the root heuristics' work budget.  The first LP's optimum is
 also kept as a second root-heuristic seed, published where an appended
 aggregated row moved the root vertex.
 

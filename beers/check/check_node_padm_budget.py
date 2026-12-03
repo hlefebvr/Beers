@@ -52,7 +52,10 @@ record ([padm-alt-warm] installed=1) and find its point.  The alternate seed
 is the first root LP's optimum, and it exists only where an aggregated
 strong-duality row moves the root vertex away from it; on
 neos-1337307_0_100 none is appended, so these runs use
-OR10x100-0.50_10.dat-50 (seed 3), whose main run stalls the same way.  The
+OR10x100-0.50_10.dat-50 at seed 3: there the main root PADM run with the
+standard backend ends on the penalty stall (at seed 1 it finds a point and
+never stalls), and the alternate-seed run then finds its point from the
+warm-state record.  The
 clamp arm stays on neos-1337307_0_100.  The clamp arm sets a
 policy rate so low that the budget is smaller than the first block solve
 (progress probe disarmed): the clamp must stop a run on its ticks.  A run
@@ -372,7 +375,8 @@ def root_mode():
     # vertices (with the engine's the same run stalls at a different
     # alternation): that case pins the block LPs to the standard backend.
     # The alternate seed needs an appended aggregated row (see the module
-    # docstring): an instance where one is derived.
+    # docstring): an instance where one is derived.  Seed 3 is a seed on
+    # which its main run stalls, which the first checks need.
     alt = instance.parent.parent / 'benchmark-interdiction' / 'OR10x100-0.50_10.dat-50'
     runs, log = root_runs(trace, STANDARD_CLOCK, inst=alt, seed='3')
     stalled = [r for r in runs if r['exit'] == 'Max penalty param reached']

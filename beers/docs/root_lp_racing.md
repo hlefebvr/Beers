@@ -165,11 +165,7 @@ re-measured rather than compared against pre-branch runs.
   first root solve (`seedRootLpFromFirstLp`,
   [sd_architecture.md](sd_architecture.md#the-order-at-the-root)).  Where
   the block appends an aggregated row, that row enters basic and the root
-  is a warm dual simplex re-solve across it.  (With the built-in simplex, a
-  warm start on n3seq24 from a basis that lacked the corner row as well took
-  13,944 cost shifts and did not finish; with the corners in the first LP
-  that case does not arise: n3seq24 keeps one facet per link and solves no
-  block LP.)
+  is a warm dual simplex re-solve across it.
 * **Root LP timing row.**  It subtracted the *total* probe and redcost
   times from `root_lp_time_`, but `complementarityRootProbe` also runs from
   `addIncumbent`, outside that clock.  On neos-848589_0_100 the row printed
