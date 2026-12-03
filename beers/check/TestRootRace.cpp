@@ -19,8 +19,11 @@
 ///           solves it) raced with a dual stopped by the lane's win: the
 ///           lane's basis is installed on the EF's own object, the re-solve
 ///           is optimal at the cold objective, the row aggregated from its
-///           duals is valid and gives the same bound as the row from a
-///           cold solve, and the dual's work is credited.
+///           duals (the block's aggregation and cap) is valid and gives the
+///           same bound as the row from a cold solve, and the dual's work
+///           and iterations are credited.
+///  EF late  the same LP with a dual that reaches its optimum after the
+///           lane's win: its answer and duals stand, no basis installed.
 ///  late     the dual waits for the race to be decided and then solves to
 ///           its optimum without the flag: a lane won, but the dual's answer
 ///           stands and no basis is installed.
@@ -151,8 +154,12 @@ void runCase(bool late) {
 
   bool errored = false;
   HighsLogOptions log_options;
+  bool installed = false;
   const LpSolveResult answer = sdBlockLpRaceAnswer(
-      first, race, "test", kHighsInf, log_options, /*verbose=*/false, errored);
+      first, race, "test", kHighsInf, log_options, /*verbose=*/false,
+      /*clean_resolve_only=*/false, errored, installed);
+  check(installed == !late,
+        tag + (late ? ": no lane basis installed" : ": the lane basis is installed"));
   check(!errored && answer.status == LpStatus::kOptimal,
         tag + ": the first LP is optimal after the race");
   check(std::fabs(answer.objective - ref) <= 1e-7 * std::max(1.0, std::fabs(ref)),
@@ -258,18 +265,23 @@ bool rowFrom(const EfData& e, const std::vector<double>& duals,
              std::vector<HighsInt>& inds, std::vector<double>& vals,
              double& rhs) {
   HighsLogOptions log_options;
+  // The block's cap: the MIP feasibility tolerance (its default here).
   return sdAggregateExtendedFormulationRow(
       log_options, e.idx, e.val, e.lo, e.up, e.n, e.nl, e.nrow_base, duals,
-      e.lower, e.upper, inds, vals, rhs);
+      e.lower, e.upper, HighsOptions().mip_feasibility_tolerance, inds, vals,
+      rhs);
 }
 
-// The extended formulation raced as the block races it, with a grace of 0
-// and a dual stopped by the lane's win: the lane's basis is installed on
-// the EF's own object and re-solved warm; the row aggregated from those
-// duals is valid and bounds as the row from a cold solve does (the same LP
-// optimum), and the credited work is not below the dual's.
-void runEfCase() {
-  const std::string tag = "EF";
+// The extended formulation raced as the block races it, with a grace of 0.
+// With a dual stopped by the lane's win, the lane's basis is installed on
+// the EF's own object and re-solved warm (a clean re-solve, as the block
+// requires); the row aggregated from those duals is valid and bounds as the
+// row from a cold solve does (the same LP optimum), and the credited work
+// and iterations are not below the dual's.  With a dual that reaches its
+// optimum after the lane's win (late), its answer and duals stand and no
+// basis is installed.
+void runEfCase(bool late) {
+  const std::string tag = late ? "EF late" : "EF";
   HighsOptions options;
   options.output_flag = std::getenv("BEERS_VERBOSE") != nullptr;
   options.log_to_console = options.output_flag;
@@ -310,6 +322,11 @@ void runEfCase() {
       [&](const std::atomic<bool>* stop) {
         decided = waitForDecision(stop);
         LpSolveResult result;
+        if (late) {
+          if (ef.solve(LpSolveRequest(), result) != LpReturn::kOk)
+            result.call_status = LpReturn::kError;
+          return result;
+        }
         result.status = LpStatus::kInterrupted;
         result.simplex_iterations = 3;
         result.work = 4321.0;
@@ -320,13 +337,25 @@ void runEfCase() {
         tag + ": a lane won (" + race.lane_name + ")");
   bool errored = false;
   HighsLogOptions log_options;
+  bool installed = false;
   const LpSolveResult answer = sdBlockLpRaceAnswer(
-      ef, race, "EF", kHighsInf, log_options, /*verbose=*/false, errored);
+      ef, race, "EF", kHighsInf, log_options, /*verbose=*/false,
+      /*clean_resolve_only=*/true, errored, installed);
+  check(installed == !late, tag + (late ? ": the dual's answer stands"
+                                        : ": the lane basis is installed"));
+  if (late)
+    check(answer.simplex_iterations == race.dual_result.simplex_iterations &&
+              answer.work == race.dual_result.work,
+          tag + ": the dual's iterations and work are the answer's");
+  else
+    check(answer.simplex_iterations >= 3,
+          tag + ": the dual's iterations are credited");
   check(!errored && answer.status == LpStatus::kOptimal &&
             std::fabs(answer.objective - cold_result.objective) <= 1e-9,
         tag + ": the EF is optimal at the cold objective after the race");
   check(ef.highs().basisValid(), tag + ": the EF's basis is valid");
-  check(answer.work >= race.dual_result.work && answer.work >= 4321.0,
+  check(answer.work >= race.dual_result.work &&
+            (late || answer.work >= 4321.0),
         tag + ": the credited work is not below the dual's work");
   std::vector<HighsInt> inds;
   std::vector<double> vals;
@@ -352,7 +381,8 @@ void runEfCase() {
 int main() {
   runCase(/*late=*/false);
   runCase(/*late=*/true);
-  runEfCase();
+  runEfCase(/*late=*/false);
+  runEfCase(/*late=*/true);
   std::printf("%s\n", g_failures ? "FAILED" : "PASS");
   return g_failures ? 1 : 0;
 }

@@ -1272,22 +1272,26 @@ if(BUILD_BEERS)
 
   # The root LP race gates at two threads (-V lines; they hold at any machine
   # speed: the race arms, and finishes inside the grace or with a winner).
-  # OR10x100-0.50_10.dat-50 derives an aggregated row: the first LP races,
-  # the extended formulation races, and the root, seeded from the first
-  # LP's basis with that row basic, races too.  bmilplib_110_10 appends no row after the first LP: the root
-  # is the first LP and is not raced again.  Under mip_lp_solver=ipm none of
-  # the three LPs is raced.  The race itself, with lanes that start, is checked by
-  # beers_unit_root_race (grace 0).
+  # OR10x100-0.50_10.dat-50: the first LP races; when the test at its
+  # optimum calls for the extended formulation (it does unless a lane's win
+  # ends the first LP on another optimal vertex), the formulation races; and
+  # when an aggregated row results, the root, seeded from the first LP's
+  # basis with that row basic, races too.  The two later requirements are
+  # conditional (an alternative anchored on the banner line holds when the
+  # step did not happen).  bmilplib_110_10 appends no row after the first
+  # LP: the root is the first LP and is not raced again.  Under
+  # mip_lp_solver=ipm none of the three LPs is raced.  The race itself, with
+  # lanes that start, is checked by beers_unit_root_race (grace 0).
   _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30
             "_race_gates_j2"
             --threads 2 --solver-arg=-V
             --require "^[[]root-race[]] first LP: racing [(]2 threads[)]$"
             --require "^[[]root-race[]] first LP: (dual simplex finished inside the |lane .*<- winner$)"
-            --require "^[[]root-race[]] EF: racing [(]2 threads[)]$"
-            --require "^[[]root-race[]] EF: (dual simplex finished inside the |lane .*<- winner$)"
-            --require "^[[]sd-root-agg[]] EF (cold solve|solve from the winning lane's basis): "
-            --require "^[[]root-race[]] racing the root LP [(]warm from the first LP's basis, 2 threads[)]$"
-            --require "^[[]root-race[]] (dual simplex finished inside the |lane .*<- winner$)")
+            --require "(?s)^Beers (?!.*^[[]sd-root-agg[]] EF (cold solve|solve from))|^[[]root-race[]] EF: racing [(]2 threads[)]$"
+            --require "(?s)^Beers (?!.*^[[]sd-root-agg[]] EF (cold solve|solve from))|^[[]root-race[]] EF: (dual simplex finished inside the |(?-s:lane .*<- winner)$)"
+            --forbid  "^[[]root-race[]] EF: not racing"
+            --require "(?s)^Beers (?!.*SD root block .*aggregated row derived)|^[[]root-race[]] racing the root LP [(]warm from the first LP's basis, 2 threads[)]$"
+            --require "(?s)^Beers (?!.*SD root block .*aggregated row derived)|^[[]root-race[]] (dual simplex finished inside the |(?-s:lane .*<- winner)$)")
   _beers_test(beers_bmilplib_110_10 "benchmark-mixed-integer/bmilplib_110_10" 30
             "_race_gates_no_row_j2"
             --threads 2 --solver-arg=-V
