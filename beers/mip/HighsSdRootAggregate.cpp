@@ -649,36 +649,58 @@ void sdSingleFacetProjection(
     }
 }
 
-LpSolveResult sdFirstLpRaceAnswer(BeersObjectLp& first,
+bool sdAggregateExtendedFormulationRow(
+    const HighsLogOptions& log_options,
+    const std::vector<std::vector<HighsInt>>& row_index,
+    const std::vector<std::vector<double>>& row_value,
+    const std::vector<double>& row_lower, const std::vector<double>& row_upper,
+    HighsInt ncol0, HighsInt nl, HighsInt nrow_base,
+    const std::vector<double>& row_duals, const std::vector<double>& box_lower,
+    const std::vector<double>& box_upper, std::vector<HighsInt>& inds,
+    std::vector<double>& vals, double& rhs) {
+  std::vector<BlockRow> block(row_index.size());
+  for (size_t r = 0; r < block.size(); ++r) {
+    block[r].index = row_index[r];
+    block[r].value = row_value[r];
+    block[r].lo = row_lower[r];
+    block[r].up = row_upper[r];
+  }
+  return sdAggregateBlock(log_options, block, ncol0, nl, nrow_base, row_duals,
+                          box_lower, box_upper, kHighsInf, inds, vals, rhs);
+}
+
+LpSolveResult sdBlockLpRaceAnswer(BeersObjectLp& lp,
                                   const HighsLpRelaxation::RaceOutcome& race,
-                                  double time_left,
+                                  const char* what, double time_left,
                                   const HighsLogOptions& log_options,
                                   bool verbose, bool& errored) {
   LpSolveResult answer = race.dual_result;
   if (race.winner <= 0) return answer;
   // A dual that reached its optimum after a lane had won (it stops only
-  // where it polls the flag) leaves the first LP optimal already: its
-  // answer stands, and the lane's basis is not installed and re-solved.
+  // where it polls the flag) leaves the LP optimal already: its answer
+  // stands, and the lane's basis is not installed and re-solved.
   if (race.dual_result.call_status != LpReturn::kError &&
       race.dual_result.status == LpStatus::kOptimal) {
     if (verbose)
       highsLogUser(log_options, HighsLogType::kInfo,
-                   "[root-race] first LP: lane %s won, but the dual reached "
-                   "its optimum first on its own object; its answer stands\n",
-                   race.lane_name.c_str());
+                   "[root-race] %s: lane %s won, but the dual reached its "
+                   "optimum first on its own object; its answer stands\n",
+                   what, race.lane_name.c_str());
     return answer;
   }
   LpSolveRequest warm_request;
   if (time_left < kHighsInf) warm_request.time_limit = time_left;
   LpSolveResult warm_result;
-  if (first.setBasis(race.lane_basis) != LpReturn::kError &&
-      first.solve(warm_request, warm_result) != LpReturn::kError) {
+  if (lp.setBasis(race.lane_basis) != LpReturn::kError &&
+      lp.solve(warm_request, warm_result) != LpReturn::kError) {
     // The dual's discarded iterations, the winner's own pivots and the warm
     // re-solve are the simplex work behind this LP, and the dual's work and
-    // the re-solve's are the work done on this thread: both are credited to
-    // the root with the first LP's basis (the yardstick of the root
-    // heuristics' budgets).  A lane's work ran on another thread and stays
-    // out, as in the main root's race.
+    // the re-solve's are the work done on this thread (for the first LP,
+    // they are credited to the root with its basis, the yardstick of the
+    // root heuristics' budgets).  A lane's work ran on another thread and
+    // stays out, as in the main root's race.  The re-solve is a simplex
+    // solve on the caller's object, so its basis, values and duals are
+    // those of a simplex optimum of that object.
     const LpCount lane_pivots =
         race.lane_method == LpMethod::kBarrier
             ? race.lane_result.crossover_iterations +
@@ -696,9 +718,8 @@ LpSolveResult sdFirstLpRaceAnswer(BeersObjectLp& first,
   }
   if (verbose)
     highsLogUser(log_options, HighsLogType::kInfo,
-                 "[root-race] first LP: winner %s installed: warm re-solve "
-                 "%s\n",
-                 race.lane_name.c_str(), lpStatusToString(answer.status));
+                 "[root-race] %s: winner %s installed: warm re-solve %s\n",
+                 what, race.lane_name.c_str(), lpStatusToString(answer.status));
   return answer;
 }
 
@@ -1054,8 +1075,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // The time left now, after the model copy and load.
     if (tl < kHighsInf)
       first_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
-    if (!first_errored && HighsLpRelaxation::firstLpRaceEligible(
-                              mipsolver, first->highs().getLp())) {
+    if (!first_errored &&
+        HighsLpRelaxation::blockLpRaceEligible(
+            mipsolver, first->highs().getLp(), "first LP")) {
       // The first LP is the root's only solve without a basis: at two or
       // more threads it is raced like the main root LP (the same lanes,
       // grace and size limit, docs/root_lp_racing.md).  The lanes solve a
@@ -1075,8 +1097,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             return result;
           },
           "first LP", "dual simplex");
-      first_result = sdFirstLpRaceAnswer(
-          *first, race,
+      first_result = sdBlockLpRaceAnswer(
+          *first, race, "first LP",
           tl < kHighsInf ? std::max(0.0, tl - mipsolver.timer_.read())
                          : kHighsInf,
           log_options, beers::util::beers_verbose(), first_errored);
@@ -1204,8 +1226,45 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (tl < kHighsInf)
         ef_request.time_limit = std::max(0.0, tl - mipsolver.timer_.read());
       LpSolveResult ef_result;
-      if (ef_ok && ef->solve(ef_request, ef_result) == LpReturn::kOk &&
-          ef_result.status == LpStatus::kOptimal) {
+      bool ef_errored = !ef_ok;
+      bool ef_lane_won = false;
+      // The first LP's race, if any, has returned and joined its lanes.  At
+      // two or more threads the EF is raced the same way (the shared gate,
+      // lanes, grace and size limit): the lanes solve a copy; a winning
+      // lane's basis is installed on the EF's own object and re-solved warm
+      // there, so the duals aggregated below are those of a simplex optimum
+      // on that object.  A different optimal basis gives different duals:
+      // the aggregated row can differ between runs at two or more threads,
+      // as everything downstream of a race.
+      if (!ef_errored && HighsLpRelaxation::blockLpRaceEligible(
+                             mipsolver, ef->highs().getLp(), "EF")) {
+        const HighsLpRelaxation::RaceOutcome race = HighsLpRelaxation::raceLp(
+            *mipsolver.options_mip_, mipsolver.timer_,
+            HighsLpRelaxation::rootRaceFinishHints(mipsolver),
+            ef->highs().getLp(), ef_settings, kHighsInf,
+            [&](const std::atomic<bool>* stop) {
+              LpSolveRequest request = ef_request;
+              request.interrupt = stop;
+              LpSolveResult result;
+              // As without a race, only a clean call counts as solved.
+              if (ef->solve(request, result) != LpReturn::kOk)
+                result.call_status = LpReturn::kError;
+              return result;
+            },
+            "EF", "dual simplex");
+        ef_result = sdBlockLpRaceAnswer(
+            *ef, race, "EF",
+            tl < kHighsInf ? std::max(0.0, tl - mipsolver.timer_.read())
+                           : kHighsInf,
+            log_options, beers::util::beers_verbose(), ef_errored);
+        ef_lane_won = race.winner > 0 &&
+                      race.dual_result.status != LpStatus::kOptimal;
+        ef_errored =
+            ef_errored || ef_result.call_status == LpReturn::kError;
+      } else if (!ef_errored) {
+        ef_errored = ef->solve(ef_request, ef_result) != LpReturn::kOk;
+      }
+      if (!ef_errored && ef_result.status == LpStatus::kOptimal) {
         have_agg_row = sdAggregateBlock(
             log_options, d.block, d.ncol0, d.nl, d.nrow0, ef->rowDuals(),
             mipdata.presolvedModel.col_lower_,
@@ -1215,8 +1274,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         ef_solved = true;
         if (sdVerbose())
           highsLogUser(log_options, HighsLogType::kInfo,
-                       "[sd-root-agg] EF cold solve: %lld simplex iterations, "
+                       "[sd-root-agg] EF %s: %lld simplex iterations, "
                        "EF LP %.6g\n",
+                       ef_lane_won ? "solve from the winning lane's basis"
+                                   : "cold solve",
                        (long long)ef_result.simplex_iterations,
                        ef_result.objective);
       } else {
