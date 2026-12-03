@@ -41,10 +41,12 @@ optimum on that object: the first LP's basis seeds the root, and the EF's
 duals are aggregated into the aggregated row.  A different optimal basis of
 the EF gives different duals, so at two or more threads the aggregated row
 can differ between runs, as everything downstream of a race.  A dual that
-reaches its optimum after a lane's win keeps its answer, and the dual's work
-and the re-solve's are credited (the first LP's to the root).
+reaches its optimum after a lane's win keeps its answer.  The first LP's
+answer carries the dual's work and the re-solve's, and both are credited to
+the root with its basis; the EF's are only logged.  The EF counts only a
+clean (no-warning) solve or re-solve as solved, as without a race.
 
-**Gates.**
+The steps of a race:
 
 1. **Gate.**  Shared by all three LPs (`raceGateReason`): `bilevel_root_lp_race`
    on, no IPM requested (`mip_lp_solver`), main MIP (no sub-MIP), not

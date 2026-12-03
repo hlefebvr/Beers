@@ -656,8 +656,8 @@ bool sdAggregateExtendedFormulationRow(
     const std::vector<double>& row_lower, const std::vector<double>& row_upper,
     HighsInt ncol0, HighsInt nl, HighsInt nrow_base,
     const std::vector<double>& row_duals, const std::vector<double>& box_lower,
-    const std::vector<double>& box_upper, std::vector<HighsInt>& inds,
-    std::vector<double>& vals, double& rhs) {
+    const std::vector<double>& box_upper, double max_drop_shift,
+    std::vector<HighsInt>& inds, std::vector<double>& vals, double& rhs) {
   std::vector<BlockRow> block(row_index.size());
   for (size_t r = 0; r < block.size(); ++r) {
     block[r].index = row_index[r];
@@ -666,15 +666,18 @@ bool sdAggregateExtendedFormulationRow(
     block[r].up = row_upper[r];
   }
   return sdAggregateBlock(log_options, block, ncol0, nl, nrow_base, row_duals,
-                          box_lower, box_upper, kHighsInf, inds, vals, rhs);
+                          box_lower, box_upper, max_drop_shift, inds, vals,
+                          rhs);
 }
 
 LpSolveResult sdBlockLpRaceAnswer(BeersObjectLp& lp,
                                   const HighsLpRelaxation::RaceOutcome& race,
                                   const char* what, double time_left,
                                   const HighsLogOptions& log_options,
-                                  bool verbose, bool& errored) {
+                                  bool verbose, bool clean_resolve_only,
+                                  bool& errored, bool& lane_installed) {
   LpSolveResult answer = race.dual_result;
+  lane_installed = false;
   if (race.winner <= 0) return answer;
   // A dual that reached its optimum after a lane had won (it stops only
   // where it polls the flag) leaves the LP optimal already: its answer
@@ -691,8 +694,12 @@ LpSolveResult sdBlockLpRaceAnswer(BeersObjectLp& lp,
   LpSolveRequest warm_request;
   if (time_left < kHighsInf) warm_request.time_limit = time_left;
   LpSolveResult warm_result;
-  if (lp.setBasis(race.lane_basis) != LpReturn::kError &&
-      lp.solve(warm_request, warm_result) != LpReturn::kError) {
+  lane_installed = true;
+  LpReturn resolve_return = LpReturn::kError;
+  if (lp.setBasis(race.lane_basis) != LpReturn::kError)
+    resolve_return = lp.solve(warm_request, warm_result);
+  if (resolve_return == LpReturn::kOk ||
+      (resolve_return == LpReturn::kWarning && !clean_resolve_only)) {
     // The dual's discarded iterations, the winner's own pivots and the warm
     // re-solve are the simplex work behind this LP, and the dual's work and
     // the re-solve's are the work done on this thread (for the first LP,
@@ -1097,11 +1104,13 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             return result;
           },
           "first LP", "dual simplex");
+      bool first_lane_installed = false;
       first_result = sdBlockLpRaceAnswer(
           *first, race, "first LP",
           tl < kHighsInf ? std::max(0.0, tl - mipsolver.timer_.read())
                          : kHighsInf,
-          log_options, beers::util::beers_verbose(), first_errored);
+          log_options, beers::util::beers_verbose(),
+          /*clean_resolve_only=*/false, first_errored, first_lane_installed);
       first_errored =
           first_errored || first_result.call_status == LpReturn::kError;
     } else {
@@ -1256,9 +1265,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             *ef, race, "EF",
             tl < kHighsInf ? std::max(0.0, tl - mipsolver.timer_.read())
                            : kHighsInf,
-            log_options, beers::util::beers_verbose(), ef_errored);
-        ef_lane_won = race.winner > 0 &&
-                      race.dual_result.status != LpStatus::kOptimal;
+            log_options, beers::util::beers_verbose(),
+            // As for the dual, only a clean re-solve counts as solved.
+            /*clean_resolve_only=*/true, ef_errored, ef_lane_won);
         ef_errored =
             ef_errored || ef_result.call_status == LpReturn::kError;
       } else if (!ef_errored) {
