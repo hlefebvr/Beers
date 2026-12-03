@@ -27,6 +27,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   runs the extended formulation only when the aggregated row can add to that
   bound; a single surviving facet per link gives its projection row in closed
   form, and no duplicate aggregated row is added.
+- The solver flow page and the website describe when and how the strategy-value
+  cuts are separated, and the website describes the strong-duality rows in the
+  order the root solves them.
 
 ## beers-v0.3.1 - 2026-12-02
 

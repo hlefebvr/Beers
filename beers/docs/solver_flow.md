@@ -70,9 +70,13 @@ The template is model content but is evaluated only after the MIP presolve, on p
 
 ### 1.8 Strategy-value root cuts (`bilevel_strategy_value_cuts`, gated-network instances)
 
-Value-function minorants separated by exact tree dynamic programming, in a Kelley loop on a separate high-point relaxation.
+Value-function minorants of the follower, added as rows of the KKT model before it goes to the MIP solver. The step runs only where the gated-network structure is detected on the instance.
 
-The loop is capped at min(30, max(5, 0.1 × time limit)) seconds.
+1. **Relaxation.** A separate LP: the high-point relaxation with integrality relaxed, that is, the leader's and the follower's primal columns and rows, without the dual block, the strong-duality rows or the pairs.
+2. **Separation.** The family is separated exactly at the LP optimum: a dynamic program per tree component with a knapsack over the components for the gate budget, and an enumeration of the admissible regions of cyclic components. No LP is solved to separate.
+3. **Loop.** Every violated cut is added to the relaxation and, as a row, to the KKT model; the LP is solved again. The loop ends when no cut of the family is violated, after 400 rounds, or after min(30, max(5, 0.1 × time limit)) seconds.
+
+The cuts are model rows: the MIP presolve ([section 2](#2-mip-presolve-and-the-root-model)) sees them, they are never removed, and they are not separated again at the root or in the tree. They are the closure of the family over the high-point relaxation, not over the root LP.
 
 ### 1.9 Heuristic setup
 
