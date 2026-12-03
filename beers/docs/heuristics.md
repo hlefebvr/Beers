@@ -1232,8 +1232,12 @@ do they run again from the lifted point:
   (bounded by the wall deadline and the effort left) and is charged to the
   chain budget on top of it;
 - DVS (`bilevel_dvs_root_lp`, where the completion does not open the chain):
-  the root-LP lane again from the lifted point, and the no-point run again
-  only if it ran from the root point and the lifted lane left no point. The
+  the root-LP lane again from the lifted point, right after the lane from
+  the root point and before the no-point run. The lifted lane costs about
+  what the first lane costs (same short cap, warm from a point), while the
+  no-point run starts cold with a cap of up to 30 s; when the lifted lane
+  finds a point, the no-point run is skipped. The no-point run repeats from
+  the lifted point only if it ran and left no point. The
   lifted lane's walk-out record, which decides whether the seeded DVS may
   continue from a lane point, replaces the root-point lane's record only
   when the lifted lane found a strictly better point;

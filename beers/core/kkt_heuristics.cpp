@@ -1680,12 +1680,40 @@ namespace beers
             h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
                                "dvs-rootlp");
           }
+        // Why the root-LP run ended, read before any further run reuses the
+        // DVS instance: the no-point run below depends on it.
+        const std::string rootlp_result =
+          skip_root_cost ? std::string("skip-root-cost")
+          : m_.dvs_ ? std::string(m_.dvs_->stats().result) : std::string();
+        // The root-LP run again from the leader-lifted root point, when the
+        // run from the root point missed the root bound, and before the run
+        // without a point.  The lifted run costs about as much as the
+        // root-LP run (same short cap, a warm start from a point), while the
+        // run without a point starts cold and has a cap of up to 30 s.  When
+        // the lifted point leads to a point, the run without a point is not
+        // needed; running it first spent its whole cap on models where the
+        // lifted run then found the optimum at once (satellites: 15-42 s
+        // against 0.1-0.4 s).
+        bool lifted_rootlp_ran = false;
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+        if (lifted_ && !skip_root_cost && !stopped_at_bound_ && !stop_
+            && wall_left_now() > Real(0))
+          {
+            const std::size_t nl = cands_.size();
+            h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
+                               "dvs-rootlp-lift", &lifted_->mip_solution);
+            lifted_rootlp_ran = true;
+            stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+            if (stopped_at_bound_)
+              return;
+            if (cands_.size() > nl && cands_.back().found)
+              return;
+          }
         if (early_fb && (cands_.size() == n0 || !cands_.back().found)
             && !have_point() && !m_.dvs_nopoint_done_
             && (skip_root_cost || m_.dvs_))
           {
-            const char* res =
-              skip_root_cost ? "skip-root-cost" : m_.dvs_->stats().result;
+            const char* res = rootlp_result.c_str();
             // the COLD START ran out (a start or gap LP hit the cap);
             // not a feasibility walk that spent the cap on a gap
             // plateau (time-nofeas: mine-90-10_50_50 is bilevel
@@ -1712,16 +1740,15 @@ namespace beers
               }
           }
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
-        // The leader-lifted second seed (docs/heuristics.md): the same two
-        // runs again from the lifted root point, only when the runs above
-        // missed the root bound.  The no-point run repeats only if it ran
-        // above, and only while the lifted root-LP run leaves no point.
+        // The run without a point again from the lifted root point (its
+        // starting dual vertex is taken at that point), only when it ran
+        // above, missed the root bound and left no point.
         if (!lifted_ || stopped_at_bound_ || stop_
             || wall_left_now() <= Real(0))
           return;
         const RealVector* from = &lifted_->mip_solution;
         const std::size_t n1 = cands_.size();
-        if (!skip_root_cost)
+        if (!skip_root_cost && !lifted_rootlp_ran)
           h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
                              "dvs-rootlp-lift", from);
         if (nopoint_ran && (cands_.size() == n1 || !cands_.back().found)
