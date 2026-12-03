@@ -1113,6 +1113,12 @@ void HighsLpRelaxation::keepModelFreeSides(HighsInt num, const HighsInt* cols,
   const auto& pairs = model.bilevel_.pairs;
   const auto& row_pairs = model.bilevel_.row_pairs;
   if (domainBoundsExact_ || (pairs.empty() && row_pairs.empty())) return;
+  // The rule holds until the first restart.  A restart's presolve starts
+  // from the global domain's bounds, so its model has the derived bounds as
+  // model bounds, and it may rely on any of them (remove a row as redundant
+  // given a bound, tighten a neighbour).  From the first restart on, the LP
+  // therefore uses the domain's bounds as they are.
+  if (mipsolver.mipdata_->numRestarts > 0) return;
   if (pairRoleNumCol_ != model.num_col_ ||
       pairRoleNumPairs_ != pairs.size() ||
       pairRoleNumRowPairs_ != row_pairs.size()) {
@@ -1136,15 +1142,8 @@ void HighsLpRelaxation::keepModelFreeSides(HighsInt num, const HighsInt* cols,
     if (col < 0 || col >= model.num_col_) continue;
     if (pairRole_[col] == kPairPrimal) continue;
     if (!(lower[k] < upper[k]) || !mipsolver.isColContinuous(col)) continue;
-    // the model's free sides as the first presolve left them (a restart's
-    // model carries derived bounds as model bounds)
-    const std::vector<uint8_t>& free_sides =
-        mipsolver.mipdata_->modelFreeSides;
-    const bool recorded = HighsInt(free_sides.size()) == model.num_col_;
-    const bool infU = recorded ? (free_sides[col] & 2) != 0
-                               : model.col_upper_[col] >= kHighsInf;
-    const bool infL = recorded ? (free_sides[col] & 1) != 0
-                               : model.col_lower_[col] <= -kHighsInf;
+    const bool infU = model.col_upper_[col] >= kHighsInf;
+    const bool infL = model.col_lower_[col] <= -kHighsInf;
     if (pairRole_[col] == kPairDual) {
       // every model-infinite side stays infinite
       if (infU) upper[k] = kHighsInf;
@@ -1210,8 +1209,17 @@ void HighsLpRelaxation::loadModel() {
                                : mipsolver.mipdata_->getDomain().col_lower_;
   lpmodel.col_upper_ = worker_ ? worker_->getGlobalDomain().col_upper_
                                : mipsolver.mipdata_->getDomain().col_upper_;
-  keepModelFreeSides(lpmodel.num_col_, nullptr, 0,
-                        lpmodel.col_lower_.data(), lpmodel.col_upper_.data());
+  {
+    const std::vector<double> dom_lower = lpmodel.col_lower_;
+    const std::vector<double> dom_upper = lpmodel.col_upper_;
+    keepModelFreeSides(lpmodel.num_col_, nullptr, 0,
+                       lpmodel.col_lower_.data(), lpmodel.col_upper_.data());
+    numFreeSideCols_ = 0;
+    for (HighsInt j = 0; j < lpmodel.num_col_; ++j)
+      if (lpmodel.col_lower_[j] < dom_lower[j] ||
+          lpmodel.col_upper_[j] > dom_upper[j])
+        ++numFreeSideCols_;
+  }
   lpmodel.offset_ = 0;
   lprows.clear();
   lprows.reserve(lpmodel.num_row_);

@@ -124,6 +124,9 @@ class HighsLpRelaxation {
   std::vector<uint8_t> pairRole_;
   // keepModelFreeSides is off on this relaxation (passDomainBoundsExactly).
   bool domainBoundsExact_ = false;
+  // Columns whose LP bounds keepModelFreeSides left looser than the
+  // domain's at the last model load.
+  HighsInt numFreeSideCols_ = 0;
   HighsInt pairRoleNumCol_ = -1;
   size_t pairRoleNumPairs_ = 0;
   size_t pairRoleNumRowPairs_ = 0;
@@ -899,6 +902,9 @@ class HighsLpRelaxation {
   // column, e.g. a pair branching decision, is passed as it is.
   void keepModelFreeSides(HighsInt num, const HighsInt* cols, HighsInt from,
                           double* lower, double* upper);
+  // Columns whose LP bounds keepModelFreeSides left looser than the
+  // domain's at the last model load.
+  HighsInt numFreeSideCols() const { return numFreeSideCols_; }
   // Pass the domain's column bounds to the LP as they are, and stop
   // applying keepModelFreeSides on this relaxation.  Returns true iff some
   // column's LP bound was looser than the domain's.  For an unbounded

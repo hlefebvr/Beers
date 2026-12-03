@@ -3818,7 +3818,6 @@ void HighsMipSolverData::runMipPresolve(
     mipsolver.modelstatus_ = presolve.run(postSolveStack);
     presolve_status = presolve.getPresolveStatus();
     remapComplementarityPairs();
-    recordModelFreeSides();
     // The free-dual scope list is read from orig_model_ through the
     // postsolve stack only (HighsFollowerFreeDuals); the copy okSetInput
     // carried onto presolvedModel holds ORIGINAL indices, so drop it rather
@@ -3899,66 +3898,6 @@ HighsMipSolverData::PresolvedColMap HighsMipSolverData::buildPresolvedColMap(
     if (oc >= 0 && oc < map.n_orig) map.presolved_of[oc] = j;
   }
   return map;
-}
-
-void HighsMipSolverData::recordModelFreeSides() {
-  modelFreeSides.clear();
-  if (presolvedModel.bilevel_.pairs.empty() &&
-      presolvedModel.bilevel_.row_pairs.empty())
-    return;
-  const HighsInt n_orig = mipsolver.orig_model_->num_col_;
-  const HighsInt n = presolvedModel.num_col_;
-  const HighsInt* orig_col = postSolveStack.getOrigColsIndex();
-  auto sides = [&](HighsInt j) {
-    return uint8_t((presolvedModel.col_lower_[j] <= -kHighsInf ? 1 : 0) |
-                   (presolvedModel.col_upper_[j] >= kHighsInf ? 2 : 0));
-  };
-  const bool first = origFreeSides_.empty();
-  if (first) {
-    // the first presolve's model: its bounds are the instance's bounds and
-    // presolve's own reductions, never a bound propagated in the tree
-    origFreeSides_.assign(n_orig, 0);
-    for (HighsInt j = 0; j < n; ++j) {
-      const HighsInt o = orig_col[j];
-      if (o < 0 || o >= n_orig) continue;
-      origFreeSides_[o] = uint8_t(
-          sides(j) | 4 | (postSolveStack.origColTransformed(o) ? 8 : 0));
-    }
-  }
-  // A column presolve transformed after the record (a scaling or a shift
-  // in a restart) has no record it can use; it keeps its current model
-  // bounds, so the rule passes its bounds as they are.
-  HighsInt carried = 0, kept_free = 0, changed = 0;
-  modelFreeSides.assign(n, 0);
-  for (HighsInt j = 0; j < n; ++j) {
-    const HighsInt o = orig_col[j];
-    const bool in_range = o >= 0 && o < n_orig;
-    const uint8_t rec = in_range ? origFreeSides_[o] : 0;
-    const bool usable =
-        (rec & 4) && bool(rec & 8) == postSolveStack.origColTransformed(o);
-    modelFreeSides[j] = usable ? uint8_t(rec & 3) : sides(j);
-    if (modelFreeSides[j]) ++kept_free;
-    if (usable && (rec & 3) != sides(j)) ++carried;
-    // against the previous round's classification of the same column
-    if (!first && in_range && (lastFreeSides_[o] & 4) &&
-        (lastFreeSides_[o] & 3) != modelFreeSides[j])
-      ++changed;
-  }
-  lastFreeSides_.assign(n_orig, 0);
-  for (HighsInt j = 0; j < n; ++j) {
-    const HighsInt o = orig_col[j];
-    if (o >= 0 && o < n_orig) lastFreeSides_[o] = uint8_t(modelFreeSides[j] | 4);
-  }
-  // On a restart: "carried" counts the columns whose free sides come from
-  // the record because the restart's model has a bound there (one the tree
-  // derived), "changed" the columns whose classification differs from the
-  // previous round's.
-  if (!first && !mipsolver.submip)
-    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "[lp-free-sides] restart #%d: %d of %d columns with a free "
-                 "side, %d carried from the first presolve, %d changed\n",
-                 (int)numRestarts, (int)kept_free, (int)n, (int)carried,
-                 (int)changed);
 }
 
 void HighsMipSolverData::remapComplementarityPairs() {
@@ -6823,6 +6762,19 @@ restart:
   // (experiment) dual_simplex_cost_perturbation_multiplier 10.0 on the LP
   getLp().setIterationLimit();
   getLp().loadModel();
+  // The LP keeps the model's free sides until the first restart only
+  // (HighsLpRelaxation::keepModelFreeSides); a restart says how many
+  // columns had them and how many have them now (none).
+  if (numRestarts == 0) {
+    lpFreeSideColsFirstRound_ = getLp().numFreeSideCols();
+  } else if (!mipsolver.submip && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                                   !mipsolver.model_->bilevel_.row_pairs.empty())) {
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "[lp-free-sides] restart #%d: LP columns with a free side "
+                 "kept: %d (first round: %d)\n",
+                 (int)numRestarts, (int)getLp().numFreeSideCols(),
+                 (int)lpFreeSideColsFirstRound_);
+  }
   getDomain().clearChangedCols();
   getLp().setObjectiveLimit(upper_limit);
 
