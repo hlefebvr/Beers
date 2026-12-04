@@ -2196,7 +2196,7 @@ if(BUILD_BEERS)
   # hp1.dat-100 mip-lp with the standard root has them (10 leaves, 15
   # recoveries); T1-6-2 had them only with the built-in simplex in its
   # solver objects.
-  foreach(_case transparency correctness parallel restart limit_snapshot)
+  foreach(_case transparency correctness parallel restart)
     add_test(NAME beers_node_relaxation_seam_${_case}
       COMMAND beers-test-node-relaxation-seam ${_case}
         "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
@@ -2207,6 +2207,24 @@ if(BUILD_BEERS)
     set_tests_properties(beers_node_relaxation_seam_${_case} PROPERTIES
       TIMEOUT 900)
   endforeach()
+  # One upper limit per evaluation at four threads (issue #155) needs a tree
+  # that always fans out, also on a loaded runner, and a limit published by
+  # another worker during an evaluation.  On hp1.dat-100 (the parallel
+  # case's instance) the mask-0 tree is 118-128 nodes at some seeds and
+  # stayed on one worker in 5 of 30 runs under load (issue #258);
+  # miblp_20_20_50_0110_15_5 (-r mip-lp, about 4 s of tree at -j 1, about
+  # 100,000 nodes) fanned out in 30 of 30 seeds under load and published
+  # during an evaluation in every one.  It is the <parallel> argument; the
+  # case reads no other instance.
+  add_test(NAME beers_node_relaxation_seam_limit_snapshot
+    COMMAND beers-test-node-relaxation-seam limit_snapshot
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+      "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5"
+      "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      standard-root)
+  set_tests_properties(beers_node_relaxation_seam_limit_snapshot PROPERTIES
+    TIMEOUT 900 PROCESSORS 4)
   # The restart case at two threads (issue #82): the asynchronous tree
   # restarts through the seam on K5050W12.KNP (-r mip-lp), with a
   # restarts-off control.
