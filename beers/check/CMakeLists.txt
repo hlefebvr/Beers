@@ -2121,6 +2121,14 @@ if(BUILD_BEERS)
   set_target_properties(beers-test-large-int-bounds PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_large_int_bounds COMMAND beers-test-large-int-bounds)
   set_tests_properties(beers_unit_large_int_bounds PROPERTIES TIMEOUT 600)
+  # The same with presolve off (issue #233): a cut that complements a column
+  # at a bound of about 1.06e10 lost up to 9.5e-7 of its right-hand side to
+  # double rounding between the bound substitution and its reversal and cut
+  # off the optimum (Optimal 16 or 12 before the fix).
+  add_test(NAME beers_unit_large_int_bounds_presolve_off
+    COMMAND beers-test-large-int-bounds off)
+  set_tests_properties(beers_unit_large_int_bounds_presolve_off PROPERTIES
+    TIMEOUT 600)
   # Symmetry detection's initial refinement stops at the time limit (issue
   # #127, HighsSymmetryDetection::partitionRefinement).  Asserts the stop's
   # log line, kTimeLimit, a wall time within 5 s + 5 s, no presolve stop and

@@ -52,6 +52,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- A cut built on a transformed row keeps its right-hand side in double-double
+  from the bound substitution to its reversal, with exact products for every
+  term that involves a bound: upstream's large-int-bounds.lp with presolve off
+  reaches its optimum 9 at every seed on the upstream ports branch (16 or 12
+  at some seeds before), and a test checks it (#265).
 - When the completion or the DVS root-LP runs miss the root bound on a model
   with leader/follower twin columns, they run again from the root point with
   each follower twin's value moved onto its leader twin: on the six
