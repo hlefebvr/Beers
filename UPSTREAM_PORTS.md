@@ -55,8 +55,9 @@ the total time against develop, `-t 300 -j 1`.
   range (#247): the infinite range there lets presolve derive bounds on pair primals and pair duals and remove rows
   and columns from them, which costs general30-20-10-20-20-7 5.2x under mip-lp. The bounds it leaves underived are
   the pair primals' upper bounds that the strong-duality link boxes need; #261 derives the strong-duality root rows
-  over the bounds one propagation of the presolved rows implies, which gives interKP-400-100-1-8 239 nodes (1.7k-25k
-  before, develop 1.76k) while presolve keeps the rule. Settled unless a family panel says otherwise.
+  (in every mode, the corner rows of the literature preset included) over the bounds one propagation of the
+  presolved rows implies, which gives interKP-400-100-1-8 239 nodes (develop 1.76k; 1.7k-25k with the presolved
+  bounds alone) with the presolve rule in place.
 - **lseu-0.900000 under mip-lp** is 1.16x develop on 30 seeds (95 % interval [0.90, 1.50], 29 vs 30 solved; on
   10 seeds 1.6x, one seed at the time limit). The tree changes at the tiny-coefficients merge (#3507 with #3223) and
   again at the cut and domain validity merge (#3525 among others), while each tiny-coefficients commit alone keeps
@@ -202,7 +203,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3521 | search | Primal-dual integral bounded by the solve time | no | skip | | Reporting only |
 | #3522 | domain | Analytic centre always by IPX | yes | ported | #228 | Only with `mip_ipm_solver=hipo`; with #3456 |
 | #3523 | search | MIP-start objective taken from the presolved incumbent | yes | ported | #228 | Upper bound can be set below the incumbent's value; about 40 lines |
-| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225, #247 | Rows that could bound free duals are not propagated; changes pair-model trees. #247: in the LP of a pair model, pair duals and continuous columns outside every pair keep their model-infinite sides (pair primals keep the derived bounds), and the MIP presolve keeps the earlier range |
+| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225, #247 | Rows that could bound free duals are not propagated; changes pair-model trees. #247: in the LP of a pair model, pair duals and continuous columns outside every pair keep their model-infinite sides (pair primals keep the derived bounds), and inside the MIP presolve a continuous column with an infinite bound gets no capacity-threshold range |
 | #3529 | presolve | 64-bit signatures and a tighter filter in enumeration presolve | | open | | Same results; measure presolve time |
 | #3535 | domain | Symmetry detection stops at the time limit | no | present | | The fork has its own stop check |
 | #3540 | domain | Removing one of two identical two-cliques keeps the other's edge | yes | ported | #225 | Lost implications; about 60 lines |
