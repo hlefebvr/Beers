@@ -75,7 +75,8 @@ aggregated inequality could add something, and if yes, run the extended
 formulation, add the aggregated row and re-solve the root.  No LP is ever
 solved without the corner rows.
 
-1. **Corners.** Box arithmetic on the presolved boxes, no LP.
+1. **Corners.** Box arithmetic on the presolved boxes tightened by one
+   propagation of the presolved rows (see below), no LP.
 2. **First root LP.** The presolved model with the corner rows.
 3. **Test.** At its optimum x the family is evaluated in closed form
    (`sdGateMargin`): the block admits x iff
@@ -137,7 +138,17 @@ rework, internal/presolve_ownership_brief.md).  The template is always installed
 (unless sd_exact fired; there is no -R option), and coverage is decided in
 `deriveSdBlockAndCorners` on the live presolved boxes intersected with the
 stored ones -- the build-time gate saw only the looser stored boxes and could
-only veto blocks the root might keep.  Before the gate, a link whose u box or
+only veto blocks the root might keep.  The live boxes are the presolved
+model's bounds tightened by one propagation of its rows on a copy of the
+global domain, with the tree's bound range: the MIP presolve keeps the
+earlier range (`HighsDomain::boundRange`) and so leaves bounds underived
+that this propagation derives at once, on interdiction models the pair
+primals' upper bounds, which are the u corners of the links.  The
+propagation runs before any incumbent, cut or conflict exists, so its bounds
+hold for every feasible point.  Only the derivation (fold, gate, corners,
+block) reads them; the presolved model, the first LP and the domain keep
+their own bounds.  Measured (10 seeds, mip-lp): interKP-400-100-1-8 239
+nodes on every seed against 1.7k-25k without, develop 1.76k.  Before the gate, a link whose u box or
 expr box is a single point c / e is LINEAR (c*expr or e*u) and is folded into
 the base form (`foldConstantSdLinks`); the same fold already runs at template
 install on the stored boxes.  This is not the forbidden term drop: the term
