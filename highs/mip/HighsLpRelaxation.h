@@ -151,6 +151,7 @@ class HighsLpRelaxation {
   Status status;
   bool adjustSymBranchingCol;
   bool solved_first_lp;
+  HighsInt root_seed_later_rows_ = -1;
   HighsMipWorker* worker_;
   // Side-thread copy (a parallel root-probe worker): run/resolveLp must never touch
   // shared MIP state -- no addIncumbent/trySolution, no clique extraction,
@@ -1038,15 +1039,64 @@ class HighsLpRelaxation {
   Status run(bool resolve_on_error = true);
 
   // Root LP racing (bilevel-only; docs/root_lp_racing.md).  At the main
-  // MIP's first basis-less root solve, dual simplex runs alone for a static
-  // grace period; if it has not finished, IPX / HiPO (and optionally primal
-  // simplex) lanes start on private copies of the LP and the first optimal
+  // MIP's first root solve (with or without a basis), dual simplex runs
+  // alone for a static grace period; if it has not finished, IPX / HiPO
+  // lanes start cold on private copies of the LP and the first optimal
   // finisher wins.  runRootRace returns the call status of the solve that
   // left its result in lpsolver (an IPM winner's basis has been installed
-  // and re-solved warm).
+  // and re-solved warm); `warm_start`: the dual starts from the basis the
+  // LP holds.
   bool rootRaceEligible(bool valid_basis, bool use_simplex,
                         bool log_reason = true) const;
-  const LpSolveResult& runRootRace(const LpSolveRequest& request);
+  const LpSolveResult& runRootRace(const LpSolveRequest& request,
+                                   bool warm_start);
+
+  // The race on any LP object (the main root LP and the strong-duality
+  // block's first root LP).  `lp` is copied for the lanes before
+  // `dual_solve` runs the simplex on the caller's LP object; the flag it
+  // receives stops that solve when a lane wins.  `what` names the LP in
+  // the -V trace (empty for the main root LP); `dual_label` names the
+  // simplex method.
+  struct RaceOutcome {
+    LpSolveResult dual_result;
+    double dual_wall = 0.0;
+    bool raced = false;          // lanes were set up
+    bool lanes_started = false;  // the grace passed with the dual running
+    int winner = -1;             // 0: the dual, k: lane k, -1: none
+    std::string lane_name;
+    LpMethod lane_method = LpMethod::kBarrier;
+    LpSolveResult lane_result;
+    LpCount lane_finish_iterations = 0;
+    double lane_ipm_wall = 0.0;
+    double lane_crossover_wall = 0.0;
+    LpBasis lane_basis;  // the winning lane's basis, statuses only
+  };
+  // Grace period: the dual runs alone this long before the lanes start
+  // (wall clock).  `lane_finish_hints`: the hints under which the node-LP
+  // engine finishes a barrier lane's crossover basis
+  // (rootRaceFinishHints for the MIP's root LPs).  The race reads only the
+  // options and the clock it is given.
+  static constexpr double kRootRaceGraceSecs = 1.0;
+  static RaceOutcome raceLp(
+      const HighsOptions& options, const HighsTimer& timer,
+      uint32_t lane_finish_hints, const HighsLp& lp,
+      const LpSettings& lane_settings, double objective_cutoff,
+      const std::function<LpSolveResult(const std::atomic<bool>*)>& dual_solve,
+      const std::string& what, const std::string& dual_label,
+      double grace = kRootRaceGraceSecs);
+  static uint32_t rootRaceFinishHints(const HighsMipSolver& mipsolver);
+  // The reason shared by both races to stay out (nullptr: none): the
+  // switch, an IPM request (mip_lp_solver), a sub-MIP, a restart, a model
+  // without pairs, fewer than two threads, the size limit.
+  static const char* raceGateReason(const HighsMipSolver& mipsolver,
+                                    double num_nz);
+  // Rows appended to the model after the strong-duality block's first LP
+  // when its basis seeds the root (-1: the root was not seeded from it).
+  void setRootSeedLaterRows(HighsInt n) { root_seed_later_rows_ = n; }
+  // The gate of the strong-duality block's own LPs (the first LP, the
+  // extended formulation), named `what` in the -V trace: raceGateReason.
+  static bool blockLpRaceEligible(const HighsMipSolver& mipsolver,
+                                  const HighsLp& lp, const char* what);
   // Whether the next run() would race: the same gate, evaluated on the
   // current basis and mip_lp_solver, without the -V "not racing" line.
   bool rootRaceWillArm() const;
