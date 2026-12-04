@@ -438,9 +438,12 @@ if(BUILD_BEERS)
   # non-pair continuous columns until the first restart only
   # (HighsLpRelaxation::keepModelFreeSides): a restart's presolve may rely
   # on the derived bounds its model has as model bounds, so from then on
-  # the LP uses the domain's bounds.  On interKP-400-100-4-3 at seed 0 the
-  # first round keeps free sides on a nonzero number of columns (so the
-  # rule was active) and every restart keeps none.
+  # the LP uses the domain's bounds.  The case checks, on
+  # interKP-400-100-4-3 at seed 0, that a restart happens (the line exists),
+  # that the first round kept free sides on a nonzero number of columns,
+  # and that no restart keeps any.  It checks the rule only: it does not
+  # reach the leaf closure that the rule protects (a rejected leaf point
+  # beyond a bound the restart's presolve relied on).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_free_sides"
             --relaxation mip-lp --threads 1
