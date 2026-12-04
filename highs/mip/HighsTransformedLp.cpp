@@ -545,7 +545,8 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
           vectorsum.add(col, vals[i]);
         } else {
           HighsInt row = col - slackOffset;
-          tmpRhs += HighsCDouble(vals[i]) * lprelaxation.slackLower(row, globaldom_);
+          tmpRhs += HighsCDouble(vals[i]) *
+                    lprelaxation.slackLower(row, globaldom_);
 
           HighsInt rowlen;
           const HighsInt* rowinds;
@@ -563,7 +564,8 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
           vectorsum.add(col, -vals[i]);
         } else {
           HighsInt row = col - slackOffset;
-          tmpRhs -= HighsCDouble(vals[i]) * lprelaxation.slackUpper(row, globaldom_);
+          tmpRhs -= HighsCDouble(vals[i]) *
+                    lprelaxation.slackUpper(row, globaldom_);
           vals[i] = -vals[i];
 
           HighsInt rowlen;
