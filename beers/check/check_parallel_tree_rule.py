@@ -2,9 +2,13 @@
 """
 CTest helper: which tree a -j 2 run gets.
 
-  * a model with complementarity pairs and integer columns (hp1.dat-100
-    under -r mip-lp) gets the asynchronous tree, a second worker processes
-    nodes, and the optimum is the -j 1 optimum.  Until 2026-11-27 such a
+  * a model with complementarity pairs and integer columns
+    (miblp_20_20_50_0110_15_5 under -r mip-lp) gets the asynchronous tree,
+    a second worker processes nodes, and the optimum is the -j 1 optimum.
+    Its tree (about 4 s and 100,000 nodes at -j 1) reached a second worker
+    in 30 of 30 runs at -j 2 on a loaded machine; the 0.2 s tree of
+    hp1.dat-100 stays on one worker at some seeds (issue #258), so it does
+    not serve here.  Until 2026-11-27 such a
     model kept the serial tree by default, because the asynchronous tree
     had no tree restarts (issue #82, parallel_tree_search.md);
   * so does a pure-pair model (OR10x100-0.50_10.dat-50 under -r lp-lp);
@@ -65,7 +69,7 @@ def same_optimum(reference, actual):
 
 
 # Pairs and integer columns: the asynchronous tree and the -j 1 optimum.
-mixed = "benchmark-interdiction/hp1.dat-100"
+mixed = "benchmark-pure-integer/miblp_20_20_50_0110_15_5"
 _, reference = run(mixed, "mip-lp", 1)
 out, actual = run(mixed, "mip-lp", 2)
 asynchronous(out)
