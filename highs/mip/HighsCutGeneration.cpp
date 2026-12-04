@@ -54,7 +54,7 @@ bool HighsCutGeneration::determineCover(bool lpSol) {
 
       assert(solval[j] >= upper[j] - feastol);
 
-      coverweight += vals[j] * upper[j];
+      coverweight += HighsCDouble(vals[j]) * upper[j];
     }
 
     // sort the remaining variables by the contribution to the rows activity in
@@ -114,7 +114,7 @@ bool HighsCutGeneration::determineCover(bool lpSol) {
     if (lambda > minlambda) break;
 
     HighsInt j = cover[coversize];
-    coverweight += vals[j] * upper[j];
+    coverweight += HighsCDouble(vals[j]) * upper[j];
   }
   if (coversize == 0) return false;
 
@@ -695,7 +695,7 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
   HighsCDouble f0 = scalrhs - downrhs;
   HighsCDouble oneoveroneminusf0 = 1.0 / (1.0 - f0);
 
-  rhs = downrhs * bestdelta;
+  rhs = HighsCDouble(downrhs) * bestdelta;
   integralSupport = true;
   integralCoefficients = false;
   for (HighsInt j = 0; j != rowlen; ++j) {
@@ -1229,6 +1229,9 @@ bool HighsCutGeneration::generateConflict(const HighsDomain& localdomain,
 
       solval[i] = globaldom.col_upper_[col] - solval[i];
     } else {
+      // No finite bound to shift the column by (a double-double product of
+      // an infinite bound is NaN): no conflict cut.
+      if (globaldom.col_lower_[col] == -kHighsInf) return false;
       rhs -= HighsCDouble(globaldom.col_lower_[col]) * vals[i];
       complementation[i] = 0;
       solval[i] = solval[i] - globaldom.col_lower_[col];

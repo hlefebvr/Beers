@@ -27,9 +27,8 @@ import tempfile
 # instance: (objective, nodes, LP iterations) of the in-tree (untuned) LP side.
 # The cuts built on a transformed row keep their right-hand side in
 # double-double through the bound substitution and form its terms as exact
-# products (issue #233), so their right-hand sides differ from the former
-# double arithmetic in the last bits; bell5, dcmulti and rgn take other
-# trees from the first separation round on, with the same objectives.
+# products (issue #233); the last bits of their right-hand sides decide the
+# separation rounds and with them these trees.
 REFERENCE = {
     "bell5": (8966406.49152, 1802, 7268),
     "dcmulti": (188182.0, 5, 6914),
