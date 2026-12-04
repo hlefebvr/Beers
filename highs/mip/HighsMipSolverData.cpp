@@ -6626,6 +6626,7 @@ bool HighsMipSolverData::seedRootLpFromFirstLp() {
   basis.alien = true;
   basis.useful = true;
   getLp().setBasis(basis);
+  getLp().setRootSeedLaterRows(num_row - first_rows);
   // The first LP did this root's cold solve; count it for the root LP.
   getLp().creditRootWork(sd_first_lp_iters);
   sd_first_lp_iters = 0;
