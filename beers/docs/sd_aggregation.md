@@ -15,13 +15,16 @@ over the original KKT columns; no `z` column reaches the MIP search.
 `-R` now means exactly one thing — **root aggregation**: nothing is built
 into `model_` pre-presolve; `setup_sd_aggregate_root_template` installs the
 mapped SD template as pure bookkeeping, and `HighsSdRootAggregate` rebuilds
-the z-block in PRESOLVED space at the MIP root — inside a throwaway SIDE
-LP, the extended formulation (EF) of the strong-duality condition, never
-the solved model — solves it once warm from the root basis,
-and pools the dual-aggregated row + regime corners as cuts. Pays presolve
-and the root-scale LP once instead of twice. Certified over three
-434-instance sweeps: 347 solved vs aggregate-and-drop's 346, leading on
-all metrics.
+the z-block in PRESOLVED space at the MIP root.  The order there
+([sd_architecture.md](sd_architecture.md#the-order-at-the-root)): the
+regime corners are derived and the first root LP is solved with them; at
+its optimum a closed-form test decides whether the aggregated row could add
+anything; only then is the extended formulation (EF) of the strong-duality
+condition — a throwaway SIDE LP, never the solved model — solved once, cold
+with its own LP presolve, and its dual-aggregated row appended.  Corners and
+aggregated row are permanent model rows.  The original root-aggregation
+certification (over three 434-instance sweeps: 347 solved vs
+aggregate-and-drop's 346, leading on all metrics) predates this order.
 
 The aggregation mode knob is retired: the historical modes were
 `0` (the static z-block kept as model rows/columns — DELETED together with
@@ -52,8 +55,9 @@ we ship a handful.
    vacuous (the coverage-gate rule).
 
 The corners do NOT depend on the duals, so they are emitted even when the
-aggregation is vacuous (no block row carries a dual). That case is 137 of the
-270, and emitting them there is worth 2AP going 1.55 → 0.94.
+aggregation is vacuous (no block row carries a dual). That case was 137 of
+the 270 in the mode-1 sweep, and emitting them there was worth 2AP going
+1.55 → 0.94.
 
 ### The block-coverage gate accepts ANY covering family per link
 
@@ -106,8 +110,10 @@ corners supply both regimes as standing rows.
 - `bilevel_sd_root_block=off` — skip the whole presolve-end derivation.
   (It no longer means "deliver as pooled cuts": there is no cut path any
   more.)
-- The cold root start — retired 2026-08 (warm root start is
-  unconditional).
+- The cold root start — retired 2026-08.  Since the root order of
+  [sd_architecture.md](sd_architecture.md#the-order-at-the-root) the root LP
+  starts from the first root LP's basis; an appended aggregated row enters
+  basic and the root is a warm re-solve across it.
 - The root-gate arm and its unprotected-cut variant — **DELETED
   2026-09**, together with `addSdRootAggregateCuts`.  The root-gate arm
   deferred the vacuity gate to the root LP and delivered the aggregate as
@@ -120,8 +126,8 @@ corners supply both regimes as standing rows.
   `HighsLpRelaxation::performAging` / `removeObsoleteRows`, and the
   force-selection pre-loop in `HighsCutPool::separate`) was removed with it.
   See `beers/mip/HighsSdRootAggregate.cpp`.
-- The root-block LP deliberately has NO time cap: it is solved warm
-  from the root basis on the presolved model, where the mode-1 budget
+- The root-block LP deliberately has NO time cap: it is solved cold,
+  with its own LP presolve, on the presolved model, where the mode-1 budget
   pathology (below) does not arise.
 
 ## Historical: mode 1, "aggregate-and-drop" (DELETED, was the default)

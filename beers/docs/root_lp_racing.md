@@ -20,18 +20,52 @@ without -- 12,626 crossover pushes against 55,254.  Dump timings taken with
 
 ## Where and how
 
-`HighsLpRelaxation::run`, at the main MIP's first basis-less root solve.
-The check sits ahead of the node-resolve fast lane, because the root's
-first solve also arrives through `resolveLp` with that flag armed.
+Three LPs are raced, through one routine (`HighsLpRelaxation::raceLp`),
+in this order and never overlapping (each race joins its lanes before it
+returns):
 
-1. **Gate** (`rootRaceEligible`): pair model, main MIP (no sub-MIP, no side
-   thread), first root solve, no basis, `threads >= 2`, `bilevel_root_lp_race` on,
-   LP within 50e6 nonzeros.  j = 1 and plain MIPs never enter the
-   race.  (j = 1 is still not byte-identical to the pre-branch solver: the
+1. the strong-duality root block's first LP (the presolved model with the
+   corner rows, solved on its own LP object in `HighsSdRootAggregate.cpp`),
+   the only root LP solved from scratch;
+2. the block's extended formulation (EF), solved cold on its own LP object
+   with its own presolve, when the test at the first LP's optimum calls
+   for it;
+3. the main MIP's first root solve (`HighsLpRelaxation::run`).  The root
+   check sits ahead of the node-resolve fast lane, because the root's
+   first solve also arrives through `resolveLp` with that flag armed.
+
+Each arms on its own gate, below.  A lane's win on a block LP installs the
+lane's basis on that LP's own object and re-solves it warm there
+(`sdBlockLpRaceAnswer`), so its values and duals are those of a simplex
+optimum on that object: the first LP's basis seeds the root, and the EF's
+duals are aggregated into the aggregated row.  A different optimal basis of
+the EF gives different duals, so at two or more threads the aggregated row
+can differ between runs, as everything downstream of a race.  A dual that
+reaches its optimum after a lane's win keeps its answer.  The first LP's
+answer carries the dual's work and the re-solve's, and both are credited to
+the root with its basis; the EF's are only logged.  The EF counts only a
+clean (no-warning) solve or re-solve as solved, as without a race.
+
+The steps of a race:
+
+1. **Gate.**  Shared by all three LPs (`raceGateReason`): `bilevel_root_lp_race`
+   on, no IPM requested (`mip_lp_solver`), main MIP (no sub-MIP), not
+   after a restart, a pair model, `threads >= 2`, LP within 50e6 nonzeros.
+   The main root (`rootRaceEligible`) adds: no side thread, the first root
+   solve, and for a root seeded from the first LP's basis, rows appended
+   after the first LP (the aggregated row).  Such a root starts its dual
+   simplex warm, and the lanes start cold after the grace only if that warm
+   solve outlives it.  A seeded root without rows after the first LP is
+   the first LP itself (0 iterations), whose race already ran: it is not
+   raced again ("root is the first LP").  The first LP and the EF
+   (`blockLpRaceEligible`) use the shared gate as it is.  j = 1 and plain
+   MIPs never enter any of the races.  (j = 1 is still not byte-identical to the pre-branch solver: the
    two root changes below apply at every thread count.)  `-V` prints the reason
-   when the race is skipped.
-2. **Grace**: dual simplex runs on `lpsolver` exactly once, start to
-   finish; a launcher thread starts the lanes after a
+   when the race is skipped, and `racing ...` when it arms.
+2. **Grace**: dual simplex runs on the caller's LP object (the
+   relaxation's `lpsolver`, or the first LP's or the EF's own object)
+   exactly once,
+   start to finish; a launcher thread starts the lanes after a
    grace of 1.0 s (static; wall clock, hence nondeterministic -- to become
    ticks) if it is still running.  Roughly 400 of the 434 curated roots
    finish inside it and pay only the LP copy the lanes would have used.
@@ -70,10 +104,13 @@ first solve also arrives through `resolveLp` with that flag armed.
    finish or the deadline.  A lane that has not reached them yet checks the
    stop flag first and skips them.  All lanes are joined before shared
    state is touched.
-5. **Install**: the winner's basis goes into `lpsolver` and is re-solved
-   warm (0 iterations in every observed case), the iteration-limit IPM
-   fallback's pattern, so the relaxation's state is consistent and the
-   usual status handling applies.  A lane that is not Optimal is never
+5. **Install**: the winner's basis goes into `lpsolver` (for the first LP:
+   into the first LP's own object) and is re-solved warm (0 iterations in
+   every observed case), the iteration-limit IPM fallback's pattern, so
+   the LP's state is consistent and the usual status handling applies.
+   For the first LP the dual's discarded iterations, the winner's pivots
+   and the warm re-solve are credited to the root with its basis.  The
+   first LP's `-V` race lines read `[root-race] first LP: ...`.  A lane that is not Optimal is never
    trusted; an unavailable HiPO (no extras library) or a failing one just
    drops out.
 
@@ -160,12 +197,12 @@ re-measured rather than compared against pre-branch runs.
   seed, tolerances; any backend) plus `applyRelaxationTuning` (HiGHS
   simplex tuning), on the probe's own solver object
   ([simplex_interface.md](simplex_interface.md#lps-on-their-solver-objects)).
-* **Seed the root LP on vacuous gates.**  On a VACUOUS verdict the plain
-  optimum already satisfies the appended corner rows, so the probe's basis,
-  extended with those rows basic, seeds the first root LP
-  (`seedRootLpFromVacuousProbe`).  EF
-  cases never seed: warm-starting across the EF row was measured harmful
-  (`root_relaxation_first.md`).
+* **Seed the root LP from the strong-duality block's first LP.**  The
+  block solves its first LP with the corner rows, and its basis seeds the
+  first root solve (`seedRootLpFromFirstLp`,
+  [sd_architecture.md](sd_architecture.md#the-order-at-the-root)).  Where
+  the block appends an aggregated row, that row enters basic and the root
+  is a warm dual simplex re-solve across it.
 * **Root LP timing row.**  It subtracted the *total* probe and redcost
   times from `root_lp_time_`, but `complementarityRootProbe` also runs from
   `addIncumbent`, outside that clock.  On neos-848589_0_100 the row printed

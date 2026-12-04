@@ -15,6 +15,28 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+## beers-v0.4.0 - 2026-12-04
+
+### Changed
+
+- The strong-duality root block solves its first LP with the corner rows and
+  runs the extended formulation only when the aggregated row can add to that
+  bound; a single surviving facet per link gives its projection row in closed
+  form, and no duplicate aggregated row is added.
+- The root LP is re-solved warm across the aggregated strong-duality row,
+  from the basis of the block's first LP, instead of solved cold.
+- At two or more threads the root LP race also covers the strong-duality
+  block's first LP and a root started from its basis when the aggregated
+  row was appended after it. Runs with `mip_lp_solver=ipm` and models
+  without pairs enter neither race.
+- At two or more threads the strong-duality block's extended formulation is
+  raced too, after the first LP and before the root; a winning lane's basis
+  is re-solved on the formulation's own LP, so the aggregated row can differ
+  between runs at two or more threads.
+- The solver flow page and the website describe when and how the strategy-value
+  cuts are separated, the strong-duality rows in the order the root solves
+  them, and the three root LP races.
+
 ## beers-v0.3.1 - 2026-12-02
 
 ### Changed

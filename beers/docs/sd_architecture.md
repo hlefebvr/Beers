@@ -68,17 +68,67 @@ presolve is largely redundant with what it derives itself.  Therefore:
 presolve first, SD/EF finalization second (`finalizeRootModel()`), root
 third.
 
-## Why exactly one LP
+## The order at the root
 
-The EF solve is the ONLY LP the machinery needs.  Corners — and any
+We derive all corner inequalities, add those, solve that LP, see if the
+aggregated inequality could add something, and if yes, run the extended
+formulation, add the aggregated row and re-solve the root.  No LP is ever
+solved without the corner rows.
+
+1. **Corners.** Box arithmetic on the presolved boxes, no LP.
+2. **First root LP.** The presolved model with the corner rows.
+3. **Test.** At its optimum x the family is evaluated in closed form
+   (`sdGateMargin`): the block admits x iff
+   base(x) + Σ_p min_k OE_pk(x) clears lin_sd's bound.  The block implies
+   every corner, so the EF optimum is at least the first LP's optimum; if
+   the block admits x the two are equal and the aggregated row cannot add
+   anything beyond the corners.  The EF is then not solved.  The test
+   reads one optimal vertex, so under dual degeneracy it can still send a
+   block to the EF whose aggregated row turns out empty.
+4. **EF, aggregated row, re-solve.** The EF is the presolved model
+   (without the corners: implied by the block, they only steer the EF to a
+   worse certificate) plus one free zero-cost z column per link and the
+   block rows, solved cold with its own LP presolve.  Its row duals give
+   the aggregated row, which is appended after the corners, and the root
+   LP is re-solved warm across it: it starts from the first LP's basis
+   with the new row basic, which stays dual feasible.
+
+At `-j 2` and above the first LP, the only root LP solved from scratch,
+and then the EF are each raced like the root LP
+([root_lp_racing.md](root_lp_racing.md)), one race at a time.  A winning
+lane's basis is re-solved warm on the EF's own object, so the aggregated
+row comes from the duals of a simplex optimum; since a different optimal
+basis gives different duals, the row can differ between runs at two or
+more threads, as everything downstream of a race.
+
+Without an aggregated row the root LP is the first LP itself and starts
+from its basis, so that solve costs nothing.  Either way the root LP starts
+from a valid basis: it skips the LP presolve, its dual simplex starts warm
+(at `-j 2` and above, with the aggregated row appended, the root LP race
+arms and its lanes start only if that warm solve outlives the grace), and
+the first LP's iterations and work are counted as
+the root LP's, the yardstick of the root heuristics' work budget.  The first LP's optimum is
+also kept as a second root-heuristic seed, published where an appended
+aggregated row moved the root vertex.
+
+**Single surviving type.**  When every link keeps exactly one facet,
+Fourier-Motzkin on the free z_p projects the EF onto one row:
+base(v) + Σ_p (R_p − G_p(v)) ≥ lo.  With the same family on every link
+that row is the family's corner, which is already appended, and the
+aggregated row could only be a positive multiple of it: it is never
+added, at any model size, and no LP runs in the block.  With different
+families on the links no corner exists (a corner needs its family on
+every link); the projection row is then built in closed form, appended
+in the corner's place, and again no LP runs in the block.  It stands in
+for the aggregated row, so with `bilevel_sd_root_ef=off` (corners only,
+the literature preset) it is not built.
+
+The EF solve is the ONLY LP that selects α.  Corners — and any
 point-anchored selection of α — are LP-free evaluations of the same
 family.  Point-anchored selections (incumbent- or PADM-anchored α)
 measured non-beneficial, and point tightness (Σ gap at the anchor) is
 non-predictive of tree effect; **bound response is the only valid
 selection criterion**, and the EF dual optimizes it by construction.
-The closed-form vacuity gate (evaluate the family at the plain-LP
-optimum) decides whether even that one LP is worth solving (vacuous on
-252/434; see `sd_aggregation.md`).
 
 ## Where coverage is decided: at the root, after a constant fold
 
@@ -93,7 +143,8 @@ the base form (`foldConstantSdLinks`); the same fold already runs at template
 install on the stored boxes.  This is not the forbidden term drop: the term
 is moved exactly, not estimated away.  The root prints one default-view row,
 `SD root block`, with the verdict (skipped: link N uncovered / linear /
-vacuous / one-facet / EF outcome), corner rows and remap/probe/EF seconds.
+one facet per link / no gain over the corners at the first LP optimum / EF
+outcome), corner rows and, under `-V`, the remap, first-LP and EF seconds.
 
 PROTECTION POLICY (a cost decision, not a gate): HPresolve's mappability
 veto and the extra root separation rounds are spent only on templates whose
