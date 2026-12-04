@@ -745,25 +745,48 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   if (mipsolver.model_ != &mipdata.presolvedModel) return 0;
 
   // The box the block is derived over: the presolved model's bounds,
-  // tightened by one propagation of its rows on a copy of the global
-  // domain.  The MIP presolve keeps the earlier bound range
+  // tightened by one propagation of its rows.  The MIP presolve gives a
+  // continuous column with an infinite bound no capacity-threshold range
   // (HighsDomain::boundRange), so it leaves bounds underived that the
   // tree's range derives at once from the presolved rows -- on interdiction
   // models the upper bounds of the pair primals, which are the link boxes'
-  // u corners.  The propagation runs before any incumbent, cut or conflict
-  // exists, so every bound it derives holds for every feasible point, and
-  // rows derived over this box are valid for the model.  Only the
-  // derivation reads it: the presolved model, its first LP and the domain
+  // u corners.
+  //
+  // The propagation runs on a private domain built from the presolved
+  // model's bounds: its rows, the complementarity rules and integer
+  // rounding, with no cut pool, no conflict pool and no objective
+  // propagation, so it adds no cutoff, cut or conflict information of its
+  // own.  The global domain, the pools presolve registered on it and the
+  // pseudocosts are not touched; only the row-wise matrix that propagation
+  // reads is (re)built for the presolved model, which runSetup builds again
+  // after any appended row.  Because the complementarity rules and integer
+  // rounding take part, the bounds hold for every bilevel-feasible point
+  // (not for every point of the LP relaxation), which is all the root rows
+  // need: they must hold at every bilevel-feasible point.  At a restart the
+  // presolved bounds already contain the restart's cutoff-based reductions,
+  // as the presolved model always did.
+  //
+  // The propagation runs to its fixpoint without a time or work limit: it
+  // is the same row propagation the root starts with on these rows and
+  // bounds (runSetup's domain reaches the same fixpoint at once), so it
+  // adds one such pass, not an open-ended search.  Only the derivation
+  // reads the box: the presolved model, its first LP and the global domain
   // keep their own bounds.
   std::vector<double> implied_lower = mipdata.presolvedModel.col_lower_;
   std::vector<double> implied_upper = mipdata.presolvedModel.col_upper_;
   {
-    mipdata.setupDomainPropagation();
-    HighsDomain dom(mipdata.getDomain());
+    mipdata.setupRowMatrix();
+    HighsDomain dom(mipsolver);
+    dom.computeRowActivities();
     dom.propagate();
     if (!dom.infeasible()) {
       implied_lower = dom.col_lower_;
       implied_upper = dom.col_upper_;
+    } else if (sdVerbose()) {
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "[sd-root-agg] propagation of the presolved rows found "
+                   "the box empty; the block is derived over the presolved "
+                   "bounds\n");
     }
   }
   // Swaps the implied box into the presolved model and back, around each
