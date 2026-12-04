@@ -407,7 +407,9 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
         upper.reserve(lp.num_col + lp.num_row);
         isIntegral.reserve(lp.num_col + lp.num_row);
 
-        std::vector<double> rhs(pathLen);
+        // The transformed right-hand sides stay in double-double through the
+        // mixing until the cut is untransformed (HighsTransformedLp).
+        std::vector<HighsCDouble> rhs(pathLen);
         std::vector<double> tmpUpper;
         std::vector<double> tmpSolval;
 
@@ -434,7 +436,7 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
             break;
           }
 
-          delta = std::max(std::abs(rhs[k]), delta);
+          delta = std::max(double(abs(rhs[k])), delta);
 
           HighsInt len = aggregatedPath[k].first.size();
           for (HighsInt j = 0; j < len; ++j) {
@@ -469,12 +471,12 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
           std::vector<HighsCDouble> downSum(numInds);
           std::vector<HighsCDouble> fSum(numInds);
 
-          double fLast = 0;
+          HighsCDouble fLast = 0.0;
           double scale = -1.0 / delta;
 
           for (HighsInt k = 0; k < pathLen; ++k) {
-            double f = rhs[k] * scale;
-            HighsCDouble fDiff = HighsCDouble(f) - fLast;
+            HighsCDouble f = rhs[k] * scale;
+            HighsCDouble fDiff = f - fLast;
             HighsInt len = aggregatedPath[k].first.size();
             cutRhs += fDiff;
             for (HighsInt j = 0; j < len; ++j) {
@@ -514,7 +516,7 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
 
               if (viol > 10 * mip.mipdata_->feastol) {
                 scale = -delta;
-                double rhs = double(cutRhs) * scale;
+                HighsCDouble rhs = cutRhs * scale;
                 for (HighsInt j = 0; j < numInds; ++j) {
                   cutVals[j] *= scale;
                 }
@@ -530,9 +532,12 @@ void HighsPathSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                 cutVals.resize(numInds);
                 inds.resize(numInds);
 
-                if (transLp.untransform(cutVals, inds, rhs))
-                  success |= cutGen.finalizeAndAddCut(transLp.getGlobaldom(),
-                                                      inds, cutVals, rhs);
+                double finalRhs;
+                if (transLp.untransform(cutVals, inds, rhs)) {
+                  finalRhs = double(rhs);
+                  success |= cutGen.finalizeAndAddCut(
+                      transLp.getGlobaldom(), inds, cutVals, finalRhs);
+                }
 
                 // printf("cut is violated for k = %d\n", k);
                 break;
