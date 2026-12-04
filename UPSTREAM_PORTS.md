@@ -52,15 +52,19 @@ Measured effects of the ports as a whole that are not decided yet. Figures are 1
 the total time against develop, `-t 300 -j 1`.
 
 - **Presolve bound range.** Inside MIP presolve, a continuous column with an infinite bound gets no capacity-threshold
-  range (#247). The rule protects general30-20-10-20-20-7 under mip-lp: with the infinite range inside presolve it is
-  5.2x develop. It costs interKP-400-100-1-8 under mip-lp: with the infinite range inside presolve it needs 263-268
-  nodes on every seed, with the rule 1 712-25 197 (develop 1 755). Undecided; it needs a 10-seed mip-lp family panel
-  of the variant without the rule.
-- **lseu-0.900000 under mip-lp** is 1.6x develop (9 vs 10 solved). It is an interaction among the ports: the tree
-  changes at the tiny-coefficients merge (#3507 with #3223) and again at the cut and domain validity merge (#3525
-  among others), while each tiny-coefficients commit alone keeps develop's tree. Without the #3525 port it is 1.27x.
-- **weish11.dat-50 under mip-lp** is 1.72x develop; the multidimensional-knapsack family of three solved instances is
-  1.23 [0.79, 2.47]. Not diagnosed.
+  range (#247): the infinite range there lets presolve derive bounds on pair primals and pair duals and remove rows
+  and columns from them, which costs general30-20-10-20-20-7 5.2x under mip-lp. The bounds it leaves underived are
+  the pair primals' upper bounds that the strong-duality link boxes need; #261 derives the strong-duality root rows
+  over the bounds one propagation of the presolved rows implies, which gives interKP-400-100-1-8 239 nodes (1.7k-25k
+  before, develop 1.76k) while presolve keeps the rule. Settled unless a family panel says otherwise.
+- **lseu-0.900000 under mip-lp** is 1.16x develop on 30 seeds (95 % interval [0.90, 1.50], 29 vs 30 solved; on
+  10 seeds 1.6x, one seed at the time limit). The tree changes at the tiny-coefficients merge (#3507 with #3223) and
+  again at the cut and domain validity merge (#3525 among others), while each tiny-coefficients commit alone keeps
+  develop's tree; without the #3525 port it is 1.27x on 10 seeds. Within seed noise on 30 seeds; not pursued
+  further.
+- **weish11.dat-50 under mip-lp** is 1.29x develop on 30 seeds ([0.86, 2.05], 30 vs 30 solved; median nodes 77k
+  against 59k, third quartile 357k against 128k): more slow seeds than develop, within the interval. The
+  multidimensional-knapsack family is 1.047 on 10 seeds. Not diagnosed further.
 - **interKP-500-100-3-1 under the literature preset** is 2.06x develop: the derived upper bounds of the pair primals
   (#3525) move the root LP vertex (534 instead of 563 iterations at the same value), and the tree finds its optimum
   later on six of ten seeds. Leaving those bounds out of the LP gives 1.09x on this instance, but costs the

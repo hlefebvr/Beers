@@ -17,8 +17,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- On the upstream ports branch, mip-lp work towards parity with develop:
-  in progress.
+- On the upstream ports branch, the strong-duality root block derives its
+  rows over the presolved model's bounds tightened by one propagation of
+  its rows, so the pair primals' upper bounds that the MIP presolve leaves
+  underived reach the link boxes (interKP-400-100-1-8 under mip-lp: 239
+  nodes against 1.7k-25k). Against develop on 10 seeds, mip-lp: generalized
+  interdiction 1.026, knapsack interdiction 0.916, clique interdiction
+  0.925, multidimensional knapsack 1.047, assignment 1.004, network 0.891,
+  mixed-integer 0.997, pure-integer 0.981 (#261).
 
 - The solver flow page and the website describe when and how the strategy-value
   cuts are separated, and the website describes the strong-duality rows in the
