@@ -730,6 +730,18 @@ LpSolveResult sdBlockLpRaceAnswer(BeersObjectLp& lp,
   return answer;
 }
 
+// Rebuilds the global domain for a model with appended rows and registers
+// the cut pool and the conflict pool on it again, as presolve does for the
+// domain it leaves behind (HPresolve::run).  setupDomainPropagation replaces
+// the global domain, and the assignment destroys the old domain's pool
+// propagators; without the registration the tree would run without cut and
+// conflict propagation for the rest of the solve.
+static void rebuildGlobalDomainWithPools(HighsMipSolverData& mipdata) {
+  mipdata.setupDomainPropagation();
+  mipdata.getDomain().addCutpool(mipdata.getCutPool());
+  mipdata.getDomain().addConflictPool(mipdata.getConflictPool());
+}
+
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
@@ -922,7 +934,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     mipdata.postSolveStack.appendRowsToModel(1);
     // Same domain-rebuild rule as below: presolve already sized the
     // propagation state for the row count without this row.
-    mipdata.setupDomainPropagation();
+    rebuildGlobalDomainWithPools(mipdata);
     if (sdVerbose())
       highsLogUser(log_options, HighsLogType::kInfo,
                  "[sd-root-agg] appended 1 PERMANENT row: the degenerate "
@@ -1421,7 +1433,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // rebuilds the transpose but NOT the domain's per-row state, and the
       // mismatch fabricates propagation deductions (measured: a false
       // Infeasible on OR5x250).  Rebuild the whole propagation state.
-      mipdata.setupDomainPropagation();
+      rebuildGlobalDomainWithPools(mipdata);
     }
   }
   // The root seed: the root LP is the first LP (presolved model + the same
