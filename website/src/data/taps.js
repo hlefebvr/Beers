@@ -84,7 +84,7 @@ export const taps = {
   bilevel_parallel_tree: { group: "Tree", what: "Asynchronous parallel tree search at -j ≥ 2." },
   bilevel_root_lp_race: {
     group: "Tree",
-    what: "Races dual simplex against interior-point solvers on the first root LP.",
+    what: "From two threads up, races dual simplex against interior-point solvers on the root's LPs: the first LP, the extended formulation and the root LP.",
   },
   bilevel_node_relaxation: {
     group: "Tree",

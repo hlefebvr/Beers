@@ -1035,9 +1035,10 @@ class HighsLpRelaxation {
   // Rows appended to the model after the strong-duality block's first LP
   // when its basis seeds the root (-1: the root was not seeded from it).
   void setRootSeedLaterRows(HighsInt n) { root_seed_later_rows_ = n; }
-  // The gate of the strong-duality block's first root LP: raceGateReason.
-  static bool firstLpRaceEligible(const HighsMipSolver& mipsolver,
-                                  const HighsLp& lp);
+  // The gate of the strong-duality block's own LPs (the first LP, the
+  // extended formulation), named `what` in the -V trace: raceGateReason.
+  static bool blockLpRaceEligible(const HighsMipSolver& mipsolver,
+                                  const HighsLp& lp, const char* what);
   // Whether the next run() would race: the same gate, evaluated on the
   // current basis and mip_lp_solver, without the -V "not racing" line.
   bool rootRaceWillArm() const;

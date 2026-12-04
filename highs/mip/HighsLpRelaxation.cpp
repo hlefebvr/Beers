@@ -3406,8 +3406,9 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
   return lp_object_.lastResult();
 }
 
-bool HighsLpRelaxation::firstLpRaceEligible(const HighsMipSolver& mipsolver,
-                                            const HighsLp& lp) {
+bool HighsLpRelaxation::blockLpRaceEligible(const HighsMipSolver& mipsolver,
+                                            const HighsLp& lp,
+                                            const char* what) {
   const HighsOptions& mo = *mipsolver.options_mip_;
   const HighsInt nthreads =
       mo.threads > 0 ? mo.threads : (HighsInt)highs::parallel::num_threads();
@@ -3415,10 +3416,10 @@ bool HighsLpRelaxation::firstLpRaceEligible(const HighsMipSolver& mipsolver,
   if (rootRaceLog() && !mipsolver.submip) {
     if (why)
       highsLogUser(mo.log_options, HighsLogType::kInfo,
-                   "[root-race] first LP: not racing: %s\n", why);
+                   "[root-race] %s: not racing: %s\n", what, why);
     else
       highsLogUser(mo.log_options, HighsLogType::kInfo,
-                   "[root-race] first LP: racing (%d threads)\n",
+                   "[root-race] %s: racing (%d threads)\n", what,
                    (int)nthreads);
   }
   return why == nullptr;

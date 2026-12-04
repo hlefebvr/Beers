@@ -71,18 +71,39 @@ void sdSingleFacetProjection(
     const std::vector<double>& facet_up, std::vector<HighsInt>& inds,
     std::vector<double>& vals, double& rhs);
 
-/// The strong-duality block's first root LP after its race
-/// (HighsLpRelaxation::raceLp on `first`): the dual's answer, unless a
-/// lane won before the dual reached its optimum; then the lane's basis is
-/// installed on `first` and re-solved warm (within `time_left`), and the
+/// One of the strong-duality block's LPs (the first LP, the extended
+/// formulation; `what` in the -V trace) after its race
+/// (HighsLpRelaxation::raceLp on `lp`): the dual's answer, unless a lane
+/// won before the dual reached its optimum; then the lane's basis is
+/// installed on `lp` and re-solved warm (within `time_left`), and the
 /// answer carries the dual's and the re-solve's work and the iterations of
 /// the dual, the lane and the re-solve.  `errored` is set when the install
-/// or the re-solve fails.
-LpSolveResult sdFirstLpRaceAnswer(BeersObjectLp& first,
+/// or the re-solve fails; with `clean_resolve_only` a re-solve that ends
+/// with a warning counts as failed too.  `lane_installed` tells whether the
+/// lane's basis was installed (false: the dual's answer stands).
+LpSolveResult sdBlockLpRaceAnswer(BeersObjectLp& lp,
                                   const HighsLpRelaxation::RaceOutcome& race,
-                                  double time_left,
+                                  const char* what, double time_left,
                                   const HighsLogOptions& log_options,
-                                  bool verbose, bool& errored);
+                                  bool verbose, bool clean_resolve_only,
+                                  bool& errored, bool& lane_installed);
+
+/// The aggregated row of an extended formulation from its row duals, as the
+/// block derives it: the block rows (index/value over the base columns
+/// [0, ncol0) and the z columns [ncol0, ncol0 + nl), sides) start at row
+/// nrow_base of the formulation; the z coefficients must cancel.
+/// max_drop_shift caps the right-hand-side weakening that pays for a dropped
+/// tiny coefficient (the block passes the MIP feasibility tolerance).
+/// Returns false when no row results.
+bool sdAggregateExtendedFormulationRow(
+    const HighsLogOptions& log_options,
+    const std::vector<std::vector<HighsInt>>& row_index,
+    const std::vector<std::vector<double>>& row_value,
+    const std::vector<double>& row_lower, const std::vector<double>& row_upper,
+    HighsInt ncol0, HighsInt nl, HighsInt nrow_base,
+    const std::vector<double>& row_duals, const std::vector<double>& box_lower,
+    const std::vector<double>& box_upper, double max_drop_shift,
+    std::vector<HighsInt>& inds, std::vector<double>& vals, double& rhs);
 
 /// PRESOLVE-END stage (bilevel_sd_root_block, default 1), the only stage,
 /// in this order: derive the corner rows (box arithmetic, no LP), solve the

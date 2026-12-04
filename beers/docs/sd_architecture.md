@@ -93,9 +93,13 @@ solved without the corner rows.
    LP is re-solved warm across it: it starts from the first LP's basis
    with the new row basic, which stays dual feasible.
 
-At `-j 2` and above the first LP is raced like the root LP
-([root_lp_racing.md](root_lp_racing.md)): it is the only root LP solved
-from scratch.
+At `-j 2` and above the first LP, the only root LP solved from scratch,
+and then the EF are each raced like the root LP
+([root_lp_racing.md](root_lp_racing.md)), one race at a time.  A winning
+lane's basis is re-solved warm on the EF's own object, so the aggregated
+row comes from the duals of a simplex optimum; since a different optimal
+basis gives different duals, the row can differ between runs at two or
+more threads, as everything downstream of a race.
 
 Without an aggregated row the root LP is the first LP itself and starts
 from its basis, so that solve costs nothing.  Either way the root LP starts
