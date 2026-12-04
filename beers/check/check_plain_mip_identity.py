@@ -24,13 +24,18 @@ import subprocess
 import sys
 import tempfile
 
-# instance: (objective, nodes, LP iterations) of the in-tree (untuned) LP side
+# instance: (objective, nodes, LP iterations) of the in-tree (untuned) LP side.
+# The cuts built on a transformed row keep their right-hand side in
+# double-double through the bound substitution and form its terms as exact
+# products (issue #233), so their right-hand sides differ from the former
+# double arithmetic in the last bits; bell5, dcmulti and rgn take other
+# trees from the first separation round on, with the same objectives.
 REFERENCE = {
-    "bell5": (8966406.49152, 1076, 4528),
-    "dcmulti": (188182.0, 15, 9754),
+    "bell5": (8966406.49152, 1802, 7268),
+    "dcmulti": (188182.0, 5, 6914),
     "egout": (568.1007, 1, 39),
     "p0548": (8691.0, 0, 330),
-    "rgn": (82.19999924, 1, 1574),
+    "rgn": (82.19999924, 1, 2188),
 }
 
 
