@@ -115,6 +115,25 @@ class HighsLpRelaxation {
   std::vector<double> dualproofbuffer;
   std::vector<double> colLbBuffer;
   std::vector<double> colUbBuffer;
+  // Role of each model column in the complementarity pairs, for
+  // keepModelFreeSides: a pair dual (the second member of a column or row
+  // pair), a pair primal (the first member of a column pair) or neither.
+  // Rebuilt whenever the model's column or pair counts differ from the ones
+  // it was built for.
+  enum PairRole : uint8_t { kNotInPair = 0, kPairPrimal = 1, kPairDual = 2 };
+  std::vector<uint8_t> pairRole_;
+  // keepModelFreeSides is off on this relaxation (passDomainBoundsExactly)
+  // until the next model load.
+  bool domainBoundsExact_ = false;
+  // Columns whose LP bounds keepModelFreeSides left looser than the
+  // domain's at the last model load.
+  HighsInt numFreeSideCols_ = 0;
+  HighsInt pairRoleNumCol_ = -1;
+  size_t pairRoleNumPairs_ = 0;
+  size_t pairRoleNumRowPairs_ = 0;
+  // The bounds changeColBounds / changeColBoundsRange pass to the LP.
+  std::vector<double> boundEditLower_;
+  std::vector<double> boundEditUpper_;
   // B^{-1} row / Farkas ray scratch.
   LpSparseVector row_ep;
   HighsSparseVectorSum row_ap;
@@ -132,6 +151,7 @@ class HighsLpRelaxation {
   Status status;
   bool adjustSymBranchingCol;
   bool solved_first_lp;
+  HighsInt root_seed_later_rows_ = -1;
   HighsMipWorker* worker_;
   // Side-thread copy (a parallel root-probe worker): run/resolveLp must never touch
   // shared MIP state -- no addIncumbent/trySolution, no clique extraction,
@@ -849,14 +869,53 @@ class HighsLpRelaxation {
   }
 
   // ---- Edits -------------------------------------------------------------------
+  // Column bounds from a domain: both apply keepModelFreeSides.
   void changeColBounds(HighsInt num, const HighsInt* cols, const double* lower,
-                       const double* upper) {
-    lpsolver.changeColsBounds(num, cols, lower, upper);
-  }
+                       const double* upper);
   void changeColBoundsRange(HighsInt from, HighsInt to, const double* lower,
-                            const double* upper) {
-    lpsolver.changeColsBounds(from, to, lower, upper);
-  }
+                            const double* upper);
+  // On a model with complementarity pairs, the LP bounds of a continuous
+  // column keep the model's infinite sides.  For each listed column
+  // (cols[k], or from + k without a list) that is continuous and not fixed
+  // (lower < upper):
+  //  - a pair dual gets every model-infinite side as infinite;
+  //  - a pair primal keeps the domain's bounds: the complementarity probe's
+  //    forced-side LPs and the node LPs of pair trees need its derived
+  //    bounds (knapsack interdiction closes its root in the probe with
+  //    them, and its node LPs cost about 30 % more without them);
+  //  - any other column that the model leaves one-sided gets its free side
+  //    as infinite;
+  //  - any other column free in the model keeps a derived bound only while
+  //    it has one: with both sides derived the LP gets the upper one and
+  //    the lower side infinite.  The choice of the upper side is measured,
+  //    not structural: on the satellites models, the far bounds that the
+  //    infinite bound range derives on free columns are mostly lower sides
+  //    (236 of 257 on satellites1-25), and the tighter bounds the earlier
+  //    range derives are mostly upper sides.  The rule is not monotone: a
+  //    column with only a derived lower bound has it in the LP and loses
+  //    it once an upper bound is derived.  That only loosens the LP; the
+  //    simplex re-places a nonbasic column whose side becomes infinite
+  //    (TestBeersObjectLpCalls, LpIfaceConformanceEdits).
+  // Bounds that propagation derives on such sides stay in the domain, which
+  // propagates, prunes and analyses conflicts with them.  In the LP they
+  // are mostly far from the LP point and box the column: the dual simplex
+  // then starts far from feasibility (the satellites root LP) and needs
+  // more iterations per node LP (the clique-interdiction trees).  A fixed
+  // column, e.g. a pair branching decision, is passed as it is.
+  void keepModelFreeSides(HighsInt num, const HighsInt* cols, HighsInt from,
+                          double* lower, double* upper);
+  // Columns whose LP bounds keepModelFreeSides left looser than the
+  // domain's at the last model load.
+  HighsInt numFreeSideCols() const { return numFreeSideCols_; }
+  // Pass the domain's column bounds to the LP as they are, and stop
+  // applying keepModelFreeSides on this relaxation until the next model
+  // load.  Returns true iff some
+  // column's LP bound was looser than the domain's.  For an unbounded
+  // answer: a bound that the LP leaves out (from complementarity
+  // propagation, probing, a conflict or the cutoff) can be all that blocks
+  // an improving direction, so the answer is checked against the domain's
+  // bounds before any status is claimed.
+  bool passDomainBoundsExactly(const HighsDomain& domain);
   void changeRowBoundsRange(HighsInt from, HighsInt to, const double* lower,
                             const double* upper) {
     lpsolver.changeRowsBounds(from, to, lower, upper);
@@ -980,15 +1039,64 @@ class HighsLpRelaxation {
   Status run(bool resolve_on_error = true);
 
   // Root LP racing (bilevel-only; docs/root_lp_racing.md).  At the main
-  // MIP's first basis-less root solve, dual simplex runs alone for a static
-  // grace period; if it has not finished, IPX / HiPO (and optionally primal
-  // simplex) lanes start on private copies of the LP and the first optimal
+  // MIP's first root solve (with or without a basis), dual simplex runs
+  // alone for a static grace period; if it has not finished, IPX / HiPO
+  // lanes start cold on private copies of the LP and the first optimal
   // finisher wins.  runRootRace returns the call status of the solve that
   // left its result in lpsolver (an IPM winner's basis has been installed
-  // and re-solved warm).
+  // and re-solved warm); `warm_start`: the dual starts from the basis the
+  // LP holds.
   bool rootRaceEligible(bool valid_basis, bool use_simplex,
                         bool log_reason = true) const;
-  const LpSolveResult& runRootRace(const LpSolveRequest& request);
+  const LpSolveResult& runRootRace(const LpSolveRequest& request,
+                                   bool warm_start);
+
+  // The race on any LP object (the main root LP and the strong-duality
+  // block's first root LP).  `lp` is copied for the lanes before
+  // `dual_solve` runs the simplex on the caller's LP object; the flag it
+  // receives stops that solve when a lane wins.  `what` names the LP in
+  // the -V trace (empty for the main root LP); `dual_label` names the
+  // simplex method.
+  struct RaceOutcome {
+    LpSolveResult dual_result;
+    double dual_wall = 0.0;
+    bool raced = false;          // lanes were set up
+    bool lanes_started = false;  // the grace passed with the dual running
+    int winner = -1;             // 0: the dual, k: lane k, -1: none
+    std::string lane_name;
+    LpMethod lane_method = LpMethod::kBarrier;
+    LpSolveResult lane_result;
+    LpCount lane_finish_iterations = 0;
+    double lane_ipm_wall = 0.0;
+    double lane_crossover_wall = 0.0;
+    LpBasis lane_basis;  // the winning lane's basis, statuses only
+  };
+  // Grace period: the dual runs alone this long before the lanes start
+  // (wall clock).  `lane_finish_hints`: the hints under which the node-LP
+  // engine finishes a barrier lane's crossover basis
+  // (rootRaceFinishHints for the MIP's root LPs).  The race reads only the
+  // options and the clock it is given.
+  static constexpr double kRootRaceGraceSecs = 1.0;
+  static RaceOutcome raceLp(
+      const HighsOptions& options, const HighsTimer& timer,
+      uint32_t lane_finish_hints, const HighsLp& lp,
+      const LpSettings& lane_settings, double objective_cutoff,
+      const std::function<LpSolveResult(const std::atomic<bool>*)>& dual_solve,
+      const std::string& what, const std::string& dual_label,
+      double grace = kRootRaceGraceSecs);
+  static uint32_t rootRaceFinishHints(const HighsMipSolver& mipsolver);
+  // The reason shared by both races to stay out (nullptr: none): the
+  // switch, an IPM request (mip_lp_solver), a sub-MIP, a restart, a model
+  // without pairs, fewer than two threads, the size limit.
+  static const char* raceGateReason(const HighsMipSolver& mipsolver,
+                                    double num_nz);
+  // Rows appended to the model after the strong-duality block's first LP
+  // when its basis seeds the root (-1: the root was not seeded from it).
+  void setRootSeedLaterRows(HighsInt n) { root_seed_later_rows_ = n; }
+  // The gate of the strong-duality block's own LPs (the first LP, the
+  // extended formulation), named `what` in the -V trace: raceGateReason.
+  static bool blockLpRaceEligible(const HighsMipSolver& mipsolver,
+                                  const HighsLp& lp, const char* what);
   // Whether the next run() would race: the same gate, evaluated on the
   // current basis and mip_lp_solver, without the -V "not racing" line.
   bool rootRaceWillArm() const;

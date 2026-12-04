@@ -835,9 +835,9 @@ namespace beers
         // Options::builtin_root_heuristics(false): no built-in engine runs
         // and none is built -- the round is the user heuristics' slots.
         const bool builtin = m_.builtin_root_;
-        // The leader-lifted root point, the second seed of the completion
-        // and the DVS root-LP runs (KktHeuristics::leader_lift).  Null on a
-        // model without twins, and whenever the lift moves nothing.
+        // The leader-lifted root point, the second seed of the completion,
+        // the DVS root-LP runs and PADM (KktHeuristics::leader_lift).  Null
+        // on a model without twins, and whenever the lift moves nothing.
         {
           RealVector lifted;
           if (builtin && !stopped_at_bound_
@@ -908,7 +908,11 @@ namespace beers
               // re-evaluated here -- a lane point must not newly stop PADM.
               if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0))
                 stop_ = true;
+              // whether the run from the root point starts on the no-point
+              // allowance, which the run from the lifted point then shares
+              padm_root_min_cap_ = padm_min_cap();
               run_padm(data_out_, "[padm-root]", "padm-root");
+              run_padm_lifted();
               // SECOND between-engine check: PADM is through.
               budget_check();
 
@@ -1505,7 +1509,8 @@ namespace beers
       }
 
       // padm_nopoint_cap (45 seconds): caps the "no point
-      // exists yet" override below IN TOTAL over padm-root + padm-alt, so
+      // exists yet" override below IN TOTAL over padm-root, the lifted run
+      // (run_padm_lifted) and padm-alt, so
       // a PADM that finds nothing leaves budget for the DVS fallback at
       // the end of root instead of taking all of the remaining effort.
       RootHeuristicPass::Real
@@ -1513,6 +1518,15 @@ namespace beers
       {
         if (have_point())
           return Real(0);
+        return nopoint_allowance_left();
+      }
+
+      // What is left of the no-point allowance, in the units it is charged
+      // in (padm_charge_nopoint), clamped to the branch-and-bound effort
+      // left.
+      RootHeuristicPass::Real
+      RootHeuristicPass::nopoint_allowance_left() const
+      {
         const Real m = m_.bnb_time_left(data_out_);
         return std::min(m, std::max(Real(0), Real(padm_nopoint_cap_)
                                                - padm_nopoint_spent_));
@@ -1549,6 +1563,48 @@ namespace beers
           seed, padm_pass_best_, padm_min_cap(), tag, row, alt_seed);
         padm_charge_nopoint(pc, had_point);
         cands_.push_back(std::move(pc));
+      }
+
+      // The leader-lifted second seed of PADM (docs/heuristics.md,
+      // "Leader-lifted second seed"): PADM again from the lifted root point,
+      // only when the run from the root point missed the root bound, and
+      // only when that run was seeded at the root point -- a completion in
+      // hand is PADM's seed on both runs, so a second run would repeat the
+      // first.  Under the literature preset PADM is the only root
+      // heuristic, so this is the one place the lifted point is used there.
+      // The run starts from the root run's recorded warm state, as the
+      // alternate seed does, and leaves that record in place for it.
+      // Budget: the lifted run is a second attempt at the root run's job and
+      // shares the root run's allowance.  When the root run started with no
+      // point in hand (the no-point override), the lifted run gets what is
+      // left of the no-point allowance and is charged to the no-point total
+      // like it, so padm_nopoint_cap stays a total over the root, lifted and
+      // alternate runs; when nothing is left, the lifted run does not start.
+      // Otherwise it gets the pool left, as any run.  The allowance matters
+      // when the root run found a point short of the bound: on
+      // satellites1-25_0_100 under the literature preset, root PADM finds
+      // -18 against -20, and the lifted run needs seconds, not the pool's
+      // leftovers, to reach -20.
+      void
+      RootHeuristicPass::run_padm_lifted()
+      {
+        if (!lifted_ || m_.have_greedy_seed_ || !m_.padm_opts_.root)
+          return;
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+        if (stopped_at_bound_ || stop_ || wall_left_now() <= Real(0))
+          return;
+        const bool nopoint_root = padm_root_min_cap_ > Real(0);
+        const Real min_cap =
+          nopoint_root ? nopoint_allowance_left() : Real(0);
+        if (nopoint_root && !(min_cap > Real(0)))
+          return;
+        HeurCandidate pc = h_.padm_run_root(
+          lifted_.get(), padm_pass_best_, min_cap, "[padm-lift]",
+          "padm-lift", true);
+        padm_charge_nopoint(pc, !nopoint_root);
+        cands_.push_back(std::move(pc));
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+        stop_lanes_at_bound();
       }
 
       // VOCABULARY.  The three DVS runs are named for WHAT THEY WALK
@@ -1632,12 +1688,40 @@ namespace beers
             h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
                                "dvs-rootlp");
           }
+        // Why the root-LP run ended, read before any further run reuses the
+        // DVS instance: the no-point run below depends on it.
+        const std::string rootlp_result =
+          skip_root_cost ? std::string("skip-root-cost")
+          : m_.dvs_ ? std::string(m_.dvs_->stats().result) : std::string();
+        // The root-LP run again from the leader-lifted root point, when the
+        // run from the root point missed the root bound, and before the run
+        // without a point.  The lifted run costs about as much as the
+        // root-LP run (same short cap, a warm start from a point), while the
+        // run without a point starts cold and has a cap of up to 30 s.  When
+        // the lifted point leads to a point, the run without a point is not
+        // needed.  Run first, it can spend its whole cap where the lifted
+        // run finds the optimum at once (satellites: 15-42 s against
+        // 0.1-0.4 s).
+        bool lifted_rootlp_ran = false;
+        stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+        if (lifted_ && !skip_root_cost && !stopped_at_bound_ && !stop_
+            && wall_left_now() > Real(0))
+          {
+            const std::size_t nl = cands_.size();
+            h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
+                               "dvs-rootlp-lift", &lifted_->mip_solution);
+            lifted_rootlp_ran = true;
+            stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+            if (stopped_at_bound_)
+              return;
+            if (cands_.size() > nl && cands_.back().found)
+              return;
+          }
         if (early_fb && (cands_.size() == n0 || !cands_.back().found)
             && !have_point() && !m_.dvs_nopoint_done_
             && (skip_root_cost || m_.dvs_))
           {
-            const char* res =
-              skip_root_cost ? "skip-root-cost" : m_.dvs_->stats().result;
+            const char* res = rootlp_result.c_str();
             // the COLD START ran out (a start or gap LP hit the cap);
             // not a feasibility walk that spent the cap on a gap
             // plateau (time-nofeas: mine-90-10_50_50 is bilevel
@@ -1664,16 +1748,15 @@ namespace beers
               }
           }
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
-        // The leader-lifted second seed (docs/heuristics.md): the same two
-        // runs again from the lifted root point, only when the runs above
-        // missed the root bound.  The no-point run repeats only if it ran
-        // above, and only while the lifted root-LP run leaves no point.
+        // The run without a point again from the lifted root point (its
+        // starting dual vertex is taken at that point), only when it ran
+        // above, missed the root bound and left no point.
         if (!lifted_ || stopped_at_bound_ || stop_
             || wall_left_now() <= Real(0))
           return;
         const RealVector* from = &lifted_->mip_solution;
         const std::size_t n1 = cands_.size();
-        if (!skip_root_cost)
+        if (!skip_root_cost && !lifted_rootlp_ran)
           h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
                              "dvs-rootlp-lift", from);
         if (nopoint_ran && (cands_.size() == n1 || !cands_.back().found)
@@ -3764,6 +3847,7 @@ namespace beers
         if (tag == "greedy-lift")       return suffix("Completion", "lift");
         if (tag == "dvs-rootlp-lift")   return suffix("DVS", "lifted LP");
         if (tag == "dvs-nopoint-lift")  return suffix("DVS", "lift, no pt");
+        if (tag == "padm-lift")         return suffix("PADM", "lift");
         return tag;  // anything new shows its tag rather than vanishing
       }
 

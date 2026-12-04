@@ -46,6 +46,27 @@ one row per pull request below and move the "Examined up to" line.
 pairs: plain MIPs, bilevel models whose pairs presolve removes, and sub-MIPs; upstream's
 heuristics, symmetry handling and several presolve rules run only there.
 
+## Open items of the ports branch
+
+Measured effects of the ports as a whole that are not decided yet. Figures are 10-seed shifted geometric means of
+the total time against develop, `-t 300 -j 1`.
+
+- **Presolve bound range.** Inside MIP presolve, a continuous column with an infinite bound gets no capacity-threshold
+  range (#247). The rule protects general30-20-10-20-20-7 under mip-lp: with the infinite range inside presolve it is
+  5.2x develop. It costs interKP-400-100-1-8 under mip-lp: with the infinite range inside presolve it needs 263-268
+  nodes on every seed, with the rule 1 712-25 197 (develop 1 755). Undecided; it needs a 10-seed mip-lp family panel
+  of the variant without the rule.
+- **lseu-0.900000 under mip-lp** is 1.6x develop (9 vs 10 solved). It is an interaction among the ports: the tree
+  changes at the tiny-coefficients merge (#3507 with #3223) and again at the cut and domain validity merge (#3525
+  among others), while each tiny-coefficients commit alone keeps develop's tree. Without the #3525 port it is 1.27x.
+- **weish11.dat-50 under mip-lp** is 1.72x develop; the multidimensional-knapsack family of three solved instances is
+  1.23 [0.79, 2.47]. Not diagnosed.
+- **interKP-500-100-3-1 under the literature preset** is 2.06x develop: the derived upper bounds of the pair primals
+  (#3525) move the root LP vertex (534 instead of 563 iterations at the same value), and the tree finds its optimum
+  later on six of ten seeds. Leaving those bounds out of the LP gives 1.09x on this instance, but costs the
+  knapsack-interdiction trees under lp-lp, and the interKP family under literature is 0.984 with them in against
+  0.995 without.
+
 ## Pull requests, one row each
 
 Every `port`, `open`, `present` and bug-fix row is listed here. Areas: `presolve`, `postsolve`,
@@ -115,7 +136,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3324 | postsolve | Sparsify records original row indices for dual postsolve | yes | skip | | Only LPs solved by IPM or PDLP without crossover, which Beers never postsolves |
 | #3325 | qp | Convex QPs no longer reported non-convex | yes | skip | | Beers solves no QPs |
 | #3327 | domain | Hash tree `findCommonInLeaf` misses common elements | no | present | | Backported on develop |
-| #3332 | presolve | Clear implied row-dual bounds when a column bound changes | yes | ported | #226 | Wrong optimum upstream (pairless); about 60 lines |
+| #3332 | presolve | Clear implied row-dual bounds when a column bound changes | yes | ported | #226, #247 | Wrong optimum upstream (pairless); about 60 lines. It moves the satellites twins' value onto the follower in the root LP; #241 and #247 run Completion, DVS and PADM again from the leader-lifted point |
 | #3336 | search | Cap a dive at 10000 nodes; faster reduction of long domain stacks | | open | | Stack part superseded by the fork; measure dive lengths first |
 | #3342 | presolve | No dual fixing when an LP needs primal-dual postsolve | yes | skip | | Path Beers never takes |
 | #3343 | io | LP reader rejects some invalid files | yes | skip | | Beers reads MPS only |
@@ -177,7 +198,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3521 | search | Primal-dual integral bounded by the solve time | no | skip | | Reporting only |
 | #3522 | domain | Analytic centre always by IPX | yes | ported | #228 | Only with `mip_ipm_solver=hipo`; with #3456 |
 | #3523 | search | MIP-start objective taken from the presolved incumbent | yes | ported | #228 | Upper bound can be set below the incumbent's value; about 40 lines |
-| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225 | Rows that could bound free duals are not propagated; changes pair-model trees |
+| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225, #247 | Rows that could bound free duals are not propagated; changes pair-model trees. #247: in the LP of a pair model, pair duals and continuous columns outside every pair keep their model-infinite sides (pair primals keep the derived bounds), and the MIP presolve keeps the earlier range |
 | #3529 | presolve | 64-bit signatures and a tighter filter in enumeration presolve | | open | | Same results; measure presolve time |
 | #3535 | domain | Symmetry detection stops at the time limit | no | present | | The fork has its own stop check |
 | #3540 | domain | Removing one of two identical two-cliques keeps the other's edge | yes | ported | #225 | Lost implications; about 60 lines |

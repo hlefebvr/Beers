@@ -21,6 +21,73 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Free sides of continuous columns in the LP: the scopes not shipped (2026-12-02, #247)
+
+**Decision: on a pair model the LP relaxation keeps the model's free
+sides of pair duals and of continuous columns outside every pair; pair
+primals keep the domain's derived bounds
+(`HighsLpRelaxation::keepModelFreeSides`).**  The infinite bound range
+derives bounds on free sides that are far from the LP point; in the LP
+they box the column. The rule holds until the first restart; from then on
+the LP uses the domain's bounds, because a restart's presolve may rely on
+any bound its model has. Three other scopes were measured against the
+develop build of 2026-12-02 (10 seeds, `-t 300 -j 1`, shifted geometric
+mean of the total time, shift 1 s):
+
+| panel | pair duals only | every continuous column | every continuous column, probe LP on the pair-dual rule |
+|---|---|---|---|
+| knapsack interdiction, 37 interKP, lp-lp | 0.905 | 1.003 | 0.940 |
+| satellites (6), lp-lp | 1.913 | 1.163 | 1.162 |
+| satellites (6), literature | 1.060 | 1.026 | 0.977 |
+| generalized interdiction (17), mip-lp | 1.069 | 1.005 | 1.058 |
+| clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 | 1.000 / 1.002 |
+
+The shipped rule against develop 6693c1832b (same panel form): lp-lp
+knapsack interdiction 0.913, satellites 1.033, clique interdiction 1.001;
+mip-lp interKP 0.996, the whole knapsack-interdiction family solved on the
+434 1.001, clique interdiction 0.924, generalized interdiction 1.034.
+
+- **Pair duals only** leaves the satellites root LP 1.4-3x slower: the far
+  bounds there sit on primal continuous columns outside every pair, many of
+  them free in the presolved model. On satellites1-25 the infinite range
+  adds 257 bounds, 236 of them lower sides, on columns that had a bound on
+  the other side. The shipped rule therefore keeps a free column's upper
+  derived bound when both sides are derived. That choice is measured on
+  these models, not derived from their structure.
+- **Every continuous column** loses the whole knapsack-interdiction gain.
+  The root complementarity probe solves its forced-side LPs on a copy of
+  the root LP relaxation and needs the pair primals' derived upper bounds:
+  without them both sides of a pair no longer price out at the cutoff
+  (interKP-500-100-1-6, seed 0: probe 0.35 s, 343 sides decided, no root
+  closure, 3 nodes; with them 0.06 s, closure, 1 node).
+- **Every continuous column, with the probe's LP copy on the pair-dual
+  rule** restores the probe, but the knapsack-interdiction trees then cost
+  about 30 % more per node with the same node counts: the node LPs need
+  the pair primals' bounds as well.
+- **Shipped.** Pair primals keep their bounds everywhere, which makes the
+  probe special case unnecessary: probe decisions and node counts are
+  identical with and without it on the 37 interKP and 6 satellites
+  instances (seed 0). The knapsack-interdiction and clique trees are the
+  pair-dual rule's on every panel cell, and the λ-probe counters are
+  bit-identical to it on the interKP and clique trees checked.
+
+Under the literature preset (no root complementarity probe), the pair
+primals' derived upper bounds in the root LP move its vertex: on
+interKP-500-100-3-1 the root LP takes 534 instead of 563 iterations at the
+same value, and the tree finds its optimum later on six of ten seeds
+(2.06x develop over 10 seeds; with the pair primals' bounds left out of the
+LP, 1.09x). Over the 37 interKP instances the shipped rule is 0.984 under
+literature against 0.995 with the pair primals' bounds left out (against
+the develop build of 2026-12-02; the literature preset restarts no pair
+model, so the restart part of the rule does not act there), so the pair
+primals keep their bounds there too.
+
+satellites2-60-fs_50_50 under lp-lp is 1.5x develop: the DVS run from the
+root LP point fails (about 3.3 s) before the run from the leader-lifted
+root point finds the optimum. The DVS run from the lifted point comes
+before the run without a point, which otherwise spends its cap there
+first (3.2x).
+
 ### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
 
 **Decision: `bilevel_mixed_pair_restarts` ships the incumbent trigger alone

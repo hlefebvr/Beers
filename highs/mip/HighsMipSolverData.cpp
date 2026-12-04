@@ -6199,6 +6199,25 @@ HighsLpRelaxation::Status HighsMipSolverData::evaluateRootLp(
       avgrootlpiters = getLp().getAvgSolveIters();
       lpWasSolved = true;
 
+      // The LP keeps some free sides that the domain bounds
+      // (HighsLpRelaxation::keepModelFreeSides).  An unbounded answer of
+      // that looser LP is checked once with the domain's bounds before a
+      // status is claimed; the relaxation keeps the domain's bounds from
+      // then on.
+      if (status == HighsLpRelaxation::Status::kUnbounded &&
+          getLp().passDomainBoundsExactly(getDomain())) {
+        int64_t lpIters2 = -getLp().getNumLpIterations();
+        status = getLp().resolveLp(&getDomain());
+        lpIters2 += getLp().getNumLpIterations();
+        total_lp_iterations += lpIters2;
+        highsLogUser(mipsolver.options_mip_->log_options,
+                     HighsLogType::kInfo,
+                     "[lp-free-sides] root LP unbounded with free sides kept; "
+                     "with the domain's bounds: %s\n",
+                     status == HighsLpRelaxation::Status::kUnbounded
+                         ? "unbounded"
+                         : "bounded");
+      }
       if (status == HighsLpRelaxation::Status::kUnbounded) {
         if (mipsolver.solution_.empty())
           mipsolver.modelstatus_ = HighsModelStatus::kUnboundedOrInfeasible;
@@ -6639,41 +6658,44 @@ HighsMipSolverData::RootRestartOutcome HighsMipSolverData::performRootRestart(
   return RootRestartOutcome::kReturnClockOff;
 }
 
-bool HighsMipSolverData::seedRootLpFromVacuousProbe() {
-  // Measured: opm2's first root LP 12.5 s -> 0.09 s (docs/root_lp_racing.md).
-  if (!sd_gate_vacuous || !sd_probe_basis.valid) return false;
-  sd_gate_vacuous = false;  // one shot
+bool HighsMipSolverData::seedRootLpFromFirstLp() {
+  // The SD root block already solved this LP (docs/sd_architecture.md);
+  // measured: opm2's first root LP 12.5 s -> 0.09 s (docs/root_lp_racing.md).
+  if (!sd_seed_root_lp || !sd_first_lp_basis.valid) return false;
+  sd_seed_root_lp = false;  // one shot
   const HighsInt num_col = mipsolver.numCol();
   const HighsInt num_row = mipsolver.numRow();
-  if ((HighsInt)sd_probe_basis.col_status.size() != num_col ||
-      (HighsInt)sd_probe_basis.row_status.size() > num_row) {
-    sd_probe_basis = HighsBasis();
-    sd_probe_iters = 0;
-    sd_probe_ticks = 0.0;
+  if ((HighsInt)sd_first_lp_basis.col_status.size() != num_col ||
+      (HighsInt)sd_first_lp_basis.row_status.size() > num_row) {
+    sd_first_lp_basis = HighsBasis();
+    sd_first_lp_iters = 0;
+    sd_first_lp_ticks = 0.0;
     return false;
   }
-  const HighsInt probe_rows = (HighsInt)sd_probe_basis.row_status.size();
-  HighsBasis basis = sd_probe_basis;
-  sd_probe_basis = HighsBasis();
-  // Rows appended after the probe (the SD corner rows) are basic: the plain
-  // optimum satisfies them, so their slacks sit strictly inside.
+  const HighsInt first_rows = (HighsInt)sd_first_lp_basis.row_status.size();
+  HighsBasis basis = sd_first_lp_basis;
+  sd_first_lp_basis = HighsBasis();
+  // Rows appended after the first LP (the aggregated strong-duality row)
+  // are basic: the basis stays dual feasible and the dual simplex re-solves
+  // across them.
   basis.row_status.resize(num_row, HighsBasisStatus::kBasic);
   basis.valid = true;
   basis.alien = true;
   basis.useful = true;
   getLp().setBasis(basis);
-  // The probe did this root's cold solve; count it for the root LP.
-  getLp().creditRootWork(sd_probe_iters);
-  sd_probe_iters = 0;
+  getLp().setRootSeedLaterRows(num_row - first_rows);
+  // The first LP did this root's cold solve; count it for the root LP.
+  getLp().creditRootWork(sd_first_lp_iters);
+  sd_first_lp_iters = 0;
   // ... and its ticks to firstlp_ticks_, the root primal stack's yardstick
   // for the root LP's cost (issue #46).
-  root_seed_ticks_ += sd_probe_ticks;
-  sd_probe_ticks = 0.0;
+  root_seed_ticks_ += sd_first_lp_ticks;
+  sd_first_lp_ticks = 0.0;
   if (beers::util::beers_verbose())
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "[sd-root-agg] vacuous gate: root LP seeded with the probe's "
-                 "basis (%d appended rows basic)\n",
-                 (int)(num_row - probe_rows));
+                 "[sd-root-agg] root LP seeded with the first LP's basis "
+                 "(%d later rows basic)\n",
+                 (int)(num_row - first_rows));
   return true;
 }
 
@@ -6741,6 +6763,19 @@ restart:
   // (experiment) dual_simplex_cost_perturbation_multiplier 10.0 on the LP
   getLp().setIterationLimit();
   getLp().loadModel();
+  // The LP keeps the model's free sides until the first restart only
+  // (HighsLpRelaxation::keepModelFreeSides); a restart says how many
+  // columns had them and how many have them now (none).
+  if (numRestarts == 0) {
+    lpFreeSideColsFirstRound_ = getLp().numFreeSideCols();
+  } else if (!mipsolver.submip && (!mipsolver.model_->bilevel_.pairs.empty() ||
+                                   !mipsolver.model_->bilevel_.row_pairs.empty())) {
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+                 "[lp-free-sides] restart #%d: LP columns with a free side "
+                 "kept: %d (first round: %d)\n",
+                 (int)numRestarts, (int)getLp().numFreeSideCols(),
+                 (int)lpFreeSideColsFirstRound_);
+  }
   getDomain().clearChangedCols();
   getLp().setObjectiveLimit(upper_limit);
 
@@ -6757,7 +6792,7 @@ restart:
   // check if only root presolve is allowed
   if (firstrootbasis.valid)
     getLp().setBasis(firstrootbasis);
-  else if (seedRootLpFromVacuousProbe()) {
+  else if (seedRootLpFromFirstLp()) {
     // basis installed; the warm solve skips LP presolve as the
     // firstrootbasis path does
   } else if (mipsolver.options_mip_->mip_root_presolve_only)
@@ -8610,17 +8645,16 @@ void HighsMipSolverData::queryExternalSolution(
         publish_src = &lpsol;
     }
     if (publish_alt_seed && publish_src) {
-      // Second root point: the PLAIN
-      // presolved-LP optimum the SD vacuity gate already solved, in the
-      // same column space.  Weaker bound -- the appended SD rows are
-      // exactly what lifts it -- but a vertex those dense rows have NOT
-      // displaced, and vertex (not bound) is what the root heuristics
+      // Second root point: the optimum of the SD root block's first LP
+      // (presolved model + corner rows), in the same column space.  Weaker
+      // bound -- the appended aggregated row is what lifts it -- but a
+      // vertex that dense row has NOT displaced, and vertex (not bound) is what the root heuristics
       // warm-start from.  Published alongside, never instead of, the
       // primary root point; the bilevel side runs its seed-dependent
       // producers from both and keeps the better OBJECTIVE.
       publish_alt_src =
-          sd_plain_rootlpsol.size() == static_cast<size_t>(mipsolver.numCol())
-              ? &sd_plain_rootlpsol
+          sd_first_lp_sol.size() == static_cast<size_t>(mipsolver.numCol())
+              ? &sd_first_lp_sol
               : nullptr;
     }
     if (publish_src) {

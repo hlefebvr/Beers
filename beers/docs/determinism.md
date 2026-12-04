@@ -588,7 +588,10 @@ clamped no longer happens: neos-1337307_0_100 seeds 1 and 2 spend 1.1 s
 of root PADM, not 15 work-s. The clamp stays as the bound for any other
 block solve that crosses the budget; `beers_padm_root_work_budget` now
 provokes it with a tiny policy rate (`BEERS_TICKS_PER_SEC=1000000`, progress
-probe disarmed) and also checks the stall stop on seed 1.
+probe disarmed) on neos-1337307_0_100 seed 1.  It also checks the stall
+stop and the alternate-seed run.  The alternate seed exists only where an
+aggregated row is appended, so those checks run on OR10x100-0.50_10.dat-50 at
+seed 3, where the main root PADM run ends on the penalty stall.
 
 **Since the PADM (alt) decoupling (2026-11-16) every stalled run stops**, with or without a
 point, and PADM (alt) starts from the main run's state after its first
@@ -869,7 +872,7 @@ limit spent, so it can pass a clamp by up to that much).
 ctest (current measure): `beers_padm_work_measure` (deterministic; every
 traced solve obeys the formula, callback and charge agree,
 `synthetic_ticks()` grows by the charge, per-solve iteration counts; an
-INVERT-bound solve must occur), `beers_padm_scan_work` (mod010-0.500000: a
+INVERT-bound solve must occur; on OR10x500-0.50_6.dat-0), `beers_padm_scan_work` (mod010-0.500000: a
 pricing-dominated solve is charged its scan work, and a clamp between the
 factor work and the full work stops the root 1st block) and `beers_padm_work_wall` (wall mode with and
 without an incumbent: no clamp, same measure, no block solve stops on its

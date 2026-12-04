@@ -302,6 +302,26 @@ if(BUILD_BEERS)
   add_beers_test(beers_miblp_20_20_50_0110_15_5 "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30)
   add_beers_test(beers_general20-20-20-20-20-2  "benchmark-interdiction/general20-20-20-20-20-2"  30)
   add_beers_test(beers_general20-20-10-20-20-4  "benchmark-interdiction/general20-20-10-20-20-4"  60)
+  # The root LP re-solved warm across the aggregated row: OR10x100-0.50_10.dat-50
+  # derives an aggregated row, and the root LP must start from the first
+  # LP's basis with that one row basic (not fall back to a cold solve), and
+  # still reach the optimum.
+  _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 60
+            "_warm_root"
+            --solver-arg=-V
+            --require "^  SD root block .*EF: aggregated row derived"
+            --require "^[[]sd-root-agg[]] root LP seeded with the first LP's basis [(]1 later rows basic[)]$"
+            --require-optimal --reference-optimum 26100.1384554)
+  # One facet per link, one family on every link: the corner is the
+  # extended formulation's exact projection, so the strong-duality block
+  # appends that corner alone and solves no LP (no first LP, no EF).
+  _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 60
+            "_single_facet"
+            --solver-arg=-V
+            --require "^  SD root block .*one facet per link, the corner is the projection. 1 corner row appended"
+            --require "^[[]sd-root-agg[]] one facet per link [(][0-9]+ links[)]: the projection row is the corner, no LP here$"
+            --forbid  "^[[]sd-root-agg[]] (test at the first LP optimum|EF cold solve)"
+            --require-optimal --reference-optimum -201.513514)
 
   # Pseudocost branching rule — verifies correct bounds when pseudocost scoring
   # selects complementarity pairs.
@@ -357,10 +377,15 @@ if(BUILD_BEERS)
             --reference-optimum -274.985580
             --require "^.pair-restart. #2 ")
 
-  # Restart presolve merges parallel SD rows on this instance. Require SD
-  # delivery, a restart and a feasible reported incumbent.
-  _beers_test(beers_general20-20-10-20-20-4 "benchmark-interdiction/general20-20-10-20-20-4" 10
-            "_miplp_sd_parallel_restart"
+  # Restart presolve reduces the appended SD rows with the rest of the model
+  # (K5050W12.KNP: the first restart at node ~1300 cuts the matrix from 754
+  # to 695 nonzeros). Require SD delivery (the aggregated row and corner
+  # rows), a restart and a feasible reported incumbent.
+  # (K5050W12.KNP gets an aggregated row; an instance with a single
+  # overestimator type per link has none, its corner being the exact
+  # projection.)
+  _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 10
+            "_miplp_sd_restart"
             --relaxation mip-lp --threads 1
             --require "^  SD root block .*aggregated row derived.*[1-9] corner rows? appended"
             --require "^.pair-restart. #1 "
@@ -387,48 +412,64 @@ if(BUILD_BEERS)
             --forbid  "enabled under mip-lp")
   # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
-  # interKP-400-100-4-3 at seed 2 the second stock restart's rebuild is
+  # interKP-400-100-4-3 at seed 1 the second stock restart's rebuild is
   # unchanged (the stall flag is set), and the incumbent trigger still fires
-  # after it, at node 22879 and pruned tree weight 0.000; the first
-  # --require checks that order.  Seed 0 fired it at node 10428 until rows
-  # holding a column with an infinite bound began to propagate (upstream
-  # HiGHS #3525), which changes this tree.  The control turns the option
+  # after it, at node 18594 and pruned tree weight 0.000; the first
+  # --require checks that order.  The seed is chosen for the tree: seeds 1,
+  # 3, 7, 8 and 9 show the order, seeds 0 and 2 restart a third time
+  # unchanged without the trigger.  The control turns the option
   # off: no trigger, and the stock restarts still happen, so the --forbid is
   # not vacuous.  Restarts follow node counts, so the lines do not depend on
   # the machine's speed (all appear within 8 s here).
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
-            --solver-arg=--seed --solver-arg=2
+            --solver-arg=--seed --solver-arg=1
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node "
             --require "^  Solution status +feasible")
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_policy_off"
             --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=6
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
-  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 3
-  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seeds 0,
-  # 2, 4 and 5, where it does not fire, and the option off give the same
-  # value).  The seed follows the tree: seed 1 stopped firing when dual
-  # proofs kept tiny terms on big domains (upstream HiGHS #3223), and seed 2
-  # when rows holding a column with an infinite bound began to propagate
-  # (upstream HiGHS #3525).
+  # The LP relaxation keeps the model's free sides of pair duals and of
+  # non-pair continuous columns until the first restart only
+  # (HighsLpRelaxation::keepModelFreeSides): a restart's presolve may rely
+  # on the derived bounds its model has as model bounds, so from then on
+  # the LP uses the domain's bounds.  The case checks, on
+  # interKP-400-100-4-3 at seed 0, that a restart happens (the line exists),
+  # that the first round kept free sides on a nonzero number of columns,
+  # and that no restart keeps any.  It checks the rule only: it does not
+  # reach the leaf closure that the rule protects (a rejected leaf point
+  # beyond a bound the restart's presolve relied on).
+  _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
+            "_miplp_restart_free_sides"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=0
+            --require "^[[]lp-free-sides[]] restart #1: LP columns with a free side kept: 0 [(]first round: [1-9][0-9]*[)]$"
+            --forbid  "^[[]lp-free-sides[]] restart #[0-9]+: LP columns with a free side kept: [1-9]")
+  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 0
+  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seeds 1,
+  # 2, 6 and 7, where it does not fire, and the option off give the same
+  # value).  The seed is chosen for the tree: seeds 0, 3, 4, 5 and 8 fire
+  # the trigger once, seed 9 twice.
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4562
-            --solver-arg=--seed --solver-arg=3
+            --solver-arg=--seed --solver-arg=0
             --require "^.pair-restart. incumbent trigger at node ")
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
     beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
     beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
+    beers_interKP-400-100-4-3_miplp_restart_free_sides_highs_bnb
     beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
-    beers_general20-20-10-20-20-4_miplp_sd_parallel_restart_highs_bnb
+    beers_K5050W12.KNP_miplp_sd_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
     beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
@@ -806,15 +847,17 @@ if(BUILD_BEERS)
   # instance must still derive the EF row and run lambda-cleanup without a
   # single errored solve.  The --require patterns keep the check from
   # passing vacuously if either feature stops running here for any reason.
-  _beers_test(beers_general20-20-20-20-20-2
-            "benchmark-interdiction/general20-20-20-20-20-2" 30 "_j2"
+  # (OR10x100-0.50_10.dat-50 derives an EF row; an instance with a single
+  # overestimator type per link solves no EF.)
+  _beers_test(beers_OR10x100-0.50_10.dat-50
+            "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30 "_j2"
             --threads 2
             --require "SD root block +.*EF: aggregated row derived"
             --require "[[]lambda-cleanup[]] calls=[1-9]"
-            --forbid  "SD root block +.*plain probe solve failed"
+            --forbid  "SD root block +.*first LP solve failed"
             --forbid  "error=[1-9]")
   set_tests_properties(
-    beers_general20-20-20-20-20-2_j2_highs_bnb
+    beers_OR10x100-0.50_10.dat-50_j2_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1;BEERS_DETERMINISTIC=0")
   # The node-LP engine end to end on the parallel tree (-j 3, wall mode):
   # tree workers each solve their node LPs on their own engine.  The run
@@ -1128,10 +1171,15 @@ if(BUILD_BEERS)
   # The root route: the root LP's re-solves after its first solve on Beers
   # LP.  The run must prove the optimum (the reference optimum where known)
   # and its LP routes block must have a root row with answered re-solves.
-  # OR10x100-0.50_10.dat-50 without the root PADM, CLNS and DVS
-  # finds its incumbent in the tree and restarts (pair restart at node 675):
-  # the route must be rebuilt for the restarted root (BEERS_LP_NODE_ROOT
-  # loads >= 2) and the run must still prove the optimum.
+  # OR10x100-0.50_10.dat-50 without the root PADM, CLNS, DVS and the
+  # alternate root seed finds its improving incumbent in the tree and
+  # restarts (the incumbent trigger fires at node 781): the route must be rebuilt for the
+  # restarted root (BEERS_LP_NODE_ROOT loads >= 2) and the run must still
+  # prove the optimum.  (The alternate seed, the strong-duality block's first
+  # LP optimum, completes to a root incumbent good enough that the tree's
+  # improvements stay below the restart trigger; it is switched off here.
+  # At random_seed 0 the tree's improvements also stay below the trigger;
+  # random_seed 1 gives the restart.)
   foreach(_inst bmilplib_110_10 bmilplib_410_8)
     add_test(NAME beers_lp_root_resolves_${_inst}
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
@@ -1147,7 +1195,8 @@ if(BUILD_BEERS)
             --time-limit 60 --restart
             -o bilevel_padm_root=off -o bilevel_clns=off
             -o bilevel_dvs_root_lp=off -o bilevel_dvs_no_point=off
-            -o bilevel_dvs_seeded=off)
+            -o bilevel_dvs_seeded=off -o bilevel_plain_optimum_seed=off
+            -o random_seed=1)
   set_tests_properties(beers_lp_root_resolves_restart_OR10x100-0.50_10.dat-50
     PROPERTIES TIMEOUT 300)
   # Roots of models the pair-tree route does not serve: hp1.dat-100 under -r mip-lp (integer columns in the main
@@ -1244,6 +1293,52 @@ if(BUILD_BEERS)
       endif()
     endforeach()
   endforeach()
+
+  # The root LP race gates at two threads (-V lines; they hold at any machine
+  # speed: the race arms, and finishes inside the grace or with a winner).
+  # OR10x100-0.50_10.dat-50: the first LP races; when the test at its
+  # optimum calls for the extended formulation (it does unless a lane's win
+  # ends the first LP on another optimal vertex), the formulation races; and
+  # when an aggregated row results, the root, seeded from the first LP's
+  # basis with that row basic, races too.  The two later requirements are
+  # conditional (an alternative anchored on the banner line holds when the
+  # step did not happen).  bmilplib_110_10 appends no row after the first
+  # LP: the root is the first LP and is not raced again.  Under
+  # mip_lp_solver=ipm none of the three LPs is raced.  The race itself, with
+  # lanes that start, is checked by beers_unit_root_race (grace 0).
+  _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30
+            "_race_gates_j2"
+            --threads 2 --solver-arg=-V
+            --require "^[[]root-race[]] first LP: racing [(]2 threads[)]$"
+            --require "^[[]root-race[]] first LP: (dual simplex finished inside the |lane .*<- winner$)"
+            --require "(?s)^Beers (?!.*^[[]sd-root-agg[]] EF (cold solve|solve from))|^[[]root-race[]] EF: racing [(]2 threads[)]$"
+            --require "(?s)^Beers (?!.*^[[]sd-root-agg[]] EF (cold solve|solve from))|^[[]root-race[]] EF: (dual simplex finished inside the |(?-s:lane .*<- winner)$)"
+            --forbid  "^[[]root-race[]] EF: not racing"
+            --require "(?s)^Beers (?!.*SD root block .*aggregated row derived)|^[[]root-race[]] racing the root LP [(]warm from the first LP's basis, 2 threads[)]$"
+            --require "(?s)^Beers (?!.*SD root block .*aggregated row derived)|^[[]root-race[]] (dual simplex finished inside the |(?-s:lane .*<- winner)$)")
+  _beers_test(beers_bmilplib_110_10 "benchmark-mixed-integer/bmilplib_110_10" 30
+            "_race_gates_no_row_j2"
+            --threads 2 --solver-arg=-V
+            --require "^[[]root-race[]] first LP: racing [(]2 threads[)]$"
+            --require "^[[]root-race[]] not racing: root is the first LP [(]no row after it[)]"
+            --forbid  "^[[]root-race[]] racing the root LP")
+  _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30
+            "_race_gates_ipm_j2"
+            --threads 2 --solver-arg=-V
+            --solver-arg=--highs-option --solver-arg=mip_lp_solver=ipm
+            --require "^[[]root-race[]] first LP: not racing: IPM requested via mip_lp_solver$"
+            --require "^[[]root-race[]] EF: not racing: IPM requested via mip_lp_solver$"
+            --require "^[[]root-race[]] not racing: IPM requested via mip_lp_solver"
+            --forbid  "^[[]root-race[]] (first LP: |EF: )?racing")
+  # The race on an LP object of its own with a grace of 0, so the lanes
+  # start deterministically: a lane's win installs its basis on the
+  # caller's LP (optimal, valid basis, the dual's work credited), and a
+  # dual that reaches its optimum after a lane's win keeps its answer.
+  add_executable(beers-test-root-race TestRootRace.cpp)
+  target_link_libraries(beers-test-root-race PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-root-race PRIVATE cxx_std_17)
+  set_target_properties(beers-test-root-race PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_root_race COMMAND beers-test-root-race)
 
   # The integer-tree route (check_mip_trees.py): the run must prove the
   # optimum and its LP routes block must have a mip row with answered node
@@ -1552,6 +1647,20 @@ if(BUILD_BEERS)
             "${BEERS_INSTANCE_ROOT}/synthetic/synth_nolink"
             "$<TARGET_FILE:beers>" "-1.0"
   )
+  # The closed-form row of a block with one facet per link of different
+  # families (no corner row covers the links): it must equal the extended
+  # formulation's projection (TestSdSingleFacetProjection.cpp, a hand-made
+  # block; no instance in this directory has mixed single facets).
+  add_executable(beers-test-sd-single-facet-projection
+    TestSdSingleFacetProjection.cpp)
+  target_link_libraries(beers-test-sd-single-facet-projection PRIVATE
+    ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-sd-single-facet-projection PRIVATE
+    cxx_std_17)
+  set_target_properties(beers-test-sd-single-facet-projection PROPERTIES
+    UNITY_BUILD OFF)
+  add_test(NAME beers_unit_sd_single_facet_projection
+    COMMAND beers-test-sd-single-facet-projection)
   # End-to-end twin: the same instance through the ordinary reference-optimum
   # driver.  Catches a wrong optimum / false Infeasible from a row delivered
   # onto the wrong columns, which is the in-range variant of the same defect.
@@ -1683,6 +1792,25 @@ if(BUILD_BEERS)
   )
   set_tests_properties(beers_leader_lift_root
     PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1")
+  # The same instance under the literature preset, where PADM is the only
+  # root heuristic (docs/heuristics.md, "Leader-lifted second seed"): PADM
+  # from the root point finds nothing, PADM from the lifted point reaches
+  # -20, and the solve closes at the root.  Without the lifted PADM run the
+  # solve does not finish within the limit.  PADM's budget is set in ticks
+  # (BEERS_DETERMINISTIC=1, the default, set here so that the case does not
+  # depend on the machine's load).  About 5 s.
+  add_test(
+    NAME beers_leader_lift_root_padm
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
+            --kkt-solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/satellites1-25_0_100"
+            --time-limit 60
+            --expect-tag "[leader-lift]" --root-opt -20
+            --expect-line "^ +\\* PADM \\(lift\\) "
+            "--solver-arg=--preset" "--solver-arg=literature"
+  )
+  set_tests_properties(beers_leader_lift_root_padm
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DETERMINISTIC=1")
   # Node PADM stops on its WORK budget under BEERS_DETERMINISTIC
   # (check_node_padm_budget.py; docs/determinism.md, "Node-PADM work
   # budget").  neos-1337307_0_100's node-PADM 1st block refactorizes every
@@ -1774,7 +1902,10 @@ if(BUILD_BEERS)
              COMMAND beers-test-user-heur ${CASE} "${INSTANCE}"
                      "$<TARGET_FILE:beers>")
   endmacro()
-  add_beers_user_heur(order   "${BEERS_UH_GEN}")   # registrations, kFirst vs kLast
+  # (hp1.dat-100: the alternate-seed pass needs an appended aggregated SD
+  # row, which general20-20-10-20-20-4, a single surviving facet type, no
+  # longer gets)
+  add_beers_user_heur(order   "${BEERS_UH_HP1}")   # registrations, kFirst vs kLast
   add_beers_user_heur(node    "${BEERS_UH_GEN}")   # kNode dispatch, freq, depth
   add_beers_user_heur(sepa    "${BEERS_UH_GEN}")   # kRootSepaRound + its pool
   add_beers_user_heur(rootdone "${BEERS_UH_GEN}")  # kRootDone second pass
@@ -2007,6 +2138,29 @@ if(BUILD_BEERS)
   add_test(NAME beers_unit_symmetry_time_limit
            COMMAND beers-test-symmetry-time-limit)
   set_tests_properties(beers_unit_symmetry_time_limit PROPERTIES TIMEOUT 60)
+  # Presolve's dependent-equations search (issue #229), one test per part:
+  # "agree" presolves 1800 random equations, 20 of them sums of two others,
+  # at time limits of 60 s and 1e6 s and asserts both remove the 20 rows
+  # and agree; "work-limit" presolves a cycle of 1e6 equations whose search
+  # needs about ten times the work limit and asserts the search stops there,
+  # presolve returns ok and no row is removed; "deadline" solves the cycle
+  # under a 1.8 s time limit and asserts the time-limit status, no simplex
+  # iteration and an unchanged model, plus presolve's time-limit report when
+  # the stop falls in the search.  Each takes a few seconds in Release.
+  add_executable(beers-test-dependent-equations-work TestDependentEquationsWork.cpp)
+  target_link_libraries(beers-test-dependent-equations-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-dependent-equations-work PRIVATE cxx_std_17)
+  set_target_properties(beers-test-dependent-equations-work PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_dependent_equations_agree
+           COMMAND beers-test-dependent-equations-work agree)
+  add_test(NAME beers_unit_dependent_equations_work_limit
+           COMMAND beers-test-dependent-equations-work work-limit)
+  add_test(NAME beers_unit_dependent_equations_deadline
+           COMMAND beers-test-dependent-equations-work deadline)
+  set_tests_properties(beers_unit_dependent_equations_agree
+                       beers_unit_dependent_equations_work_limit
+                       beers_unit_dependent_equations_deadline
+                       PROPERTIES TIMEOUT 120)
   # Two presolve loops stop at the time limit (issue #131), one test each:
   # the column loops that call colPresolve (singletonCol) on binaries in
   # pair cliques plus one dense knapsack row, 3 s limit, and
@@ -2127,7 +2281,7 @@ if(BUILD_BEERS)
   add_test(NAME beers_simplex_never_builtin_ipm
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"
             --solver "$<TARGET_FILE:beers>" --relaxation mip-lp --seam
-            --option mip_lp_solver=ipm
+            --option mip_lp_solver=ipm --time-limit 60
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2")
   add_test(NAME beers_simplex_never_builtin_miplp
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_builtin_simplex_zero.py"

@@ -26,7 +26,7 @@ export const phases = [
       },
       {
         name: "Build the KKT model",
-        gist: "Primal rows with integrality relaxed, the dual block created at its derived bounds, then the pairs; a pair that is already satisfied is never created. The strong-duality recipe and the heuristic hook are installed, and the model goes to the MIP solver.",
+        gist: "Primal rows with integrality relaxed, the dual block created at its derived bounds, then the pairs; a pair that is already satisfied is never created. On gated-network instances, value-function cuts are separated in a loop on the high-point relaxation and added as rows. The strong-duality recipe and the heuristic hook are installed, and the model goes to the MIP solver.",
       },
     ],
     docs: [doc("Solver flow, section 1", "solver_flow.md", "#1-front-end-before-the-mip-solver"), doc("Follower presolve rules", "ll_presolve_spec.md")],
@@ -42,7 +42,7 @@ export const phases = [
       },
       {
         name: "Strong-duality rows",
-        gist: "One LP picks the strongest valid linearization of the strong-duality condition, appended as permanent rows. A cheap gate skips it when the rows would not lift the bound.",
+        gist: "The corner rows of the strong-duality condition are derived without an LP, and the first root LP is solved with them. Only if a test at its optimum shows that an aggregated row can add something, one more LP picks the strongest one. All rows are permanent.",
       },
     ],
     docs: [doc("Solver flow, section 2", "solver_flow.md", "#2-mip-presolve-and-the-root-model"), doc("Strong-duality rows", "sd_architecture.md")],
@@ -54,7 +54,7 @@ export const phases = [
     steps: [
       {
         name: "Root LP",
-        gist: "Dual simplex, by default Beers LP, the project's own simplex solver, which answers every simplex solve of the run (<code>bilevel_simplex_solver</code>). From two threads up, a race against the interior-point solvers when the dual takes longer than a second.",
+        gist: "Dual simplex, by default Beers LP, the project's own simplex solver, which answers every simplex solve of the run (<code>bilevel_simplex_solver</code>). From two threads up, each from-scratch LP of the root (the first LP with the corner rows, the extended formulation, the root LP itself) races the dual simplex against the interior-point solvers once the dual takes longer than a second.",
       },
       {
         name: "Find a first solution",

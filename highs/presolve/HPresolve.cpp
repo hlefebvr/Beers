@@ -10128,6 +10128,20 @@ bool HPresolve::silentLog() const {
 }
 
 HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
+  // The MIP domain's bound ranges keep the earlier rule while presolve runs
+  // (HighsDomain::boundRange); restored on every return.
+  struct MipPresolveRunning {
+    HighsMipSolver* mipsolver;
+    bool previous;
+    explicit MipPresolveRunning(HighsMipSolver* m)
+        : mipsolver(m && m->mipdata_ ? m : nullptr),
+          previous(mipsolver && mipsolver->mipdata_->mipPresolveRunning) {
+      if (mipsolver) mipsolver->mipdata_->mipPresolveRunning = true;
+    }
+    ~MipPresolveRunning() {
+      if (mipsolver) mipsolver->mipdata_->mipPresolveRunning = previous;
+    }
+  } mipPresolveRunning(mipsolver);
   runPostsolveStack = &postsolve_stack;
   presolve_status_ = HighsPresolveStatus::kNotSet;
   shrinkProblemEnabled = true;
@@ -10337,48 +10351,39 @@ HPresolve::Result HPresolve::removeDependentEquations(
   std::iota(colSet.begin(), colSet.end(), 0);
   HFactor factor;
   factor.setup(matrix, colSet);
-  // Set up a time limit to prevent the redundant rows factorization
-  // taking forever.
-  //
-  // Allow no more than 1% of the time limit to be spent on removing
-  // dependent equations, but ensure that there is some limit since
-  // options->time_limit is infinity by default
-  //
-  // ToDo: This is strictly non-deterministic, but so conservative
-  // that it'll only reap the cases when factor.build never finishes
-  const double time_limit =
-      std::max(1.0, std::min(0.01 * options->time_limit, 1000.0));
-  factor.setTimeLimit(time_limit);
+  // Limit the factorization by its work, counted in matrix entries
+  // visited, so that the search's outcome is the same on every machine,
+  // under any load and at any time limit. The time limit still applies:
+  // the search stops when it is reached.
+  const double work_limit = kDependentEquationsWorkLimit;
+  factor.setWorkLimit(work_limit);
+  if (options->time_limit < kHighsInf)
+    factor.setTimeLimit(
+        std::max(0.0, options->time_limit - this->timer->read()));
   const bool silent = silentLog();
   // Determine rank deficiency of the equations
   if (!silent)
     highsLogUser(options->log_options, HighsLogType::kInfo,
-                 "Dependent equations search running on %d equations with time "
-                 "limit of %.2fs\n",
-                 static_cast<int>(matrix.num_col_), time_limit);
+                 "Dependent equations search running on %d equations with "
+                 "work limit of %.3g\n",
+                 static_cast<int>(matrix.num_col_), work_limit);
   double time_taken = -this->timer->read();
   HighsInt build_return = factor.build();
   time_taken += this->timer->read();
   if (build_return == kBuildKernelReturnTimeout) {
-    // HFactor::build has timed out, so just return
+    // HFactor::build has stopped at its work limit or the time limit,
+    // so just return
+    const Result result = checkTimeLimit();
     if (!silent)
       highsLogUser(options->log_options, HighsLogType::kInfo,
-                   "Dependent equations search terminated after %.3gs due to "
-                   "expected time exceeding limit\n",
-                   time_taken);
+                   "Dependent equations search terminated after %.3gs at "
+                   "%s\n",
+                   time_taken,
+                   result == Result::kOk ? "its work limit" : "the time limit");
     analysis_.logging_on_ = logging_on;
     if (logging_on)
-      analysis_.stopPresolveRuleLog(kPresolveRuleDependentFreeCols);
-    return Result::kOk;
-  } else {
-    double pct_off_timeout =
-        1e2 * std::fabs(time_taken - time_limit) / time_limit;
-    if (!silent && pct_off_timeout < 1.0)
-      highsLogUser(options->log_options, HighsLogType::kWarning,
-                   "Dependent equations search finished within %.2f%% of limit "
-                   "of %.2fs: "
-                   "risk of non-deterministic behaviour if solve is repeated\n",
-                   pct_off_timeout, time_limit);
+      analysis_.stopPresolveRuleLog(kPresolveRuleDependentEquations);
+    return result;
   }
   // build_return as rank_deficiency must be valid
   assert(build_return >= 0);
@@ -10401,9 +10406,10 @@ HPresolve::Result HPresolve::removeDependentEquations(
   if (!silent)
     highsLogUser(options->log_options, HighsLogType::kInfo,
                  "Dependent equations search removed %d rows and %d nonzeros "
-                 "in %.2fs (limit = %.2fs)\n",
+                 "in %.2fs (work %.3g, limit %.3g)\n",
                  static_cast<int>(num_removed_row),
-                 static_cast<int>(num_removed_nz), time_taken, time_limit);
+                 static_cast<int>(num_removed_nz), time_taken,
+                 factor.build_kernel_work, work_limit);
   if (num_fictitious_rows_skipped)
     highsLogDev(options->log_options, HighsLogType::kInfo,
                 ", avoiding %d fictitious rows",

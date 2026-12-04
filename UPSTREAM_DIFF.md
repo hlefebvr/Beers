@@ -71,6 +71,7 @@ though it cannot change a plain solve.
 | `HighsCutSense` | Fixes a class of silent wrong-answer bugs |
 | `HighsDebugSol` / `HighsImplications` hardening | Catches unsound global facts |
 | Postsolve column-transform tracking | Generic mechanism, bilevel-motivated |
+| Presolve dependent-equations search: work limit (`HPresolve.cpp`, `HFactor`) | Behaviour change on every model: the search's factorization stops after 3.2e9 matrix entries visited (a few seconds) instead of `max(1, min(0.01 x time limit, 1000))` s of wall clock, which was 1000 s without a time limit; a time limit inside the search now stops presolve. Rows removed are identical on the 19 `check/instances` models that run the search |
 
 The LP solver differs from pristine 1.15.1 only as `untuned_lp_side.md` lists, and the LP
 agreement tests `beers_untuned_lp_agreement_{run,optimizelp}` compare it with pristine 1.15.1 on

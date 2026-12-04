@@ -975,6 +975,9 @@ namespace beers
       // run_greedy; `alt_seed` marks the alternate-seed run (padm_run_root).
       void run_padm(const HighsCallbackOutput* seed, const char* tag,
                     const char* row, bool alt_seed = false);
+      // PADM again from the leader-lifted root point when the run from the
+      // root point missed the root bound (kkt_heuristics.cpp).
+      void run_padm_lifted();
       // The alternate-seed re-run of the two SEED-DEPENDENT producers,
       // on the primary pass's starting pool state.
       void run_alt_seed_pass();
@@ -1017,6 +1020,10 @@ namespace beers
 
       // ---- PADM's "no point exists yet" cap override ---------------------
       Real padm_min_cap() const;
+      // The no-point allowance left (padm_nopoint_cap minus what the root
+      // PADM runs were charged), clamped to the branch-and-bound effort
+      // left; padm_min_cap without its have_point() test.
+      Real nopoint_allowance_left() const;
       void padm_charge_nopoint(const HeurCandidate& pc, bool had_point);
 
       // ---- the PADM twin lanes -------------------------------------------
@@ -1105,6 +1112,9 @@ namespace beers
       // alternate pass's budget would depend on how long the primary
       // happened to take.
       Real heur_spent_before_seed_pass_ = Real(0);
+      // The minimum cap of the PADM run from the root point (> 0: it started
+      // on the no-point allowance, which the lifted run then shares).
+      Real padm_root_min_cap_ = Real(0);
       int  n_lanes_ = 0;
       bool lanes_seq_ = false;
       // The joined lane candidates, held apart until the round's own DVS

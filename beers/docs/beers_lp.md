@@ -1044,8 +1044,9 @@ not counted either.
 The same control routes the two LPs of the strong-duality root block
 (`HighsSdRootAggregate.cpp`), each built as a routed LP when it is on and
 solved once with the cold hint alone (the workspace settings of models
-outside the pair-tree route): the plain probe LP, whose optimum decides
-the gate and whose basis may seed the root LP, and the extended
+outside the pair-tree route): the first root LP (presolved model and
+corner rows), whose optimum decides the test and whose basis seeds the root
+LP when no aggregated row is added, and the extended
 formulation LP, whose row duals give the aggregated row.
 
 So does the repair LP of a new integer-feasible point

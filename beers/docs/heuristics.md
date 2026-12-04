@@ -580,7 +580,8 @@ costs and a dual re-solve after the jump are measured negatives
 
 ## PADM (alt) warm start (2026-11-16)
 
-PADM (alt), the root run from the SD-free alternate root point, runs on
+PADM (alt), the root run from the alternate root point (the strong-duality
+block's first LP optimum, before the aggregated row), runs on
 the same persistent PADM instance as the main root run. Until this change it
 inherited whatever that run left: both blocks' bases (and the MIP start
 of a MIP 1st block), the objective-cut row with its rhs, and the primal
@@ -1232,18 +1233,37 @@ do they run again from the lifted point:
   (bounded by the wall deadline and the effort left) and is charged to the
   chain budget on top of it;
 - DVS (`bilevel_dvs_root_lp`, where the completion does not open the chain):
-  the root-LP lane again from the lifted point, and the no-point run again
-  only if it ran from the root point and the lifted lane left no point. The
+  the root-LP lane again from the lifted point, right after the lane from
+  the root point and before the no-point run. The lifted lane costs about
+  what the first lane costs (same short cap, warm from a point), while the
+  no-point run starts cold with a cap of up to 30 s; when the lifted lane
+  finds a point, the no-point run is skipped. The no-point run repeats from
+  the lifted point only if it ran and left no point. The
   lifted lane's walk-out record, which decides whether the seeded DVS may
   continue from a lane point, replaces the root-point lane's record only
-  when the lifted lane found a strictly better point.
+  when the lifted lane found a strictly better point;
+- PADM: a second root PADM run from the lifted point, right after the run
+  from the root point and before the alternate-seed pass, when that run
+  missed the root bound and was seeded at the root point. With a
+  completion in hand PADM is seeded at the completion on both runs, so the
+  second run would repeat the first and does not happen. The lifted run
+  starts from the root run's recorded warm state, as the alternate seed
+  does, and leaves the record to the alternate seed. It shares the root
+  run's allowance: when the root run started with no point in hand, the
+  lifted run gets what the root run left of the no-point allowance
+  (`padm_nopoint_cap` stays a total over the root, lifted and alternate
+  runs) and does not start when nothing is left; otherwise it gets the pool
+  left. With only the pool's leftovers after a root run that found a point
+  short of the bound (satellites1-25_0_100: -18 against -20), the lifted run
+  had 0.4 s and found nothing. Under the literature preset PADM is the only
+  root heuristic, so this is the only lifted run there.
 
 So a model without twins, and a root where the first attempt reaches the
 root bound, run exactly as before. The table shows the lifted runs as
-`Completion (lift)`, `DVS (lifted LP)` and `DVS (lift, no pt)`; with
-`BEERS_ROOT_PRIMAL_LOG=1` (or `-V`) a `[leader-lift]` line reports the twin
-classes and the number of moves. PADM, CLNS, the alternate-seed pass and the
-seeded DVS keep their seeds.
+`Completion (lift)`, `DVS (lifted LP)`, `DVS (lift, no pt)` and
+`PADM (lift)`; with `BEERS_ROOT_PRIMAL_LOG=1` (or `-V`) a `[leader-lift]`
+line reports the twin classes and the number of moves. CLNS, the
+alternate-seed pass and the seeded DVS keep their seeds.
 
 **Where it fires.** A static census of the 434 curated instances (identical
 columns in the original rows, same leader cost, follower cost 0) finds twins
@@ -1279,6 +1299,37 @@ satellites2 `_0_100` instances of the reverted build (the lifted completion
 then 0.04-0.19 s), and on satellites2-60-fs_50_50 the root-point DVS runs
 took 15-47 s on three seeds before the lifted run closed the root in under
 1 s.
+
+**The lifted PADM run, measured** (2026-12-02, #247; `--preset
+literature -r lp-lp -j 1 -t 300`, seeds 0-9, the six satellites instances,
+on the ports branch with the pair-dual LP rule and the presolve range rule
+of the same pull request). Solved at the root (1 node), with the lifted
+PADM run, develop, and the ports branch before it:
+
+| instance | with the lifted run | PADM (lift) injected | develop | ports branch without it |
+|---|---|---|---|---|
+| satellites1-25_0_100 | 9/10 | 5/10 | 7/10 | 4/10 |
+| satellites1-25_50_50 | 10/10 | 10/10 | 10/10 | 0/10 |
+| satellites2-60-fs_50_50 | 10/10 | 10/10 | 10/10 | 0/10 |
+| satellites2-60-fs_0_100 | 1/10 | 1/10 | 0/10 | 0/10 |
+| satellites2-40_0_100, satellites2-40_50_50 | 0/10 | 0 | 0/10 | 0/10 |
+
+With the LP rule that also keeps the free sides of non-pair continuous
+columns unboxed, and the lifted run sharing the root run's allowance
+(same panel form): satellites1-25_0_100 10/10 at the root, all by
+PADM (lift), 0.45x develop's time; satellites1-25_50_50 and
+satellites2-60-fs_50_50 10/10 by PADM (lift), 1.35x and 1.45x develop's
+time; satellites2-60-fs_0_100 0/10 (time limit, as develop).
+
+The satellites2-40 instances and satellites2-60-fs_0_100 hit the time
+limit under the literature preset in every arm (PADM finds nothing from
+either point there). The root closes again where develop closes it, but
+later: the lifted run comes after a full PADM run from the root point
+(satellites1-25_50_50 2.4 s against develop's 1.5 s, satellites2-60-fs_50_50
+34 s against 22 s, shifted geometric means). Under the default preset the
+lifted PADM run happened on 2 of 60 satellites runs (Completion or DVS
+reach the bound first), and on none of the 370 interKP, 120 clique and 170
+generalized-interdiction runs of the same panels.
 
 On 18 instances of other families (with Completion, Polish, PADM,
 PADM (alt), DVS (root LP), DVS (seeded) or nothing as the root winner, and

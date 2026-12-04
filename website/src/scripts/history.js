@@ -1,4 +1,6 @@
-// Charts for the Brewing history page. Hand-written SVG; all marks share one scale per axis.
+// Charts and comparison tables for the Brewing history page. Hand-written SVG; the
+// numbers follow the definitions in data/README.md (SGM over all instances, unsolved
+// and wrong ones at the time limit).
 const NS = "http://www.w3.org/2000/svg";
 const el = (tag, attrs = {}, parent) => {
   const e = document.createElementNS(NS, tag);
@@ -7,6 +9,12 @@ const el = (tag, attrs = {}, parent) => {
   return e;
 };
 const text = (parent, attrs, s) => { const t = el("text", attrs, parent); t.textContent = s; return t; };
+const html = (tag, attrs = {}, s = "") => {
+  const e = document.createElement(tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  e.textContent = s;
+  return e;
+};
 
 function niceTicks(lo, hi, n) {
   const step0 = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(step0))), err = step0 / mag;
@@ -15,24 +23,43 @@ function niceTicks(lo, hi, n) {
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) t.push(+v.toFixed(6));
   return t;
 }
+// A round axis top at or above v, from the same steps niceTicks uses.
+function niceTop(v) {
+  const t = niceTicks(0, v, 4);
+  const step = t.length > 1 ? t[1] - t[0] : v || 1;
+  return Math.ceil(v / step - 1e-9) * step || 1;
+}
+const short = (tag) => tag.replace(/^beers-/, "");
+const fmtS = (v) => (v == null ? "–" : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0));
+const fmtR = (v) => (v == null || !isFinite(v) ? "–" : v.toFixed(3));
+const sgm = (ts, shift) => (ts.length ? Math.exp(ts.reduce((a, t) => a + Math.log(t + shift), 0) / ts.length) - shift : null);
+
+// Times under one second are compared as one second, so timer noise on trivial
+// instances does not count as faster or slower.
+const FLOOR = 1;
+const faster = (ta, tb) => Math.max(tb, FLOOR) < 0.9 * Math.max(ta, FLOOR);
+const slower = (ta, tb) => Math.max(tb, FLOOR) > 1.1 * Math.max(ta, FLOOR);
 
 export function initHistory(bench) {
   if (!bench.sets.length) return;
   const tip = document.getElementById("tip");
+  const showTip = (e, msg) => {
+    tip.textContent = msg;
+    tip.hidden = false;
+    tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px";
+    tip.style.top = e.clientY - 34 + "px";
+  };
   const tipOn = (node, msg) => {
-    node.addEventListener("mousemove", (e) => {
-      tip.textContent = msg();
-      tip.hidden = false;
-      tip.style.left = e.clientX + 12 + "px";
-      tip.style.top = e.clientY - 28 + "px";
-    });
+    node.addEventListener("mousemove", (e) => showTip(e, msg()));
     node.addEventListener("mouseleave", () => (tip.hidden = true));
   };
-  let setIdx = 0, metric = "solved";
+  let setIdx = 0;
+  const set = () => bench.sets[setIdx];
 
-  function lineChart(svg, W, H, labels, values, { lo, hi, fmt }) {
+  // One value per release; `bad[i]` > 0 draws a wrong-answer marker under that point.
+  function lineChart(svg, labels, values, { lo, hi, fmt, bad, name }) {
     svg.innerHTML = "";
-    const m = { l: 52, r: 20, t: 22, b: 32 };
+    const W = 440, H = 250, m = { l: 46, r: 18, t: 24, b: 30 };
     const x = (i) => m.l + (W - m.l - m.r) * (values.length === 1 ? 0.5 : i / (values.length - 1));
     const y = (v) => H - m.b - ((H - m.t - m.b) * (v - lo)) / (hi - lo);
     const g = el("g", { class: "grid" }, svg), ax = el("g", { class: "axis" }, svg);
@@ -40,67 +67,149 @@ export function initHistory(bench) {
       el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }, g);
       text(ax, { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, t);
     }
-    labels.forEach((l, i) => text(ax, { x: x(i), y: H - 10, "text-anchor": "middle" }, l));
+    labels.forEach((l, i) => text(ax, { x: x(i), y: H - 8, "text-anchor": i === 0 && labels.length > 1 ? "start" : i === labels.length - 1 && labels.length > 1 ? "end" : "middle" }, l));
     const pts = values.map((v, i) => [x(i), y(v)]);
     el("path", { d: `M${pts[0][0]},${y(lo)} ${pts.map((p) => `L${p[0]},${p[1]}`).join(" ")} L${pts.at(-1)[0]},${y(lo)} Z`, fill: "var(--amber)", "fill-opacity": "0.14" }, svg);
     el("path", { d: "M" + pts.map((p) => p.join(",")).join(" L"), fill: "none", stroke: "var(--amber)", "stroke-width": 2.5, "stroke-linejoin": "round" }, svg);
     pts.forEach((p, i) => {
       const last = i === pts.length - 1;
+      const anchor = pts.length > 1 && last ? "end" : pts.length > 1 && i === 0 ? "start" : "middle";
+      if (bad?.[i]) {
+        el("circle", { cx: p[0], cy: p[1], r: 9, fill: "none", stroke: "var(--warn)", "stroke-width": 2 }, svg);
+        text(svg, { x: p[0], y: p[1] + 24, "text-anchor": anchor, fill: "var(--warn)", "font-family": "var(--f-mono)", "font-size": 11, "font-weight": 600 }, `${bad[i]} wrong`);
+      }
       const c = el("circle", { cx: p[0], cy: p[1], r: last ? 5.5 : 4, fill: last ? "var(--amber)" : "var(--surface)", stroke: "var(--amber)", "stroke-width": 2 }, svg);
-      text(svg, { x: p[0], y: p[1] - 10, "text-anchor": last && pts.length > 1 ? "end" : "middle", fill: "var(--ink)", "font-family": "var(--f-mono)", "font-size": 12, "font-weight": 600 }, fmt(values[i]));
-      tipOn(c, () => `${labels[i]}: ${fmt(values[i])}`);
+      text(svg, { x: p[0], y: p[1] - 11, "text-anchor": anchor, fill: "var(--ink)", "font-family": "var(--f-mono)", "font-size": 12, "font-weight": 600 }, fmt(values[i]));
+      tipOn(c, () => `${labels[i]}: ${name} ${fmt(values[i])}${bad?.[i] ? `, ${bad[i]} wrong` : ""}`);
     });
   }
 
-  function renderMain() {
-    const s = bench.sets[setIdx], sum = s.summary, last = sum.at(-1), labels = sum.map((r) => r.tag);
-    const wrong = sum.reduce((a, r) => a + r.wrong, 0);
-    const wrongText = wrong === 0 ? "No wrong answers in any batch." : `${wrong} wrong answer${wrong === 1 ? "" : "s"} across all batches.`;
-    const n = last.n;
-    if (metric === "solved") {
-      document.getElementById("mainTitle").textContent = "Instances solved";
-      document.getElementById("mainNote").textContent = `Out of ${n} instances, ${s.limit} s limit. Higher is better. ${wrongText}`;
-      const vals = sum.map((r) => r.solved);
-      lineChart(document.getElementById("mainChart"), 900, 300, labels, vals, { lo: Math.max(0, Math.floor((Math.min(...vals) * 0.9) / 10) * 10), hi: n, fmt: (v) => v });
-    } else {
-      document.getElementById("mainTitle").textContent = "Shifted geometric mean time (s)";
-      document.getElementById("mainNote").textContent = `Shift ${bench.shift} s, on the instances every batch solves. Lower is better. ${wrongText}`;
-      const vals = sum.map((r) => r.sgm ?? 0);
-      const hi = niceTicks(0, Math.max(...vals) * 1.15, 4).at(-1) || 1;
-      lineChart(document.getElementById("mainChart"), 900, 300, labels, vals, { lo: 0, hi, fmt: (v) => v.toFixed(1) + " s" });
-    }
-  }
-
-  function renderFamilies() {
-    const s = bench.sets[setIdx], svg = document.getElementById("famChart"), a = s.summary[0], b = s.summary.at(-1);
-    svg.innerHTML = "";
-    const W = 440, m = { l: 112, r: 46, t: 6 }, rowH = Math.min(44, 250 / s.families.length), bw = W - m.l - m.r;
-    svg.setAttribute("viewBox", `0 0 ${W} ${m.t + rowH * s.families.length + 26}`);
-    const g = el("g", { class: "grid" }, svg), ax = el("g", { class: "axis" }, svg);
-    for (const t of [0, 0.5, 1]) {
-      el("line", { x1: m.l + bw * t, x2: m.l + bw * t, y1: m.t, y2: m.t + rowH * s.families.length }, g);
-      text(ax, { x: m.l + bw * t, y: m.t + rowH * s.families.length + 16, "text-anchor": "middle" }, t * 100 + "%");
-    }
-    s.families.forEach((f, i) => {
-      const y0 = m.t + i * rowH + (rowH - 22) / 2, va = a.families[f], vb = b.families[f];
-      text(svg, { x: m.l - 10, y: y0 + 15, "text-anchor": "end", fill: "var(--ink)", "font-size": 12, "font-family": "var(--f-body)" }, f);
-      el("rect", { x: m.l, y: y0, width: bw * va, height: 22, rx: 3, fill: "var(--amber)", "fill-opacity": 0.22 }, svg);
-      const r = el("rect", { x: m.l, y: y0 + 6, width: bw * vb, height: 10, rx: 2, fill: "var(--amber)" }, svg);
-      text(svg, { x: m.l + bw * Math.max(va, vb) + 6, y: y0 + 15, fill: "var(--ink)", "font-family": "var(--f-mono)", "font-size": 11 }, Math.round(vb * 100) + "%");
-      tipOn(r, () => `${f}: ${Math.round(va * 100)}% in ${a.tag}, ${Math.round(vb * 100)}% in ${b.tag}`);
+  function renderHistory() {
+    const s = set(), rel = s.releases, labels = rel.map((r) => short(r.tag)), n = s.instances.length;
+    const wrong = rel.reduce((a, r) => a + r.wrong, 0);
+    const sg = rel.map((r) => r.sgm);
+    lineChart(document.getElementById("sgmChart"), labels, sg, {
+      lo: 0, hi: niceTop(Math.max(...sg) * 1.15), fmt: (v) => fmtS(v) + " s", name: "SGM(10)",
     });
+    const sv = rel.map((r) => r.solved);
+    lineChart(document.getElementById("solvedChart"), labels, sv, {
+      lo: Math.max(0, Math.floor((Math.min(...sv) * 0.9) / 10) * 10), hi: n, fmt: (v) => v, bad: rel.map((r) => r.wrong), name: "solved",
+    });
+    document.getElementById("solvedNote").textContent =
+      `Out of ${n} instances. Higher is better. ` +
+      (s.known ? `Checked against the known optima of ${s.known} instance${s.known === 1 ? "" : "s"}: ` +
+        (wrong ? "a red ring marks a release with wrong answers, which do not count as solved." : "no release has a wrong answer.")
+        : "No known optima yet, so wrong answers cannot be detected.");
   }
 
+  // ----- A against B -----------------------------------------------------------
   const selA = document.getElementById("selA"), selB = document.getElementById("selB");
   function fillSelects() {
-    const tags = bench.sets[setIdx].summary.map((r) => r.tag);
-    selA.innerHTML = tags.map((t, i) => `<option value="${i}" ${i === Math.max(0, tags.length - 3) ? "selected" : ""}>${t}</option>`).join("");
-    selB.innerHTML = tags.map((t, i) => `<option value="${i}" ${i === tags.length - 1 ? "selected" : ""}>${t}</option>`).join("");
+    const tags = set().releases.map((r) => r.tag);
+    const opts = (k) => tags.map((t, i) => `<option value="${i}"${i === k ? " selected" : ""}>${t}</option>`).join("");
+    selA.innerHTML = opts(Math.max(0, tags.length - 2));
+    selB.innerHTML = opts(tags.length - 1);
   }
-  function renderScatter() {
-    const s = bench.sets[setIdx], a = +selA.value, b = +selB.value, svg = document.getElementById("scatter");
+
+  function compare(idx, a, b) {
+    const s = set(), ta = idx.map((i) => s.times[a][i]), tb = idx.map((i) => s.times[b][i]);
+    const sa = idx.map((i) => s.solved[a][i]), sb = idx.map((i) => s.solved[b][i]);
+    const sgmA = sgm(ta, bench.shift), sgmB = sgm(tb, bench.shift);
+    return {
+      n: idx.length,
+      solvedA: sa.filter(Boolean).length,
+      solvedB: sb.filter(Boolean).length,
+      sgmA, sgmB,
+      ratio: sgmA > 0 ? sgmB / sgmA : null,
+      faster: idx.filter((_, k) => faster(ta[k], tb[k])).length,
+      slower: idx.filter((_, k) => slower(ta[k], tb[k])).length,
+      onlyA: idx.filter((_, k) => sa[k] && !sb[k]).length,
+      onlyB: idx.filter((_, k) => sb[k] && !sa[k]).length,
+    };
+  }
+  // Below one second of SGM, a ratio is mostly timer resolution: shown, not marked.
+  const ratioClass = (c) =>
+    c.ratio == null || Math.max(c.sgmA, c.sgmB) < FLOOR ? "" : c.ratio > 1.05 ? "worse" : c.ratio < 0.95 ? "better" : "";
+
+  function row(tbody, head, c, extra = []) {
+    const tr = document.createElement("tr");
+    tr.append(html("th", { scope: "row" }, head));
+    for (const [v, cls] of [
+      [c.n], [c.solvedA], [c.solvedB], [fmtS(c.sgmA)], [fmtS(c.sgmB)], [fmtR(c.ratio), ratioClass(c)], ...extra,
+    ]) tr.append(html("td", { class: "num" + (cls ? " " + cls : "") }, String(v)));
+    tbody.append(tr);
+  }
+
+  function renderSummary(a, b) {
+    const s = set(), tbody = document.getElementById("cmpBody");
+    tbody.innerHTML = "";
+    const all = s.instances.map((_, i) => i);
+    const bracket = (k) => all.filter((i) => (s.solved[a][i] || s.solved[b][i]) && Math.max(s.times[a][i], s.times[b][i]) >= k);
+    for (const [head, idx] of [["All", all], ["≥ 10 s", bracket(10)], ["≥ 100 s", bracket(100)]]) {
+      if (head !== "All" && !idx.length) continue;
+      const c = compare(idx, a, b);
+      row(tbody, head, c, [[c.faster], [c.slower], [c.onlyA], [c.onlyB]]);
+    }
+  }
+
+  function renderFamilies(a, b) {
+    const s = set(), tbody = document.getElementById("famBody");
+    tbody.innerHTML = "";
+    for (const f of s.families) {
+      const idx = s.instances.map((_, i) => i).filter((i) => s.family[i] === f);
+      row(tbody, f, compare(idx, a, b));
+    }
+  }
+
+  // Solved within t seconds, for every t up to the limit (log axis).
+  function renderEcdf(a, b) {
+    const s = set(), svg = document.getElementById("ecdf"), tags = s.releases.map((r) => short(r.tag));
     svg.innerHTML = "";
-    const W = 440, H = 320, m = { l: 48, r: 14, t: 12, b: 38 }, minT = 0.05, lo = Math.log10(minT), hi = Math.log10(s.limit);
+    const W = 440, H = 300, m = { l: 46, r: 14, t: 14, b: 38 }, minT = 0.05, n = s.instances.length;
+    const lo = Math.log10(minT), hi = Math.log10(s.limit);
+    const curve = (k) => s.times[k].filter((_, i) => s.solved[k][i]).map((t) => Math.max(minT, t)).sort((p, q) => p - q);
+    const ca = curve(a), cb = curve(b);
+    const sx = (v) => m.l + ((W - m.l - m.r) * (Math.log10(v) - lo)) / (hi - lo);
+    const sy = (v) => H - m.b - ((H - m.t - m.b) * v) / n;
+    const g = el("g", { class: "grid" }, svg), ax = el("g", { class: "axis" }, svg);
+    for (const t of [0.1, 1, 10, 100, s.limit].filter((t) => t <= s.limit)) {
+      el("line", { x1: sx(t), x2: sx(t), y1: m.t, y2: H - m.b }, g);
+      text(ax, { x: sx(t), y: H - m.b + 16, "text-anchor": "middle" }, t);
+    }
+    for (const v of niceTicks(0, n, 4)) {
+      el("line", { x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v) }, g);
+      text(ax, { x: m.l - 6, y: sy(v) + 4, "text-anchor": "end" }, v);
+    }
+    text(ax, { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle" }, "time limit t (s)");
+    const step = (c) => {
+      let d = `M${sx(minT)},${sy(0)}`, k = 0;
+      for (const t of c) d += ` H${sx(t)} V${sy(++k)}`;
+      return d + ` H${sx(s.limit)}`;
+    };
+    el("path", { d: step(ca), fill: "none", stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "5 4" }, svg);
+    el("path", { d: step(cb), fill: "none", stroke: "var(--amber)", "stroke-width": 2.5 }, svg);
+    const legend = el("g", { "font-family": "var(--f-mono)", "font-size": 11 }, svg);
+    el("line", { x1: m.l + 10, x2: m.l + 30, y1: m.t + 10, y2: m.t + 10, stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "5 4" }, legend);
+    text(legend, { x: m.l + 36, y: m.t + 14, fill: "var(--ink)" }, `A ${tags[a]}: ${ca.length}`);
+    el("line", { x1: m.l + 10, x2: m.l + 30, y1: m.t + 28, y2: m.t + 28, stroke: "var(--amber)", "stroke-width": 2.5 }, legend);
+    text(legend, { x: m.l + 36, y: m.t + 32, fill: "var(--ink)" }, `B ${tags[b]}: ${cb.length}`);
+
+    const cursor = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--ink)", "stroke-opacity": 0.35, visibility: "hidden" }, svg);
+    const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+    const count = (c, t) => { let k = 0; while (k < c.length && c[k] <= t) k++; return k; };
+    hit.addEventListener("mousemove", (e) => {
+      const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W;
+      const t = Math.pow(10, lo + ((px - m.l) / (W - m.l - m.r)) * (hi - lo));
+      cursor.setAttribute("x1", px); cursor.setAttribute("x2", px); cursor.setAttribute("visibility", "visible");
+      showTip(e, `within ${fmtS(t)} s: A ${count(ca, t)}, B ${count(cb, t)}`);
+    });
+    hit.addEventListener("mouseleave", () => { tip.hidden = true; cursor.setAttribute("visibility", "hidden"); });
+  }
+
+  function renderScatter(a, b) {
+    const s = set(), svg = document.getElementById("scatter"), tags = s.releases.map((r) => short(r.tag));
+    svg.innerHTML = "";
+    const W = 440, H = 300, m = { l: 46, r: 14, t: 14, b: 38 }, minT = 0.05, lo = Math.log10(minT), hi = Math.log10(s.limit);
     const sx = (v) => m.l + ((W - m.l - m.r) * (Math.log10(v) - lo)) / (hi - lo);
     const sy = (v) => H - m.b - ((H - m.t - m.b) * (Math.log10(v) - lo)) / (hi - lo);
     const g = el("g", { class: "grid" }, svg), ax = el("g", { class: "axis" }, svg);
@@ -110,38 +219,41 @@ export function initHistory(bench) {
       text(ax, { x: sx(t), y: H - m.b + 16, "text-anchor": "middle" }, t);
       text(ax, { x: m.l - 6, y: sy(t) + 4, "text-anchor": "end" }, t);
     }
-    text(ax, { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle" }, s.summary[a].tag + " (s)");
+    text(ax, { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle" }, `A ${tags[a]} (s)`);
     const cy = (m.t + H - m.b) / 2;
-    text(ax, { x: 12, y: cy, "text-anchor": "middle", transform: `rotate(-90 12 ${cy})` }, s.summary[b].tag + " (s)");
+    text(ax, { x: 12, y: cy, "text-anchor": "middle", transform: `rotate(-90 12 ${cy})` }, `B ${tags[b]} (s)`);
     el("line", { x1: sx(minT), y1: sy(minT), x2: sx(s.limit), y2: sy(s.limit), stroke: "var(--muted)", "stroke-dasharray": "4 4" }, svg);
-    let faster = 0, slower = 0;
     s.instances.forEach((name, i) => {
-      const ta0 = s.times[a][i], tb0 = s.times[b][i];
-      if (ta0 == null || tb0 == null) return;
-      const ta = Math.max(minT, ta0), tb = Math.max(minT, tb0);
-      if (tb < ta * 0.9) faster++;
-      else if (tb > ta * 1.1) slower++;
-      const c = el("circle", { cx: sx(ta), cy: sy(tb), r: 3.4, fill: tb <= ta ? "var(--amber)" : "var(--warn)", "fill-opacity": 0.7 }, svg);
-      tipOn(c, () => `${name}: ${ta0.toFixed(2)} s → ${tb0.toFixed(2)} s`);
+      const ta0 = s.times[a][i], tb0 = s.times[b][i], ta = Math.max(minT, ta0), tb = Math.max(minT, tb0);
+      const fill = slower(ta0, tb0) ? "var(--warn)" : faster(ta0, tb0) ? "var(--good)" : "var(--muted)";
+      const c = el("circle", { cx: sx(ta), cy: sy(tb), r: 3.2, fill, "fill-opacity": 0.7 }, svg);
+      const st = (k, t) => (s.solved[k][i] ? fmtS(t) + " s" : "unsolved");
+      tipOn(c, () => `${name}: ${st(a, ta0)} → ${st(b, tb0)}`);
     });
-    text(svg, { x: W - m.r - 4, y: m.t + 14, "text-anchor": "end", fill: "var(--ink)", "font-family": "var(--f-mono)", "font-size": 11 }, `${faster} faster · ${slower} slower (±10%)`);
   }
 
-  function seg(id, set) {
-    const root = document.getElementById(id);
-    root.addEventListener("click", (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      for (const x of root.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b));
-      set(b.dataset.v);
-      renderAll();
-    });
+  function renderCompare() {
+    const a = +selA.value, b = +selB.value;
+    renderSummary(a, b);
+    renderEcdf(a, b);
+    renderScatter(a, b);
+    renderFamilies(a, b);
   }
-  function renderAll() { renderMain(); renderFamilies(); renderScatter(); }
-  seg("setSeg", (v) => { setIdx = +v; fillSelects(); });
-  seg("metricSeg", (v) => (metric = v));
-  selA.addEventListener("change", renderScatter);
-  selB.addEventListener("change", renderScatter);
+
+  const setSeg = document.getElementById("setSeg");
+  setSeg?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    for (const x of setSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === btn));
+    setIdx = +btn.dataset.v;
+    for (const p of document.querySelectorAll("[data-set]")) p.hidden = +p.dataset.set !== setIdx;
+    fillSelects();
+    renderHistory();
+    renderCompare();
+  });
+  selA.addEventListener("change", renderCompare);
+  selB.addEventListener("change", renderCompare);
   fillSelects();
-  renderAll();
+  renderHistory();
+  renderCompare();
 }
