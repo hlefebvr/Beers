@@ -300,9 +300,6 @@ struct HighsMipSolverData {
   HighsLp presolvedModel;
   bool cliquesExtracted;
   bool rowMatrixSet;
-  // True while HPresolve::run works on this solver's model; the domain's
-  // bound ranges then keep the earlier rule (HighsDomain::boundRange).
-  bool mipPresolveRunning = false;
   bool analyticCenterComputed;
   HighsModelStatus analyticCenterStatus;
   bool detectSymmetries;
