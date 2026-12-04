@@ -28,18 +28,24 @@ sides of pair duals and of continuous columns outside every pair; pair
 primals keep the domain's derived bounds
 (`HighsLpRelaxation::keepModelFreeSides`).**  The infinite bound range
 derives bounds on free sides that are far from the LP point; in the LP
-they box the column. Three other scopes were measured against develop
-(10 seeds, `-t 300 -j 1`, shifted geometric mean of the total time, shift
-1 s; the shipped rule in the last column, measured beside the other
-scopes against the same develop build):
+they box the column. The rule holds until the first restart; from then on
+the LP uses the domain's bounds, because a restart's presolve may rely on
+any bound its model has. Three other scopes were measured against the
+develop build of 2026-12-02 (10 seeds, `-t 300 -j 1`, shifted geometric
+mean of the total time, shift 1 s):
 
-| panel | pair duals only | every continuous column | every continuous column, probe LP on the pair-dual rule | shipped |
-|---|---|---|---|---|
-| knapsack interdiction, 37 interKP, lp-lp | 0.905 | 1.003 | 0.940 | 0.905 |
-| satellites (6), lp-lp | 1.913 | 1.163 | 1.162 | 1.165 |
-| satellites (6), literature | 1.060 | 1.026 | 0.977 | 0.978 |
-| generalized interdiction (17), mip-lp | 1.069 | 1.005 | 1.058 | 1.076 (pair duals only beside it: 1.071) |
-| clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 | 1.000 / 1.002 | 1.002 / 1.002 |
+| panel | pair duals only | every continuous column | every continuous column, probe LP on the pair-dual rule |
+|---|---|---|---|
+| knapsack interdiction, 37 interKP, lp-lp | 0.905 | 1.003 | 0.940 |
+| satellites (6), lp-lp | 1.913 | 1.163 | 1.162 |
+| satellites (6), literature | 1.060 | 1.026 | 0.977 |
+| generalized interdiction (17), mip-lp | 1.069 | 1.005 | 1.058 |
+| clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 | 1.000 / 1.002 |
+
+The shipped rule against develop 6693c1832b (same panel form): lp-lp
+knapsack interdiction 0.913, satellites 1.033, clique interdiction 1.001;
+mip-lp interKP 0.996, the whole knapsack-interdiction family solved on the
+434 1.001, clique interdiction 0.924, generalized interdiction 1.034.
 
 - **Pair duals only** leaves the satellites root LP 1.4-3x slower: the far
   bounds there sit on primal continuous columns outside every pair, many of
@@ -71,13 +77,16 @@ interKP-500-100-3-1 the root LP takes 534 instead of 563 iterations at the
 same value, and the tree finds its optimum later on six of ten seeds
 (2.06x develop over 10 seeds; with the pair primals' bounds left out of the
 LP, 1.09x). Over the 37 interKP instances the shipped rule is 0.984 under
-literature against 0.995 with the pair primals' bounds left out, so the
-pair primals keep their bounds there too.
+literature against 0.995 with the pair primals' bounds left out (against
+the develop build of 2026-12-02; the literature preset restarts no pair
+model, so the restart part of the rule does not act there), so the pair
+primals keep their bounds there too.
 
-Open: satellites2-60-fs_50_50 is 3.2x slower than develop under the
-broader scopes (1.5x with pair duals only). The DVS run from the root LP
-point fails, the no-point fallback spends about 15 s, and only then does
-the run from the leader-lifted root point find the optimum (in 0.4 s).
+satellites2-60-fs_50_50 under lp-lp is 1.5x develop: the DVS run from the
+root LP point fails (about 3.3 s) before the run from the leader-lifted
+root point finds the optimum. The DVS run from the lifted point comes
+before the run without a point, which otherwise spends its cap there
+first (3.2x).
 
 ### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
 

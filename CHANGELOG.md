@@ -29,16 +29,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   order the root solves them.
 - On the upstream ports branch, the LP relaxation of a pair model keeps the
   model's free sides of pair duals and of continuous columns outside every
-  pair, the MIP presolve gives a continuous column with an infinite bound no
-  capacity-threshold range, PADM runs again from the leader-lifted root point
-  when its run from the root point misses the root bound, and the DVS run
-  from the lifted root point comes before the DVS run without a point; the
-  free sides are carried through restarts, and an unbounded root LP is
-  checked against the domain's bounds. Against develop (10 seeds):
-  satellites 1.028 (lp-lp) and 0.980 (literature), knapsack interdiction
-  0.911 (lp-lp) and 0.984 (literature), clique interdiction 1.006 (lp-lp)
-  and 1.001 (literature), generalized interdiction under mip-lp 1.093
-  (#247).
+  pair until the first restart (from then on it uses the domain's bounds),
+  the MIP presolve gives a continuous column with an infinite bound no
+  capacity-threshold range, PADM runs again from the leader-lifted root
+  point when its run from the root point misses the root bound, the DVS run
+  from the lifted root point comes before the DVS run without a point, and
+  an unbounded root LP is checked against the domain's bounds. Against
+  develop (10 seeds): lp-lp knapsack interdiction 0.913, satellites 1.033,
+  clique interdiction 1.001; mip-lp knapsack interdiction 1.001 (interKP
+  0.996), clique interdiction 0.924, generalized interdiction 1.034 (#247).
 - Solves that never had complementarity pairs (plain MIPs, bilevel models
   whose pairs the bilevel presolve removes) and their sub-MIPs plunge
   depth-first, as upstream HiGHS 1.16 does: about 9 % less branch-and-bound
