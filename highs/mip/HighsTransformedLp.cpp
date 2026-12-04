@@ -137,6 +137,19 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
                                    std::vector<HighsInt>& inds, double& rhs,
                                    bool& integersPositive, bool preferVbds,
                                    bool enforceSameBds) {
+  HighsCDouble exactRhs = rhs;
+  const bool ok = transform(vals, upper, solval, inds, exactRhs,
+                            integersPositive, preferVbds, enforceSameBds);
+  rhs = double(exactRhs);
+  return ok;
+}
+
+bool HighsTransformedLp::transform(std::vector<double>& vals,
+                                   std::vector<double>& upper,
+                                   std::vector<double>& solval,
+                                   std::vector<HighsInt>& inds,
+                                   HighsCDouble& rhs, bool& integersPositive,
+                                   bool preferVbds, bool enforceSameBds) {
   // vector sum should be empty
   assert(vectorsum.getNonzeros().empty());
 
@@ -175,7 +188,7 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
     double ub = getUb(col);
 
     if (ub - lb < mip.options_mip_->small_matrix_value) {
-      tmpRhs -= std::min(lb, ub) * vals[i];
+      tmpRhs -= HighsCDouble(std::min(lb, ub)) * vals[i];
       remove(i);
       continue;
     }
@@ -326,7 +339,7 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
       case BoundType::kSimpleLb:
         if (vals[i] > 0) {
           // relax away using lower bound
-          tmpRhs -= lb * vals[i];
+          tmpRhs -= HighsCDouble(lb) * vals[i];
           boundTypes[col] = oldBoundType;
           remove(i);
           continue;
@@ -335,14 +348,14 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
       case BoundType::kSimpleUb:
         if (vals[i] < 0) {
           // relax away using upper bound
-          tmpRhs -= ub * vals[i];
+          tmpRhs -= HighsCDouble(ub) * vals[i];
           boundTypes[col] = oldBoundType;
           remove(i);
           continue;
         }
         break;
       case BoundType::kVariableLb:
-        tmpRhs -= bestVlb[col].second.constant * vals[i];
+        tmpRhs -= HighsCDouble(bestVlb[col].second.constant) * vals[i];
         vectorsum.add(bestVlb[col].first, vals[i] * bestVlb[col].second.coef);
         if (vals[i] > 0) {
           boundTypes[col] = oldBoundType;
@@ -351,7 +364,7 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
         }
         break;
       case BoundType::kVariableUb:
-        tmpRhs -= bestVub[col].second.constant * vals[i];
+        tmpRhs -= HighsCDouble(bestVub[col].second.constant) * vals[i];
         vectorsum.add(bestVub[col].first, vals[i] * bestVub[col].second.coef);
         vals[i] = -vals[i];
         if (vals[i] > 0) {
@@ -453,14 +466,14 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
       case BoundType::kSimpleLb: {
         // shift (lower bound)
         assert(lb != -kHighsInf);
-        tmpRhs -= lb * vals[j];
+        tmpRhs -= HighsCDouble(lb) * vals[j];
         solval[j] = lbDist[col];
         break;
       }
       case BoundType::kSimpleUb: {
         // complement (upper bound)
         assert(ub != kHighsInf);
-        tmpRhs -= ub * vals[j];
+        tmpRhs -= HighsCDouble(ub) * vals[j];
         vals[j] = -vals[j];
         solval[j] = ubDist[col];
         break;
@@ -484,7 +497,7 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
       integersPositive = integersPositive && vals[j] > 0;
   }
 
-  rhs = double(tmpRhs);
+  rhs = tmpRhs;
 
   if (numNz == 0 && rhs >= -mip.mipdata_->feastol) return false;
 
@@ -494,6 +507,15 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
 bool HighsTransformedLp::untransform(std::vector<double>& vals,
                                      std::vector<HighsInt>& inds, double& rhs,
                                      bool integral) {
+  HighsCDouble exactRhs = rhs;
+  const bool ok = untransform(vals, inds, exactRhs, integral);
+  rhs = double(exactRhs);
+  return ok;
+}
+
+bool HighsTransformedLp::untransform(std::vector<double>& vals,
+                                     std::vector<HighsInt>& inds,
+                                     HighsCDouble& rhs, bool integral) {
   HighsCDouble tmpRhs = rhs;
   const HighsMipSolver& mip = lprelaxation.getMipSolver();
   const HighsInt slackOffset = mip.numCol();
@@ -506,24 +528,24 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
 
     switch (boundTypes[col]) {
       case BoundType::kVariableLb: {
-        tmpRhs += bestVlb[col].second.constant * vals[i];
+        tmpRhs += HighsCDouble(bestVlb[col].second.constant) * vals[i];
         vectorsum.add(bestVlb[col].first, -vals[i] * bestVlb[col].second.coef);
         vectorsum.add(col, vals[i]);
         break;
       }
       case BoundType::kVariableUb: {
-        tmpRhs -= bestVub[col].second.constant * vals[i];
+        tmpRhs -= HighsCDouble(bestVub[col].second.constant) * vals[i];
         vectorsum.add(bestVub[col].first, vals[i] * bestVub[col].second.coef);
         vectorsum.add(col, -vals[i]);
         break;
       }
       case BoundType::kSimpleLb: {
         if (col < slackOffset) {
-          tmpRhs += vals[i] * globaldom_.col_lower_[col];
+          tmpRhs += HighsCDouble(vals[i]) * globaldom_.col_lower_[col];
           vectorsum.add(col, vals[i]);
         } else {
           HighsInt row = col - slackOffset;
-          tmpRhs += vals[i] * lprelaxation.slackLower(row, globaldom_);
+          tmpRhs += HighsCDouble(vals[i]) * lprelaxation.slackLower(row, globaldom_);
 
           HighsInt rowlen;
           const HighsInt* rowinds;
@@ -537,11 +559,11 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
       }
       case BoundType::kSimpleUb: {
         if (col < slackOffset) {
-          tmpRhs -= vals[i] * globaldom_.col_upper_[col];
+          tmpRhs -= HighsCDouble(vals[i]) * globaldom_.col_upper_[col];
           vectorsum.add(col, -vals[i]);
         } else {
           HighsInt row = col - slackOffset;
-          tmpRhs -= vals[i] * lprelaxation.slackUpper(row, globaldom_);
+          tmpRhs -= HighsCDouble(vals[i]) * lprelaxation.slackUpper(row, globaldom_);
           vals[i] = -vals[i];
 
           HighsInt rowlen;
@@ -588,12 +610,12 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
           if (globaldom_.col_lower_[col] == -kHighsInf)
             abort = true;
           else
-            tmpRhs -= val * globaldom_.col_lower_[col];
+            tmpRhs -= HighsCDouble(val) * globaldom_.col_lower_[col];
         } else {
           if (globaldom_.col_upper_[col] == kHighsInf)
             abort = true;
           else
-            tmpRhs -= val * globaldom_.col_upper_[col];
+            tmpRhs -= HighsCDouble(val) * globaldom_.col_upper_[col];
         }
         return true;
       }
@@ -605,7 +627,7 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
       vectorsum.clear();
       return false;
     }
-    rhs = double(tmpRhs);
+    rhs = tmpRhs;
   }
 
   inds = vectorsum.getNonzeros();
