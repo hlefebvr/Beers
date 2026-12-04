@@ -46,6 +46,27 @@ one row per pull request below and move the "Examined up to" line.
 pairs: plain MIPs, bilevel models whose pairs presolve removes, and sub-MIPs; upstream's
 heuristics, symmetry handling and several presolve rules run only there.
 
+## Open items of the ports branch
+
+Measured effects of the ports as a whole that are not decided yet. Figures are 10-seed shifted geometric means of
+the total time against develop, `-t 300 -j 1`.
+
+- **Presolve bound range.** Inside MIP presolve, a continuous column with an infinite bound gets no capacity-threshold
+  range (#247). The rule protects general30-20-10-20-20-7 under mip-lp: with the infinite range inside presolve it is
+  5.2x develop. It costs interKP-400-100-1-8 under mip-lp: with the infinite range inside presolve it needs 263-268
+  nodes on every seed, with the rule 1 712-25 197 (develop 1 755). Undecided; it needs a 10-seed mip-lp family panel
+  of the variant without the rule.
+- **lseu-0.900000 under mip-lp** is 1.6x develop (9 vs 10 solved). It is an interaction among the ports: the tree
+  changes at the tiny-coefficients merge (#3507 with #3223) and again at the cut and domain validity merge (#3525
+  among others), while each tiny-coefficients commit alone keeps develop's tree. Without the #3525 port it is 1.27x.
+- **weish11.dat-50 under mip-lp** is 1.72x develop; the multidimensional-knapsack family of three solved instances is
+  1.23 [0.79, 2.47]. Not diagnosed.
+- **interKP-500-100-3-1 under the literature preset** is 2.06x develop: the derived upper bounds of the pair primals
+  (#3525) move the root LP vertex (534 instead of 563 iterations at the same value), and the tree finds its optimum
+  later on six of ten seeds. Leaving those bounds out of the LP gives 1.09x on this instance, but costs the
+  knapsack-interdiction trees under lp-lp, and the interKP family under literature is 0.984 with them in against
+  0.995 without.
+
 ## Pull requests, one row each
 
 Every `port`, `open`, `present` and bug-fix row is listed here. Areas: `presolve`, `postsolve`,
