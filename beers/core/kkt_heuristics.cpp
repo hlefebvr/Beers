@@ -1518,6 +1518,15 @@ namespace beers
       {
         if (have_point())
           return Real(0);
+        return nopoint_allowance_left();
+      }
+
+      // What is left of the no-point allowance, in the units it is charged
+      // in (padm_charge_nopoint), clamped to the branch-and-bound effort
+      // left.
+      RootHeuristicPass::Real
+      RootHeuristicPass::nopoint_allowance_left() const
+      {
         const Real m = m_.bnb_time_left(data_out_);
         return std::min(m, std::max(Real(0), Real(padm_nopoint_cap_)
                                                - padm_nopoint_spent_));
@@ -1584,15 +1593,9 @@ namespace beers
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
         if (stopped_at_bound_ || stop_ || wall_left_now() <= Real(0))
           return;
-        // What is left of the no-point allowance, in the units the
-        // allowance is charged in (padm_charge_nopoint), clamped to the
-        // branch-and-bound effort left.
         const bool nopoint_root = padm_root_min_cap_ > Real(0);
-        const Real min_cap = nopoint_root
-          ? std::min(m_.bnb_time_left(data_out_),
-                     std::max(Real(0), Real(padm_nopoint_cap_)
-                                         - padm_nopoint_spent_))
-          : Real(0);
+        const Real min_cap =
+          nopoint_root ? nopoint_allowance_left() : Real(0);
         if (nopoint_root && !(min_cap > Real(0)))
           return;
         HeurCandidate pc = h_.padm_run_root(

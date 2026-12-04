@@ -1020,6 +1020,10 @@ namespace beers
 
       // ---- PADM's "no point exists yet" cap override ---------------------
       Real padm_min_cap() const;
+      // The no-point allowance left (padm_nopoint_cap minus what the root
+      // PADM runs were charged), clamped to the branch-and-bound effort
+      // left; padm_min_cap without its have_point() test.
+      Real nopoint_allowance_left() const;
       void padm_charge_nopoint(const HeurCandidate& pc, bool had_point);
 
       // ---- the PADM twin lanes -------------------------------------------
