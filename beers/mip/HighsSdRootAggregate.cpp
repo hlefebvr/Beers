@@ -758,8 +758,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // propagation, so it adds no cutoff, cut or conflict information of its
   // own.  The global domain, the pools presolve registered on it and the
   // pseudocosts are not touched; only the row-wise matrix that propagation
-  // reads is (re)built for the presolved model, which runSetup builds again
-  // after any appended row.  Because the complementarity rules and integer
+  // reads is built for the presolved model; runSetup builds it again in any
+  // case (it rebuilds the matrix on every call).  Because the complementarity rules and integer
   // rounding take part, the bounds hold for every bilevel-feasible point
   // (not for every point of the LP relaxation), which is all the root rows
   // need: they must hold at every bilevel-feasible point.  At a restart the

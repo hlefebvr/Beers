@@ -246,10 +246,9 @@ int main(int argc, char** argv) {
   // presolved bounds alone the block skips the link as having no
   // overestimator; with bilevel_sd_root_block=off the relaxation stays
   // unbounded; complementarity propagation is not needed for it).  Both
-  // arms must find the optimum -2 (an unbounded relaxation reported as
-  // Infeasible, exit 2, was the wrong verdict this case was written for;
-  // the other synth_unbrel_* models keep the "Unbounded relaxation" status
-  // covered).
+  // arms must report Optimal with the incumbent -2, the bilevel optimum,
+  // not Infeasible (exit 2) and not an unbounded relaxation; the other
+  // synth_unbrel_* models check the "Unbounded relaxation" status.
   cliCase("synth_unbrel_finite", "", Expect::kOptimal, none, -2.0);
   cliCase("synth_unbrel_finite", off, Expect::kOptimal, none, -2.0);
   apiCase("synth_unbrel_finite", "off", Expect::kOptimal, -2.0);
