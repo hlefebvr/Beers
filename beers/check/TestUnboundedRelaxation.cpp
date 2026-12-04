@@ -239,12 +239,17 @@ int main(int argc, char** argv) {
   unsetenv("BEERS_ALLOW_MIP_LP");
 
   // Finite bilevel optimum -2 behind an unbounded relaxation.  Presolve
-  // closes the ray, and without presolve the strong-duality root row closes
-  // it: that row is derived over the bounds that propagation of the model's
-  // rows implies, which bound y.  Both arms must find the optimum -2 (an
-  // unbounded relaxation reported as Infeasible, exit 2, was the wrong
-  // verdict this case was written for; the other synth_unbrel_* models keep
-  // the "Unbounded relaxation" status covered).
+  // closes the ray.  Without presolve the strong-duality root block closes
+  // it: the block is derived over the bounds that one propagation of the
+  // model's rows implies, which give the link a finite box, so the link is
+  // covered and its corner row, which bounds y, is appended (over the
+  // presolved bounds alone the block skips the link as having no
+  // overestimator; with bilevel_sd_root_block=off the relaxation stays
+  // unbounded; complementarity propagation is not needed for it).  Both
+  // arms must find the optimum -2 (an unbounded relaxation reported as
+  // Infeasible, exit 2, was the wrong verdict this case was written for;
+  // the other synth_unbrel_* models keep the "Unbounded relaxation" status
+  // covered).
   cliCase("synth_unbrel_finite", "", Expect::kOptimal, none, -2.0);
   cliCase("synth_unbrel_finite", off, Expect::kOptimal, none, -2.0);
   apiCase("synth_unbrel_finite", "off", Expect::kOptimal, -2.0);
