@@ -34,13 +34,15 @@ import tempfile
 # feasibility jump began to minimise the objective (upstream HiGHS #3310);
 # bell5 and p0548 changed again with the presolve fixes (implied row-dual
 # bounds dropped with the dual side they came from, upstream HiGHS #3332;
-# integer worst-case bounds rounded with a scaled tolerance, #3411)
+# integer worst-case bounds rounded with a scaled tolerance, #3411); bell5,
+# dcmulti and rgn with the double-double right-hand side of the cuts built
+# on a transformed row (issue #233).
 REFERENCE = {
-    "bell5": (8966406.49152, 414, 2506),
-    "dcmulti": (188182.0, 15, 8347),
+    "bell5": (8966406.49152, 937, 4153),
+    "dcmulti": (188182.0, 5, 7993),
     "egout": (568.1007, 1, 38),
     "p0548": (8691.0, 1, 341),
-    "rgn": (82.19999924, 1, 1495),
+    "rgn": (82.19999924, 1, 2090),
 }
 
 

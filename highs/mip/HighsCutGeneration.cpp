@@ -54,7 +54,7 @@ bool HighsCutGeneration::determineCover(bool lpSol) {
 
       assert(solval[j] >= upper[j] - feastol);
 
-      coverweight += vals[j] * upper[j];
+      coverweight += HighsCDouble(vals[j]) * upper[j];
     }
 
     // sort the remaining variables by the contribution to the rows activity in
@@ -114,7 +114,7 @@ bool HighsCutGeneration::determineCover(bool lpSol) {
     if (lambda > minlambda) break;
 
     HighsInt j = cover[coversize];
-    coverweight += vals[j] * upper[j];
+    coverweight += HighsCDouble(vals[j]) * upper[j];
   }
   if (coversize == 0) return false;
 
@@ -491,7 +491,7 @@ bool HighsCutGeneration::separateLiftedMixedIntegerCover() {
 
     if (coverflag[i]) {
       vals[i] = -phi_l(-vals[i]);
-      rhs += vals[i] * upper[i];
+      rhs += HighsCDouble(vals[i]) * upper[i];
     } else {
       vals[i] = gamma_l(vals[i]);
     }
@@ -695,7 +695,7 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
   HighsCDouble f0 = scalrhs - downrhs;
   HighsCDouble oneoveroneminusf0 = 1.0 / (1.0 - f0);
 
-  rhs = downrhs * bestdelta;
+  rhs = HighsCDouble(downrhs) * bestdelta;
   integralSupport = true;
   integralCoefficients = false;
   for (HighsInt j = 0; j != rowlen; ++j) {
@@ -850,12 +850,12 @@ bool HighsCutGeneration::postprocessCut(const HighsDomain& globaldom,
           double ub = globaldom.col_upper_[inds[i]];
           if (ub == kHighsInf) return false;
 
-          rhs -= delta * ub;
+          rhs -= HighsCDouble(delta) * ub;
         } else {
           double lb = globaldom.col_lower_[inds[i]];
           if (lb == -kHighsInf) return false;
 
-          rhs -= delta * lb;
+          rhs -= HighsCDouble(delta) * lb;
         }
       }
 
@@ -942,7 +942,7 @@ bool HighsCutGeneration::preprocessBaseInequality(bool& hasUnboundedInts,
         // printf("remove: vals[i] = %g  upper[i] = %g\n", vals[i], upper[i]);
         if (vals[i] < 0) {
           if (upper[i] == kHighsInf) return false;
-          rhs -= vals[i] * upper[i];
+          rhs -= HighsCDouble(vals[i]) * upper[i];
         }
 
         ++numZeros;
@@ -988,7 +988,7 @@ bool HighsCutGeneration::preprocessBaseInequality(bool& hasUnboundedInts,
       HighsInt j = cancelNzs[i];
 
       if (vals[j] < 0) {
-        rhs -= vals[j] * upper[j];
+        rhs -= HighsCDouble(vals[j]) * upper[j];
       } else
         maxact -= vals[j] * upper[j];
 
@@ -1097,14 +1097,19 @@ bool HighsCutGeneration::generateCut(HighsTransformedLp& transLp,
   }
 #endif
 
+  // The right-hand side stays in double-double from the bound substitution
+  // to its reversal (HighsTransformedLp): it is rounded once, after
+  // untransform().
   bool intsPositive = true;
-  if (!transLp.transform(vals_, upper, solval, inds_, rhs_, intsPositive))
+  HighsCDouble transformedRhs = rhs_;
+  if (!transLp.transform(vals_, upper, solval, inds_, transformedRhs,
+                         intsPositive))
     return false;
 
   rowlen = inds_.size();
   this->inds = inds_.data();
   this->vals = vals_.data();
-  this->rhs = rhs_;
+  this->rhs = transformedRhs;
   complementation.clear();
   bool hasUnboundedInts = false;
   bool hasGeneralInts = false;
@@ -1149,15 +1154,14 @@ bool HighsCutGeneration::generateCut(HighsTransformedLp& transLp,
 
   // transform the cut back into the original space, i.e. remove the bound
   // substitution and replace implicit slack variables
-  rhs_ = (double)rhs;
   vals_.resize(rowlen);
   inds_.resize(rowlen);
-  if (!transLp.untransform(vals_, inds_, rhs_)) return false;
+  if (!transLp.untransform(vals_, inds_, rhs)) return false;
+  rhs_ = double(rhs);
 
   rowlen = inds_.size();
   inds = inds_.data();
   vals = vals_.data();
-  rhs = rhs_;
 
   lpRelaxation.getMipSolver().mipdata_->debugSolution.checkCut(inds, vals,
                                                                rowlen, rhs_);
@@ -1222,13 +1226,16 @@ bool HighsCutGeneration::generateConflict(const HighsDomain& localdomain,
             ? std::min(globaldom.col_upper_[col], localdomain.col_upper_[col])
             : std::max(globaldom.col_lower_[col], localdomain.col_lower_[col]);
     if (vals[i] < 0 && globaldom.col_upper_[col] != kHighsInf) {
-      rhs -= globaldom.col_upper_[col] * vals[i];
+      rhs -= HighsCDouble(globaldom.col_upper_[col]) * vals[i];
       vals[i] = -vals[i];
       complementation[i] = 1;
 
       solval[i] = globaldom.col_upper_[col] - solval[i];
     } else {
-      rhs -= globaldom.col_lower_[col] * vals[i];
+      // No finite bound to shift the column by (a double-double product of
+      // an infinite bound is NaN): no conflict cut.
+      if (globaldom.col_lower_[col] == -kHighsInf) return false;
+      rhs -= HighsCDouble(globaldom.col_lower_[col]) * vals[i];
       complementation[i] = 0;
       solval[i] = solval[i] - globaldom.col_lower_[col];
     }
@@ -1258,10 +1265,10 @@ bool HighsCutGeneration::generateConflict(const HighsDomain& localdomain,
   if (!complementation.empty()) {
     for (HighsInt i = 0; i != rowlen; ++i) {
       if (complementation[i]) {
-        rhs -= globaldom.col_upper_[inds[i]] * vals[i];
+        rhs -= HighsCDouble(globaldom.col_upper_[inds[i]]) * vals[i];
         vals[i] = -vals[i];
       } else
-        rhs += globaldom.col_lower_[inds[i]] * vals[i];
+        rhs += HighsCDouble(globaldom.col_lower_[inds[i]]) * vals[i];
     }
   }
 
@@ -1356,7 +1363,7 @@ void HighsCutGeneration::flipComplementation(HighsInt index) {
   // flip complementation
   complementation[index] = 1 - complementation[index];
   solval[index] = upper[index] - solval[index];
-  rhs -= upper[index] * vals[index];
+  rhs -= HighsCDouble(upper[index]) * vals[index];
   vals[index] = -vals[index];
 }
 
