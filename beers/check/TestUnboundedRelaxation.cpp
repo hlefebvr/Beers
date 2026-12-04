@@ -15,7 +15,8 @@
 ///         The synth_unbrel_* models (follower: min y s.t. y >= f(x)):
 ///           unbounded   bilevel unbounded (y = x, leader min -x, x >= 0)
 ///           finite      bilevel optimum -2 (x = -1, y = 0), relaxation
-///                       unbounded in y; presolve on closes it, off does not
+///                       unbounded in y; presolve on closes it, and so does
+///                       the strong-duality root row with presolve off
 ///           infeasible  bilevel infeasible (leader row y >= x + 1 against
 ///                       the follower's y = x), relaxation unbounded through
 ///                       a free leader pair z <= w
@@ -238,11 +239,15 @@ int main(int argc, char** argv) {
   unsetenv("BEERS_ALLOW_MIP_LP");
 
   // Finite bilevel optimum -2 behind an unbounded relaxation.  Presolve
-  // closes the ray (control); without it the root LP is unbounded before an
-  // incumbent exists (main: Infeasible, exit 2 -- a wrong verdict).
+  // closes the ray, and without presolve the strong-duality root row closes
+  // it: that row is derived over the bounds that propagation of the model's
+  // rows implies, which bound y.  Both arms must find the optimum -2 (an
+  // unbounded relaxation reported as Infeasible, exit 2, was the wrong
+  // verdict this case was written for; the other synth_unbrel_* models keep
+  // the "Unbounded relaxation" status covered).
   cliCase("synth_unbrel_finite", "", Expect::kOptimal, none, -2.0);
-  cliCase("synth_unbrel_finite", off, kUnb, "unbounded");
-  apiCase("synth_unbrel_finite", "off", kUnb);
+  cliCase("synth_unbrel_finite", off, Expect::kOptimal, none, -2.0);
+  apiCase("synth_unbrel_finite", "off", Expect::kOptimal, -2.0);
 
   // Bilevel infeasible: presolve proves it (control); without presolve the
   // relaxation's ray is all the solve knows, and it says no more.
