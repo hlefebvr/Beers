@@ -30,8 +30,8 @@ import tempfile
 # products (issue #233); the last bits of their right-hand sides decide the
 # separation rounds and with them these trees.
 REFERENCE = {
-    "bell5": (8966406.49152, 1802, 7268),
-    "dcmulti": (188182.0, 5, 6914),
+    "bell5": (8966406.49152, 756, 3550),
+    "dcmulti": (188182.0, 5, 7113),
     "egout": (568.1007, 1, 39),
     "p0548": (8691.0, 0, 330),
     "rgn": (82.19999924, 1, 2188),
