@@ -54,7 +54,7 @@ export const phases = [
     steps: [
       {
         name: "Root LP",
-        gist: "Dual simplex, by default Beers LP, the project's own simplex solver, which answers every simplex solve of the run (<code>bilevel_simplex_solver</code>). From two threads up, a race against the interior-point solvers when the dual takes longer than a second.",
+        gist: "Dual simplex, by default Beers LP, the project's own simplex solver, which answers every simplex solve of the run (<code>bilevel_simplex_solver</code>). From two threads up, each from-scratch LP of the root (the first LP with the corner rows, the extended formulation, the root LP itself) races the dual simplex against the interior-point solvers once the dual takes longer than a second.",
       },
       {
         name: "Find a first solution",
