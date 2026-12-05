@@ -17,6 +17,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- When the strong-duality root block appends rows, the rebuilt global
+  domain propagates the cut pool and the conflict pool again, including the
+  cuts and conflicts the pools already hold when the block runs after a
+  restart; it ran without either for the rest of the solve before (#266).
 - A cut that complements a column with a bound near 1e10 keeps its right-hand
   side in double-double through the bound substitution and its reversal, so
   rounding no longer makes it cut off feasible points (large-int-bounds.lp
