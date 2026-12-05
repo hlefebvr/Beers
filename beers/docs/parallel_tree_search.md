@@ -130,8 +130,10 @@ hook's node call point does not run inside a dive either: the points are
 deferred to the next pause (next section).  Nor does the pure-pair
 incumbent restart (`bilevel_pair_restarts`, serial tree only, its
 single-worker pre-phase included; measured mixed here, measured_negatives.md),
-so a pure-pair model never restarts in this mode.  The stock huge-tree
-restart does, since 2026-11-27 ("Tree restarts in the asynchronous tree"
+so a pure-pair model never restarts in this mode.  A model with pairs and
+integer columns restarts through the stock huge-tree vote and through the
+incumbent trigger of `bilevel_mixed_pair_restarts`, checked in the
+pre-phase and at each pause ("Tree restarts in the asynchronous tree"
 below).
 
 **The node-heuristic hook (issue #102, 2026-11-26).**  The hook (node PADM,
@@ -291,6 +293,26 @@ later -- so on a pure-pair model the loop is unchanged):
    node points are discarded in `runSetup` (`discarded=` in the
    `[node-hook]` line); the heartbeat timer and every other piece of async
    state live in the loop's own scope.
+
+*The incumbent trigger of a model with integer columns* (issue #192).
+Under `bilevel_mixed_pair_restarts` the asynchronous tree also restarts
+through `pairIncumbentRestartDue`, checked against the incumbent and dual
+bound at tree start, as in the serial tree.  It is checked in the
+single-worker pre-phase, which runs the serial round loop, and at each
+pause, after the stock vote.  At a pause it decides on the incumbent the
+pause synced and the public queues bounded against it: when the
+external-solution query after the bounding improves the incumbent, the
+trigger waits for the next pause (a buffered solution or the 5 s heartbeat
+brings one), so the restart never fires on a frontier that was not
+bounded against the incumbent that fired it.  A trigger that fires sets the restart and stop
+flags like a confirmed vote, and steps 3 and 4 follow.  Nothing fires
+when a limit fired, the tree is exhausted or a worker abandoned nodes.
+The trigger ignores the stall flag that blocks the stock vote after a
+byte-identical rebuild, so a model whose rebuilds came back unchanged
+still restarts once the tree finds a far better incumbent (weish11.dat-50
+under `-r mip-lp -j 4` otherwise stays on the weak model for millions of
+nodes).  Pure-pair models stay without it here (rejected list below).
+ctest `beers_interKP-400-100-5-5_miplp_j4_incumbent_restart`.
 
 `-V` marks a tree that ended in a restart: `[async-tree] workers=... restart`.
 The serial tree and the barrier loop are unchanged: on 16 instances at

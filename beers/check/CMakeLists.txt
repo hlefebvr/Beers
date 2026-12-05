@@ -440,17 +440,37 @@ if(BUILD_BEERS)
             --reference-optimum 4562
             --solver-arg=--seed --solver-arg=1
             --require "^.pair-restart. incumbent trigger at node ")
+  # The same trigger restarts the asynchronous tree at four threads (issue
+  # #192): checked at each pause on the synced incumbent.  On
+  # interKP-400-100-5-5 with seed 1 the first trees' incumbents are poor
+  # (about 10,000), and a dive of the fanned-out tree soon brings one within
+  # the trigger's 25 % of the tree-start gap.  The first [async-tree] report
+  # (-V) after a trigger line must mark a restart, so the trigger fired at a
+  # pause and ended the asynchronous tree; a trigger in the single-worker
+  # pre-phase restarts before the tree fans out and has no such report.  The
+  # run must not claim Infeasible, and an Optimal claim must match 5593, the
+  # -r mip-lp optimum.
+  _beers_test(beers_interKP-400-100-5-5 "benchmark-interdiction/interKP-400-100-5-5" 60
+            "_miplp_j4_incumbent_restart"
+            --relaxation mip-lp --threads 4 --reference-optimum 5593
+            --solver-arg=--parallel-tree --solver-arg=-V
+            --solver-arg=--seed --solver-arg=1
+            --require "^.pair-restart. incumbent trigger at node (?s:(?:(?!Restarting search|.async-tree. ).)*).async-tree. workers=.* restart$"
+            --forbid "^ *Status +Infeasible")
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
     beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
     beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
     beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
+    beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_K5050W12.KNP_miplp_sd_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
     beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+  set_tests_properties(beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
+    PROPERTIES PROCESSORS 4)
 
   # Fractional bounds on integer leader columns (issue #165).  UL row
   # X1 + 11 X2 >= 9 with X1 in [4, 7] and X2 in {0, 1}; the follower row
