@@ -55,17 +55,24 @@ the total time against develop, `-t 300 -j 1`.
   bound range, derives the pair primals' and pair duals' bounds, and its follow-on reductions change the first tree:
   it finds a 5-unit incumbent instead of a 3-unit one, and the root CLNS reaches the optimum only from the 3-unit
   point. With that point as a start, or with the optimal cutoff, the tree has develop's size. The generalized
-  interdiction family is 1.087 with it and 0.997 without it; knapsack interdiction 0.948. The alternative that keeps
-  the earlier range inside presolve and propagates the strong-duality box separately is in
+  interdiction family is 1.087 with it and 0.997 without it, and solves 148 of 170 against develop's 154 (#261: 157).
+  The solve deficit is not this instance (10 of 10 in every arm) but general20-30-20-20-20-8 (1 of 10 against
+  develop's 7) and general30-30-30-20-20-5 (1 against 2), both at the time limit with the gap at 0.03-0.09 %; with
+  the optimal cutoff from the start both solve in 0.43M-0.49M nodes, no more than with #261 (0.41M-0.77M), so the
+  deficit is when the optimum is found, not the bound. Knapsack interdiction 0.948, 196 against 195 solved. The
+  alternative that keeps
+  the NaN range of HiGHS 1.15.1 inside presolve and propagates the strong-duality box separately is in
   `beers/docs/measured_negatives.md`.
-- **lseu-0.900000 under mip-lp** is 1.16x develop on 30 seeds (95 % interval [0.90, 1.50], 29 vs 30 solved; on
+- **lseu-0.900000 under mip-lp**, measured with the NaN range inside presolve and the strong-duality box propagated
+  separately (#261), is 1.16x develop on 30 seeds (95 % interval [0.90, 1.50], 29 vs 30 solved; on
   10 seeds 1.6x, one seed at the time limit). The tree changes at the tiny-coefficients merge (#3507 with #3223) and
   again at the cut and domain validity merge (#3525 among others), while each tiny-coefficients commit alone keeps
   develop's tree; without the #3525 port it is 1.27x on 10 seeds. Within seed noise on 30 seeds; not pursued
   further.
-- **weish11.dat-50 under mip-lp** is 1.29x develop on 30 seeds ([0.86, 2.05], 30 vs 30 solved; median nodes 77k
-  against 59k, third quartile 357k against 128k): more slow seeds than develop, within the interval. Not diagnosed
-  further.
+- **weish11.dat-50 under mip-lp**, measured on the same build as lseu-0.900000 above, is 1.29x develop on 30 seeds
+  ([0.86, 2.05], 30 vs 30 solved; median nodes 77k against 59k, third quartile 357k against 128k): more slow seeds
+  than develop, within the interval. With the presolve-derived bounds it is 1.71x on 10 seeds, the same as with the
+  separate propagation (the multidimensional-knapsack family 1.045 against 1.044). Not diagnosed further.
 - **interKP-500-100-3-1 under the literature preset** is 2.06x develop: the derived upper bounds of the pair primals
   (#3525) move the root LP vertex (534 instead of 563 iterations at the same value), and the tree finds its optimum
   later on six of ten seeds. Leaving those bounds out of the LP gives 1.09x on this instance, but costs the

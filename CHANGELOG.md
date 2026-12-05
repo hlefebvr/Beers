@@ -22,9 +22,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   does: presolve derives the bounds the tree's propagation derives (on
   interdiction models the pair primals' upper bounds) and they are model
   bounds for every later step, the strong-duality root block included.
-  Against develop on 10 seeds, mip-lp: generalized interdiction 1.087
-  (0.997 without general30-20-10-20-20-7, which is 4.35x through its
-  first-tree incumbent), knapsack interdiction 0.948 (#274).
+  Against develop on 10 seeds, mip-lp: generalized interdiction 1.087 and
+  148 solved against 154 (general30-20-10-20-20-7 4.35x through its
+  first-tree incumbent; without it 0.997; general20-30-20-20-20-8 and
+  general30-30-30-20-20-5 solve 1 of 10 each, against 7 and 2, and
+  reach develop's tree size when the optimum is known from the start),
+  knapsack interdiction 0.948 and 196 solved against 195 (#274).
 - The solver flow page and the website describe when and how the strategy-value
   cuts are separated, and the website describes the strong-duality rows in the
   order the root solves them.

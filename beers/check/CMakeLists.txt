@@ -414,10 +414,11 @@ if(BUILD_BEERS)
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
   # interKP-400-100-4-3 at seed 1 the second stock restart's rebuild is
   # unchanged (the stall flag is set), and the incumbent trigger still fires
-  # after it, at node 18594 and pruned tree weight 0.000; the first
-  # --require checks that order.  The seed is chosen for the tree: seeds 1,
-  # 3, 7, 8 and 9 show the order, seeds 0 and 2 restart a third time
-  # unchanged without the trigger.  The control turns the option
+  # after it, at node 21300 and pruned tree weight 0.000; the first
+  # --require checks that order.  The seed is chosen for the tree: seeds 0,
+  # 1, 4, 6 and 8 show the order, seeds 2, 3 and 7 restart a third time
+  # unchanged without the trigger, and seeds 5 and 9 have no trigger within
+  # the 20 s limit.  The control turns the option
   # off: no trigger, and the stock restarts still happen, so the --forbid is
   # not vacuous.  Restarts follow node counts, so the lines do not depend on
   # the machine's speed (all appear within 8 s here).

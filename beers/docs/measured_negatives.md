@@ -25,21 +25,24 @@ very file's predecessors.
 
 **Decision: the MIP presolve uses the tree's bound range and derives the
 bounds the strong-duality block needs; the block has no propagation of its
-own.**  The alternative kept the earlier range inside MIP presolve (a
-continuous column with an infinite bound got no capacity-threshold range)
+own.**  The alternative kept the NaN range of HiGHS 1.15.1 inside MIP
+presolve (a continuous column with an infinite bound got no
+capacity-threshold range)
 and derived the block's rows over the presolved bounds tightened by one
 propagation of the presolved rows on a private domain.  Against develop on
 10 seeds, mip-lp:
 
 | family | with the separate propagation | presolve-derived bounds |
 |---|---|---|
-| generalized interdiction (17) | 1.020, 157 solved | 1.087, 148 solved |
+| generalized interdiction (17) | 1.020, 157 solved | 1.087, 148 solved (develop 154) |
 | generalized, without general30-20-10-20-20-7 | 1.027 | 0.997 |
 | knapsack interdiction (20) | 0.915 | 0.948 |
 | knapsack, without interKP-400-100-4-4 | 0.932 | 0.931 |
 
-On lp-lp it cost 0.4-0.7 % on four panels, and on generalized
-interdiction its trees equal those of the earlier range alone.  The one
+On lp-lp the presolve-derived bounds against it were 0.993 on knapsack
+interdiction, 0.996 on mixed-integer, 0.997 on satellites, 0.999 on
+pure-integer and 1.000 on clique interdiction.  On generalized interdiction
+its trees equal those of the NaN range alone.  The one
 instance that separates the two, general30-20-10-20-20-7 (4.35x), loses
 through its first incumbent, not through the bounds:
 
@@ -57,6 +60,13 @@ through its first incumbent, not through the bounds:
   pair resolved with its row active, four columns substituted out, five rows
   removed.
 
+The solve deficit (148 against 157) is two instances at the time limit,
+general20-30-20-20-20-8 (1 of 10 against 7) and general30-30-30-20-20-5
+(1 against 5).  With the optimal cutoff from the start both solve in
+0.43M-0.49M nodes on 5 seeds, against 0.41M-0.49M and 0.43M-0.77M with
+the separate propagation: they also lose when the optimum is found, not
+in the bound.
+
 The one-instance loss is a start-point dependence of the root CLNS, not a
 consumer of the derived bounds.  The simpler model, one bound range
 everywhere, is kept.  Data and runs:
@@ -70,7 +80,9 @@ sides of pair duals and of continuous columns outside every pair; pair
 primals keep the domain's derived bounds
 (`HighsLpRelaxation::keepModelFreeSides`).**  The infinite bound range
 derives bounds on free sides that are far from the LP point; in the LP
-they box the column. The rule holds until the first restart; from then on
+they box the column.  The model is the presolved model: bounds that the
+MIP presolve derives are model bounds and enter the LP; the rule keeps
+infinite only the sides that stay infinite after presolve. The rule holds until the first restart; from then on
 the LP uses the domain's bounds, because a restart's presolve may rely on
 any bound its model has. Three other scopes were measured against the
 develop build of 2026-12-02 (10 seeds, `-t 300 -j 1`, shifted geometric
