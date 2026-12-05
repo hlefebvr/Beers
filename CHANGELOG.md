@@ -17,14 +17,21 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- On the upstream ports branch, the MIP presolve gives a continuous column
+  with an infinite bound an infinite capacity-threshold range, as the tree
+  does: presolve derives the bounds the tree's propagation derives (on
+  interdiction models the pair primals' upper bounds) and they are model
+  bounds for every later step, the strong-duality root block included.
+  Against develop on 10 seeds, mip-lp: generalized interdiction 1.087
+  (0.997 without general30-20-10-20-20-7, which is 4.35x through its
+  first-tree incumbent), knapsack interdiction 0.948 (#274).
 - The solver flow page and the website describe when and how the strategy-value
   cuts are separated, and the website describes the strong-duality rows in the
   order the root solves them.
 - On the upstream ports branch, the LP relaxation of a pair model keeps the
   model's free sides of pair duals and of continuous columns outside every
   pair until the first restart (from then on it uses the domain's bounds),
-  the MIP presolve gives a continuous column with an infinite bound no
-  capacity-threshold range, PADM runs again from the leader-lifted root
+  PADM runs again from the leader-lifted root
   point when its run from the root point misses the root bound, the DVS run
   from the lifted root point comes before the DVS run without a point, and
   an unbounded root LP is checked against the domain's bounds. Against

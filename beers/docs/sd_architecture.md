@@ -146,6 +146,16 @@ is moved exactly, not estimated away.  The root prints one default-view row,
 one facet per link / no gain over the corners at the first LP optimum / EF
 outcome), corner rows and, under `-V`, the remap, first-LP and EF seconds.
 
+**The box the block is derived over.**  The live boxes are the presolved
+model's bounds.  The MIP presolve gives a column with an infinite bound an
+infinite capacity-threshold range, as the tree does
+(`HighsDomain::boundRange`), so its propagation derives the bounds the
+tree's propagation derives; on interdiction models these are the pair
+primals' upper bounds, the u corners of the links (interKP-400-100-1-8
+under mip-lp: 263-268 nodes on every seed, develop 1.76k).  The bounds are
+model bounds for every later step, the corner rows of the literature preset
+included.
+
 PROTECTION POLICY (a cost decision, not a gate): HPresolve's mappability
 veto and the extra root separation rounds are spent only on templates whose
 STORED boxes already prove coverage (`sdTemplateCoveredOnStoredBoxes`,

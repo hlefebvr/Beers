@@ -21,6 +21,48 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Strong-duality box by a separate propagation, presolve range kept (2026-12-05, #261, #274)
+
+**Decision: the MIP presolve uses the tree's bound range and derives the
+bounds the strong-duality block needs; the block has no propagation of its
+own.**  The alternative kept the earlier range inside MIP presolve (a
+continuous column with an infinite bound got no capacity-threshold range)
+and derived the block's rows over the presolved bounds tightened by one
+propagation of the presolved rows on a private domain.  Against develop on
+10 seeds, mip-lp:
+
+| family | with the separate propagation | presolve-derived bounds |
+|---|---|---|
+| generalized interdiction (17) | 1.020, 157 solved | 1.087, 148 solved |
+| generalized, without general30-20-10-20-20-7 | 1.027 | 0.997 |
+| knapsack interdiction (20) | 0.915 | 0.948 |
+| knapsack, without interKP-400-100-4-4 | 0.932 | 0.931 |
+
+On lp-lp it cost 0.4-0.7 % on four panels, and on generalized
+interdiction its trees equal those of the earlier range alone.  The one
+instance that separates the two, general30-20-10-20-20-7 (4.35x), loses
+through its first incumbent, not through the bounds:
+
+- With the presolve-derived bounds the first tree finds a 5-unit incumbent
+  (500064) instead of the alternative's 3-unit one (300039), on every
+  seed.  The root CLNS reaches the 1-unit optimum only from that 3-unit
+  point.  From the 5-unit point it finds nothing, also with a 2 000-node
+  dry limit or with half the pairs unpinned.
+- With the 3-unit point as a MIP start, the presolve-derived bounds solve
+  in 133k-155k nodes on 10 seeds (the alternative: 141k-156k); with the
+  optimal cutoff, 150k against 145k.
+- The 36 bounds that differ, applied to the alternative's presolved model
+  in any subset, leave its tree unchanged (143k-180k nodes).  What moves the
+  first tree is presolve's structural reductions with the bounds: one row
+  pair resolved with its row active, four columns substituted out, five rows
+  removed.
+
+The one-instance loss is a start-point dependence of the root CLNS, not a
+consumer of the derived bounds.  The simpler model, one bound range
+everywhere, is kept.  Data and runs:
+`benchmarks/pin-node-lp-20261018/reports/ports-dual-bound-refinement-20261202.md`,
+sections 13, 14 and 16.
+
 ### Free sides of continuous columns in the LP: the scopes not shipped (2026-12-02, #247)
 
 **Decision: on a pair model the LP relaxation keeps the model's free
