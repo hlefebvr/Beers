@@ -75,8 +75,7 @@ aggregated inequality could add something, and if yes, run the extended
 formulation, add the aggregated row and re-solve the root.  No LP is ever
 solved without the corner rows.
 
-1. **Corners.** Box arithmetic on the presolved boxes tightened by one
-   propagation of the presolved rows (see below), no LP.
+1. **Corners.** Box arithmetic on the presolved boxes, no LP.
 2. **First root LP.** The presolved model with the corner rows.
 3. **Test.** At its optimum x the family is evaluated in closed form
    (`sdGateMargin`): the block admits x iff
@@ -146,27 +145,6 @@ is moved exactly, not estimated away.  The root prints one default-view row,
 `SD root block`, with the verdict (skipped: link N uncovered / linear /
 one facet per link / no gain over the corners at the first LP optimum / EF
 outcome), corner rows and, under `-V`, the remap, first-LP and EF seconds.
-
-**The box the block is derived over.**  The live boxes are the presolved
-model's bounds tightened by one propagation of its rows on a private domain
-(`addSdRootAggregateModelRows`).  The MIP presolve gives a continuous column
-with an infinite bound no capacity-threshold range
-(`HighsDomain::boundRange`), so it leaves bounds underived that this
-propagation, which uses the tree's range, derives at once; on interdiction
-models these are the pair primals' upper bounds, the u corners of the
-links.  The private domain holds the presolved model's bounds and runs its
-rows, the complementarity rules and integer rounding, with no cut pool, no
-conflict pool and no objective propagation: it adds no cutoff, cut or
-conflict information (at a restart the presolved bounds already contain the
-restart's cutoff-based reductions, as always).  Its bounds therefore hold
-for every bilevel-feasible point, not for every point of the LP relaxation,
-which is what the root rows need.  Only the derivation (fold, gate, corners,
-block) reads them; the presolved model, the first LP and the global domain
-keep their own bounds.  The corner rows change with the box in every mode,
-including the literature preset, which keeps the corners and turns the
-extended formulation off.  Measured (10 seeds, mip-lp):
-interKP-400-100-1-8 needs 239 nodes on every seed against 1.7k-25k with the
-presolved bounds alone (develop 1.76k).
 
 PROTECTION POLICY (a cost decision, not a gate): HPresolve's mappability
 veto and the extra root separation rounds are spent only on templates whose

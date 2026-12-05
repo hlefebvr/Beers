@@ -1121,10 +1121,6 @@ struct HighsMipSolverData {
   // the weaker static row.
   void remapCapBoundLinks();
   void setupDomainPropagation();
-  // The row-wise copy of the model's matrix and the per-row coefficient
-  // extremes that domain propagation reads; setupDomainPropagation builds
-  // them first, then the global domain and the pseudocosts.
-  void setupRowMatrix();
   void saveReportMipSolution(const double new_upper_limit = -kHighsInf);
   void checkAddSolution();
   void runSetup();
