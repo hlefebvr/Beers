@@ -200,6 +200,13 @@ HighsDomain::ConflictPoolPropagation::ConflictPoolPropagation(
   colLowerWatched_.resize(domain->mipsolver->numCol(), -1);
   colUpperWatched_.resize(domain->mipsolver->numCol(), -1);
   conflictpool_.addPropagationDomain(this);
+  // The pool can already hold conflicts when the domain registers, for
+  // example when the global domain is rebuilt after a restart.  Watch them as
+  // if they had been added after the registration.
+  const std::vector<std::pair<HighsInt, HighsInt>>& ranges =
+      conflictpool_.getConflictRanges();
+  for (HighsInt conflict = 0; conflict != HighsInt(ranges.size()); ++conflict)
+    if (ranges[conflict].first != -1) conflictAdded(conflict);
 }
 
 HighsDomain::ConflictPoolPropagation::ConflictPoolPropagation(
@@ -449,6 +456,14 @@ HighsDomain::CutpoolPropagation::CutpoolPropagation(HighsInt cutpoolindex,
                                                     HighsCutPool& cutpool_)
     : cutpoolindex(cutpoolindex), domain(domain), cutpool(&cutpool_) {
   cutpool->addPropagationDomain(this);
+  // The pool can already hold cuts when the domain registers, for example
+  // when the global domain is rebuilt after presolve returned a restart's cuts
+  // to the pool.  Take them up as if they had been added after the
+  // registration; without that the activity arrays miss them.
+  const HighsDynamicRowMatrix& matrix = cutpool->getMatrix();
+  for (HighsInt cut = 0; cut != matrix.getNumRows(); ++cut)
+    if (matrix.getRowStart(cut) != -1)
+      cutAdded(cut, matrix.columnsLinked(cut));
 }
 
 HighsDomain::CutpoolPropagation::CutpoolPropagation(
