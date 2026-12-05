@@ -235,15 +235,15 @@ under a guessed objective bound, the dual bound plus half the gap to the cutoff:
   use reductions valid for its optimum only). Only a feasible point leaves it, through
   `trySolution` and the bilevel feasibility check every sub-MIP point passes, and it does not
   enter the fixing-rate statistics of the other sub-MIP heuristics.
-- **Restart.** A point that closes a quarter of the gap at its call asks the serial tree for one
-  restart (`guessedCutoffRestartDue`), on the incumbent trigger's terms otherwise (restarts
+- **Restart.** A point that closes a quarter of the gap at its call asks for one restart
+  (`guessedCutoffRestartDue`), checked where the incumbent trigger is and on its terms otherwise (restarts
   allowed, presolve on, under 0.1 of the tree weight pruned). The incumbent trigger alone misses
   such a point when its tree started without an incumbent or its two restarts went to earlier
   points above the threshold ([restart_policy.md](restart_policy.md)).
 - **Scope.** Models under `bilevel_mixed_pair_restarts` (pairs and integer columns, main MIP):
   `-r lp-lp` never runs it, and neither does the literature preset. At `-j >= 2` the worker
-  that first reaches a milestone runs the call; the point is kept, but the asynchronous tree does
-  not restart on it.
+  that first reaches a milestone runs the call, and the asynchronous tree restarts on its point at
+  the next pause that synced it, as on any incumbent of the trigger (only `-j 1` was measured).
 
 Integer-aware heuristics for the nonzero case were measured not worth building now
 ([measured_negatives.md](measured_negatives.md#heuristics), issue #104). A leader whose integer

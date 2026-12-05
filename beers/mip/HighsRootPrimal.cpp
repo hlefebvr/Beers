@@ -97,9 +97,9 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   // This heuristic solves the whole model as a work-limited sub-MIP under a
   // GUESSED objective bound halfway between the dual bound and the cutoff,
   // so the collapse happens inside the sub-MIP.  A point that closes a
-  // quarter of the gap at the call asks the serial tree for a restart
-  // (guessedCutoffRestartDue), which hands the new cutoff to the restarted
-  // root's reductions.
+  // quarter of the gap at the call asks for a restart
+  // (guessedCutoffRestartDue, checked where the incumbent trigger is), which
+  // hands the new cutoff to the restarted root's reductions.
   //
   // Soundness: the guess is not a valid cutoff.  Everything the sub-MIP
   // learns under it (bounds, cuts, conflicts, its infeasibility) stays in its
@@ -123,8 +123,9 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   // times larger call is the answer to a dry one.  The work is deterministic
   // at -j 1.  At -j >= 2 the worker that first sees a milestone claims it
   // (compare-exchange) and runs the call from its thread, as RINS does; the
-  // asynchronous tree's order is not deterministic, and its point does not
-  // restart that tree (the incumbent trigger is serial only).
+  // asynchronous tree's order is not deterministic.  Its point restarts that
+  // tree at the next pause that synced it, like any incumbent of the
+  // trigger.
   //
   // Scope: the models with the incumbent-triggered restart
   // (mixedPairRestartPolicy: integer columns and pairs, not a sub-MIP,

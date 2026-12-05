@@ -585,7 +585,8 @@ struct HighsMipSolverData {
   void runGuessedCutoffSubMip(HighsMipWorker& worker);
   std::atomic<int64_t> guessed_cutoff_next_work_{-1};
   // Set by a guessed-cutoff point that closes a quarter of the gap at its
-  // call; the serial tree restarts on it (guessedCutoffRestartDue).
+  // call; the tree restarts on it where the incumbent trigger is checked
+  // (guessedCutoffRestartDue).
   std::atomic<bool> guessed_cutoff_restart_due_{false};
   bool guessedCutoffRestartDue() const;
   // The ladder's row in the root Heuristics table, printed where the ladder
@@ -1164,14 +1165,16 @@ struct HighsMipSolverData {
   // model WITH integer columns (`-r mip-lp`).  The incumbent trigger
   // (pairIncumbentRestartDue) fires on these models too, next to the stock
   // triggers, so the restarted root's complementarity probe runs under the
-  // new cutoff.  Serial tree only.
+  // new cutoff.  Checked in the serial tree and in the asynchronous tree
+  // (its single-worker pre-phase and each pause).
   // (measurements: docs/restart_policy.md, issue #87)
   bool mixedPairRestartPolicy() const;
   // Restart a pure-pair model once the tree has improved the incumbent by a
   // large share of the gap since this tree started, so presolve and the
   // cutoff-driven root probe re-run under the new cutoff (bilevel_pair_restarts,
-  // default on; serial tree only).  A pair model with integer columns takes
-  // the same trigger under mixedPairRestartPolicy().
+  // default on; serial tree only for pure-pair models).  A pair model with
+  // integer columns takes the same trigger under mixedPairRestartPolicy(), in
+  // the serial and the asynchronous tree.
   // `ref_ub` / `ref_lb` = upper_bound / lower_bound when this tree started
   // (both frozen, so the yardstick does not shrink as the dual bound rises).
   bool pairIncumbentRestartDue(double ref_ub, double ref_lb) const;

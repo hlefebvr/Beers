@@ -71,8 +71,10 @@ and `beers-lp-l152lav.md`.
 `bilevel_mixed_pair_restarts` (default on) lets the incumbent trigger of the
 pure-pair models (`pairIncumbentRestartDue`: a quarter of the tree-start
 gap, at most 2 per solve) fire on these models too, next to the stock
-triggers.  It needs the serial tree: `-j 1`, or `-j >= 2` with
-`--serial-tree` (`bilevel_parallel_tree=off`).  Only `-j 1` was measured.
+triggers.  The serial tree checks it after every round; the asynchronous
+tree (`-j >= 2`, default) checks it in its single-worker pre-phase and at
+each pause, on the synced incumbent (issue #192).  The panels below ran at
+`-j 1`.
 
 * It also fires after a byte-identical rebuild.  The stall flag guards the
   level-based stock triggers, while a better incumbent is new input for the
