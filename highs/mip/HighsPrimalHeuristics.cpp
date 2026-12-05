@@ -166,6 +166,14 @@ bool HighsPrimalHeuristics::solveSubMip(
   // the sub-MIP
   submipsolver.initialiseTerminator(mipsolver);
   submipsolver.rootbasis = &basis;
+  // A sub-MIP inside a budgeted sub-MIP gets what its parent has left.
+  if (mipsolver.submip &&
+      mipsolver.submip_lp_iteration_limit !=
+          std::numeric_limits<int64_t>::max())
+    lp_iteration_limit = std::min(
+        lp_iteration_limit,
+        std::max(int64_t{0}, mipsolver.submip_lp_iteration_limit -
+                                 int64_t(mipsolver.mipdata_->total_lp_iterations)));
   submipsolver.submip_lp_iteration_limit = lp_iteration_limit;
   HighsPseudocostInitialization pscostinit(worker.getPseudocost(), 1);
   submipsolver.pscostinit = &pscostinit;
@@ -239,6 +247,13 @@ bool HighsPrimalHeuristics::solveSubMip(
     // (double)mipsolver.orig_model_->a_matrix_.value_.size();
     int64_t adjusted_lp_iterations =
         (size_t)(adjustmentfactor * submipsolver.mipdata_->total_lp_iterations);
+    // The guessed sub-MIP's iterations go to their own counter, outside the
+    // solve's LP and heuristic counts (guessed_cutoff_lp_iterations_).
+    if (guessed) {
+      mipsolver.mipdata_->guessed_cutoff_lp_iterations_ +=
+          int64_t(submipsolver.mipdata_->total_lp_iterations);
+      adjusted_lp_iterations = 0;
+    }
     worker.updateHeurStatsLpIters(
         adjusted_lp_iterations, submipsolver.mipdata_->total_repair_lp,
         submipsolver.mipdata_->total_repair_lp_feasible,

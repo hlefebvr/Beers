@@ -455,6 +455,25 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=3
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=50000
             --require "^.pair-restart. guessed-cutoff trigger at node ")
+  # Its controls: with bilevel_guessed_cutoff_submip off, and under the
+  # literature preset (which sets it off), the same run makes no call.  Both
+  # node limits take the run past the first work milestone (50 000 LP
+  # iterations): about 87 000 iterations in 20 000 nodes with the option off,
+  # about 68 000 in 40 000 nodes under the literature preset.
+  _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
+            "_miplp_guessed_cutoff_off"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=3 --solver-arg=-V
+            --solver-arg=-o --solver-arg=bilevel_guessed_cutoff_submip=off
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=20000
+            --forbid "guessed-cutoff")
+  _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
+            "_miplp_guessed_cutoff_literature"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=3 --solver-arg=-V
+            --solver-arg=--preset --solver-arg=literature
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=40000
+            --forbid "guessed-cutoff")
   # The same trigger restarts the asynchronous tree at four threads (issue
   # #192): checked at each pause on the synced incumbent.  On
   # interKP-400-100-5-5 with seed 1 the first trees' incumbents are poor
@@ -480,6 +499,8 @@ if(BUILD_BEERS)
     beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
     beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_highs_bnb
+    beers_interKP-400-100-4-4_miplp_guessed_cutoff_off_highs_bnb
+    beers_interKP-400-100-4-4_miplp_guessed_cutoff_literature_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_K5050W12.KNP_miplp_sd_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb

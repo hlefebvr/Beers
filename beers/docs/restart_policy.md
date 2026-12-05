@@ -88,11 +88,12 @@ each pause, on the synced incumbent (issue #192).  The panels below ran at
 * It never fires without an incumbent, so a model that finds none runs
   exactly as with the option off.
 
-The guessed-cutoff sub-MIP ([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104),
-issue #275) brings such a cutoff without waiting for the tree. Its point asks for one restart of
-its own (`guessedCutoffRestartDue`) when it closes a quarter of the gap at its call, under the
-same tree-weight, restart and presolve conditions, but outside the cap of two and without the
-tree-start reference: on interKP-400-100-4-4 at seed 3 the last tree starts without an incumbent,
+The guessed-cutoff sub-MIP (`bilevel_guessed_cutoff_submip`,
+[heuristics.md](heuristics.md#mip-lp-heuristics-issue-104), issue #275) brings such a cutoff
+without waiting for the tree. Its point asks for one restart of its own
+(`consumeGuessedCutoffRestart`) when it closes a quarter of the gap at its call, under the same
+tree-weight, restart and presolve conditions, but outside the cap of two and without the
+tree-start reference, and independently of `bilevel_mixed_pair_restarts`: on interKP-400-100-4-4 at seed 3 the last tree starts without an incumbent,
 and on K5050W15.KNP at seed 7 both incumbent restarts go to tree points above the collapse
 threshold before the sub-MIP finds 4 610.
 

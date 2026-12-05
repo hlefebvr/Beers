@@ -1614,6 +1614,12 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     if (mipdata_->heuristic_lp_iterations)
       cont(std::to_string((long long unsigned)mipdata_->heuristic_lp_iterations) +
            " (heuristics)");
+    // Not part of the count above (guessed_cutoff_lp_iterations_).
+    if (mipdata_->guessed_cutoff_lp_iterations_)
+      cont("+ " +
+           std::to_string(
+               (long long unsigned)mipdata_->guessed_cutoff_lp_iterations_) +
+           " (guessed-cutoff sub-MIPs)");
     char tk[64];
     std::snprintf(tk, sizeof(tk), "%.0f", mipdata_->getLp().effort());
     row("Synthetic ticks", tk);

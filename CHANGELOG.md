@@ -21,7 +21,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   guessed cutoff halfway between the dual bound and the incumbent, scheduled
   on the solve's LP work, and restart on a point it finds; seeds whose tree
   found no incumbent below the collapse threshold no longer run for millions
-  of nodes (interKP-400-100-4-4, K5050W15.KNP) (#275).
+  of nodes (interKP-400-100-4-4, K5050W15.KNP). New option
+  `bilevel_guessed_cutoff_submip` (default on, off in the literature
+  preset) (#275).
 
 ### Fixed
 

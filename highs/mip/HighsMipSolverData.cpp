@@ -5136,13 +5136,12 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
       (restart_sig_stalled_ && !mixed))
     return false;
   if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
-  // gapfrac: share of the gap at tree start, ref_ub - ref_lb, the incumbent
-  // must have closed since then (a primal-only test against a fixed
-  // yardstick; 0.10 fires on 13 instances and hurts); max_restarts: cap on
+  // kIncumbentRestartGapShare: share of the gap at tree start, ref_ub -
+  // ref_lb, the incumbent must have closed since then (a primal-only test
+  // against a fixed yardstick); max_restarts: cap on
   // incumbent-triggered restarts per solve; max_treewt: skip once this much
   // tree weight is pruned (the tree is nearly done and a rebuild would throw
   // it away).
-  constexpr double gapfrac = 0.25;
   constexpr HighsInt max_restarts = 2;
   constexpr double max_treewt = 0.5;
   if (pair_inc_restarts_ >= max_restarts) return false;
@@ -5152,7 +5151,14 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
     return false;
   const double gap = ref_ub - ref_lb;
   if (!(gap > 0) || gap == kHighsInf) return false;
-  return ref_ub - upper_bound >= gapfrac * gap;
+  return ref_ub - upper_bound >= kIncumbentRestartGapShare * gap;
+}
+
+bool HighsMipSolverData::guessedCutoffApplies() const {
+  return mipsolver.options_mip_->bilevel_guessed_cutoff_submip &&
+         !mipsolver.submip && numintegercols > 0 &&
+         (!mipsolver.model_->bilevel_.pairs.empty() ||
+          !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
 // The guessed-cutoff sub-MIP's point asks for one restart of its own
@@ -5160,13 +5166,22 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
 // cutoff-driven reductions need, and the incumbent trigger above may not
 // see it -- its tree started without an incumbent (no reference), or its
 // cap went to earlier tree points above the threshold.  The other
-// conditions of the trigger apply.
-bool HighsMipSolverData::guessedCutoffRestartDue() const {
-  return guessed_cutoff_restart_due_.load(std::memory_order_relaxed) &&
-         mixedPairRestartPolicy() &&
-         mipsolver.options_mip_->mip_allow_restart &&
-         mipsolver.options_mip_->presolve != kHighsOffString &&
-         double(pruned_treeweight) < kMaxTreeWeightMixedRestart;
+// conditions of the trigger apply.  The request is served once the synced
+// incumbent has reached the point's objective: at -j >= 2 the point waits
+// in its worker's buffer until a sync, and a point the serial acceptance
+// rejects never restarts the tree.  Returns true and drops the request when
+// it is served.
+bool HighsMipSolverData::consumeGuessedCutoffRestart() {
+  const double target =
+      guessed_cutoff_restart_ub_.load(std::memory_order_relaxed);
+  if (target == kHighsInf || !(upper_bound <= target + feastol) ||
+      !guessedCutoffApplies() ||
+      !mipsolver.options_mip_->mip_allow_restart ||
+      mipsolver.options_mip_->presolve == kHighsOffString ||
+      !(double(pruned_treeweight) < kMaxTreeWeightMixedRestart))
+    return false;
+  guessed_cutoff_restart_ub_.store(kHighsInf, std::memory_order_relaxed);
+  return true;
 }
 
 bool HighsMipSolverData::restartAllowed() const {
@@ -5211,6 +5226,9 @@ void HighsMipSolverData::performRestart() {
 
   mipsolver.pscostinit = &pscostinit;
   ++numRestarts;
+  // Any restart hands the current cutoff to the rebuilt root, so a pending
+  // guessed-cutoff request is spent.
+  guessed_cutoff_restart_ub_.store(kHighsInf, std::memory_order_relaxed);
   // [pair-restart] rebuild line: model size before and after every rebuild
   // of a pair-carrying model (whichever trigger fired); pair-free models skip
   // the bookkeeping entirely.
