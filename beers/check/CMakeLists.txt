@@ -481,16 +481,20 @@ if(BUILD_BEERS)
   # the trigger's 25 % of the tree-start gap.  The first [async-tree] report
   # (-V) after a trigger line must mark a restart, so the trigger fired at a
   # pause and ended the asynchronous tree; a trigger in the single-worker
-  # pre-phase restarts before the tree fans out and has no such report.  The
-  # run must not claim Infeasible, and an Optimal claim must match 5593, the
-  # -r mip-lp optimum.
+  # pre-phase restarts before the tree fans out and has no such report.
+  # Whether the first trigger comes before or after the fan-out depends on
+  # thread timing (on a loaded machine the pre-phase finds the incumbent in
+  # about one run in ten), so the run is repeated, at most six times,
+  # until one shows the restart at a pause.  Every run must still not claim
+  # Infeasible, and an Optimal claim must match 5593, the -r mip-lp optimum.
   _beers_test(beers_interKP-400-100-5-5 "benchmark-interdiction/interKP-400-100-5-5" 60
             "_miplp_j4_incumbent_restart"
             --relaxation mip-lp --threads 4 --reference-optimum 5593
             --solver-arg=--parallel-tree --solver-arg=-V
             --solver-arg=--seed --solver-arg=1
             --require "^.pair-restart. incumbent trigger at node (?s:(?:(?!Restarting search|.async-tree. ).)*).async-tree. workers=.* restart$"
-            --forbid "^ *Status +Infeasible")
+            --forbid "^ *Status +Infeasible"
+            --attempts 6)
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
