@@ -86,6 +86,14 @@ triggers.  It needs the serial tree: `-j 1`, or `-j >= 2` with
 * It never fires without an incumbent, so a model that finds none runs
   exactly as with the option off.
 
+The guessed-cutoff sub-MIP ([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104),
+issue #275) brings such a cutoff without waiting for the tree. Its point asks for one restart of
+its own (`guessedCutoffRestartDue`) when it closes a quarter of the gap at its call, under the
+same tree-weight, restart and presolve conditions, but outside the cap of two and without the
+tree-start reference: on interKP-400-100-4-4 at seed 3 the last tree starts without an incumbent,
+and on K5050W15.KNP at seed 7 both incumbent restarts go to tree points above the collapse
+threshold before the sub-MIP finds 4 610.
+
 A first version also held back every stock tree restart until an incumbent
 existed.  It solved more interKP-400-100-4-4 seeds, but cost on models that
 find their incumbent late or never, and was dropped (owner decision,

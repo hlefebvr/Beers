@@ -578,6 +578,16 @@ struct HighsMipSolverData {
   // bilevel_clns ladder at the top of runRootHeuristicsPass; true = the
   // solver's limits were hit (the caller returns)
   bool runComplementarityLnsLadder(HighsMipWorker& worker);
+  // The guessed-cutoff sub-MIP (HighsRootPrimal.cpp), called from the tree
+  // search on any worker; it runs when the solve's LP work (iterations
+  // outside heuristics) has reached guessed_cutoff_next_work_, which the
+  // call that claims it moves on (-1: the first milestone).
+  void runGuessedCutoffSubMip(HighsMipWorker& worker);
+  std::atomic<int64_t> guessed_cutoff_next_work_{-1};
+  // Set by a guessed-cutoff point that closes a quarter of the gap at its
+  // call; the serial tree restarts on it (guessedCutoffRestartDue).
+  std::atomic<bool> guessed_cutoff_restart_due_{false};
+  bool guessedCutoffRestartDue() const;
   // The ladder's row in the root Heuristics table, printed where the ladder
   // RUNS: after the chain's table, before the complementarity probe.
   void printComplementarityLnsRow(double ub_before, double secs) const;

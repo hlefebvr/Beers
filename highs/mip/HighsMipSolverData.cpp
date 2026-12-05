@@ -5102,6 +5102,14 @@ bool HighsMipSolverData::mixedPairRestartPolicy() const {
           !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
+// A tree of a model with integer columns holds more than a pair tree does
+// (integer fixings, pseudocosts).  Issue #87: the 0.5-cap losses on
+// interdiction45-3 fired at 0.20-0.24 of the tree weight pruned; with 0.1 it
+// solves 11 of 18 seeds against 8 (both-parts arm), and its remaining losses
+// fire as early as the wins (0.006-0.055 against up to 0.097).  Chosen
+// in-sample.
+static constexpr double kMaxTreeWeightMixedRestart = 0.1;
+
 // Pure-pair models never take the stock restart triggers (restartAllowed);
 // their one restart path is this incumbent trigger.  We usually find the
 // optimum at the root, so a ROOT restart has nothing new to work with; a
@@ -5139,18 +5147,26 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   constexpr double max_treewt = 0.5;
   if (pair_inc_restarts_ >= max_restarts) return false;
   if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
-  // A tree of a model with integer columns holds more than a pair tree does
-  // (integer fixings, pseudocosts).  Issue #87: the 0.5-cap losses on
-  // interdiction45-3 fired at 0.20-0.24 of the tree weight pruned; with 0.1
-  // it solves 11 of 18 seeds against 8 (both-parts arm), and its remaining
-  // losses fire as early as the wins (0.006-0.055 against up to 0.097).
-  // Chosen in-sample.
-  constexpr double max_treewt_mixed = 0.1;
-  if (double(pruned_treeweight) >= (mixed ? max_treewt_mixed : max_treewt))
+  if (double(pruned_treeweight) >=
+      (mixed ? kMaxTreeWeightMixedRestart : max_treewt))
     return false;
   const double gap = ref_ub - ref_lb;
   if (!(gap > 0) || gap == kHighsInf) return false;
   return ref_ub - upper_bound >= gapfrac * gap;
+}
+
+// The guessed-cutoff sub-MIP's point asks for one restart of its own
+// (runGuessedCutoffSubMip): the cutoff it brings is the one the
+// cutoff-driven reductions need, and the incumbent trigger above may not
+// see it -- its tree started without an incumbent (no reference), or its
+// cap went to earlier tree points above the threshold.  The other
+// conditions of the trigger apply.
+bool HighsMipSolverData::guessedCutoffRestartDue() const {
+  return guessed_cutoff_restart_due_.load(std::memory_order_relaxed) &&
+         mixedPairRestartPolicy() &&
+         mipsolver.options_mip_->mip_allow_restart &&
+         mipsolver.options_mip_->presolve != kHighsOffString &&
+         double(pruned_treeweight) < kMaxTreeWeightMixedRestart;
 }
 
 bool HighsMipSolverData::restartAllowed() const {
@@ -7340,6 +7356,16 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
       highsLogDev(options.log_options, HighsLogType::kInfo,
                   "Reached node limit\n");
       mipsolver.modelstatus_ = HighsModelStatus::kSolutionLimit;
+    }
+    return true;
+  }
+
+  if (mipsolver.submip &&
+      total_lp_iterations >= mipsolver.submip_lp_iteration_limit) {
+    if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+      highsLogDev(options.log_options, HighsLogType::kInfo,
+                  "Reached LP iteration limit\n");
+      mipsolver.modelstatus_ = HighsModelStatus::kIterationLimit;
     }
     return true;
   }

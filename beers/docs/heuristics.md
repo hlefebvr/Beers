@@ -217,6 +217,34 @@ built model, before the SD-exact path's binarization (the same in both modes);
   Incumbents then come from the tree: node evaluation, the λ-overlay, sub-MIP,
   complementarity RINS and CLNS at restart roots.
 
+**Guessed-cutoff sub-MIP** (`runGuessedCutoffSubMip`, `beers/mip/HighsRootPrimal.cpp`, issue
+#275). On these models a good enough cutoff makes the cutoff-driven reductions collapse the model
+(interKP-400-100-4-4: about 2 300 nodes under any cutoff up to 6 500, millions above 7 000,
+optimum 4 755), and the tree reaches such a cutoff only when an incumbent below it turns up --
+after 5k to 2M nodes depending on the seed. The heuristic solves the whole model as a sub-MIP
+under a guessed objective bound, the dual bound plus half the gap to the cutoff:
+
+- **Schedule.** It runs in the tree, once the solve's LP iterations outside heuristics reach
+  50 000, then four times the work at its previous call. Each call may spend a tenth of the work
+  so far (the calls together at most 2/15 of it); an estimate of the sub-MIP's presolve and root
+  (0.07 iterations per nonzero) is charged first, and the call is skipped when it alone exhausts
+  the allowance. The sub-MIP does not restart. A solve that ends below 50 000 iterations never
+  runs it.
+- **Soundness.** Nothing the sub-MIP learns under the guess leaves it: no bounds, cuts,
+  conflicts, and no conclusion from its infeasibility (it is work-limited, and its presolve may
+  use reductions valid for its optimum only). Only a feasible point leaves it, through
+  `trySolution` and the bilevel feasibility check every sub-MIP point passes, and it does not
+  enter the fixing-rate statistics of the other sub-MIP heuristics.
+- **Restart.** A point that closes a quarter of the gap at its call asks the serial tree for one
+  restart (`guessedCutoffRestartDue`), on the incumbent trigger's terms otherwise (restarts
+  allowed, presolve on, under 0.1 of the tree weight pruned). The incumbent trigger alone misses
+  such a point when its tree started without an incumbent or its two restarts went to earlier
+  points above the threshold ([restart_policy.md](restart_policy.md)).
+- **Scope.** Models under `bilevel_mixed_pair_restarts` (pairs and integer columns, main MIP):
+  `-r lp-lp` never runs it, and neither does the literature preset. At `-j >= 2` the worker
+  that first reaches a milestone runs the call; the point is kept, but the asynchronous tree does
+  not restart on it.
+
 Integer-aware heuristics for the nonzero case were measured not worth building now
 ([measured_negatives.md](measured_negatives.md#heuristics), issue #104). A leader whose integer
 columns are all fixed by bounds still counts as integer: its `mip-lp` model keeps the integer

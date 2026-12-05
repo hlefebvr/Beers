@@ -715,6 +715,8 @@ bool HighsTreeSearchDriver::runHeuristics(HighsInt i) {
       if (!mipdata_->parallelLockActive())
         profiling_->stop(kMipClockDiveRandomizedRounding);
     }
+    if (!mipdata_->incumbent.empty())
+      mipdata_->runGuessedCutoffSubMip(worker);
     if (mipdata_->incumbent.empty()) {
       if (options_mip_->mip_heuristic_run_rens) {
         if (!mipdata_->parallelLockActive())
@@ -1019,6 +1021,22 @@ bool HighsTreeSearchDriver::run() {
 
     if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes))
       return true;
+
+    // The guessed-cutoff point's restart, on the same terms.
+    if (!async_tree && max_num_workers == 1 &&
+        mipdata_->guessedCutoffRestartDue()) {
+      const double sgn =
+          mip_.orig_model_->sense_ == ObjSense::kMaximize ? -1.0 : 1.0;
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "[pair-restart] guessed-cutoff trigger at node %lld: "
+                   "incumbent %.10g, pruned tree weight %.3f\n",
+                   (long long)mipdata_->num_nodes,
+                   sgn * (mipdata_->upper_bound + mip_.model_->offset_),
+                   double(mipdata_->pruned_treeweight));
+      mipdata_->guessed_cutoff_restart_due_ = false;
+      performRestart();
+      return true;
+    }
 
     // Pure-pair incumbent restart: serial tree only (certified at -j 1).  The
     // async tree's single-worker pre-phase runs this same loop and is
