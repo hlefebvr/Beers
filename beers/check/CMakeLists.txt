@@ -486,14 +486,16 @@ if(BUILD_BEERS)
   # they read activities past the end of their arrays at the second restart
   # (a crash with seed 0) or propagate wrong activities (a false Infeasible
   # with seed 2).  No mip-lp optimum is known, so the run is time-limited and
-  # must neither crash nor claim Infeasible.
+  # must neither crash nor claim Infeasible.  The block line after restart #1
+  # must report a positive count of appended corner rows, so the run reaches
+  # the case the propagators must handle.
   foreach(_seed 0 2)
     _beers_test(beers_exp-1-500-5-5_0_100
               "benchmark-mixed-integer/exp-1-500-5-5_0_100" 10
               "_miplp_restart_pools_s${_seed}"
               --relaxation mip-lp --threads 1
               --solver-arg=--seed --solver-arg=${_seed}
-              --require "corner rows appended"
+              --require "(?s)^.pair-restart. #1 .*. [1-9][0-9]* corner rows? appended "
               --require "^.pair-restart. #2 "
               --forbid "^ *Status +Infeasible")
     set_tests_properties(
