@@ -433,13 +433,50 @@ if(BUILD_BEERS)
             --forbid  "incumbent trigger")
   # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
   # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seed 0,
-  # where it does not fire, and the option off give the same value).
+  # where it does not fire, and the option off give the same value).  The
+  # guessed-cutoff sub-MIP is off, so the test sees the trigger alone.
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4562
             --solver-arg=--seed --solver-arg=1
+            --solver-arg=-o --solver-arg=bilevel_guessed_cutoff_submip=off
             --require "^.pair-restart. incumbent trigger at node ")
+  # The guessed-cutoff sub-MIP (runGuessedCutoffSubMip, heuristics.md): on
+  # interKP-400-100-4-4 at seed 3 the tree finds no incumbent below the
+  # collapse threshold (about 7 000; optimum 4 755) and runs out of time
+  # past 1.4M nodes without it.  The sub-MIP under the guessed cutoff finds
+  # 4 755 at the first work milestone, its restart collapses the model, and
+  # the run ends Optimal in about 12 000 nodes, well inside the node limit.
+  _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
+            "_miplp_guessed_cutoff"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 4755
+            --solver-arg=--seed --solver-arg=3
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=50000
+            --require "^.pair-restart. guessed-cutoff trigger at node ")
+  # Its controls: with bilevel_guessed_cutoff_submip off, and under the
+  # literature preset (which sets it off), the same run makes no call.  Both
+  # node limits take the run past the first work milestone (50 000 LP
+  # iterations): about 87 000 iterations in 20 000 nodes with the option off,
+  # about 68 000 in 40 000 nodes under the literature preset; the --require
+  # on the LP iterations row keeps that true.
+  _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
+            "_miplp_guessed_cutoff_off"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=3 --solver-arg=-V
+            --solver-arg=-o --solver-arg=bilevel_guessed_cutoff_submip=off
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=20000
+            --require "^  LP iterations +([5-9][0-9]{4}|[1-9][0-9]{5,})$"
+            --forbid "guessed-cutoff")
+  _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
+            "_miplp_guessed_cutoff_literature"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=3 --solver-arg=-V
+            --solver-arg=--preset --solver-arg=literature
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=40000
+            --require "^  LP iterations +([5-9][0-9]{4}|[1-9][0-9]{5,})$"
+            --forbid "guessed-cutoff")
   # The same trigger restarts the asynchronous tree at four threads (issue
   # #192): checked at each pause on the synced incumbent.  On
   # interKP-400-100-5-5 with seed 1 the first trees' incumbents are poor
@@ -482,6 +519,9 @@ if(BUILD_BEERS)
     beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
     beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
     beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
+    beers_interKP-400-100-4-4_miplp_guessed_cutoff_highs_bnb
+    beers_interKP-400-100-4-4_miplp_guessed_cutoff_off_highs_bnb
+    beers_interKP-400-100-4-4_miplp_guessed_cutoff_literature_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_K5050W12.KNP_miplp_sd_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb

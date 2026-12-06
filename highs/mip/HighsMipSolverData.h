@@ -578,6 +578,40 @@ struct HighsMipSolverData {
   // bilevel_clns ladder at the top of runRootHeuristicsPass; true = the
   // solver's limits were hit (the caller returns)
   bool runComplementarityLnsLadder(HighsMipWorker& worker);
+  // The incumbent-triggered restart's yardstick: the share of the gap at
+  // tree start the incumbent must close (pairIncumbentRestartDue); a
+  // guessed-cutoff point asks for its restart on the same share of the gap
+  // at its call.  0.10 fires on 13 instances and hurts.
+  static constexpr double kIncumbentRestartGapShare = 0.25;
+  // The guessed-cutoff sub-MIP (HighsRootPrimal.cpp), called from the tree
+  // search on any worker; it runs when the solve's LP work (iterations
+  // outside heuristics) has reached guessed_cutoff_next_work_, which the
+  // call that claims it moves on (-1: the first milestone).
+  void runGuessedCutoffSubMip(HighsMipWorker& worker);
+  std::atomic<int64_t> guessed_cutoff_next_work_{-1};
+  // Guessed-cutoff calls in a row that found no better point: each divides
+  // the share of the next call by four.  A call that finds one resets it, and so
+  // does a tree incumbent that has closed kIncumbentRestartGapShare of the
+  // gap the last call ended with (guessed_cutoff_last_ub_ and
+  // guessed_cutoff_last_lb_, with the model offset added).
+  std::atomic<int> guessed_cutoff_misses_{0};
+  std::atomic<double> guessed_cutoff_last_ub_{kHighsInf};
+  std::atomic<double> guessed_cutoff_last_lb_{-kHighsInf};
+  // LP iterations of the guessed-cutoff sub-MIPs.  Kept out of
+  // total_lp_iterations and heuristic_lp_iterations, so the stock heuristic
+  // budget (moreHeuristicsAllowed) and every other reader of those counters
+  // see the solve they would see without the calls.
+  std::atomic<int64_t> guessed_cutoff_lp_iterations_{0};
+  // A guessed-cutoff point that closes kIncumbentRestartGapShare of the gap
+  // at its call asks for one restart: the objective it reached, kHighsInf
+  // when there is no request.  consumeGuessedCutoffRestart serves it where
+  // the incumbent trigger is checked, once the synced incumbent has reached
+  // that objective; any restart drops it (performRestart).
+  std::atomic<double> guessed_cutoff_restart_ub_{kHighsInf};
+  bool consumeGuessedCutoffRestart();
+  // The guessed-cutoff sub-MIP applies: bilevel_guessed_cutoff_submip on, a
+  // main MIP with integer columns and pairs.
+  bool guessedCutoffApplies() const;
   // The ladder's row in the root Heuristics table, printed where the ladder
   // RUNS: after the chain's table, before the complementarity probe.
   void printComplementarityLnsRow(double ub_before, double secs) const;

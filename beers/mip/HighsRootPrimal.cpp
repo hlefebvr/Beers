@@ -87,6 +87,160 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   return clns_limit;
 }
 
+void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
+  // GUESSED-CUTOFF SUB-MIP.  On a pair model with integer columns a good
+  // enough cutoff makes the cutoff-driven reductions (presolve, the
+  // complementarity probe) collapse the model: interKP-400-100-4-4 -r mip-lp
+  // solves in about 2 300 nodes under any cutoff up to 6 500 and in millions
+  // above 7 000 (optimum 4 755).  The tree reaches such a cutoff only when an
+  // incumbent below it turns up, after 5k to 2M nodes depending on the seed.
+  // This heuristic solves the whole model as a work-limited sub-MIP under a
+  // GUESSED objective bound halfway between the dual bound and the cutoff,
+  // so the collapse happens inside the sub-MIP.  A point that closes a
+  // quarter of the gap at the call asks for a restart
+  // (consumeGuessedCutoffRestart, checked where the incumbent trigger is), which
+  // hands the new cutoff to the restarted root's reductions.
+  //
+  // Soundness: the guess is not a valid cutoff.  Everything the sub-MIP
+  // learns under it (bounds, cuts, conflicts, its infeasibility) stays in its
+  // own HighsMipSolverData; only a feasible point leaves it, through
+  // trySolution and the bilevel feasibility check every sub-MIP point passes
+  // (solveSubMip).  An infeasible sub-MIP proves nothing about the model: it
+  // is work-limited, and its presolve may use reductions that are valid for
+  // its optimum only.
+  //
+  // Schedule, in LP iterations outside heuristics (the solve's work): a call
+  // runs when the work reaches 50 000, then four times the work at the
+  // previous call.  A call may spend a tenth of the work so far, divided by
+  // four for each call in a row before it that found no better point, so
+  // under a standing incumbent every call after a miss gets the allowance of
+  // the call before it while the work quadruples.  A call that finds a point
+  // resets the share, and so does a tree incumbent that has closed a quarter
+  // of the gap the last call ended with (the incumbent trigger's share).  A
+  // solve that ends before 50 000 iterations never pays, and the calls up to
+  // a hit take at most 2/15 of the work.
+  //
+  // The calls that find nothing are where the cost goes: on the
+  // assignment-interdiction instances the incumbent is optimal from the
+  // first call, the gap is all in the dual bound, and each call searches its
+  // whole allowance below an optimal incumbent.  Nothing the sub-MIP sees
+  // early tells such a call from the weish11.dat-50 and mod010 calls that
+  // find their point late in a full allowance, so the schedule bounds the
+  // loss, and it reads the tree: a miss under an incumbent that stays near
+  // suggests the incumbent is optimal, while a large tree improvement says
+  // it was not.  Every hit measured after a miss but one came after the tree
+  // had closed 0.42 to 0.75 of the gap of the call before (mod010,
+  // K5050W15.KNP, plusBCPIns_15_9_4); the improvements between misses on the
+  // assignment instances close 0.03 to 0.36 of it, mostly under 0.3.  The
+  // exception, general20-20-20-20-20-8 at seed 1, needs 322 734 iterations
+  // in its fourth call after a 0.0008 improvement and is given up.  The
+  // collapse wins need little (K5050W15.KNP's third call finds 4 610 in 32
+  // sub-MIP LP iterations), the others a full allowance.
+  //
+  // The tree checks the schedule once per plunge, outside the stock
+  // heuristic budget, and the sub-MIP's iterations go to their own counter
+  // (guessed_cutoff_lp_iterations_): a call that finds nothing leaves the
+  // solve's LP and heuristic counts, and so the stock heuristics' budget, as
+  // they are.  The allowance is charged first with an estimate of the
+  // sub-MIP's presolve and root, which LP iterations do not see, and the
+  // call is skipped when that estimate alone exhausts it (a skipped call is
+  // not a miss).  The rest is the sub-MIP's LP iteration limit: checked at
+  // its limit checks and capping each of its simplex solves and nested
+  // sub-MIPs at what is left (the last solve may finish a few iterations
+  // past it: at most 19, 0.4 %, over 37 measured calls).  The sub-MIP does
+  // not restart: a restart would repeat its presolve on a model already
+  // presolved under the guess.  The work is deterministic at -j 1.  At
+  // -j >= 2 the worker that first sees a milestone claims it
+  // (compare-exchange) and runs the call from its thread, as RINS does; the
+  // asynchronous tree's order is not deterministic.  Its point waits in the
+  // worker's bound until a pause syncs it, and the restart it asks for is
+  // served there.
+  //
+  // Scope (guessedCutoffApplies): bilevel_guessed_cutoff_submip on, a main
+  // MIP with integer columns and pairs, so pure pair models (lp-lp) never run
+  // it; the literature preset turns the option off.  The restart its point
+  // asks for is checked where the incumbent trigger is, independently of
+  // bilevel_mixed_pair_restarts.
+  constexpr int64_t kFirstWork = 50000;
+  constexpr int64_t kGrowth = 4;
+  constexpr int64_t kWorkShare = 10;
+  // Setup charge: the sub-MIP's presolve and root on the model, in LP
+  // iteration equivalents per nonzero (xuLarge600-7: about 4.5 s for 261 036
+  // nonzeros at 3 800 main LP iterations per second; bmilplib_460_1: 3.0 s
+  // for 207 623 at 4 900).
+  constexpr double kSetupItersPerNonzero = 0.07;
+  // No call while the incumbent is within this relative gap of the dual
+  // bound (relative to max(1, |incumbent|)): the guess would sit almost on
+  // the incumbent and the cutoff-driven reductions have little left to
+  // gain.  1e-3 is ten times the default mip_rel_gap.
+  constexpr double kMinRelGap = 1e-3;
+  constexpr double kGuessFraction = 0.5;
+  if (!guessedCutoffApplies()) return;
+  const int64_t work = int64_t(total_lp_iterations) -
+                       int64_t(heuristic_lp_iterations);
+  // The incumbent and bounds kept across calls are compared with the model
+  // offset added: a restart moves the offset of the presolved objective.
+  const double offset = mipsolver.model_->offset_;
+  int64_t next = guessed_cutoff_next_work_.load(std::memory_order_relaxed);
+  if (work < (next < 0 ? kFirstWork : next)) return;
+  // At -j >= 2 this worker's own incumbent can be ahead of the synced one.
+  const double ub = std::min(double(upper_bound), worker.upper_bound);
+  const double lb = lower_bound;
+  const double limit = std::min(double(upper_limit), worker.upper_limit);
+  if (limit == kHighsInf || lb == -kHighsInf || !(lb < limit) ||
+      ub - lb < kMinRelGap * std::max(1.0, std::fabs(ub)))
+    return;
+  if (!guessed_cutoff_next_work_.compare_exchange_strong(next, work * kGrowth))
+    return;
+  // A tenth of the work so far, divided by four for each call in a row that
+  // found no better point (at most 4^10), unless the tree has since closed
+  // the incumbent trigger's share of the gap the last call ended with.
+  {
+    const double last_ub = guessed_cutoff_last_ub_.load() - offset;
+    const double last_lb = guessed_cutoff_last_lb_.load() - offset;
+    if (last_ub == kHighsInf ||
+        last_ub - ub >= kIncumbentRestartGapShare * (last_ub - last_lb))
+      guessed_cutoff_misses_ = 0;
+  }
+  const int misses = std::min(guessed_cutoff_misses_.load(), 10);
+  const int64_t allowance = work / (kWorkShare << (2 * misses));
+  const int64_t setup =
+      int64_t(kSetupItersPerNonzero * double(mipsolver.model_->a_matrix_.numNz()));
+  if (setup >= allowance) {
+    if (::beers::core::root_primal_config().log)
+      printf("[guessed-cutoff] at work %lld: skipped, setup %lld >= allowance "
+             "%lld\n", (long long)work, (long long)setup, (long long)allowance);
+    return;
+  }
+  const double guess = lb + kGuessFraction * (limit - lb);
+  const double t0 = mipsolver.timer_.read();
+  const int64_t iters0 = guessed_cutoff_lp_iterations_;
+  HighsDomain& dom = worker.getGlobalDomain();
+  heuristics.solveSubMip(worker, *mipsolver.model_, firstrootbasis, 0.0,
+                         dom.col_lower_, dom.col_upper_, kHighsIInf,
+                         kHighsIInf, kHighsIInf, guess, allowance - setup);
+
+  // The point, if any: at -j 1 it is the synced incumbent already, at
+  // -j >= 2 it is in this worker's bound until the next sync.
+  const double ub_after = std::min(double(upper_bound), worker.upper_bound);
+  if (ub_after < ub)
+    guessed_cutoff_misses_ = 0;
+  else
+    ++guessed_cutoff_misses_;
+  guessed_cutoff_last_ub_ = ub_after + offset;
+  guessed_cutoff_last_lb_ = lb + offset;
+  if (ub - ub_after >= kIncumbentRestartGapShare * (ub - lb))
+    guessed_cutoff_restart_ub_.store(ub_after, std::memory_order_relaxed);
+  if (::beers::core::root_primal_config().log)
+    printf("[guessed-cutoff] at work %lld node %lld: allowance %lld setup "
+           "%lld sub-MIP LP iterations %lld guess %.10g lb %.10g ub_before "
+           "%.10g ub_after %.10g time %.3f\n",
+           (long long)work, (long long)num_nodes, (long long)allowance,
+           (long long)setup,
+           (long long)(guessed_cutoff_lp_iterations_ - iters0), guess, lb, ub,
+           ub_after, mipsolver.timer_.read() - t0);
+}
+
 // The ladder's Heuristics-table row.  Geometry is
 // KktHeuristics::print_heuristics_table's row loop: two spaces, the
 // injection marker, the 17-wide name, the objective at ten significant

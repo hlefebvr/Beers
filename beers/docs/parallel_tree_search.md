@@ -314,6 +314,22 @@ under `-r mip-lp -j 4` otherwise stays on the weak model for millions of
 nodes).  Pure-pair models stay without it here (rejected list below).
 ctest `beers_interKP-400-100-5-5_miplp_j4_incumbent_restart`.
 
+*The guessed-cutoff sub-MIP's restart request* (`bilevel_guessed_cutoff_submip`,
+[heuristics.md](heuristics.md#mip-lp-heuristics-issue-104), issue #275).
+The asynchronous tree serves it at the same two places, the single-worker
+pre-phase and each pause, also when `bilevel_mixed_pair_restarts` is off.
+A worker's point stays in that worker's bound until a pause syncs it; the
+request is served once the synced incumbent has reached the point's
+objective, so a point the serial acceptance rejects never restarts the
+tree.  The sub-MIP itself runs inline on the worker that claimed the
+milestone, so a pause waits for a call that is running.  The miss state
+that sizes each call (the count of fruitless calls in a row and the
+incumbent and bound after the last call) is shared between the workers,
+and calls that overlap read and write it without synchronisation; this
+affects at most one call's allowance.  Only one thread
+was measured; at `-j 4` the request was checked to be set and served (on
+K5050W15.KNP and weish11.dat-50), not benchmarked.
+
 `-V` marks a tree that ended in a restart: `[async-tree] workers=... restart`.
 The serial tree and the barrier loop are unchanged: on 16 instances at
 `-j 1` (11 `-r lp-lp`, 5 `-r mip-lp`; restarts on 7 of them) status, bounds,

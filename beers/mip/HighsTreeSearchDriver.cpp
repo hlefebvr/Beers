@@ -779,6 +779,10 @@ void HighsTreeSearchDriver::processNodes(const std::vector<HighsInt>& indices,
                             HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
       worker.search_ptr_->relaxation().setIterationLimit(iterlimit);
       bool considerHeuristics = true;
+      // The guessed-cutoff sub-MIP runs on its own work schedule, outside
+      // the stock heuristic budget (runGuessedCutoffSubMip).
+      if (worker.getAllowHeuristics())
+        mipdata_->runGuessedCutoffSubMip(worker);
       while (true) {
         if (considerHeuristics && (skip_separation || nodeLim == kHighsIInf) &&
             worker.getAllowHeuristics() && mipdata_->moreHeuristicsAllowed()) {
@@ -849,7 +853,21 @@ bool HighsTreeSearchDriver::run() {
   // no other restart left, and without this trigger a later, far better
   // incumbent could never restart it (issue #192).  Pure-pair models stay
   // without it in the asynchronous tree (measured_negatives.md).
+  // A guessed-cutoff sub-MIP point asks for one restart of its own
+  // (consumeGuessedCutoffRestart), checked first at the same places: in the
+  // asynchronous tree also when bilevel_mixed_pair_restarts is off.
   auto incumbentRestartDue = [&]() {
+    if (mipdata_->consumeGuessedCutoffRestart()) {
+      const double sgn =
+          mip_.orig_model_->sense_ == ObjSense::kMaximize ? -1.0 : 1.0;
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "[pair-restart] guessed-cutoff trigger at node %lld: "
+                   "incumbent %.10g, pruned tree weight %.3f\n",
+                   (long long)mipdata_->num_nodes,
+                   sgn * (mipdata_->upper_bound + mip_.model_->offset_),
+                   double(mipdata_->pruned_treeweight));
+      return true;
+    }
     if (!mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
                                            pair_restart_ref_lb))
       return false;
@@ -1057,7 +1075,8 @@ bool HighsTreeSearchDriver::run() {
     const bool incumbent_trigger_here =
         (!async_tree && max_num_workers == 1) ||
         (async_tree && num_workers == 1 &&
-         mipdata_->mixedPairRestartPolicy());
+         (mipdata_->mixedPairRestartPolicy() ||
+          mipdata_->guessedCutoffApplies()));
     if (incumbent_trigger_here && incumbentRestartDue()) {
       performRestart();
       return true;
@@ -1387,6 +1406,10 @@ bool HighsTreeSearchDriver::run() {
           std::lock_guard<std::mutex> lk(st.stats_mx);
           return mipdata_->moreHeuristicsAllowed();
         };
+        // The guessed-cutoff sub-MIP runs on its own work schedule, outside
+        // the stock heuristic budget (runGuessedCutoffSubMip).
+        if (worker.getAllowHeuristics())
+          mipdata_->runGuessedCutoffSubMip(worker);
         while (true) {
           if (considerHeuristics && worker.getAllowHeuristics() &&
               heuristicsAllowed()) {
@@ -1562,7 +1585,9 @@ bool HighsTreeSearchDriver::run() {
       // that was not bounded against it.
       if (!submip && !st.restart && !st.stop.load() && open > 0 &&
           !abandoned && mipdata_->upper_bound == bounded_ub &&
-          mipdata_->mixedPairRestartPolicy() && incumbentRestartDue()) {
+          (mipdata_->mixedPairRestartPolicy() ||
+           mipdata_->guessedCutoffApplies()) &&
+          incumbentRestartDue()) {
         st.restart = true;
         st.stop.store(true);
       }
