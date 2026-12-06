@@ -589,19 +589,14 @@ struct HighsMipSolverData {
   // call that claims it moves on (-1: the first milestone).
   void runGuessedCutoffSubMip(HighsMipWorker& worker);
   std::atomic<int64_t> guessed_cutoff_next_work_{-1};
-  // Guessed-cutoff calls in a row that found no better point: each halves
-  // the share of the next call.  A call that finds one resets it, and so
+  // Guessed-cutoff calls in a row that found no better point: each divides
+  // the share of the next call by four.  A call that finds one resets it, and so
   // does a tree incumbent that has closed kIncumbentRestartGapShare of the
   // gap the last call ended with (guessed_cutoff_last_ub_ and
   // guessed_cutoff_last_lb_, with the model offset added).
   std::atomic<int> guessed_cutoff_misses_{0};
   std::atomic<double> guessed_cutoff_last_ub_{kHighsInf};
   std::atomic<double> guessed_cutoff_last_lb_{-kHighsInf};
-  // The incumbent as the schedule check last saw it (with the model offset
-  // added), and the work at which it first saw that value: how long the
-  // incumbent has stood.
-  std::atomic<double> guessed_cutoff_seen_ub_{kHighsInf};
-  std::atomic<int64_t> guessed_cutoff_seen_work_{0};
   // LP iterations of the guessed-cutoff sub-MIPs.  Kept out of
   // total_lp_iterations and heuristic_lp_iterations, so the stock heuristic
   // budget (moreHeuristicsAllowed) and every other reader of those counters
