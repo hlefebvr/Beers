@@ -147,6 +147,10 @@ int main(int argc, char** argv) {
   beers::core::Options options;
   options.time_limit(kTimeLimit);
   options.threads(kThreads);
+  // The tree this case needs (large enough for a second worker to take
+  // nodes) is the one without the follower-policy root cuts, which shrink
+  // it to about 150 nodes.
+  options.add_highs_option("bilevel_follower_policy_cuts", "off");
   const auto t0 = std::chrono::steady_clock::now();
   solver.solve(options);
   const double secs = std::chrono::duration<double>(

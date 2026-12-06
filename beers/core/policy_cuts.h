@@ -47,18 +47,21 @@ namespace beers
       // the master's follower point is worse than the follower optimum --
       // the rule LP whose rule gives the tightest cut at the master point.
       // A cut is taken only from a rule proven feasible on the whole HPR
-      // polyhedron: by the dualized single LP when it fits the nonzero
-      // budget, by constraint generation with a clean check sweep
-      // otherwise.  Every cut is added to the master and, as a row, to
-      // `target` (the B&B model, whose first columns are the HPR's).
+      // polyhedron, by constraint generation: the rule LP holds the rule
+      // constraints at sampled HPR points, and a check sweep that finds no
+      // violated HPR vertex (to the LP feasibility tolerance) proves the
+      // rule.  Every cut is added to the master and, as a row, to `target`
+      // (the B&B model, whose first columns are the HPR's).
       //
       // All LPs are auxiliary LPs on the LP interface (`threads` as
       // configured; with the node-LP engine selected in `controls` its
-      // auxiliary route answers them).  `time_cap` bounds the whole step
-      // in wall seconds (under deterministic effort also as LP work,
-      // whichever comes first) and `wall_cap` is the wall time left of the
-      // solve.  Prints the step's
-      // log row.  Returns the number of cuts added.
+      // auxiliary route answers them).  The first rule search gives up
+      // after the work of 20 first solves of the master (at least one
+      // nominal second of work) without a proven rule.  `time_cap`
+      // bounds the whole step (as work under deterministic effort, and in
+      // wall seconds as the safety net) and `wall_cap` is the wall time
+      // left of the solve.  Prints the step's log row.  Returns the number
+      // of cuts added.
       // -----------------------------------------------------------------
       int
       add_root_cuts(Highs& target, Highs& hpr,

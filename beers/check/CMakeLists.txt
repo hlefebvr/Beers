@@ -486,6 +486,7 @@ if(BUILD_BEERS)
             --relaxation mip-lp --threads 1
             --solver-arg=--seed --solver-arg=3 --solver-arg=-V
             --solver-arg=-o --solver-arg=bilevel_guessed_cutoff_submip=off
+            --solver-arg=-o --solver-arg=bilevel_follower_policy_cuts=off
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=20000
             --require "^  LP iterations +([5-9][0-9]{4}|[1-9][0-9]{5,})$"
             --forbid "guessed-cutoff")

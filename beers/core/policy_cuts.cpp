@@ -1,9 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Out-of-line bodies for the follower-policy root cuts (see
-///         policy_cuts.h): the rule's pattern, its two feasibility proofs
-///         (dualized single LP, constraint generation) and the Kelley loop
-///         add_root_cuts().
+///         policy_cuts.h): the rule's pattern, its feasibility proof by
+///         constraint generation and the Kelley loop add_root_cuts().
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -41,9 +40,19 @@ namespace policy_cuts_detail
 
       // Box of the rule's unknowns.
       const Real kRuleBox = Real(1e3);
-      // Relative tolerance of the gap test, the cut's violation test and
-      // the rule's feasibility on the HPR polyhedron.
+      // Relative tolerance of the gap test and the cut's violation test.
       const Real kTol = Real(1e-6);
+      // Tolerance of the rule's feasibility on the HPR polyhedron: the LP
+      // feasibility tolerance, so a proven rule is as feasible as any LP
+      // solution the solver accepts.
+      const Real kProofTol = Real(1e-7);
+      // The give-up rule: the first rule search (before any cut exists)
+      // may cost the work of this many first solves of the master, and at
+      // least this many nominal seconds of work (on small models the
+      // master's solve is next to nothing, and the rule LP is the larger
+      // model); without a proven rule by then the step ends.
+      const Real kFirstRuleMasterSolves = Real(20);
+      const Real kFirstRuleNominalSeconds = Real(1);
       // Rule entries below this are read as zero in the check sweep.
       const Real kTinyRuleEntry = Real(1e-11);
       // Cut coefficients at or below this are dropped against the box.
@@ -56,8 +65,6 @@ namespace policy_cuts_detail
       const int kMaxCuts = 30;
       // Violated HPR vertices one check sweep may add.
       const int kSweepCap = 40;
-      // Nonzeros of the dualized rule LP up to which it is built.
-      const Real kDualNnzBudget = Real(2e6);
       // Entries scanned while the pattern is built before the size gate
       // answers, and nonzeros of one sampled point's rows likewise.
       const Real kPatternScanCap = Real(5e7);
@@ -71,6 +78,7 @@ namespace policy_cuts_detail
         kNoRule,
         kNoViolatedCut,
         kTimeCap,
+        kGaveUp,
         kLpFailure,
         kCutLimit,
         kMasterInfeasible,
@@ -85,6 +93,7 @@ namespace policy_cuts_detail
           case Stop::kNoRule:           return "no feasible rule";
           case Stop::kNoViolatedCut:    return "no violated cut";
           case Stop::kTimeCap:          return "time cap";
+          case Stop::kGaveUp:           return "no rule in the first search";
           case Stop::kLpFailure:        return "LP failure";
           case Stop::kCutLimit:         return "cut limit";
           case Stop::kMasterInfeasible: return "relaxation infeasible";
@@ -93,11 +102,13 @@ namespace policy_cuts_detail
         return "stopped";
       }
 
-      // The step's budget: `time_cap` wall seconds as a hard cap (the
-      // rows of the sampled points are built and added outside any LP's
-      // clock) and the wall time left of the solve; under deterministic
-      // effort also the same figure as work over all of its LPs (the sum
-      // of their auxiliary clocks), whichever comes first.
+      // The step's budget, in work: the sum of its LPs' auxiliary clocks
+      // plus the step's own row building and scans at the auxiliary
+      // clock's rates.  `first_rule_stop` ends the first rule search (the
+      // give-up rule, always in work).  Under deterministic effort
+      // `work_cap` is the step's cap; `time_cap` wall seconds and the wall
+      // time left of the solve are the safety net behind it (and the cap
+      // otherwise).
       struct Budget
       {
         std::chrono::steady_clock::time_point t0;
@@ -105,6 +116,8 @@ namespace policy_cuts_detail
         double wall_cap = kHighsInf;
         bool det = false;
         double work_cap = 0;
+        double first_rule_stop = kHighsInf;
+        double own_work = 0;
         std::vector<const BeersObjectLp*> lps;
 
         double elapsed() const
@@ -114,15 +127,22 @@ namespace policy_cuts_detail
         }
         double work() const
         {
-          double total = 0;
+          double total = own_work;
           for (const BeersObjectLp* lp : lps) total += lp->effort();
           return total;
         }
-        bool expired() const
+        void built(double entries)
+        { own_work += BeersObjectLp::kAuxTicksPerLoadEntry * entries; }
+        void scanned(double entries)
+        { own_work += BeersObjectLp::kAuxTicksPerScanEntry * entries; }
+        // kNone while the step may go on.
+        Stop check() const
         {
           const double now = elapsed();
-          if (!(wall_cap - now > 0) || now >= time_cap) return true;
-          return det && work() >= work_cap;
+          if (!(wall_cap - now > 0) || now >= time_cap) return Stop::kTimeCap;
+          const double done = work();
+          if (det && done >= work_cap) return Stop::kTimeCap;
+          return done >= first_rule_stop ? Stop::kGaveUp : Stop::kNone;
         }
         void arm(LpSolveRequest& request, const BeersObjectLp& lp) const
         {
@@ -130,9 +150,10 @@ namespace policy_cuts_detail
           const double wall_left = wall_cap - now;
           request.hints = ::beers::util::aux_lp_hints(lp);
           request.time_limit = std::min(wall_left, time_cap - now);
-          if (det)
-            request.work_deadline =
-              lp.effort() + std::max(0.0, work_cap - work());
+          const double stop =
+            std::min(det ? work_cap : kHighsInf, first_rule_stop);
+          if (stop < kHighsInf)
+            request.work_deadline = lp.effort() + std::max(0.0, stop - work());
         }
       };
 
@@ -148,10 +169,13 @@ namespace policy_cuts_detail
 
       // TIME_LIMIT covers the work stop as well (aux_lp_exit_code).
       Stop
-      failure(MIPSolverExitCode code)
+      failure(MIPSolverExitCode code, const Budget& budget)
       {
-        return code == MIPSolverExitCode::TIME_LIMIT ? Stop::kTimeCap
-                                                     : Stop::kLpFailure;
+        if (code != MIPSolverExitCode::TIME_LIMIT) return Stop::kLpFailure;
+        const Stop stop = budget.check();
+        if (stop != Stop::kNone) return stop;
+        return budget.first_rule_stop < kHighsInf ? Stop::kGaveUp
+                                                  : Stop::kTimeCap;
       }
 
       // One constraint the rule must satisfy on the whole HPR polyhedron:
@@ -439,193 +463,7 @@ namespace policy_cuts_detail
         }
       };
 
-      // Proof (a): the dualized single LP.  Per rule constraint side one
-      // multiplier vector pi over the HPR's rows and column bounds
-      // {G w <= g, E w = e}:
-      //
-      //   sgn * (M(p) w + const(p)) <= sgn * bound   for all w in the HPR
-      //   <=>  exists pi (>= 0 on inequalities):  G'pi = sgn * M(p),
-      //        g'pi + sgn * const(p) <= sgn * bound          (LP duality;
-      //        the HPR is nonempty, its LP was solved).
-      //
-      // Every p feasible for this LP is a rule feasible on the whole HPR.
-      struct DualizedRuleLp
-      {
-        // Nonzeros of the LP for `rule`, without building it.
-        static Real size(const Rule& rule, Real g_nnz)
-        {
-          Real total = Real(0);
-          for (const RuleConstraint& c : rule.cons)
-            {
-              Real terms = Real(0);
-              auto follower = [&](int k)
-              { terms += Real(1 + rule.pat_start[k + 1] - rule.pat_start[k]); };
-              if (!c.is_row) follower(c.id);
-              else
-                for (int q = rule.row_begin(c.id); q < rule.row_end(c.id); ++q)
-                  if (int(rule.rows.index_[q]) >= rule.nx)
-                    follower(int(rule.rows.index_[q]) - rule.nx);
-              const int sides = (c.hi < kHighsInf ? 1 : 0) +
-                                (c.lo > -kHighsInf ? 1 : 0);
-              total += Real(sides) * (g_nnz + terms);
-            }
-          return total;
-        }
-      };
-
-      // The HPR polyhedron as {G w <= g, E w = e}, G column-wise: its rows
-      // (both finite sides), then its column bounds.
-      struct HprSystem
-      {
-        std::vector<std::vector<std::pair<int, Real>>> col;   // (row, value)
-        std::vector<Real> rhs;
-        std::vector<char> is_equation;
-        Real nnz = Real(0);        // entries of G plus nonzeros of g
-
-        void add_row(Real g, bool equation)
-        {
-          rhs.push_back(g);
-          is_equation.push_back(equation ? 1 : 0);
-          if (g != Real(0)) nnz += Real(1);
-        }
-        void entry(int j, Real v)
-        {
-          col[j].push_back({int(rhs.size()) - 1, v});
-          nnz += Real(1);
-        }
-
-        void build(const Rule& rule)
-        {
-          const HighsLp& lp = *rule.lp;
-          col.assign(rule.n, {});
-          auto row = [&](int r, Real sign, Real g, bool equation)
-          {
-            add_row(g, equation);
-            for (int q = rule.row_begin(r); q < rule.row_end(r); ++q)
-              if (rule.rows.value_[q] != Real(0))
-                entry(int(rule.rows.index_[q]), sign * rule.rows.value_[q]);
-          };
-          for (int r = 0; r < int(lp.num_row_); ++r)
-            {
-              const Real lo = lp.row_lower_[r], hi = lp.row_upper_[r];
-              if (lo == hi) { row(r, Real(1), hi, true); continue; }
-              if (hi < kHighsInf) row(r, Real(1), hi, false);
-              if (lo > -kHighsInf) row(r, Real(-1), -lo, false);
-            }
-          for (int j = 0; j < rule.n; ++j)
-            {
-              const Real lo = lp.col_lower_[j], hi = lp.col_upper_[j];
-              if (lo == hi)
-                { add_row(hi, true); entry(j, Real(1)); continue; }
-              if (hi < kHighsInf) { add_row(hi, false); entry(j, Real(1)); }
-              if (lo > -kHighsInf) { add_row(-lo, false); entry(j, Real(-1)); }
-            }
-        }
-      };
-
-      // Build the dualized rule LP (row-wise).
-      HighsLp
-      dualized_rule_model(const Rule& rule, const HprSystem& hpr)
-      {
-        const int num_p = rule.num_unknowns();
-        const int num_g = int(hpr.rhs.size());
-        HighsLp model;
-        rule.unknown_bounds(model.col_lower_, model.col_upper_);
-        HighsSparseMatrix& a = model.a_matrix_;
-        a.format_ = MatrixFormat::kRowwise;
-        a.start_.assign(1, 0);
-        auto close_row = [&](Real lo, Real hi)
-        {
-          a.start_.push_back(HighsInt(a.index_.size()));
-          model.row_lower_.push_back(lo);
-          model.row_upper_.push_back(hi);
-        };
-        struct Term { int j; int col; Real value; };
-        std::vector<Term> terms;
-        std::vector<std::pair<int, Real>> y0_terms;
-        std::vector<Real> leader(rule.n, Real(0));
-        std::vector<int> leader_cols;
-        int num_col = num_p;
-        for (const RuleConstraint& c : rule.cons)
-          {
-            // The constraint: leader[j] w_j + sum over terms of
-            // value * Y[col] * w_j + sum over y0_terms of value * y0.
-            terms.clear();
-            y0_terms.clear();
-            leader_cols.clear();
-            auto follower = [&](int k, Real v)
-            {
-              y0_terms.push_back({k, v});
-              for (int e = rule.pat_start[k]; e < rule.pat_start[k + 1]; ++e)
-                terms.push_back({rule.pat_x[e], rule.ny + e, v});
-            };
-            if (!c.is_row) follower(c.id, Real(1));
-            else
-              for (int q = rule.row_begin(c.id); q < rule.row_end(c.id); ++q)
-                {
-                  const int j = int(rule.rows.index_[q]);
-                  const Real v = rule.rows.value_[q];
-                  if (v == Real(0)) continue;
-                  if (j < rule.nx)
-                    { leader[j] += v; leader_cols.push_back(j); }
-                  else follower(j - rule.nx, v);
-                }
-            std::sort(terms.begin(), terms.end(),
-                      [](const Term& s, const Term& t) { return s.j < t.j; });
-            for (int side = 0; side < 2; ++side)
-              {
-                const Real sgn = side == 0 ? Real(1) : Real(-1);
-                const Real bound = side == 0 ? c.hi : c.lo;
-                if (std::abs(bound) >= kHighsInf) continue;
-                const int pi0 = num_col;
-                for (int r = 0; r < num_g; ++r)
-                  {
-                    model.col_lower_.push_back(hpr.is_equation[r]
-                                               ? -kHighsInf : Real(0));
-                    model.col_upper_.push_back(kHighsInf);
-                  }
-                num_col += num_g;
-                // G'pi = sgn * M(p), one row per HPR column.
-                std::size_t t = 0;
-                for (int j = 0; j < rule.n; ++j)
-                  {
-                    for (const auto& g : hpr.col[j])
-                      {
-                        a.index_.push_back(HighsInt(pi0 + g.first));
-                        a.value_.push_back(g.second);
-                      }
-                    for (; t < terms.size() && terms[t].j == j; ++t)
-                      {
-                        a.index_.push_back(HighsInt(terms[t].col));
-                        a.value_.push_back(-sgn * terms[t].value);
-                      }
-                    close_row(sgn * leader[j], sgn * leader[j]);
-                  }
-                // g'pi + sgn * const(p) <= sgn * bound.
-                for (int r = 0; r < num_g; ++r)
-                  if (hpr.rhs[r] != Real(0))
-                    {
-                      a.index_.push_back(HighsInt(pi0 + r));
-                      a.value_.push_back(hpr.rhs[r]);
-                    }
-                for (const auto& y0 : y0_terms)
-                  {
-                    a.index_.push_back(HighsInt(y0.first));
-                    a.value_.push_back(sgn * y0.second);
-                  }
-                close_row(-kHighsInf, sgn * bound);
-              }
-            for (int j : leader_cols) leader[j] = Real(0);
-          }
-        model.num_col_ = HighsInt(num_col);
-        model.num_row_ = HighsInt(model.row_lower_.size());
-        model.col_cost_.assign(num_col, Real(0));
-        a.num_col_ = model.num_col_;
-        a.num_row_ = model.num_row_;
-        return model;
-      }
-
-      // Proof (b): constraint generation.  The rule LP holds the rule
+      // The proof of a rule: constraint generation.  The rule LP holds the rule
       // constraints at sampled HPR points only; a check sweep then looks,
       // per constraint side, for an HPR vertex where the rule leaves the
       // follower set.  A clean sweep proves the rule.
@@ -634,14 +472,14 @@ namespace policy_cuts_detail
         const Rule* rule = nullptr;
         BeersObjectLp* lp = nullptr;       // the rule LP
         BeersObjectLp* check = nullptr;    // the HPR, objective changes only
-        const Budget* budget = nullptr;
+        Budget* budget = nullptr;
         std::vector<Real> coef, cost;
         std::vector<int> touched;
         std::vector<char> mark;
-        int num_points = 0, num_check_lps = 0;
+        int num_points = 0, num_sweeps = 0, num_check_lps = 0;
 
         void init(const Rule& r, BeersObjectLp& rule_lp,
-                  BeersObjectLp& check_lp, const Budget& b)
+                  BeersObjectLp& check_lp, Budget& b)
         {
           rule = &r; lp = &rule_lp; check = &check_lp; budget = &b;
           coef.assign(r.n, Real(0));
@@ -664,28 +502,34 @@ namespace policy_cuts_detail
           return total;
         }
 
-        // Add the rule constraints at the HPR point w.
-        void add_point(std::vector<Real> w)
+        // Add the rule constraints at the HPR points `points`, as one
+        // block of rows.
+        void add_points(std::vector<std::vector<Real>>& points)
         {
-          for (Real& v : w)
-            if (std::abs(v - std::round(v)) < kSnap) v = std::round(v);
           std::vector<HighsInt> start, idx;
           std::vector<Real> val, lower, upper;
-          for (const RuleConstraint& c : rule->cons)
+          for (std::vector<Real>& w : points)
             {
-              const HighsInt begin = HighsInt(idx.size());
-              const Real activity = rule->scenario_row(c, w, idx, val);
-              start.push_back(begin);
-              lower.push_back(c.lo > -kHighsInf ? c.lo - activity
-                                                : -kHighsInf);
-              upper.push_back(c.hi < kHighsInf ? c.hi - activity : kHighsInf);
+              for (Real& v : w)
+                if (std::abs(v - std::round(v)) < kSnap) v = std::round(v);
+              for (const RuleConstraint& c : rule->cons)
+                {
+                  const HighsInt begin = HighsInt(idx.size());
+                  const Real activity = rule->scenario_row(c, w, idx, val);
+                  start.push_back(begin);
+                  lower.push_back(c.lo > -kHighsInf ? c.lo - activity
+                                                    : -kHighsInf);
+                  upper.push_back(c.hi < kHighsInf ? c.hi - activity
+                                                   : kHighsInf);
+                }
+              ++num_points;
             }
+          budget->built(double(idx.size()) + double(start.size()));
           if (!start.empty() &&
               lp->addRows(HighsInt(start.size()), lower.data(), upper.data(),
                           HighsInt(idx.size()), start.data(), idx.data(),
                           val.data()) == LpReturn::kError)
             throw std::runtime_error("policy cuts: rule LP rows not added");
-          ++num_points;
         }
 
         // The check sweep for the rule p: HPR vertices that violate a
@@ -695,11 +539,13 @@ namespace policy_cuts_detail
                    std::vector<std::vector<Real>>& found)
         {
           const HighsLp& hpr = *rule->lp;
+          ++num_sweeps;
           Stop stop = Stop::kNone;
           for (const RuleConstraint& c : rule->cons)
             {
               touched.clear();
               const Real constant = rule->affine(c, p, coef, touched, mark);
+              budget->scanned(double(touched.size()) + 1.0);
               // Interval arithmetic over the HPR's column bounds first.
               Real box_lo = constant, box_hi = constant;
               for (int j : touched)
@@ -710,10 +556,11 @@ namespace policy_cuts_detail
                   const Real sgn = side == 0 ? Real(1) : Real(-1);
                   const Real bound = side == 0 ? c.hi : c.lo;
                   if (std::abs(bound) >= kHighsInf) continue;
-                  const Real tol = kTol * (Real(1) + std::abs(bound));
+                  const Real tol = kProofTol * (Real(1) + std::abs(bound));
                   if (sgn * ((side == 0 ? box_hi : box_lo) - bound) <= tol)
                     continue;
-                  if (budget->expired()) { stop = Stop::kTimeCap; break; }
+                  stop = budget->check();
+                  if (stop != Stop::kNone) break;
                   // Worst case of the side over the HPR (a minimisation).
                   for (int j : touched) cost[j] = -sgn * coef[j];
                   ::beers::util::aux_lp_set_costs(*check, cost);
@@ -732,7 +579,7 @@ namespace policy_cuts_detail
                            code == MIPSolverExitCode::INFEASIBLE_OR_UNBOUNDED)
                     stop = Stop::kNoRule;
                   else
-                    stop = failure(code);
+                    stop = failure(code, *budget);
                 }
               for (int j : touched)
                 { coef[j] = Real(0); cost[j] = Real(0); mark[j] = 0; }
@@ -795,101 +642,69 @@ add_root_cuts(Highs& target, Highs& hpr,
           }
 
         // Master (the HPR, cut rows appended between warm solves), the
-        // follower LP and the rule LP; the check LP only with proof (b).
+        // follower LP, the rule LP (rows appended per sampled point) and
+        // the check LP (the HPR, objective changes only).
         const LpSettings warm =
           ::beers::util::aux_lp_settings(threads, /*presolve_off=*/true);
         const ::beers::util::AuxLpOwner owner =
           ::beers::util::AuxLpOwner::kStrategyCuts;
         std::unique_ptr<BeersObjectLp> master =
           ::beers::util::make_aux_lp(warm, controls, owner);
+        std::unique_ptr<BeersObjectLp> rule_lp =
+          ::beers::util::make_aux_lp(warm, controls, owner);
+        std::unique_ptr<BeersObjectLp> check_lp =
+          ::beers::util::make_aux_lp(warm, controls, owner);
         FollowerLp follower;
-        if (!master ||
+        HighsLp rule_model;
+        rule_model.num_col_ = HighsInt(rule.num_unknowns());
+        rule_model.num_row_ = 0;
+        rule_model.col_cost_.assign(rule.num_unknowns(), Real(0));
+        rule.unknown_bounds(rule_model.col_lower_, rule_model.col_upper_);
+        rule_model.a_matrix_.format_ = MatrixFormat::kRowwise;
+        rule_model.a_matrix_.num_col_ = rule_model.num_col_;
+        rule_model.a_matrix_.num_row_ = 0;
+        rule_model.a_matrix_.start_.assign(1, 0);
+        if (!master || !rule_lp || !check_lp ||
             ::beers::util::aux_lp_load(*master, lp) != LpReturn::kOk ||
+            ::beers::util::aux_lp_load(*check_lp, lp) != LpReturn::kOk ||
+            ::beers::util::aux_lp_load(*rule_lp, std::move(rule_model))
+              != LpReturn::kOk ||
             !follower.build(rule, controls, threads))
           {
             if (verbose)
               std::cout << "[policy-cuts] LPs not built; stop\n";
             return Count(0);
           }
-        budget.lps.push_back(master.get());
-        budget.lps.push_back(follower.lp.get());
-
-        HprSystem system;
-        system.build(rule);
-        const Real dualized_nnz = DualizedRuleLp::size(rule, system.nnz);
-        const bool dualized = dualized_nnz <= kDualNnzBudget;
-        std::unique_ptr<BeersObjectLp> rule_lp, check_lp;
+        budget.lps = {master.get(), follower.lp.get(), rule_lp.get(),
+                      check_lp.get()};
         GeneratedRuleLp generated;
-        {
-          HighsLp model;
-          if (dualized)
-            model = dualized_rule_model(rule, system);
-          else
-            {
-              model.num_col_ = HighsInt(rule.num_unknowns());
-              model.num_row_ = 0;
-              model.col_cost_.assign(rule.num_unknowns(), Real(0));
-              rule.unknown_bounds(model.col_lower_, model.col_upper_);
-              model.a_matrix_.format_ = MatrixFormat::kRowwise;
-              model.a_matrix_.num_col_ = model.num_col_;
-              model.a_matrix_.num_row_ = 0;
-              model.a_matrix_.start_.assign(1, 0);
-            }
-          // The dualized LP is solved once from scratch and re-solved
-          // after objective changes: LP presolve left on for the first.
-          rule_lp = ::beers::util::make_aux_lp(
-            ::beers::util::aux_lp_settings(threads,
-                                           /*presolve_off=*/!dualized),
-            controls, owner);
-          bool ok = rule_lp &&
-            ::beers::util::aux_lp_load(*rule_lp, std::move(model))
-              == LpReturn::kOk;
-          if (ok && !dualized)
-            {
-              check_lp = ::beers::util::make_aux_lp(warm, controls, owner);
-              ok = check_lp &&
-                ::beers::util::aux_lp_load(*check_lp, lp) == LpReturn::kOk;
-            }
-          if (!ok)
-            {
-              if (verbose)
-                std::cout << "[policy-cuts] rule LP not built; stop\n";
-              return Count(0);
-            }
-          budget.lps.push_back(rule_lp.get());
-          if (check_lp)
-            {
-              budget.lps.push_back(check_lp.get());
-              generated.init(rule, *rule_lp, *check_lp, budget);
-            }
-        }
+        generated.init(rule, *rule_lp, *check_lp, budget);
         if (verbose)
           std::cout << "[policy-cuts] rule: " << rule.ny << " follower "
                     << "variables, " << rule.npat << " pattern entries, "
-                    << rule.cons.size() << " constraints; dualized LP "
-                    << dualized_nnz << " nonzeros; proof by "
-                    << (dualized ? "the dualized LP ("
-                                 : "constraint generation (")
-                    << rule_lp->highs().getNumRow() << " rows, "
-                    << rule_lp->highs().getNumCol() << " cols)\n";
+                    << rule.cons.size() << " constraints\n";
 
         Count n_cuts = 0;
         Stop stop = Stop::kNone;
         Real bound0 = Real(0), bound = Real(0);
+        double master_work = 0;
         std::vector<Real> w, p, cost;
         std::vector<std::vector<Real>> violated;
         for (;;)
           {
-            if (budget.expired()) { stop = Stop::kTimeCap; break; }
+            stop = budget.check();
+            if (stop != Stop::kNone) break;
             // 1. Master: the HPR with the cuts so far.
+            const double master_before = master->effort();
             const MIPSolverExitCode master_code =
               solve(*master, budget, "policy-cuts master");
+            if (n_cuts == 0) master_work = master->effort() - master_before;
             if (master_code != MIPSolverExitCode::OPTIMAL)
               {
                 // The cut rows are in the B&B model already; an infeasible
                 // relaxation is the MIP's verdict to report.
                 stop = master_code == MIPSolverExitCode::INFEASIBLE
-                  ? Stop::kMasterInfeasible : failure(master_code);
+                  ? Stop::kMasterInfeasible : failure(master_code, budget);
                 break;
               }
             bound = master->objectiveValue();
@@ -903,7 +718,7 @@ add_root_cuts(Highs& target, Highs& hpr,
             const MIPSolverExitCode follower_code =
               solve(*follower.lp, budget, "policy-cuts follower");
             if (follower_code != MIPSolverExitCode::OPTIMAL)
-              { stop = failure(follower_code); break; }
+              { stop = failure(follower_code, budget); break; }
             Real follower_opt = Real(0), follower_at_w = Real(0);
             for (int k = 0; k < rule.ny; ++k)
               {
@@ -915,35 +730,39 @@ add_root_cuts(Highs& target, Highs& hpr,
               { stop = Stop::kNoGap; break; }
 
             // 3. The rule with the tightest cut at the master point,
-            //    proven feasible on the whole HPR polyhedron.
+            //    proven feasible on the whole HPR polyhedron: solve the
+            //    rule LP, sweep, add the violated vertices, until a sweep
+            //    is clean.  The first search works under the give-up
+            //    rule.
+            if (n_cuts == 0)
+              budget.first_rule_stop = budget.work() +
+                std::max(kFirstRuleMasterSolves * master_work,
+                         kFirstRuleNominalSeconds * det_ticks_per_sec());
             rule.costs(w, cost);
-            if (!dualized) generated.add_point(w);
+            violated.assign(1, w);
+            generated.add_points(violated);
             for (;;)
               {
-                if (budget.expired()) { stop = Stop::kTimeCap; break; }
+                stop = budget.check();
+                if (stop != Stop::kNone) break;
                 ::beers::util::aux_lp_set_costs(*rule_lp, cost);
                 const MIPSolverExitCode code =
                   solve(*rule_lp, budget, "policy-cuts rule");
                 if (code != MIPSolverExitCode::OPTIMAL)
                   {
                     stop = code == MIPSolverExitCode::INFEASIBLE
-                      ? Stop::kNoRule : failure(code);
+                      ? Stop::kNoRule : failure(code, budget);
                     break;
                   }
                 p.assign(rule_lp->colValues().begin(),
                          rule_lp->colValues().begin() + rule.num_unknowns());
-                if (dualized) break;
                 violated.clear();
                 stop = generated.sweep(p, violated);
                 if (stop != Stop::kNone || violated.empty()) break;
-                for (std::vector<Real>& v : violated)
-                  {
-                    if (budget.expired()) { stop = Stop::kTimeCap; break; }
-                    generated.add_point(std::move(v));
-                  }
-                if (stop != Stop::kNone) break;
+                generated.add_points(violated);
               }
             if (stop != Stop::kNone) break;
+            budget.first_rule_stop = kHighsInf;
 
             // 4. The cut  dl'y - (dl'Y) x >= dl'y0.
             std::vector<Real> row(rule.n, Real(0));
@@ -992,7 +811,10 @@ add_root_cuts(Highs& target, Highs& hpr,
         const double elapsed = budget.elapsed();
         if (verbose)
           std::cout << "[policy-cuts] stop: " << stop_text(stop) << "; "
-                    << n_cuts << " cuts, " << generated.num_points
+                    << "master solve " << master_work << " work, step "
+                    << budget.work() << " work; "
+                    << n_cuts << " cuts, " << generated.num_sweeps
+                    << " sweeps, " << generated.num_points
                     << " sampled points, " << generated.num_check_lps
                     << " check LPs\n";
         std::string value;
