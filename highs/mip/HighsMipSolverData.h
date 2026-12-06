@@ -440,8 +440,9 @@ struct HighsMipSolverData {
   // performRestart when the rebuilt presolved model came back byte-identical
   // to the one it replaced.  Once set, restartAllowed() returns false --
   // further level-triggered rebuilds from this state are dry.  The incumbent
-  // trigger of pair models with integer columns restarts past it, since a
-  // better incumbent changes the state (bilevel_mixed_pair_restarts).
+  // trigger and the guessed-cutoff restart of pair models with integer
+  // columns restart past it when the better incumbent's cutoff decides
+  // something (incumbentCutoffDecides, bilevel_mixed_pair_restarts).
   // Pair-free models keep stock behavior. (rationale + measurements:
   // docs/restart_policy.md)
   bool restart_sig_stalled_ = false;
@@ -1020,6 +1021,10 @@ struct HighsMipSolverData {
     bool seed_pseudocost = false;
     // Scan the row-pair loop at all.
     bool do_row_pairs = true;
+    // A pass on a copy of the global domain while the tree is open
+    // (incumbentCutoffDecides): it makes row pins too, which stay in that
+    // copy; the caller applies only the column decisions.
+    bool count_only = false;
     // Row-pair indices this pass scans, in this order (nullptr = every row
     // pair in index order).  The parallel root probe hands each worker a
     // round-robin slice: on the xu / interKP / bmilplib families the row
@@ -1201,6 +1206,45 @@ struct HighsMipSolverData {
   // `ref_ub` / `ref_lb` = upper_bound / lower_bound when this tree started
   // (both frozen, so the yardstick does not shrink as the dual bound rises).
   bool pairIncumbentRestartDue(double ref_ub, double ref_lb) const;
+  // Whether the incumbent's cutoff decides something on a pair model with
+  // integer columns, checked before its incumbent or guessed-cutoff restart
+  // when cutoffCheckApplies: the pairs the model's bounds leave open that
+  // are resolved -- in the global domain, or by one complementarity probe
+  // pass under the cutoff on a copy of it -- make up kRestartDecidedPercent
+  // of them, or the global domain has fixed that share of the integer
+  // columns (percentageInactiveIntegers).  Sets cutoff_decided_pairs_,
+  // cutoff_open_pairs_, cutoff_check_proved_ and cutoff_check_decisions_.
+  // (measurements: docs/restart_policy.md, issue #271)
+  bool incumbentCutoffDecides();
+  // Whether the check applies: the stall flag is set, and the global domain
+  // has tightened the bounds of fewer than kRestartDecidedPercent of the
+  // columns past the model's (a rebuild with more of them is not
+  // byte-identical).  Sets cutoff_tightened_cols_ (those columns).
+  bool cutoffCheckApplies();
+  HighsInt cutoff_tightened_cols_ = 0;
+  // The stock root restart's fixing rate, in percent
+  // (percentageInactiveIntegers), applied to the pairs as well.
+  static constexpr double kRestartDecidedPercent = 10.0;
+  // Cumulative admission budget of the complementarity probe passes
+  // (complementarityRootProbe) and of the check passes of
+  // incumbentCutoffDecides: deterministic LP and propagation work units when
+  // the deterministic effort clock runs a bilevel model, wall seconds
+  // otherwise.
+  static constexpr double kComplProbeBudget = 5.0;
+  // What the last incumbentCutoffDecides found: the open pairs it counted
+  // resolved (in the global domain or by its probe pass), the open pairs
+  // (-1: not counted, the integer columns decided),
+  // those of the resolved ones that only the pass resolved, whether the pass
+  // proved that no improving solution exists, and the pass's decisions.
+  HighsInt cutoff_decided_pairs_ = 0;
+  HighsInt cutoff_open_pairs_ = 0;
+  HighsInt cutoff_probe_pairs_ = 0;  // of cutoff_decided_pairs_, by the pass
+  bool cutoff_check_proved_ = false;
+  double cutoff_check_time_ = -1.0;  // the pass's seconds, -1: no pass
+  // Wall seconds of all check passes; charged to the wall budget beside
+  // root_probe_time_, and reported in the tree's time.
+  double cutoff_check_wall_ = 0.0;
+  std::vector<HighsDomainChange> cutoff_check_decisions_;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
   // One complementarity pair evaluated at a column solution (see

@@ -21,6 +21,53 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Incumbent restarts that the cutoff does not decide: the variants not shipped (2026-12-06, issue #271)
+
+**Decision: the check of the incumbent's cutoff runs once a rebuild has come
+back byte-identical and while the global domain has tightened fewer than a
+tenth of the column bounds past the model's; a declined check keeps the
+pass's column decisions (restart_policy.md).**  metalgearray, `-r mip-lp
+-j 1 -t 300`, develop a70aae8bcd against each variant; time is the shifted
+geometric mean, shift 1 s, a time limit counted as 300 s.
+
+| variant | cells | solved develop -> variant | time ratio | where it lost |
+|---|---|---|---|---|
+| check at every trigger; a check that keeps the tree moves the trigger's reference to its incumbent | 75 | 71 -> 74 | 0.933 | weish11.dat-50 seed 1: 31 s -> time limit (the reference move left the next incumbents under a quarter of the gap until the tree weight passed 0.1) |
+| check at every trigger; the next check waits for a better incumbent | 170 | 165 -> 169 | 1.007 | plusBCPIns_15_9_4 1.92 (8 seeds), plusBCPIns_8_7_1 1.39 (8), weish11.dat-50 1.20 (10) |
+| the same check, only after an unchanged rebuild, keeping nothing on a decline | 211 | 204 -> 210 | 0.962 | weish11.dat-50 1.23 (20 seeds), plusBCPIns_8_9_8 1.12 (20) |
+
+On top of the last row (five instances, 75 cells, develop 69 solved):
+
+| variant | time ratio | where it lost |
+|---|---|---|
+| a declined check keeps nothing (the last row) | 0.916 | weish11.dat-50 1.22, plusBCPIns_8_9_8 1.12 |
+| stale stall flag at any tightened column, without the decisions | 0.945 | weish11.dat-50 1.17; the plusBCPIns_15_9_4 win goes (1.00) |
+| stale flag at any tightened column, with the decisions | 0.880 | interdiction45-3 10 -> 8 of 10 solved (0.71): the applied decisions tighten a column, the flag goes stale, and the null restart follows |
+| close the tree on a proof, alone | 0.916 | never fired on the five instances |
+| stale flag at a tenth of the columns, without the decisions | 0.893 | weish11.dat-50 1.09 |
+
+* **Why the stall flag alone misleads.**  It records that one rebuild came
+  back byte-identical; the global domain moves after it.  On weish11.dat-50
+  at seed 11 a declined restart (8 of 82 open pairs) would have rebuilt
+  with tighter bounds, and its root's 215 separation rounds lift the bound
+  406.27 -> 425.46; the kept tree stays near 408 for 54 000 nodes.
+* **Why checks before the stall flag lose.**  A restart that resolves few
+  pairs still rebuilds a smaller model and re-runs the root under the
+  better incumbent's cutoff.  plusBCPIns_15_9_4 (root bound 6, the optimum)
+  restarts on 10 -> 9 and 9 -> 8 with 0 of 336 pairs resolved and ends
+  after 27 000 nodes at seed 0; the kept tree needs 810 000.
+* **No prediction without the probe.**  Reduced-cost fixing on the global
+  domain, and each pair's two side bounds stored from the last root probe
+  pass, see 1 of 63 pairs on K5050W15.KNP where the restarted root's probe
+  decides 13 and closes the run.
+* **No pair threshold separates the panel below a tenth.**  The
+  interdiction45-3 checks resolve 0-2 of 66 open pairs (3 %, above the
+  stock end-of-root restart rate of 2.5 %); the weish11.dat-50 checks 4-9 of
+  72-82.  The pruned tree weight and the nodes since the tree start do not
+  separate gains from losses either (interdiction45-3 gains at 3 900-21 800
+  nodes, weish11.dat-50 loses at 1 800-8 100, plusBCPIns_15_9_4 both ways at
+  100-1 200).
+
 ### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
 
 **Decision: `bilevel_mixed_pair_restarts` ships the incumbent trigger alone

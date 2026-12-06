@@ -261,8 +261,10 @@ gap to the cutoff:
 - **Restart.** A point that closes a quarter of the gap at its call (the incumbent trigger's
   share) asks for one restart (`consumeGuessedCutoffRestart`), checked where the incumbent trigger
   is and on its terms otherwise (restarts allowed, presolve on, under 0.1 of the tree weight
-  pruned). It is served once the synced incumbent has reached the point's objective, and any
-  restart drops it. The incumbent trigger alone misses such a point when its tree started without
+  pruned, and after an unchanged rebuild a cutoff that decides something;
+  a check whose probe pass proves the point optimal closes the tree instead:
+  [restart_policy.md](restart_policy.md), issue #271). It is served once the synced incumbent
+  has reached the point's objective, and any restart drops it. The incumbent trigger alone misses such a point when its tree started without
   an incumbent or its two restarts went to earlier points above the threshold
   ([restart_policy.md](restart_policy.md)).
 - **Scope.** Pair models with integer columns, main MIP: `-r lp-lp` never runs it, and the

@@ -25,6 +25,17 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `bilevel_guessed_cutoff_submip` (default on, off in the literature
   preset) (#275).
 
+### Changed
+
+- Under `-r mip-lp`, once a rebuild has come back unchanged, the incumbent
+  restart and the guessed-cutoff restart of a pair model with integer
+  columns go ahead only when the better incumbent's cutoff decides
+  something (a tenth of the open pairs resolved, counted with one probe
+  pass) or the global domain has moved past the model's bounds; otherwise
+  the tree keeps the pass's column fixings, and a pass that proves the
+  incumbent optimal ends the solve (interdiction45-3 solves 10 of 10 seeds
+  instead of 5) (#282).
+
 ### Fixed
 
 - Presolve of a restart skips the gcd substitution on an integer equation
