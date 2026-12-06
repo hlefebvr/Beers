@@ -82,6 +82,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `dual_bound_provider.h` | Generic interface the SD machinery queries for dual bounds. |
 | `gated_network_structure.h` | Structural fingerprint detecting the "gated network" shape (network interdiction), which unlocks the capacity-bound cuts. |
 | `strategy_cuts.h` | Strategy-value root cuts for that gated-network structure. |
+| `policy_cuts.h` | Follower-policy root cuts: value-function minorants from affine follower rules proven feasible on the high-point relaxation, for any continuous linear follower. |
 | **Heuristics** | |
 | `kkt_heuristics.h` | Orchestration behind the solver-driven heuristic hook: the engine chain and its budget, node re-fires, candidate injection and certification, reporting. See [`docs/heuristics.md`](docs/heuristics.md). |
 | `bilevel_greedy.h` | Follower-response heuristic. For a fixed leader `x`, solve the true follower LP; `(x, y(x))` is bilevel feasible *by construction*. |

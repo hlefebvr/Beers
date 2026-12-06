@@ -378,7 +378,11 @@ def root_mode():
     # docstring): an instance where one is derived.  Seed 3 is a seed on
     # which its main run stalls, which the first checks need.
     alt = instance.parent.parent / 'benchmark-interdiction' / 'OR10x100-0.50_10.dat-50'
-    runs, log = root_runs(trace, STANDARD_CLOCK, inst=alt, seed='3')
+    # The trajectory was pinned without the follower-policy root cuts, which
+    # change the root LP point the main run starts from.
+    runs, log = root_runs(trace, STANDARD_CLOCK
+                          + ['-o', 'bilevel_follower_policy_cuts=off'],
+                          inst=alt, seed='3')
     stalled = [r for r in runs if r['exit'] == 'Max penalty param reached']
     assert stalled, ('no stalled root PADM run', runs)
     for r in stalled:

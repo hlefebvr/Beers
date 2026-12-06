@@ -357,14 +357,28 @@ Solver::add_root_cuts(const Options& options,
         // off 0 (0 -> 17.9-19.8; CGLP closure, level-1 RLT, SD/McCormick
         // and Slater all measured exactly 0).  bilevel_strategy_value_cuts=off exists
         // only for literature-only comparison arms.
-        problem_.add_strategy_value_root_cuts(options.time_limit(),
-          configured_threads(), std::max(Real(0), options.time_limit() -
+        auto wall_left = [&]()
+        {
+          return std::max(Real(0), options.time_limit() -
             problem_.construction_time() - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - time_start_).count()));
+              std::chrono::steady_clock::now() - time_start_).count());
+        };
+        const auto strategy_cuts = problem_.add_strategy_value_root_cuts(
+          options.time_limit(), configured_threads(), wall_left());
         // Kelley closure with real LP solves, capped at
         // min(30, max(5, 0.1*TL)) seconds -- the largest single uncounted
         // block before this timing existed.
         stamp_phase(prep_phases, "strategy-value root cuts");
+        // Follower-policy root cuts: the generic counterpart, value-
+        // function minorants from affine follower rules that are feasible
+        // on the whole high-point relaxation.  Same Kelley architecture
+        // and the same cap; skipped in exact strong-duality mode and where
+        // the strategy-value cuts fired.
+        // bilevel_follower_policy_cuts=off disables.
+        problem_.add_follower_policy_root_cuts(
+          options.time_limit(), configured_threads(), wall_left(),
+          strategy_cuts > 0);
+        stamp_phase(prep_phases, "follower-policy root cuts");
       }
 
 void

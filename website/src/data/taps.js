@@ -37,6 +37,10 @@ export const taps = {
     group: "Cuts",
     what: "Value-function minorants for gated-network instances, separated by exact tree dynamic programming on the high-point relaxation and added as model rows before the MIP presolve.",
   },
+  bilevel_follower_policy_cuts: {
+    group: "Cuts",
+    what: "Value-function minorants from affine follower rules that are feasible on the whole high-point relaxation, separated in a Kelley loop and added as model rows before the MIP presolve.",
+  },
   bilevel_compl_root_cuts: {
     group: "Cuts",
     what: "Complementarity intersection cuts at the root. The -C flag sets this and the next one together.",

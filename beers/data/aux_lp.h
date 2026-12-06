@@ -145,6 +145,10 @@ namespace beers
     // row bounds; a free row throws.
     char aux_lp_constr_sense(const BeersObjectLp& lp, int row);
     void aux_lp_set_rhs(BeersObjectLp& lp, int row, double rhs);
+    // Both bounds of rows [0, lower.size()) in one edit.
+    void aux_lp_set_row_bounds(BeersObjectLp& lp,
+                               const std::vector<double>& lower,
+                               const std::vector<double>& upper);
     // hgs_obj_coeffs: costs of columns [0, min(n, numCols())).
     void aux_lp_set_costs(BeersObjectLp& lp,
                           const std::vector<double>& cost);

@@ -51,6 +51,7 @@ namespace beers::app
           {"bilevel_sd_exact_row",            "off"},
           // Family-specific cuts.
           {"bilevel_strategy_value_cuts",     "off"},
+          {"bilevel_follower_policy_cuts",    "off"},
           // Restarts.
           {"bilevel_pair_restarts",           "off"},
           {"bilevel_mixed_pair_restarts",     "off"},

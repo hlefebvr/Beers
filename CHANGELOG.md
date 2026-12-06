@@ -17,6 +17,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
+- Follower-policy root cuts: value-function minorants from affine follower
+  rules that are proven feasible on the high-point relaxation, separated in
+  a Kelley loop and added as model rows before the MIP presolve (prototype).
+  New option `bilevel_follower_policy_cuts` (default on, off in the
+  literature preset).
 - Under `-r mip-lp`, pair models with integer columns run a sub-MIP under a
   guessed cutoff halfway between the dual bound and the incumbent, scheduled
   on the solve's LP work, and restart on a point it finds; seeds whose tree

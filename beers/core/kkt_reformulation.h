@@ -61,6 +61,7 @@
 #include <beers/core/heuristic_manager.h>
 #include <beers/core/sd_exact_row.h>
 #include <beers/core/strategy_cuts.h>
+#include <beers/core/policy_cuts.h>
 #include <beers/core/dual_bound_provider.h>
 #include <beers/core/lambda_bound_derivation.h>
 #include <beers/core/lambda_bound_oracle.hpp>
@@ -390,6 +391,22 @@ namespace beers
       Count
       add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);
+
+      // ---------------------------------------------------------------------
+      // Follower-policy root cuts (generic; see policy_cuts.h).
+      //
+      // A Kelley loop on a fresh HPR LP whose cuts -- linear minorants of
+      // the follower value function from affine follower rules that are
+      // feasible on the whole HPR polyhedron, valid at every
+      // bilevel-feasible point -- are added to the B&B model.  Skipped in
+      // exact strong-duality mode, where the strategy-value cuts fired
+      // (`strategy_cuts_fired`), on a quadratic follower objective and
+      // over the size gates.  Same call-order rules as
+      // add_strategy_value_root_cuts().
+      // ---------------------------------------------------------------------
+      Count
+      add_follower_policy_root_cuts(Real bnb_time_limit, Count threads,
+                                    Real wall_cap, bool strategy_cuts_fired);
 
       // PADM root-heuristic options, the results table and the cout
       // silencer now live on HeuristicManager (core/heuristic_manager.h) -- the

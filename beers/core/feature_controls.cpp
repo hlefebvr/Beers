@@ -207,6 +207,11 @@ namespace beers::core
       on_off("bilevel_strategy_value_cuts", &F::bilevel_strategy_value_cuts,
              "Strategy-value root cuts on the consensus interdiction family",
              "HBS_STRATEGY_CUTS"),
+      on_off("bilevel_follower_policy_cuts", &F::bilevel_follower_policy_cuts,
+             "Follower-policy root cuts: value-function minorants from "
+             "affine follower rules proven feasible on the high-point "
+             "relaxation",
+             ""),
       on_off("bilevel_sd_exact_row", &F::bilevel_sd_exact_row,
              "Exact strong-duality row with a binarized leader where the "
              "structural certificate holds",

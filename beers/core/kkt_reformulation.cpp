@@ -936,6 +936,57 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
                                             wall_cap);
       }
 
+KktReformulation::Count
+KktReformulation::add_follower_policy_root_cuts(Real bnb_time_limit,
+                                                  Count threads, Real wall_cap,
+                                                  bool strategy_cuts_fired)
+      {
+        // DEFAULT ON; bilevel_follower_policy_cuts=off disables
+        // (literature-only arms).
+        if (!features_.bilevel_follower_policy_cuts)
+          return 0;
+        auto skipped = [](const char* why)
+        {
+          if (::beers::util::beers_verbose())
+            std::cout << ::beers::util::log_row(
+              "Policy cuts", std::string("skipped (") + why + ")");
+          return Count(0);
+        };
+        // The exact strong-duality row and the strategy-value cuts already
+        // describe the follower's value on their instances.
+        if (sd_exact_mode_) return skipped("exact strong-duality mode");
+        if (strategy_cuts_fired) return skipped("strategy-value cuts fired");
+        // The rule argument needs a linear follower objective in the
+        // follower variables and a continuous follower (relax_all_vars
+        // relaxes the follower in both relaxation modes; read the model).
+        if (data_.Gl.num_nonzeros() > 0)
+          return skipped("quadratic follower objective");
+        const std::vector<HighsVarType>& integrality =
+          model_.getLp().integrality_;
+        for (Index j = data_.ul_num_primal_vars;
+             j < data_.num_primal_vars && j < Index(integrality.size()); ++j)
+          if (integrality[j] != HighsVarType::kContinuous)
+            return skipped("integer follower variable");
+        if (data_.ll_num_primal_vars == 0)
+          return skipped("no follower variables");
+        if (data_.num_primal_vars > policy_cuts::kMaxHprDimension ||
+            data_.num_primal_constraints > policy_cuts::kMaxHprDimension)
+          return skipped("size gate: relaxation dimensions");
+        // The HPR, integrality relaxed, as for the strategy-value cuts.
+        Highs hpr;
+        ::beers::util::hgs_init(hpr);
+        ModelBuilder::hpr(hpr, data_);
+        ::beers::util::hgs_vtype_range(
+            hpr, Index(0), data_.num_primal_vars - 1,
+            ::beers::util::hgs_continuous());
+        ::beers::util::hgs_update(hpr);
+        const Real time_cap =
+          std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
+        return policy_cuts::add_root_cuts(model_, hpr, data_, features_,
+                                          time_cap, IntValue(threads),
+                                          wall_cap);
+      }
+
 
 std::vector<greedy::BilevelGreedy::DomShift>
 KktReformulation::greedy_dom_shift() const

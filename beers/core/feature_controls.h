@@ -48,6 +48,7 @@ namespace beers { namespace core {
     bool bilevel_follower_unboundedness_check = true;
     bool bilevel_derived_dual_bounds = true;
     bool bilevel_strategy_value_cuts = true;
+    bool bilevel_follower_policy_cuts = true;
     bool bilevel_sd_exact_row = true;
     bool bilevel_sd_capacity_bounds = true;
     // Primal heuristics.

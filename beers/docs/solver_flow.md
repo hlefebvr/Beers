@@ -78,13 +78,33 @@ Value-function minorants of the follower, added as rows of the KKT model before 
 
 The cuts are model rows: the MIP presolve ([section 2](#2-mip-presolve-and-the-root-model)) sees them, they are never removed, and they are not separated again at the root or in the tree. They are the closure of the family over the high-point relaxation, not over the root LP.
 
-### 1.9 Heuristic setup
+### 1.9 Follower-policy root cuts (`bilevel_follower_policy_cuts`)
+
+Value-function minorants of the follower from affine follower rules, added as rows of the KKT model before it goes to the MIP solver. The generic counterpart of the strategy-value cuts: it needs no structure, only a continuous follower with a linear objective.
+
+A rule `y0 + Y x` that satisfies every follower row and every follower bound for all points of the high-point relaxation is one feasible follower response per leader decision. The follower's optimum is at least as good, so with the follower objective `dl` in the stored maximize convention the row `dl'y - (dl'Y) x >= dl'y0` holds at every bilevel-feasible point.
+
+The step is skipped in exact strong-duality mode, where the strategy-value cuts added a cut, on a quadratic leader or follower objective, when the high-point relaxation has more than 20000 columns or rows, and when the rule has more than 20000 unknowns.
+
+1. **Relaxation.** The same separate LP as in 1.8: the high-point relaxation with integrality relaxed.
+2. **Gap test.** The follower LP is solved at the relaxation's leader point. The loop ends when the relaxation's follower point is as good as the follower optimum (relative 1e-6).
+3. **Rule.** The unknowns are `y0` and the entries of `Y` on the pattern "follower variable and leader variable share a follower row", all boxed to [-1e3, 1e3]. The rule LP maximizes the cut's right-hand side at the relaxation's point. Follower rows without a follower variable restrict the leader, not the rule, and are left out.
+4. **Proof of the rule.** A cut is taken only from a rule proven feasible on the whole high-point relaxation, to the relative tolerance 1e-6:
+   - *Dualized LP* when it has at most 2e6 nonzeros: per rule constraint side one multiplier vector over the relaxation's rows and column bounds, so every solution of the one LP is a feasible rule.
+   - *Constraint generation* otherwise: the rule LP holds the rule constraints at sampled points only. A check sweep then maximizes each constraint side over the relaxation (interval arithmetic over the column bounds first, an LP where that does not decide), adds up to 40 violated vertices and solves again, until a sweep is clean.
+   Out of time, an LP that is not solved, or a side that is unbounded on the relaxation: no cut from that rule, and the loop ends.
+5. **Cut.** Coefficients up to 1e-9 are dropped with their worst case over the column box moved into the right-hand side, and the right-hand side is relaxed by 1e-7 relative. A cut violated by less than 1e-6 relative at the relaxation's point ends the loop.
+6. **Loop.** The cut is added to the relaxation and, as a row, to the KKT model; the LP is solved again. The loop ends after 30 cuts or after min(30, max(5, 0.1 × time limit)) wall seconds (under deterministic effort also after the same figure in LP work, whichever comes first). A relaxation that a cut makes infeasible ends the loop too; the row is in the KKT model, and the MIP solver reports the infeasibility.
+
+The cuts are model rows like the strategy-value cuts. The log row `Policy cuts` reports the number of cuts and the relaxation's value before and after, or why none was added.
+
+### 1.10 Heuristic setup
 
 Configures the root engines (PADM, greedy, rounding) and installs the heuristic hook, through which the MIP solver calls them at its own timings.
 
 With every heuristic switched off, no hook is installed.
 
-### 1.10 Handover
+### 1.11 Handover
 
 The KKT model goes to the MIP solver with the time limit minus the preparation time.
 

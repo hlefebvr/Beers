@@ -603,6 +603,10 @@ int childKkt(const std::string& mask, const std::string& path,
   Solver::Options options;
   options.time_limit(300);
   options.threads(threads);
+  // The trees of these cases (fan-out, restarts) were pinned without the
+  // follower-policy root cuts, which solve hp1.dat-100 and K5050W12.KNP at
+  // or near the root.
+  options.add_highs_option("bilevel_follower_policy_cuts", "off");
   // The leaf-recovery scenario is pinned on the tree that follows the
   // solver object's root vertex.
   if (standardRoot) options.add_highs_option("bilevel_node_lp_cold_solves", "off");

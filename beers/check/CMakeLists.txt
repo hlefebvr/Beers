@@ -293,6 +293,20 @@ if(BUILD_BEERS)
   add_beers_test(beers_hp1.dat-100       "benchmark-interdiction/hp1.dat-100"      60)
   add_beers_test(beers_interdiction55-10 "benchmark-interdiction/interdiction55-10" 60)
 
+  # Follower-policy root cuts (bilevel_follower_policy_cuts): on hp1.dat-100
+  # the Kelley loop adds cuts that lift the high-point relaxation off 0, and
+  # the optimum is unchanged; the control runs the same instance with the
+  # option off, where the log row must not appear.
+  _beers_test(beers_hp1.dat-100 "benchmark-interdiction/hp1.dat-100" 60
+            "_policy_cuts"
+            --require "^  Policy cuts +[0-9]+ cuts?, relaxation 0 -> [0-9.]+ "
+            --require-optimal --reference-optimum 1494.22463768)
+  _beers_test(beers_hp1.dat-100 "benchmark-interdiction/hp1.dat-100" 60
+            "_policy_cuts_off"
+            --solver-arg=-o --solver-arg=bilevel_follower_policy_cuts=off
+            --forbid "^  Policy cuts"
+            --require-optimal --reference-optimum 1494.22463768)
+
   # Harder instances — 15 s time limit
   add_beers_test(beers_bmilplib_110_10_tl "benchmark-mixed-integer/bmilplib_110_10" 15)
   add_beers_test(beers_bmilplib_410_8_tl  "benchmark-mixed-integer/bmilplib_410_8"  15)
@@ -431,6 +445,10 @@ if(BUILD_BEERS)
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
+  # The trees these restart cases pin were measured without the
+  # follower-policy root cuts, which close the root gap of K5050W12.KNP and
+  # the interKP instances far enough that no trigger fires: the cases whose
+  # evidence is a trigger run with bilevel_follower_policy_cuts=off.
   # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
   # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seed 0,
   # where it does not fire, and the option off give the same value).  The
@@ -439,6 +457,7 @@ if(BUILD_BEERS)
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4562
+            --solver-arg=-o --solver-arg=bilevel_follower_policy_cuts=off
             --solver-arg=--seed --solver-arg=1
             --solver-arg=-o --solver-arg=bilevel_guessed_cutoff_submip=off
             --require "^.pair-restart. incumbent trigger at node ")
@@ -452,6 +471,7 @@ if(BUILD_BEERS)
             "_miplp_guessed_cutoff"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4755
+            --solver-arg=-o --solver-arg=bilevel_follower_policy_cuts=off
             --solver-arg=--seed --solver-arg=3
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=50000
             --require "^.pair-restart. guessed-cutoff trigger at node ")
@@ -493,6 +513,7 @@ if(BUILD_BEERS)
   _beers_test(beers_interKP-400-100-5-5 "benchmark-interdiction/interKP-400-100-5-5" 60
             "_miplp_j4_incumbent_restart"
             --relaxation mip-lp --threads 4 --reference-optimum 5593
+            --solver-arg=-o --solver-arg=bilevel_follower_policy_cuts=off
             --solver-arg=--parallel-tree --solver-arg=-V
             --solver-arg=--seed --solver-arg=1
             --require "^.pair-restart. incumbent trigger at node (?s:(?:(?!Restarting search|.async-tree. ).)*).async-tree. workers=.* restart$"
