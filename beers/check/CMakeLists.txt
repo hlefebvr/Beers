@@ -500,6 +500,32 @@ if(BUILD_BEERS)
     beers_synth_intbound_frac_miplp_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
+  # Cut and conflict propagation after a restart.  Under mip-lp the
+  # strong-duality root block skips at the first root of
+  # exp-1-500-5-5_0_100 and appends its corner rows only after the first pair
+  # restart, when presolve has already returned the restart's cuts to the
+  # pool.  The rebuilt global domain registers the pools again, and its
+  # propagators must start from the cuts already in the pool.  Without them,
+  # they read activities past the end of their arrays at the second restart
+  # (a crash with seed 0) or propagate wrong activities (a false Infeasible
+  # with seed 2).  No mip-lp optimum is known, so the run is time-limited and
+  # must neither crash nor claim Infeasible.  The block line after restart #1
+  # must report a positive count of appended corner rows, so the run reaches
+  # the case the propagators must handle.
+  foreach(_seed 0 2)
+    _beers_test(beers_exp-1-500-5-5_0_100
+              "benchmark-mixed-integer/exp-1-500-5-5_0_100" 10
+              "_miplp_restart_pools_s${_seed}"
+              --relaxation mip-lp --threads 1
+              --solver-arg=--seed --solver-arg=${_seed}
+              --require "(?s)^.pair-restart. #1 .*. [1-9][0-9]* corner rows? appended "
+              --require "^.pair-restart. #2 "
+              --forbid "^ *Status +Infeasible")
+    set_tests_properties(
+      beers_exp-1-500-5-5_0_100_miplp_restart_pools_s${_seed}_highs_bnb
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+  endforeach()
+
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
   # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;
   # with it the run solves (the matched control); an unknown -r value is
