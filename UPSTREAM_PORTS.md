@@ -51,21 +51,28 @@ heuristics, symmetry handling and several presolve rules run only there.
 Measured effects of the ports as a whole that are not decided yet. Figures are 10-seed shifted geometric means of
 the total time against develop, `-t 300 -j 1`.
 
-- **Presolve bound range.** Inside MIP presolve, a continuous column with an infinite bound gets no capacity-threshold
-  range (#247): the infinite range there lets presolve derive bounds on pair primals and pair duals and remove rows
-  and columns from them, which costs general30-20-10-20-20-7 5.2x under mip-lp. The bounds it leaves underived are
-  the pair primals' upper bounds that the strong-duality link boxes need; #261 derives the strong-duality root rows
-  (in every mode, the corner rows of the literature preset included) over the bounds one propagation of the
-  presolved rows implies, which gives interKP-400-100-1-8 239 nodes (develop 1.76k; 1.7k-25k with the presolved
-  bounds alone) with the presolve rule in place.
-- **lseu-0.900000 under mip-lp** is 1.16x develop on 30 seeds (95 % interval [0.90, 1.50], 29 vs 30 solved; on
+- **general30-20-10-20-20-7 under mip-lp** is 4.35x develop on 10 seeds (#274). The MIP presolve uses the tree's
+  bound range, derives the pair primals' and pair duals' bounds, and its follow-on reductions change the first tree:
+  it finds a 5-unit incumbent instead of a 3-unit one, and the root CLNS reaches the optimum only from the 3-unit
+  point. With that point as a start, or with the optimal cutoff, the tree has develop's size. The generalized
+  interdiction family is 1.087 with it and 0.997 without it, and solves 148 of 170 against develop's 154 (#261: 157).
+  The solve deficit is not this instance (10 of 10 in every arm) but general20-30-20-20-20-8 (1 of 10 against
+  develop's 7) and general30-30-30-20-20-5 (1 against 2), both at the time limit with the gap at 0.03-0.09 %; with
+  the optimal cutoff from the start both solve in 0.43M-0.49M nodes, no more than with #261 (0.41M-0.77M), so the
+  deficit is when the optimum is found, not the bound. Knapsack interdiction 0.948, 196 against 195 solved. The
+  alternative that keeps
+  the NaN range of HiGHS 1.15.1 inside presolve and propagates the strong-duality box separately is in
+  `beers/docs/measured_negatives.md`.
+- **lseu-0.900000 under mip-lp**, measured with the NaN range inside presolve and the strong-duality box propagated
+  separately (#261), is 1.16x develop on 30 seeds (95 % interval [0.90, 1.50], 29 vs 30 solved; on
   10 seeds 1.6x, one seed at the time limit). The tree changes at the tiny-coefficients merge (#3507 with #3223) and
   again at the cut and domain validity merge (#3525 among others), while each tiny-coefficients commit alone keeps
   develop's tree; without the #3525 port it is 1.27x on 10 seeds. Within seed noise on 30 seeds; not pursued
   further.
-- **weish11.dat-50 under mip-lp** is 1.29x develop on 30 seeds ([0.86, 2.05], 30 vs 30 solved; median nodes 77k
-  against 59k, third quartile 357k against 128k): more slow seeds than develop, within the interval. The
-  multidimensional-knapsack family is 1.047 on 10 seeds. Not diagnosed further.
+- **weish11.dat-50 under mip-lp**, measured on the same build as lseu-0.900000 above, is 1.29x develop on 30 seeds
+  ([0.86, 2.05], 30 vs 30 solved; median nodes 77k against 59k, third quartile 357k against 128k): more slow seeds
+  than develop, within the interval. With the presolve-derived bounds it is 1.71x on 10 seeds, the same as with the
+  separate propagation (the multidimensional-knapsack family 1.045 against 1.044). Not diagnosed further.
 - **interKP-500-100-3-1 under the literature preset** is 2.06x develop: the derived upper bounds of the pair primals
   (#3525) move the root LP vertex (534 instead of 563 iterations at the same value), and the tree finds its optimum
   later on six of ten seeds. Leaving those bounds out of the LP gives 1.09x on this instance, but costs the
@@ -203,7 +210,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3521 | search | Primal-dual integral bounded by the solve time | no | skip | | Reporting only |
 | #3522 | domain | Analytic centre always by IPX | yes | ported | #228 | Only with `mip_ipm_solver=hipo`; with #3456 |
 | #3523 | search | MIP-start objective taken from the presolved incumbent | yes | ported | #228 | Upper bound can be set below the incumbent's value; about 40 lines |
-| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225, #247 | Rows that could bound free duals are not propagated; changes pair-model trees. #247: in the LP of a pair model, pair duals and continuous columns outside every pair keep their model-infinite sides (pair primals keep the derived bounds), and inside the MIP presolve a continuous column with an infinite bound gets no capacity-threshold range |
+| #3525 | domain | Bound range of a column with an infinite bound is not NaN | yes | ported | #225, #247 | Rows that could bound free duals are not propagated; changes pair-model trees. #247: in the LP of a pair model, pair duals and continuous columns outside every pair keep their model-infinite sides (pair primals keep the derived bounds). #274: the MIP presolve uses the same range as the tree |
 | #3529 | presolve | 64-bit signatures and a tighter filter in enumeration presolve | | open | | Same results; measure presolve time |
 | #3535 | domain | Symmetry detection stops at the time limit | no | present | | The fork has its own stop check |
 | #3540 | domain | Removing one of two identical two-cliques keeps the other's edge | yes | ported | #225 | Lost implications; about 60 lines |

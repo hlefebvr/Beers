@@ -128,23 +128,8 @@ struct BoundMoveDelta {
 // The range of a column for the capacity thresholds of propagation.
 double HighsDomain::boundRange(double upper_bound, double lower_bound,
                                double tolerance, HighsVarType var_type) const {
-  // The range is infinite if one of the bounds is infinite, except while a
-  // MIP presolve runs on this domain's solver (any MIP presolve: of a plain
-  // MIP, of a sub-MIP, of a restart).  Inside presolve, a continuous column
-  // with an infinite bound gets the range upper - lower - 0.3 (upper -
-  // lower), which is NaN; every std::max over thresholds drops it, so the
-  // column does not raise a row's capacity threshold, and presolve probing
-  // derives no reductions from rows that only such a column makes
-  // propagable.  On models with complementarity pairs those reductions
-  // change the presolved model and cost the search its early incumbents
-  // (measured on generalized interdiction under mip-lp).  The tree and the
-  // root use the infinite range.  The flag belongs to the solver's data and
-  // is set only inside HPresolve::run; no thread propagates this solver's
-  // domains while it runs (a restart presolve runs after the tree's workers
-  // have stopped, the root probe's threads are joined inside the root).
-  if ((lower_bound <= -kHighsInf || upper_bound >= kHighsInf) &&
-      !mipsolver->mipdata_->mipPresolveRunning)
-    return kHighsInf;
+  // The range is infinite if one of the bounds is infinite.
+  if (lower_bound <= -kHighsInf || upper_bound >= kHighsInf) return kHighsInf;
   double range = upper_bound - lower_bound;
   return range - (var_type == HighsVarType::kContinuous
                       ? std::max(0.3 * range, 1000.0 * tolerance)

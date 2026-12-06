@@ -7462,17 +7462,12 @@ void HighsMipSolverData::checkObjIntegrality() {
 }
 
 void HighsMipSolverData::setupDomainPropagation() {
-  setupRowMatrix();
-  getPseudoCost() = HighsPseudocost(mipsolver);
-  getDomain() = HighsDomain(mipsolver);
-  getDomain().computeRowActivities();
-}
-
-void HighsMipSolverData::setupRowMatrix() {
   const HighsLp& model = *mipsolver.model_;
   highsSparseTranspose(model.num_row_, model.num_col_, model.a_matrix_.start_,
                        model.a_matrix_.index_, model.a_matrix_.value_, ARstart_,
                        ARindex_, ARvalue_);
+
+  getPseudoCost() = HighsPseudocost(mipsolver);
 
   // compute the maximal absolute coefficients to filter propagation
   maxAbsRowCoef.resize(mipsolver.numRow());
@@ -7493,6 +7488,10 @@ void HighsMipSolverData::setupRowMatrix() {
     maxAbsRowCoef[i] = maxabsval;
     minAbsRowCoef[i] = minabsval;
   }
+
+  getDomain() = HighsDomain(mipsolver);
+  getDomain().computeRowActivities();
+
 }
 
 void HighsMipSolverData::remapCapBoundLinks() {

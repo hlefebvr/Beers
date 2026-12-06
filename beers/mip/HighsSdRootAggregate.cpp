@@ -744,58 +744,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // orig_model_ is const).
   if (mipsolver.model_ != &mipdata.presolvedModel) return 0;
 
-  // The box the block is derived over: the presolved model's bounds,
-  // tightened by one propagation of its rows.  The MIP presolve gives a
-  // continuous column with an infinite bound no capacity-threshold range
-  // (HighsDomain::boundRange), so it leaves bounds underived that the
-  // tree's range derives at once from the presolved rows -- on interdiction
-  // models the upper bounds of the pair primals, which are the link boxes'
-  // u corners.
-  //
-  // The propagation runs on a private domain built from the presolved
-  // model's bounds: its rows, the complementarity rules and integer
-  // rounding, with no cut pool, no conflict pool and no objective
-  // propagation, so it adds no cutoff, cut or conflict information of its
-  // own.  The global domain, the pools presolve registered on it and the
-  // pseudocosts are not touched; only the row-wise matrix that propagation
-  // reads is built for the presolved model; runSetup builds it again in any
-  // case (it rebuilds the matrix on every call).  Because the complementarity rules and integer
-  // rounding take part, the bounds hold for every bilevel-feasible point
-  // (not for every point of the LP relaxation), which is all the root rows
-  // need: they must hold at every bilevel-feasible point.  At a restart the
-  // presolved bounds already contain the restart's cutoff-based reductions,
-  // as the presolved model always did.
-  //
-  // The propagation runs to its fixpoint without a time or work limit: it
-  // is the same row propagation the root starts with on these rows and
-  // bounds (runSetup's domain reaches the same fixpoint at once), so it
-  // adds one such pass, not an open-ended search.  Only the derivation
-  // reads the box: the presolved model, its first LP and the global domain
-  // keep their own bounds.
-  std::vector<double> implied_lower = mipdata.presolvedModel.col_lower_;
-  std::vector<double> implied_upper = mipdata.presolvedModel.col_upper_;
-  {
-    mipdata.setupRowMatrix();
-    HighsDomain dom(mipsolver);
-    dom.computeRowActivities();
-    dom.propagate();
-    if (!dom.infeasible()) {
-      implied_lower = dom.col_lower_;
-      implied_upper = dom.col_upper_;
-    } else if (sdVerbose()) {
-      highsLogUser(log_options, HighsLogType::kInfo,
-                   "[sd-root-agg] propagation of the presolved rows found "
-                   "the box empty; the block is derived over the presolved "
-                   "bounds\n");
-    }
-  }
-  // Swaps the implied box into the presolved model and back, around each
-  // derivation call that reads bounds (no copy of the model).
-  auto swapImpliedBox = [&]() {
-    mipdata.presolvedModel.col_lower_.swap(implied_lower);
-    mipdata.presolvedModel.col_upper_.swap(implied_upper);
-  };
-
   // Constant-factor links are linear: fold them into the base form before
   // anything reads the link list (foldConstantSdLinks).  Everything below --
   // the degenerate-linear test, the coverage gate, the block and its z
@@ -803,10 +751,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // folded template `tmpl`, never tmpl0.  A local copy only when something
   // folded; the solving model's template itself is left as remapped.
   HighsLp::HighsSdTemplate folded_tmpl;
-  swapImpliedBox();
   const HighsInt n_folded =
       foldConstantSdLinks(mipdata.presolvedModel, tmpl0, folded_tmpl);
-  swapImpliedBox();
   const HighsLp::HighsSdTemplate& tmpl = n_folded > 0 ? folded_tmpl : tmpl0;
 
   // -V census of the lambda boxes the block is built over: how many links
@@ -816,9 +762,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     HighsInt n_uhi = 0, n_ulo = 0;
     for (const HighsLp::HighsSdLink& lk : tmpl.links) {
       double ul, uh, el, eh, vl, vh;
-      swapImpliedBox();
       sdLinkBoxes(mipdata.presolvedModel, lk, ul, uh, el, eh, vl, vh);
-      swapImpliedBox();
       if (uh < kHighsInf) ++n_uhi;
       if (ul > -kHighsInf) ++n_ulo;
     }
@@ -939,12 +883,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // tolerance, so a wide box keeps the coefficient rather than hollowing the
   // row out.
   const double drop_shift_cap = mipdata.feastol;
-  swapImpliedBox();
-  const bool derived = deriveSdBlockAndCorners(
-      mipdata.presolvedModel, tmpl, drop_shift_cap,
-      mipsolver.options_mip_->bilevel_sd_root_corners, d);
-  swapImpliedBox();
-  if (!derived) {
+  if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, drop_shift_cap,
+                               mipsolver.options_mip_->bilevel_sd_root_corners,
+                               d)) {
     reportRoot("skipped: link " + std::to_string((long long)d.uncovered_link) +
                " has no overestimator in presolved space, so the SD row "
                "would be vacuous for every link");
@@ -1006,7 +947,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // coefficient is paid for by an rhs weakening over the column box.
     highsSafeDropTinyCoefficientsOverBox(
         row.inds, row.vals, row.rhs, HighsCutSense::kGe,
-        implied_lower, implied_upper, 1e-11, drop_shift_cap);
+        mipdata.presolvedModel.col_lower_, mipdata.presolvedModel.col_upper_,
+        1e-11, drop_shift_cap);
     if (!row.inds.empty()) {
       d.corners.push_back(std::move(row));
       projection_built = true;
@@ -1334,7 +1276,8 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (!ef_errored && ef_result.status == LpStatus::kOptimal) {
         have_agg_row = sdAggregateBlock(
             log_options, d.block, d.ncol0, d.nl, d.nrow0, ef->rowDuals(),
-            implied_lower, implied_upper, drop_shift_cap, agg_inds,
+            mipdata.presolvedModel.col_lower_,
+            mipdata.presolvedModel.col_upper_, drop_shift_cap, agg_inds,
             agg_vals, agg_rhs);
         ef_secs = mipsolver.timer_.read() - ta;
         ef_solved = true;
