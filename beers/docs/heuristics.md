@@ -234,8 +234,8 @@ gap to the cutoff:
   solves and nested sub-MIPs at what is left; measured over 37 calls, a call ends at most 19
   iterations (0.4 %) past it. The sub-MIP does not restart. A solve that ends
   below 50 000 iterations never runs it.
-- **Accounting.** The sub-MIP's LP iterations go to their own counter, reported under `-V` as
-  `+ N (guessed-cutoff sub-MIPs)` beside the LP iterations, and are not part of the solve's LP or
+- **Accounting.** The sub-MIP's LP iterations go to their own counter, reported in the solving
+  report as `+ N (guessed-cutoff sub-MIPs)` beside the LP iterations, and are not part of the solve's LP or
   heuristic iteration counts. A call that finds nothing therefore leaves the stock heuristics'
   budget (`moreHeuristicsAllowed`) and the tree as they are.
 - **Soundness.** Nothing the sub-MIP learns under the guess leaves it: no bounds, cuts,

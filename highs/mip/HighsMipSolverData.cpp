@@ -5174,7 +5174,8 @@ bool HighsMipSolverData::guessedCutoffApplies() const {
 bool HighsMipSolverData::consumeGuessedCutoffRestart() {
   const double target =
       guessed_cutoff_restart_ub_.load(std::memory_order_relaxed);
-  if (target == kHighsInf || !(upper_bound <= target + feastol) ||
+  if (target == kHighsInf ||
+      !(upper_bound <= target + feastol * std::max(1.0, std::fabs(target))) ||
       !guessedCutoffApplies() ||
       !mipsolver.options_mip_->mip_allow_restart ||
       mipsolver.options_mip_->presolve == kHighsOffString ||

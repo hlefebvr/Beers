@@ -431,16 +431,16 @@ if(BUILD_BEERS)
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
-  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 5
+  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
   # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seed 0,
-  # where it does not fire, and the option off give the same value).  At
-  # seeds 1, 2, 4, 6 and 9 the guessed-cutoff sub-MIP brings 4562 before the
-  # tree does, and its own restart closes the run.
+  # where it does not fire, and the option off give the same value).  The
+  # guessed-cutoff sub-MIP is off, so the test sees the trigger alone.
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
             "_miplp_incumbent_restart"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4562
-            --solver-arg=--seed --solver-arg=5
+            --solver-arg=--seed --solver-arg=1
+            --solver-arg=-o --solver-arg=bilevel_guessed_cutoff_submip=off
             --require "^.pair-restart. incumbent trigger at node ")
   # The guessed-cutoff sub-MIP (runGuessedCutoffSubMip, heuristics.md): on
   # interKP-400-100-4-4 at seed 3 the tree finds no incumbent below the
@@ -459,13 +459,15 @@ if(BUILD_BEERS)
   # literature preset (which sets it off), the same run makes no call.  Both
   # node limits take the run past the first work milestone (50 000 LP
   # iterations): about 87 000 iterations in 20 000 nodes with the option off,
-  # about 68 000 in 40 000 nodes under the literature preset.
+  # about 68 000 in 40 000 nodes under the literature preset; the --require
+  # on the LP iterations row keeps that true.
   _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
             "_miplp_guessed_cutoff_off"
             --relaxation mip-lp --threads 1
             --solver-arg=--seed --solver-arg=3 --solver-arg=-V
             --solver-arg=-o --solver-arg=bilevel_guessed_cutoff_submip=off
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=20000
+            --require "^  LP iterations +([5-9][0-9]{4}|[1-9][0-9]{5,})$"
             --forbid "guessed-cutoff")
   _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
             "_miplp_guessed_cutoff_literature"
@@ -473,6 +475,7 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=3 --solver-arg=-V
             --solver-arg=--preset --solver-arg=literature
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=40000
+            --require "^  LP iterations +([5-9][0-9]{4}|[1-9][0-9]{5,})$"
             --forbid "guessed-cutoff")
   # The same trigger restarts the asynchronous tree at four threads (issue
   # #192): checked at each pause on the synced incumbent.  On

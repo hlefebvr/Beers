@@ -1603,6 +1603,13 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   }
   row("LP iterations",
       std::to_string((long long unsigned)mipdata_->total_lp_iterations));
+  // The guessed-cutoff sub-MIPs' iterations are not part of the count above
+  // (guessed_cutoff_lp_iterations_); they are reported beside it.
+  if (mipdata_->guessed_cutoff_lp_iterations_)
+    cont("+ " +
+         std::to_string(
+             (long long unsigned)mipdata_->guessed_cutoff_lp_iterations_) +
+         " (guessed-cutoff sub-MIPs)");
   // Preserve ordinary HiGHS reporting; Beers details are verbose-only.
   if (bl && beers::util::beers_verbose()) {
     if (mipdata_->sb_lp_iterations)
@@ -1614,12 +1621,6 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     if (mipdata_->heuristic_lp_iterations)
       cont(std::to_string((long long unsigned)mipdata_->heuristic_lp_iterations) +
            " (heuristics)");
-    // Not part of the count above (guessed_cutoff_lp_iterations_).
-    if (mipdata_->guessed_cutoff_lp_iterations_)
-      cont("+ " +
-           std::to_string(
-               (long long unsigned)mipdata_->guessed_cutoff_lp_iterations_) +
-           " (guessed-cutoff sub-MIPs)");
     char tk[64];
     std::snprintf(tk, sizeof(tk), "%.0f", mipdata_->getLp().effort());
     row("Synthetic ticks", tk);
