@@ -15,8 +15,7 @@
 ///         The synth_unbrel_* models (follower: min y s.t. y >= f(x)):
 ///           unbounded   bilevel unbounded (y = x, leader min -x, x >= 0)
 ///           finite      bilevel optimum -2 (x = -1, y = 0), relaxation
-///                       unbounded in y; presolve on closes it, and so does
-///                       the strong-duality root row with presolve off
+///                       unbounded in y; presolve on closes it, off does not
 ///           infeasible  bilevel infeasible (leader row y >= x + 1 against
 ///                       the follower's y = x), relaxation unbounded through
 ///                       a free leader pair z <= w
@@ -239,19 +238,11 @@ int main(int argc, char** argv) {
   unsetenv("BEERS_ALLOW_MIP_LP");
 
   // Finite bilevel optimum -2 behind an unbounded relaxation.  Presolve
-  // closes the ray.  Without presolve the strong-duality root block closes
-  // it: the block is derived over the bounds that one propagation of the
-  // model's rows implies, which give the link a finite box, so the link is
-  // covered and its corner row, which bounds y, is appended (over the
-  // presolved bounds alone the block skips the link as having no
-  // overestimator; with bilevel_sd_root_block=off the relaxation stays
-  // unbounded; complementarity propagation is not needed for it).  Both
-  // arms must report Optimal with the incumbent -2, the bilevel optimum,
-  // not Infeasible (exit 2) and not an unbounded relaxation; the other
-  // synth_unbrel_* models check the "Unbounded relaxation" status.
+  // closes the ray (control); without it the root LP is unbounded before an
+  // incumbent exists (main: Infeasible, exit 2 -- a wrong verdict).
   cliCase("synth_unbrel_finite", "", Expect::kOptimal, none, -2.0);
-  cliCase("synth_unbrel_finite", off, Expect::kOptimal, none, -2.0);
-  apiCase("synth_unbrel_finite", "off", Expect::kOptimal, -2.0);
+  cliCase("synth_unbrel_finite", off, kUnb, "unbounded");
+  apiCase("synth_unbrel_finite", "off", kUnb);
 
   // Bilevel infeasible: presolve proves it (control); without presolve the
   // relaxation's ray is all the solve knows, and it says no more.

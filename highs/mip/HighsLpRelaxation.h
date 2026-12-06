@@ -875,7 +875,10 @@ class HighsLpRelaxation {
   void changeColBoundsRange(HighsInt from, HighsInt to, const double* lower,
                             const double* upper);
   // On a model with complementarity pairs, the LP bounds of a continuous
-  // column keep the model's infinite sides.  For each listed column
+  // column keep the model's infinite sides.  The model is the presolved
+  // model: a bound the MIP presolve derives is a model bound and enters the
+  // LP; only sides that stay infinite in the presolved model are kept
+  // infinite here.  For each listed column
   // (cols[k], or from + k without a list) that is continuous and not fixed
   // (lower < upper):
   //  - a pair dual gets every model-infinite side as infinite;
@@ -890,8 +893,8 @@ class HighsLpRelaxation {
   //    the lower side infinite.  The choice of the upper side is measured,
   //    not structural: on the satellites models, the far bounds that the
   //    infinite bound range derives on free columns are mostly lower sides
-  //    (236 of 257 on satellites1-25), and the tighter bounds the earlier
-  //    range derives are mostly upper sides.  The rule is not monotone: a
+  //    (236 of 257 on satellites1-25), and the tighter ones are mostly
+  //    upper sides.  The rule is not monotone: a
   //    column with only a derived lower bound has it in the LP and loses
   //    it once an upper bound is derived.  That only loosens the LP; the
   //    simplex re-places a nonbasic column whose side becomes infinite

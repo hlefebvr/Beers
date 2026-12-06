@@ -17,24 +17,24 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- On the upstream ports branch, the strong-duality root block derives its
-  rows, including the corner rows of the literature preset, over the
-  presolved model's bounds tightened by one propagation of its rows, so the
-  pair primals' upper bounds that the MIP presolve leaves underived reach
-  the link boxes (interKP-400-100-1-8 under mip-lp: 239 nodes against
-  1.7k-25k). Against develop on 10 seeds, mip-lp: generalized
-  interdiction 1.026, knapsack interdiction 0.916, clique interdiction
-  0.925, multidimensional knapsack 1.047, assignment 1.004, network 0.891,
-  mixed-integer 0.997, pure-integer 0.981 (#261).
-
+- On the upstream ports branch, the MIP presolve gives a continuous column
+  with an infinite bound an infinite capacity-threshold range, as the tree
+  does: presolve derives the bounds the tree's propagation derives (on
+  interdiction models the pair primals' upper bounds) and they are model
+  bounds for every later step, the strong-duality root block included.
+  Against develop on 10 seeds, mip-lp: generalized interdiction 1.087 and
+  148 solved against 154 (general30-20-10-20-20-7 4.35x through its
+  first-tree incumbent; without it 0.997; general20-30-20-20-20-8 and
+  general30-30-30-20-20-5 solve 1 of 10 each, against 7 and 2, and
+  reach develop's tree size when the optimum is known from the start),
+  knapsack interdiction 0.948 and 196 solved against 195 (#274).
 - The solver flow page and the website describe when and how the strategy-value
   cuts are separated, and the website describes the strong-duality rows in the
   order the root solves them.
 - On the upstream ports branch, the LP relaxation of a pair model keeps the
   model's free sides of pair duals and of continuous columns outside every
   pair until the first restart (from then on it uses the domain's bounds),
-  the MIP presolve gives a continuous column with an infinite bound no
-  capacity-threshold range, PADM runs again from the leader-lifted root
+  PADM runs again from the leader-lifted root
   point when its run from the root point misses the root bound, the DVS run
   from the lifted root point comes before the DVS run without a point, and
   an unbounded root LP is checked against the domain's bounds. Against
