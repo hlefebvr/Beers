@@ -226,25 +226,29 @@ solves the whole model as a sub-MIP under a guessed objective bound, the dual bo
 gap to the cutoff:
 
 - **Schedule.** The tree checks it once per plunge, outside the stock heuristic budget. It runs
-  once the solve's LP iterations outside heuristics reach 50 000, then at four times the work of
-  its previous call. Each call may spend a tenth of the work so far, divided by four for each
-  call in a row before it that found no better point, so under a standing incumbent every call
-  after a miss gets the allowance of the call before it while the work quadruples. A call that
-  finds a point resets the share, and so does a tree incumbent that has closed a quarter of the
-  gap the last call ended with (the incumbent trigger's share). The calls up to a hit take at most
-  2/15 of the work. The misses are where the cost goes: on the assignment-interdiction instances
-  the incumbent is optimal from the first call and each call searches its whole allowance below
-  it, while the weish11.dat-50 and mod010 hits also take a full allowance, so nothing early in a
-  call tells the two apart. The tree does: the hits measured after a miss came after it had
-  closed 0.42 to 0.75 of the previous call's gap (mod010, K5050W15.KNP, plusBCPIns_15_9_4), while
-  the improvements between misses on the assignment instances close 0.03 to 0.36 of it, mostly
-  under 0.3. One hit is given up (general20-20-20-20-20-8 at seed 1, after a 0.0008 improvement,
-  in a fourth call of 322 734 iterations). An estimate of the sub-MIP's presolve and root (0.07 iterations per nonzero) is
-  charged first, and the call is skipped when it alone exhausts the allowance. The rest is the
-  sub-MIP's LP iteration limit: checked at its limit checks, and capping each of its simplex
-  solves and nested sub-MIPs at what is left; measured over 37 calls, a call ends at most 19
-  iterations (0.4 %) past it. The sub-MIP does not restart. A solve that ends
-  below 50 000 iterations never runs it.
+  once the solve's LP iterations outside heuristics reach 50 000, then when they reach four times
+  the work at its previous call. Each call may spend a tenth of the work so far, divided by four
+  for each call in a row before it that found no better point, so under a standing incumbent
+  every call after a miss gets the allowance of the call before it while the work quadruples. A
+  call that finds a point resets the share, and so does a tree incumbent that has closed a
+  quarter (the incumbent trigger's share) of the gap between the incumbent after the last call and
+  its dual bound at that call; this reset test runs before the setup test below. For all calls
+  together, hits or not, the schedule guarantees at most 2/15 of the work: each call spends at
+  most a tenth of the work at its milestone, and the milestones are at least four times apart.
+- **Misses.** They are where the cost goes: on the assignment-interdiction instances the
+  incumbent is optimal from the first call and each call searches its whole allowance below it,
+  while the weish11.dat-50 and mod010 hits also take a full allowance, so nothing early in a call
+  tells the two apart. The tree does: the hits measured after a miss came after it had closed
+  0.42 to 0.75 of that gap (mod010, K5050W15.KNP, plusBCPIns_15_9_4), while the improvements
+  between misses on the assignment instances close 0.03 to 0.36 of it, mostly under 0.3. One hit
+  is given up (general20-20-20-20-20-8 at seed 1, after a 0.0008 improvement, in a fourth call of
+  322 734 iterations).
+- **Allowance.** An estimate of the sub-MIP's presolve and root (0.07 iterations per nonzero) is
+  charged first, and the call is skipped when it alone exhausts the allowance; a skipped call is
+  not a miss. The rest is the sub-MIP's LP iteration limit: checked at its limit checks, and
+  capping each of its simplex solves and nested sub-MIPs at what is left; measured over 37 calls,
+  a call ends at most 19 iterations (0.4 %) past it. The sub-MIP does not restart. A solve that
+  ends below 50 000 iterations never runs it.
 - **Accounting.** The sub-MIP's LP iterations go to their own counter, reported in the solving
   report as `+ N (guessed-cutoff sub-MIPs)` beside the LP iterations, and are not part of the solve's LP or
   heuristic iteration counts. A call that finds nothing therefore leaves the stock heuristics'
