@@ -230,7 +230,10 @@ gap to the cutoff:
   its previous call. Each call may spend a tenth of the work so far, halved for each call in a
   row before it that found no better point; a call that finds one resets the share, and so does
   a tree incumbent that has closed a quarter of the gap the last call ended with (the incumbent
-  trigger's share). The calls up to a hit take at most 2/15 of the work, and a run of misses less:
+  trigger's share). The share halves once more when the incumbent has stood since the work was a
+  quarter of its value now: every first-call hit measured came right after an incumbent
+  improvement, most first-call misses under an incumbent that had stood for most of the work.
+  The calls up to a hit take at most 2/15 of the work, and a run of misses less:
   from one call to the next its allowance doubles while the work quadruples. The misses are where the cost goes: on the
   assignment-interdiction instances the incumbent is optimal from the first call and each call
   searches its whole allowance below it, while the weish11.dat-50 and mod010 hits also take a

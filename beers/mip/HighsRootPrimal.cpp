@@ -115,7 +115,12 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   // each call in a row before it that found no better point; a call that
   // finds one resets the share, and so does a tree incumbent that has
   // closed a quarter of the gap the last call ended with (the incumbent
-  // trigger's share).  A solve that ends before 50 000 iterations
+  // trigger's share).  The share halves once more when the incumbent has
+  // stood since the work was a quarter of its value now: every first-call
+  // hit measured came within a few hundred iterations of an incumbent
+  // improvement, while most first-call misses (on the assignment instances
+  // all but a few) came under an incumbent that had stood for most of the
+  // work.  A solve that ends before 50 000 iterations
   // never pays, the calls up to a hit take at most 2/15 of the work, and a
   // run of misses under an unchanged incumbent takes less (from one call to
   // the next the allowance doubles while the work quadruples).  The calls
@@ -175,6 +180,17 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   if (!guessedCutoffApplies()) return;
   const int64_t work = int64_t(total_lp_iterations) -
                        int64_t(heuristic_lp_iterations);
+  // The incumbent and bounds kept across calls are compared with the model
+  // offset added: a restart moves the offset of the presolved objective.
+  const double offset = mipsolver.model_->offset_;
+  {
+    const double seen =
+        std::min(double(upper_bound), worker.upper_bound) + offset;
+    if (seen < guessed_cutoff_seen_ub_.load()) {
+      guessed_cutoff_seen_ub_ = seen;
+      guessed_cutoff_seen_work_ = work;
+    }
+  }
   int64_t next = guessed_cutoff_next_work_.load(std::memory_order_relaxed);
   if (work < (next < 0 ? kFirstWork : next)) return;
   // At -j >= 2 this worker's own incumbent can be ahead of the synced one.
@@ -190,13 +206,17 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   // better point (at most 2^20), unless the tree has since closed the
   // incumbent trigger's share of the gap the last call ended with.
   {
-    const double last_ub = guessed_cutoff_last_ub_.load();
-    const double last_lb = guessed_cutoff_last_lb_.load();
+    const double last_ub = guessed_cutoff_last_ub_.load() - offset;
+    const double last_lb = guessed_cutoff_last_lb_.load() - offset;
     if (last_ub == kHighsInf ||
         last_ub - ub >= kIncumbentRestartGapShare * (last_ub - last_lb))
       guessed_cutoff_misses_ = 0;
   }
-  const int misses = std::min(guessed_cutoff_misses_.load(), 20);
+  // One halving more when the incumbent has stood since the work was a
+  // quarter of what it is now (a whole milestone step).
+  const bool stale = guessed_cutoff_seen_work_.load() < work / kGrowth;
+  const int misses =
+      std::min(guessed_cutoff_misses_.load() + (stale ? 1 : 0), 20);
   const int64_t allowance = work / (kWorkShare << misses);
   const int64_t setup =
       int64_t(kSetupItersPerNonzero * double(mipsolver.model_->a_matrix_.numNz()));
@@ -221,8 +241,8 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
     guessed_cutoff_misses_ = 0;
   else
     ++guessed_cutoff_misses_;
-  guessed_cutoff_last_ub_ = ub_after;
-  guessed_cutoff_last_lb_ = lb;
+  guessed_cutoff_last_ub_ = ub_after + offset;
+  guessed_cutoff_last_lb_ = lb + offset;
   if (ub - ub_after >= kIncumbentRestartGapShare * (ub - lb))
     guessed_cutoff_restart_ub_.store(ub_after, std::memory_order_relaxed);
   if (::beers::core::root_primal_config().log)
