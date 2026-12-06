@@ -111,28 +111,47 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   //
   // Schedule, in LP iterations outside heuristics (the solve's work): a call
   // runs when the work reaches 50 000, then four times the work at the
-  // previous call, and may spend a tenth of the work so far, so the calls
-  // together stay below 2/15 of it and a solve that ends before 50 000
-  // iterations never pays.  The tree checks the schedule once per plunge,
-  // outside the stock heuristic budget, and the sub-MIP's iterations go to
-  // their own counter (guessed_cutoff_lp_iterations_): a call that finds
-  // nothing leaves the solve's LP and heuristic counts, and so the stock
+  // previous call.  A call may spend a tenth of the work so far, halved for
+  // each call in a row before it that found no better point; a call that
+  // finds one resets the share, and so does a tree incumbent that has
+  // closed a quarter of the gap the last call ended with (the incumbent
+  // trigger's share).  A solve that ends before 50 000 iterations
+  // never pays, the calls up to a hit take at most 2/15 of the work, and a
+  // run of misses under an unchanged incumbent takes less (from one call to
+  // the next the allowance doubles while the work quadruples).  The calls
+  // that find nothing are where the cost goes: on the assignment-interdiction
+  // instances the incumbent is optimal from the first call, the gap is all
+  // in the dual bound, and each call searches its whole allowance below an
+  // optimal incumbent.  Nothing the sub-MIP sees early tells such a call
+  // from the weish11.dat-50 and mod010 calls that find their point late in
+  // a full allowance, so the schedule bounds the loss, and it reads the
+  // tree: a miss under an incumbent that stays near suggests the incumbent
+  // is optimal, while a large tree improvement says it was not.  Every hit
+  // measured after a miss but one came after the tree had closed 0.42 to
+  // 0.75 of the gap of the call before (mod010, K5050W15.KNP,
+  // plusBCPIns_15_9_4); the improvements between misses on the assignment
+  // instances close 0.03 to 0.36 of it, mostly under 0.3.  The exception,
+  // general20-20-20-20-20-8 at seed 1, needs 322 734 iterations in its
+  // fourth call after a 0.0008 improvement and is given up.  The collapse
+  // wins need little (K5050W15.KNP's third call finds 4 610 in 32 sub-MIP LP
+  // iterations), the others a full allowance.  The tree checks the schedule once per plunge, outside
+  // the stock heuristic budget, and the sub-MIP's iterations go to their own
+  // counter (guessed_cutoff_lp_iterations_): a call that finds nothing
+  // leaves the solve's LP and heuristic counts, and so the stock
   // heuristics' budget, as they are.  The allowance is charged first with an
   // estimate of the sub-MIP's presolve and root, which LP iterations do not
-  // see, and the call is skipped when that estimate alone exhausts it.  The
-  // rest is the sub-MIP's LP iteration limit: checked at its limit checks
-  // and capping each of its simplex solves and nested sub-MIPs at what is
-  // left (the last solve may finish a few iterations past it: at most 19,
-  // 0.4 %, over 37 measured calls).  The sub-MIP does not restart: a restart would repeat its presolve
-  // on a model already presolved under the guess.  The winning sub-MIPs need
-  // thousands of nodes (K5050W15.KNP finds its point at sub-MIP node 9 040)
-  // and find it midway, so a short call cannot tell a win from a loss; the
-  // next, four times larger call is the answer to a dry one.  The work is
-  // deterministic at -j 1.  At -j >= 2 the worker that first sees a
-  // milestone claims it (compare-exchange) and runs the call from its
-  // thread, as RINS does; the asynchronous tree's order is not
-  // deterministic.  Its point waits in the worker's bound until a pause
-  // syncs it, and the restart it asks for is served there.
+  // see, and the call is skipped when that estimate alone exhausts it (a
+  // skipped call is not a miss).  The rest is the sub-MIP's LP iteration
+  // limit: checked at its limit checks and capping each of its simplex
+  // solves and nested sub-MIPs at what is left (the last solve may finish a
+  // few iterations past it: at most 19, 0.4 %, over 37 measured calls).  The
+  // sub-MIP does not restart: a restart would repeat its presolve on a model
+  // already presolved under the guess.  The work is deterministic at -j 1.
+  // At -j >= 2 the worker that first sees a milestone claims it
+  // (compare-exchange) and runs the call from its thread, as RINS does; the
+  // asynchronous tree's order is not deterministic.  Its point waits in the
+  // worker's bound until a pause syncs it, and the restart it asks for is
+  // served there.
   //
   // Scope (guessedCutoffApplies): bilevel_guessed_cutoff_submip on, a main
   // MIP with integer columns and pairs, so pure pair models (lp-lp) never run
@@ -167,7 +186,18 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
     return;
   if (!guessed_cutoff_next_work_.compare_exchange_strong(next, work * kGrowth))
     return;
-  const int64_t allowance = work / kWorkShare;
+  // A tenth of the work so far, halved for each call in a row that found no
+  // better point (at most 2^20), unless the tree has since closed the
+  // incumbent trigger's share of the gap the last call ended with.
+  {
+    const double last_ub = guessed_cutoff_last_ub_.load();
+    const double last_lb = guessed_cutoff_last_lb_.load();
+    if (last_ub == kHighsInf ||
+        last_ub - ub >= kIncumbentRestartGapShare * (last_ub - last_lb))
+      guessed_cutoff_misses_ = 0;
+  }
+  const int misses = std::min(guessed_cutoff_misses_.load(), 20);
+  const int64_t allowance = work / (kWorkShare << misses);
   const int64_t setup =
       int64_t(kSetupItersPerNonzero * double(mipsolver.model_->a_matrix_.numNz()));
   if (setup >= allowance) {
@@ -187,6 +217,12 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   // The point, if any: at -j 1 it is the synced incumbent already, at
   // -j >= 2 it is in this worker's bound until the next sync.
   const double ub_after = std::min(double(upper_bound), worker.upper_bound);
+  if (ub_after < ub)
+    guessed_cutoff_misses_ = 0;
+  else
+    ++guessed_cutoff_misses_;
+  guessed_cutoff_last_ub_ = ub_after;
+  guessed_cutoff_last_lb_ = lb;
   if (ub - ub_after >= kIncumbentRestartGapShare * (ub - lb))
     guessed_cutoff_restart_ub_.store(ub_after, std::memory_order_relaxed);
   if (::beers::core::root_primal_config().log)

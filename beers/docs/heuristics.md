@@ -227,8 +227,19 @@ gap to the cutoff:
 
 - **Schedule.** The tree checks it once per plunge, outside the stock heuristic budget. It runs
   once the solve's LP iterations outside heuristics reach 50 000, then at four times the work of
-  its previous call. Each call may spend a tenth of the work so far (the calls together at most
-  2/15 of it); an estimate of the sub-MIP's presolve and root (0.07 iterations per nonzero) is
+  its previous call. Each call may spend a tenth of the work so far, halved for each call in a
+  row before it that found no better point; a call that finds one resets the share, and so does
+  a tree incumbent that has closed a quarter of the gap the last call ended with (the incumbent
+  trigger's share). The calls up to a hit take at most 2/15 of the work, and a run of misses less:
+  from one call to the next its allowance doubles while the work quadruples. The misses are where the cost goes: on the
+  assignment-interdiction instances the incumbent is optimal from the first call and each call
+  searches its whole allowance below it, while the weish11.dat-50 and mod010 hits also take a
+  full allowance, so nothing early in a call tells the two apart. The tree does: the hits
+  measured after a miss came after it had closed 0.42 to 0.75 of the previous call's gap
+  (mod010, K5050W15.KNP, plusBCPIns_15_9_4), while the improvements between misses on the
+  assignment instances close 0.03 to 0.36 of it, mostly under 0.3. One hit is given up
+  (general20-20-20-20-20-8 at seed 1, after a 0.0008 improvement, in a fourth call of 322 734
+  iterations). An estimate of the sub-MIP's presolve and root (0.07 iterations per nonzero) is
   charged first, and the call is skipped when it alone exhausts the allowance. The rest is the
   sub-MIP's LP iteration limit: checked at its limit checks, and capping each of its simplex
   solves and nested sub-MIPs at what is left; measured over 37 calls, a call ends at most 19
