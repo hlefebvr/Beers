@@ -462,8 +462,22 @@ if(BUILD_BEERS)
             --forbid "^ *Status +Infeasible"
             --attempts 6)
 
+  # A stock restart at the root of a model rebuilt by a pair restart
+  # (issue #279).  On 2AP05-23 at seed 10 the rebuilt root fixes two of the
+  # three binaries and restarts; its presolve meets a complementarity
+  # equation left with one integer column, which the singleton-row rule keeps
+  # and the gcd substitution of integer equations must skip.  -68 is the
+  # -r mip-lp optimum (seeds 0 to 10).
+  _beers_test(beers_2AP05-23 "benchmark-interdiction/2AP05-23" 30
+            "_miplp_singleton_compl_restart"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -68
+            --solver-arg=--seed --solver-arg=10
+            --require "(?s)^.pair-restart. #1 .*inactive integer columns, restarting$.*^.pair-restart. #2 ")
+
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
+    beers_2AP05-23_miplp_singleton_compl_restart_highs_bnb
     beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
     beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
     beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb

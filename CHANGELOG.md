@@ -17,6 +17,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Presolve of a restart skips the gcd substitution on an integer equation
+  with a single column, a complementarity row the singleton-row rule keeps,
+  instead of dividing by zero (2AP05-23 under mip-lp at seed 10) (#279).
+
 - At two or more threads a model with integer columns and pairs restarts
   after a large improvement of its incumbent, as it does at one thread:
   checked in the asynchronous tree's pre-phase and at its pauses.  A run
