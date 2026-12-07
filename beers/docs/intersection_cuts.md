@@ -532,6 +532,15 @@ capture this without paying interKP's 1.23x or OR's 1.26x -- OR loses
 115% more nodes when node cuts are removed, so the two halves of such a
 gate must fire independently.  Not built or measured.
 
+The root-only half of that shape is measured: taking back the root loop's
+cuts when the loop leaves the root bound unmoved (the cuts on a dual
+degenerate root LP, which move the vertex but not the objective) gains on
+the small instances where those cuts only make node LPs dearer, and loses
+where the same cuts pay later in the tree, through cheaper node LPs, a
+smaller tree or a smaller model at a pair restart's rebuild.  Nothing at the root tells the two
+apart; see `measured_negatives.md`, "Root complementarity cuts taken back
+when the root loop leaves the bound unmoved".
+
 ---
 
 ## References

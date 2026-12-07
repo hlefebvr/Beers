@@ -21,6 +21,86 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Root complementarity cuts taken back when the root loop leaves the bound unmoved (2026-12-07, issue #301)
+
+The root intersection cuts (`bilevel_compl_root_cuts`, default on) win and lose on different
+instances. A census on one binary (9e0ce0ca2e, 434 instances, 300 s, one thread, seed 0, cuts
+on against `-o bilevel_compl_root_cuts=off`) sorts the 196 `-r lp-lp` instances whose trees
+differ by what the cuts do to the tree's starting bound:
+
+| what the cuts do | instances | time on / off (s) | shifted geomean off/on | nodes on/off | LP iterations per node on/off |
+|---|---|---|---|---|---|
+| close the root (lotsize_0_100, neos-3627168-kasai_0_100; mine-90-10_50_50 infeasible in the first round) | 3 | 4 / 608 | far above 1 | -- | -- |
+| lift the bound | 49 | 2224 / 2182 | 0.988 | 0.83 | 1.17 |
+| leave it unmoved, node LPs dearer | 53 | 6499 / 6516 | 0.968 | 0.84 | 1.25 |
+| leave it unmoved, path only | 91 | 14041 / 14003 | 0.987 | 1.01 | 0.98 |
+
+Under `-r mip-lp` the census (242 against 238 solved, off/on 1.043) shows the same unmoved
+class paying in the tree: on its 87 instances with dearer node LPs the cuts halve the nodes
+(0.44) and win 1.124 (weish11.dat-50 6.9 s against 124 s, plusBCPIns_15_9_4 3.6 s against 108
+s, trento1_0_100 1.5 s against 47 s).
+
+An unmoved bound is the dual degenerate case: an intersection cut cuts off the root vertex, the
+re-solve moves to another vertex of the same optimal face, and the bound-stall exit ends the
+loop after five such rounds (`rootSeparationLoopStep`). The cuts stay: the tight ones as LP
+rows (`removeObsoleteRows` drops only basic rows), all of them in the global pool, from which
+node separation rounds bring them back into node LPs and pool propagation uses them.
+
+Seed panels (5 seeds, both arms, same binary) separate real effects from reseeds. Real wins:
+the generalized-interdiction family (1.15 over its 45 instances; 1.51 on the nine largest
+census wins, nodes 2-5x fewer on every seed), neos-4722843-widden_50_50 (1.50; with an unmoved
+bound), mine-90-10_50_50 (4.9, the cuts prove infeasibility before the root's no-point DVS
+runs), ic97_potential_0_100 (on 118 s and 4 of 5 solved, off 181 s and 3 of 5; the census loss
+is seed 0's). Real losses: plusBCPIns_8_7_* (0.75 as a family), 2AP05-18 (0.59), lseu-0.900000
+(0.61), enigma-0.500000 (0.80), all with an unmoved bound and 20-40 % more LP iterations per
+node; interdiction40/45/55 (0.78, a few hundredths of a second each, with a moved bound).
+Reseeds: nursesched-sprint02_0_100 (seed 0 loses 58 s against 15 s, seed 1 wins 13 s against 25
+s; the cut vertex changes what CLNS finds) and mod010-0.500000 (off solves 1 of 5 seeds, on 0
+of 5; with the cuts CLNS finds a better incumbent at the root, so the incumbent restart that
+solves seed 0 without them never triggers).
+
+**The gate measured.** When the root LP objective at the end of the root is no higher than
+where the cut loop started (relative 1e-6, the bound-stall tolerance), the cuts the loop added
+are retracted from the LP and the global pool before the tree starts (pool slot generations
+tell them from earlier pool cuts). Two placements: at the end of the root, and right after the
+loop, before the root heuristics, with the separator muted for the rest of the root. On every
+`-r lp-lp` instance whose trees differ and that solves in under 120 s in either arm (121
+instances), 5 seeds, against default-on (shifted geomean, shift 1 s): both placements 0.961;
+604 = 604 solved (603 for the early placement); 0.80 against cuts off. By family: 2AP05 0.872,
+enigma 0.649, lseu 0.746, plusBCPIns 0.844, general 1.000, interKP 0.987, lotsize and kasai
+kept; but neos 1.064 (end placement) and eil 1.068 (early placement). The neos loss is
+neos-950242_0_100: identical 47-node trees, 20.8 s against 16.0 s (slower on 4 of 5 seeds),
+because the tree takes about 30 % more LP iterations without the unmoved cuts. On the 60
+instances where it fires, the gate takes the time from 1.030 of the cuts-off arm to 0.992 and
+LP iterations per node from 1.10 to 1.03 of it. Under `-r mip-lp` (end placement; 3 seeds, 96
+instances whose trees differ and that solve in under 120 s in either arm): 1.018 against
+default-on, 287 = 287 solved (cuts off 281), 0.92 against cuts off; 2AP05 0.871, lseu 0.513,
+weish 0.817, but BCPIns 16.5 (one instance), interdiction 1.56 (interdiction40-2 loses its 3x
+win from the cuts) and plusBCPIns 1.44 (plusBCPIns_15_9_4: 26 s with the cuts, 147 s with the
+gate, 134 s without the cuts; the gate fires on every seed).
+
+Why it does not ship: a cut that leaves the root bound unmoved can still make node LPs cheaper
+(neos-950242_0_100), the tree smaller (interdiction40-2 under `-r mip-lp`), or the model a pair
+restart rebuilds smaller (BCPIns_10_9_1.txt_trad.txt_K10: with the cuts in the pool the first
+rebuild drops 9 of 345 nonzeros, without them it keeps all 345, and the tree grows from about
+23 000 to 2.2 million nodes, geometric mean of 3 seeds). Nothing the root sees tells those
+apart from cuts that only cost (2AP05, plusBCP, lseu, enigma under `-r lp-lp`), and the family
+rule (no family above 1.05 on the seed panel) fails for both placements under `-r lp-lp` and
+for the end placement under `-r mip-lp`.
+
+Variants measured or ruled out alongside:
+
+* **Retracting from the pool every loop cut that is slack at the final root LP** (the
+  `-r lp-lp` panel, 3 seeds): 0.981 against default-on, but lotsize_0_100 469 nodes against 93
+  (1.70x) and one solve fewer: the tree uses pool cuts that are slack at the root.
+* **A stricter efficacy floor** was not run: efficacy measures the distance of the cut from the
+  root vertex, and on a dual degenerate face a deep cut moves the vertex without moving the
+  objective, so it cannot see the case the gate is about. A bound-stall exit after one round
+  instead of five is measured in `boundstall-k1-300` (solver_options.md: it loses lotsize).
+
+Data: report `compl-root-cut-gate-20261207.md` (pin-node-lp reports) and its directory.
+
+
 ### Guessed-cutoff allowance divided by the asynchronous tree's workers (2026-12-07, issue #278)
 
 At `-j >= 2` the guessed-cutoff sub-MIP runs on worker 0 while its allowance is a tenth of the
