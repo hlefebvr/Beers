@@ -683,7 +683,7 @@ none, `highs/lp_data/BeersSimplexSolver.cpp`); the engine layer registers
 interface, `highs/` on the hook only. That translation unit is linked
 whenever an LP of the MIP or bilevel layer is (each is a `BeersObjectLp`),
 so a static library keeps the registration as well. The engine layer is compiled into every build of the
-library: the `highs` and `beers` binaries link `libhighs` (shared by default);
+library: the `beers` binary links `libhighs` (shared by default);
 in a static link the registration's translation unit is pulled in through
 the MIP layer (not built or checked here). Without a registered factory `beers-lp` builds
 `BeersSimplexUnregistered`: every solve and basis install fails with
@@ -715,8 +715,7 @@ block shows no engine solve in a solver object (ctests
 **The HiGHS `check/` suite** tests the built-in simplex (iteration counts,
 edge weights): its unit-test main (`check/TestMain.cpp`) pins every
 option set of its process to `highs` through
-`beers::core::set_simplex_solver_process_default`, and the instance tests
-pass `bilevel_simplex_solver=highs` in their options file. The same unit
+`beers::core::set_simplex_solver_process_default`. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
 of the 417 cases of the HiGHS suite and the project's object-LP cases, 406
@@ -814,7 +813,7 @@ trees, iteration counts, tick clocks and log lines are unchanged. Under
 `beers-lp` every solve that reaches a solver object's simplex solver is an
 engine solve: the routes' answers, the solves they leave to the object, the interior point
 clean-ups (`mip_lp_solver=ipm`), sub-MIP and auxiliary objects, plain LPs
-and MIPs through the `highs` binary, and the bases a caller sets with
+and MIPs through the library, and the bases a caller sets with
 `setBasis` that need a repair. Where such solves or repairs occur the trees
 may differ from the built-in's; the solving report's LP routes block counts
 them (`engine simplex in solver objects: N solves (U unanswered), I it, R

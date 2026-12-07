@@ -15,21 +15,18 @@ optimizations.
 
 Other developments that have been implemented inelegantly are
 
-### Actioning executable run-time options via `Highs::run()`
+### Actioning file options via `Highs::run()`
 
 As [#2269](https://github.com/ERGO-Code/HiGHS/issues/2269)
 highlighted, users of `cvxpy` can only execute `Highs::run()`, so the
-following actions that were previously in `app/RunHighs.cpp`, are now
-performed in `Highs::run()`
+following actions are performed in `Highs::run()`
 
 - Read from a solution and/or basis file
 - Write out the model
 - Write out the IIS model
 - Write out the solution and/or basis file. 
 
-There is still one action in`app/RunHighs.cpp` that should be performed in `Highs::run()`
-
-- Write out the presolved model
+Writing out the presolved model is not one of them.
 
 These "HiGHS files" actions must only be performed at the "top level"
 of `Highs::run()`, and this is acheived by caching the file options in
@@ -97,8 +94,7 @@ solved.
 
 ### `Highs::run`
 
-This "outer" layer can contain the "HiGHS files" actions that were
-previously in `app/RunHighs.cpp`, and user scaling
+This "outer" layer contains the "HiGHS files" actions and user scaling
 
 ### `Highs::optimizeHighs()`
 
@@ -124,7 +120,7 @@ The next layer should just optimize what's in the `HighsModel` (without semi-var
 
 ## ToDo
 
-- Move the code to write out the presolved model from `app/RunHighs.cpp` to `Highs::run()`
+- Write out the presolved model in `Highs::run()`
 
 - Move the "mods" to `Highs::optimizeHighs()`
 

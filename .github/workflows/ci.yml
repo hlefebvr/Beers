@@ -1,13 +1,7 @@
 name: ci
 
-# Minimal CI for the bilevel HiGHS fork.
-#
-# This is a private fork maintained solely as the HiGHS dependency of the
-# bilevel-solvers project (complementarity branching / cuts / presolve), not
-# for upstream contribution.  The full upstream HiGHS CI matrix (cross-platform
-# builds, Python wheels, nuget, julia, sanitizers, valgrind, clang-format, ...)
-# was removed; a single Linux build + ctest run is kept as a safety net to
-# catch breakage of the fork's own build.
+# CI for Beers: a single Linux build and ctest run, the safety net for the
+# build of the solver and its library.
 #
 # BUDGET.  Private-repo Actions minutes are billed, and this workflow exhausted
 # a month's allowance once.  The spend was never the tests -- ctest is ~4 s --
@@ -92,12 +86,12 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-
 
-      # ALL_TESTS=ON builds upstream's own Catch suite (unit_tests: 332 test
-      # cases, ~1.26M assertions, ~14 s) alongside the fork's bilevel tests.
+      # ALL_TESTS=ON builds the Catch suite (unit_tests: upstream's unit tests
+      # and the Beers LP interface tests) alongside the bilevel tests.
       # The fork edits upstream files (HPresolve, HighsSearch, HighsDomain,
       # ...) constantly, and without this flag upstream's unit tests for
-      # exactly those files never run anywhere.  Compile cost is ~46 extra
-      # test TUs, absorbed by ccache after the first build.
+      # exactly those files never run anywhere.  The extra test TUs are
+      # absorbed by ccache after the first build.
       # BEERS_PRISTINE_LP_REFERENCE=ON fetches pristine HiGHS 1.15.1 and
       # builds the reference LP driver of beers_untuned_lp_agreement_*, the
       # check that the in-tree LP side is 1.15.1 plus counters, fixes and

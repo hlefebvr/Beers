@@ -592,8 +592,8 @@ void HighsDebugSol::checkConflictReconvergenceFrontier(
 // byte-identical.
 //
 // Validated non-vacuous and false-positive-free before landing: it provably
-// fires on widened entries, and over stock non-pair MIPs through the plain
-// `highs` binary it stayed silent (flugpl alone: 771 live checks).
+// fires on widened entries, and over stock non-pair MIPs solved through the
+// library it stays silent (flugpl alone: 771 live checks).
 void HighsDebugSol::checkStoredConflict(const HighsDomainChange* entries,
                                         HighsInt len,
                                         HighsInt numUnweakenedLeading) const {

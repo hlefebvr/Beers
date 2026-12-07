@@ -1,18 +1,18 @@
 # HiGHS — upstream's README
 
 This is the README of upstream [HiGHS](https://github.com/ERGO-Code/HiGHS), kept here
-because this repository is a fork of it and builds upstream's `highs` binary and `libhighs`
-library, unchanged in behaviour apart from having no PDLP solver. Everything below describes
-**that** solver, not the bilevel one.
+because this repository is a fork of it and builds upstream's `libhighs` library, unchanged
+in behaviour apart from having no PDLP solver. Everything below describes **that** solver,
+not the bilevel one.
 
 For the fork — the bilevel solver, what it adds, and how to build and run it — see
 [`README.md`](README.md). For what the fork changes relative to upstream, see
 [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md).
 
-The text is upstream's without three parts: the badge block, whose badges report on
-upstream's CI; the Meson build instructions, since this fork supports CMake only; and the
-sections on the Python, C, C# and Fortran interfaces and on the Nix build, which this
-repository does not contain.
+The text is upstream's without four parts: the badge block, whose badges report on
+upstream's CI; the Meson build instructions, since this fork supports CMake only; the
+section on running the `highs` executable; and the sections on the Python, C, C# and
+Fortran interfaces and on the Nix build. This repository contains none of them.
 
 ---
 
@@ -21,7 +21,6 @@ repository does not contain.
 - [Installation](#installation)
   - [Build from source using CMake](#build-from-source-using-cmake)
   - [Precompiled binaries](#precompiled-binaries)
-- [Running HiGHS](#running-highs)
 - [Reference](#reference)
 
 <a id="about-highs"></a>
@@ -61,7 +60,7 @@ HiGHS uses CMake as build system, and requires at least version 3.15. To generat
     cmake -S . -B build
     cmake --build build
 ```
-This installs the executable `bin/highs` and the library `lib/highs`.
+This installs the library `lib/highs`.
 
 To test whether the compilation was successful, change into the build directory and run
 
@@ -82,66 +81,6 @@ The `*-mit` binary packages contain HiGHS and are MIT-licenced.
 The `*-apache` binary packages contain HiGHS with HiPO and are Apache-licenced, due to the licensing of the dependencies of HiPO. For more information, see [THIRD_PARTY_NOTICES.md](https://github.com/ERGO-Code/HiGHS/blob/master/THIRD_PARTY_NOTICES.md).
 
 If you have any questions or requests for more platforms and binaries, please get in touch with us at hello@highs.dev.
-
-<a id="running-highs"></a>
-
-## Running HiGHS
-
-HiGHS can read MPS files and (CPLEX) LP files, and the following command
-solves the model in `ml.mps`
-
-```shell
-    highs ml.mps
-```
-#### Command line options
-
-When HiGHS is run from the command line, some fundamental option values may be
-specified directly. Many more may be specified via a file. Formally, the usage
-is:
-
-```shell
-$ bin/highs --help
-usage:
-      ./bin/highs [options] [file]
-
-options:
-      --model_file file          File of model to solve.
-      --options_file file        File containing HiGHS options.
-      --read_solution_file file  File of solution to read.
-      --read_basis_file text     File of initial basis to read.
-      --write_model_file text    File for writing out model.
-      --solution_file text       File for writing out solution.
-      --write_basis_file text    File for writing out final basis.
-      --presolve text            Set presolve option to:
-                                   "choose" * default
-                                   "on"
-                                   "off"
-      --solver text              Set solver option to:
-                                   "choose" * default
-                                   "simplex"
-                                   "ipm"
-      --parallel text            Set parallel option to:
-                                   "choose" * default
-                                   "on"
-                                   "off"
-      --threads int              Set maximum number of threads to use:
-                                 0: automatic * default
-      --run_crossover text       Set run_crossover option to:
-                                   "choose"
-                                   "on" * default
-                                   "off"
-      --time_limit float         Run time limit (seconds - double).
-      --random_seed int          Seed to initialize random number
-                                 generation.
-      --ranging text             Compute cost, bound, RHS and basic
-                                 solution ranging:
-                                   "on"
-                                   "off" * default
-  -v, --version                  Print version.
-  -h, --help                     Print help.
-
-```
-For a full list of options, see the [options page](https://ergo-code.github.io/HiGHS/stable/options/definitions/) of the documentation website.
 
 <a id="reference"></a>
 

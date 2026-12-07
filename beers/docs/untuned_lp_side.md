@@ -68,8 +68,7 @@ option the two tests are not registered.
 - The engine-only Beers LP fixture cases read a pre-captured fixture directory
   (CMake `BEERS_LP_FIXTURE_SOURCE`; not registered without it): the node-LP
   trace that captured them was a tuned-simplex instrument.
-- Tests that store a trajectory store this side's: `beers_plain_mip_identity`
-  stores its node and iteration counts; `beers_user_heur_primal{,deadline}`
+- Tests that store a trajectory store this side's: `beers_user_heur_primal{,deadline}`
   query the follower at the all-zero leader (the rounded root-LP leader
   breaks the interdiction budget row on this side's root vertex); the PADM
   clamp tests bound the last step by the largest callback step as well as

@@ -898,21 +898,6 @@ if(BUILD_BEERS)
   set_tests_properties(
     beers_general20-20-20-20-20-2_j3_engine_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
-  # Ordinary MIPs with each simplex solver: plain HiGHS on five MIPs, the
-  # default (integer-tree, dive and cold routes) for the optimum, and the
-  # routes off vs bilevel_simplex_solver=highs against the counts of the
-  # in-tree LP side (check_plain_mip_identity.py).
-  if(TARGET highs-bin)
-    set(_beers_highs_exe highs-bin)
-  else()
-    set(_beers_highs_exe highs)
-  endif()
-  add_test(NAME beers_plain_mip_identity
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_plain_mip_identity.py"
-            --highs "$<TARGET_FILE:${_beers_highs_exe}>"
-            --instances "${PROJECT_SOURCE_DIR}/check/instances")
-  set_tests_properties(beers_plain_mip_identity PROPERTIES TIMEOUT 600)
-
   # The tree a -j 2 run gets: the asynchronous tree on a model with pairs
   # and integer columns (until 2026-11-27 the serial tree, while the
   # asynchronous tree had no restarts) and on a pure-pair model, the serial
@@ -2248,16 +2233,13 @@ if(BUILD_BEERS)
   # The probe-propagation speedups (row range pre-test and its relative
   # clause, two-sided row scan, fused capacity threshold, lambda-probe
   # dual-first scan) keep full solves bit-identical,
-  # in lp-lp, mip-lp and a plain MIP, and their shadows find no mismatch.
-  if(TARGET highs-bin)
-    add_test(NAME beers_lambda_probe_propagation_identity
-      COMMAND ${Python3_EXECUTABLE}
-        "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_probe_propagation.py"
-        "$<TARGET_FILE:beers>" "$<TARGET_FILE:highs-bin>"
-        "${BEERS_INSTANCE_ROOT}" "${PROJECT_SOURCE_DIR}/check/instances/bell5.mps")
-    set_tests_properties(beers_lambda_probe_propagation_identity PROPERTIES
-      TIMEOUT 900)
-  endif()
+  # in lp-lp and mip-lp, and their shadows find no mismatch.
+  add_test(NAME beers_lambda_probe_propagation_identity
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_probe_propagation.py"
+      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  set_tests_properties(beers_lambda_probe_propagation_identity PROPERTIES
+    TIMEOUT 900)
 
 
   # LP request dumps (BEERS_LP_DUMP) are print-only and round-trip

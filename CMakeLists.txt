@@ -127,11 +127,6 @@ if (BUILD_EXTRA_UNIT_ONLY)
   message(STATUS "Build only extra unit tests: ON")
 endif()
 
-CMAKE_DEPENDENT_OPTION(BUILD_EXTRA_PROBLEM_SET "Build extra instance tests" OFF "BUILD_TESTING" OFF)
-if (BUILD_EXTRA_PROBLEM_SET)
-  message(STATUS "Build extra instance tests: ON")
-endif()
-
 option(ZLIB "ZLIB" ON)
 message(STATUS "ZLIB: ${ZLIB}")
 
@@ -839,12 +834,12 @@ set(CPACK_PACKAGE_VERSION_MINOR "${HIGHS_VERSION_MINOR}")
 set(CPACK_PACKAGE_VERSION_PATCH "${HIGHS_VERSION_PATCH}")
 set(CPACK_PACKAGE_VENDOR "University of Edinburgh")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "\
-Open source serial and parallel solvers for large-scale sparse \
-linear programming (LP), mixed-integer programming (MIP), and \
-quadratic programming (QP) models")
+Beers, a solver for linear bilevel optimization problems, and the \
+HiGHS library for linear programming (LP), mixed-integer \
+programming (MIP) and quadratic programming (QP) it builds on")
 
 set(CPACK_COMPONENTS_ALL cli libs)
-set(CPACK_COMPONENT_CLI_DISPLAY_NAME "HiGHS CLI (static)")
+set(CPACK_COMPONENT_CLI_DISPLAY_NAME "Beers executable")
 set(CPACK_COMPONENT_LIBS_DISPLAY_NAME "HiGHS Libraries")
 
 if(NOT CPack_CMake_INCLUDED)

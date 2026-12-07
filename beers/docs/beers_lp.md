@@ -121,7 +121,7 @@ Rules of the layering:
   search's pivot basis) is still repaired by the solver object, as on
   its own: at `setBasis` the routes cannot tell whether the next solve
   is theirs, and routes that take nothing must behave as the object alone
-  (`beers_plain_mip_identity`). Unit case
+  Unit case
   `singularBasisToEngine` in `beers-test-lp-node-lp`.
 - The solver object needs the engine for nothing; the engine needs the
   solver object for the queries it does not serve and the
@@ -2535,7 +2535,6 @@ contracts are in the documents named.
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
 | probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_lp_probe_*` |
 | both simplex solvers (`beers-lp`, `highs`) prove the same status and objective (and the reference optimum), the `beers-lp` arm answering node LPs on the engine | `beers_lp_simplex_highs_matched_*` |
-| ordinary MIPs: the reference optimum by default (integer-tree and dive routes) and with `bilevel_node_lp_cold_solves=off`, and the stored trees with `bilevel_simplex_solver=highs` | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
 | parallel tree with engines on every worker | `beers_general20-20-20-20-20-2_j3_engine` |
 | face lane start rule and iteration fallback | `beers_face_lane_start`, `beers_face_iteration_fallback` |
 

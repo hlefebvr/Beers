@@ -737,8 +737,8 @@ OptionStatus passLocalOptions(const HighsLogOptions& report_log_options,
       // stream, but associated with the (necessarily) non-empty name
       // from_log_file
       //
-      // This ensures that the stream to Highs.log opened in
-      // RunHighs.cpp is retained unless the log file name is changed.
+      // This ensures that an open stream to the log file is retained
+      // unless the log file name is changed.
       assert(from_log_file.compare(empty_file));
       assert(!original_to_log_stream);
       to_options.log_options.log_stream =

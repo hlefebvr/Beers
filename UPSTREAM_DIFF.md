@@ -58,8 +58,8 @@ complementarity propagation and branching, the complementarity presolve routines
 remapping. Plain LP and MIP solving is unaffected at run time.
 
 Note the *compilation* is not separate: the bodies under `beers/` link into `libhighs`,
-so they are built into the `highs` binary too — a change there can break a plain build even
-though it cannot change a plain solve.
+so they are built into every program that links it — a change there can break a plain build
+even though it cannot change a plain solve.
 
 **Generally applicable, active on every model:**
 

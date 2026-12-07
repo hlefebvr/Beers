@@ -75,6 +75,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   libraries and the extras library, the `HIPO` build option, the `hipo`
   solver values and `hipo_*` options, and the HiPO lane of the root LP
   race (IPX is the one lane); trees are unchanged (#293).
+- On the upstream ports branch, the `highs` executable with CLI11, its
+  ctest instance cases and the plain-MIP checks of the Beers suite that ran
+  it (`beers_plain_mip_identity`, the plain-MIP arm of
+  `beers_lambda_probe_propagation_identity`); trees are unchanged (#294).
 
 ### Fixed
 
