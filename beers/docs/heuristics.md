@@ -305,10 +305,13 @@ high, or is discarded when it does not beat the incumbent.
   shifted geometric mean 0.955 of develop (0.890 without general20-30-10-20-20-7);
   general30-30-20-20-20-8 0.72 with 10 instead of 6 solved, general20-20-20-20-20-8 0.84. One
   known cost, general20-30-10-20-20-7 1.67: at node 0 the step moves a fine leader binary, which
-  frees a relaxing binary, so every seed starts its tree with a 3-unit incumbent and the
-  incumbent trigger (`restart_policy.md`) has no improvement to fire on. With the option off it
-  fires on 7 of 10 seeds, which take 0.74M-1.13M nodes, the others 1.38M-1.54M; with the step it
-  fires on none and every seed takes 1.56M-1.82M. 20 controls from other families at three
+  frees a relaxing binary, so every seed holds a 3-unit incumbent from node 0 and the
+  incumbent trigger (`restart_policy.md`) has no improvement to fire on. The tree size there is
+  set by when the first point below 300 000 arrives: from a dive within the first 33 000 nodes
+  (0.58M-0.92M nodes in all; with the option off, the dive after the triggered restart on 5 of 10
+  seeds) or only once the dual bound reaches the 3-unit band (1.09M-1.82M). With the step no seed
+  draws the early dive. A restart for the root point does not bring it back
+  ([measured_negatives.md](measured_negatives.md), issue #285). 20 controls from other families at three
   seeds: it moves points on weish11.dat-100 (2 of 3 seeds, 0.79); the other runs keep the trees
   of the option off. On the 33
   MIPLIB-derived instances, seeds 0-2, `-t 120`, it moves points only on cvs16r128-89 (same

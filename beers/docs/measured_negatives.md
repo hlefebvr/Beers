@@ -21,6 +21,62 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### An incumbent restart for a point the candidate one-opt improves at the root (2026-12-07, issue #285)
+
+With the candidate one-opt (heuristics.md) on, general20-30-10-20-20-7 (`-r mip-lp -j 1`) takes
+1.56M-1.82M nodes on every seed; with the option off 0.74M-1.54M, and the incumbent trigger
+(restart_policy.md) fires on 7 of 10 seeds. Two rules that would give the trigger a restart there
+were built with temporary switches and measured on metalgearray against develop 2f7c12a2b5
+(time: shifted geometric mean, shift 1 s, a time limit counted as 300 s).
+
+general20-30-10-20-20-7, seeds 0-9:
+
+| arm | fires | nodes | time ratio to develop |
+|---|---|---|---|
+| develop (one-opt on) | 0 of 10 | 1.56M-1.82M | 1.000 |
+| one-opt off | 7 of 10 | 0.74M-1.54M | 0.607 |
+| trigger reference = the tree-start incumbent's objective before the one-opt moved it | 0 of 10 | as develop | 1.000 |
+| the same, without the tree-weight cap | 10 of 10 | 1.27M-1.80M | 0.931 |
+| at the end of the first root, a restart whenever the cutoff check's test passes | 10 of 10 | 0.58M-1.80M | 0.881 |
+
+* **The reference alone never fires.**  The first tree starts without an incumbent (the one-opt
+  point is found at node 0 inside it), so it has no reference.  The second tree starts after the
+  stock restart at node 1 205 with reference 400 097.96 and incumbent 300 061.96, but by its first
+  check 0.37 of the tree weight is pruned (the incumbent cuts the 3- and 4-unit subtrees near the
+  root), above the 0.1 cap for models with integer columns.
+* **A restart under the better cutoff is not what is missing.**  Develop's three stock restarts
+  (nodes 1 205, 2 992, 5 739) all run under 300 061.96.  Every restarted root's probe decides 26
+  sides, under 400 059.60 and under 300 061.96 alike, and with the option off the rebuild after
+  the incumbent trigger comes back unchanged.  The end-of-root check passes on 29 of 94 open pairs,
+  all resolved in the global domain by the root's propagation and none by its probe pass under
+  the cutoff: it fires for the reason a stock root restart fires, not for the incumbent.
+* **What sets the tree size is when the first point below 300 000 arrives** (53 runs: the arms
+  above and an objective-bound sweep).  Either a dive finds one within the first 33 000 nodes
+  (8 runs, 0.58M-0.92M nodes in all; with the option off the dive right after the triggered
+  restart, at node 3 341, on seeds 2, 5, 6 and 7, which share one trajectory), or it arrives
+  once the dual bound has entered the 3-unit band, at 0.52M-1.62M, and the run ends 0.18M-0.23M
+  nodes later (39 of 44 runs; 0.35M-0.56M in the other five).  Trigger seeds without the early
+  dive (3, 4) still take 1.09M-1.13M.
+* **The rest of the gap is the same sensitivity.**  The objective bounds 300 099 and 300 181 lie
+  above the node-0 incumbent 300 061.96 and change only the first root (its probe runs under the
+  bound): the first point below 300 000 arrives at node 9 401 and at 1.62M, the runs take 0.83M
+  and 1.84M nodes against develop's 1.79M.  Seeds barely move these trees, so ten seeds sample
+  few trajectories, and the 15-25 % between the one-opt runs and the option-off runs without the
+  trigger is where in the bound's climb the point happens to arrive.
+* **Wider check**, 13 instances where the incumbent trigger fires (eight generalized-interdiction
+  instances, interdiction45-3, K5050W15.KNP, weish11.dat-50, interKP-400-100-4-4,
+  plusBCPIns_15_9_4), seeds 0-2, `-t 300`, 39 cells, same solved counts in every arm:
+
+| arm | fires | time ratio, all 39 | on the cells where it fires | largest swings |
+|---|---|---|---|---|
+| reference before the one-opt, no tree-weight cap | 15 | 0.985 | 0.954 (5 better, 2 worse by 5 %) | general30-30-20-20-20-8 0.75, general20-20-20-20-20-8 1.27 |
+| restart at the end of the first root | 18 | 1.062 | 1.139 (7 better, 9 worse) | general20-30-10-20-20-8 1.70, weish11.dat-50 1.30 (seed 0: 29 213 -> 884 407 nodes), K5050W15.KNP 0.86 |
+
+Neither rule brings the cutoff anything to decide; each redraws the trajectory.  The first is
+the closer call, but it fires only on the seed-swing generalized-interdiction instances, wins and
+loses there, and needs the tree-weight cap removed, which protects interdiction45-3.  The candidate
+one-opt keeps general20-30-10-20-20-7 as its known cost.
+
 ### Guessed cutoff one unit step below the incumbent, and a unit-count neighbourhood (2026-12-06, issue #281)
 
 On the generalized-interdiction family under `-r mip-lp` the objective counts relaxed leader rows

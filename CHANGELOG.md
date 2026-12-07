@@ -34,6 +34,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- `measured_negatives.md` records two restart rules for the point the
+  candidate one-opt improves at node 0 on general20-30-10-20-20-7 (the
+  trigger's reference taken before the move, a restart at the end of the
+  first root): the cutoff decides nothing new there, the tree size follows
+  when a dive finds a point below 300 000, and on 13 trigger instances the
+  rules measure 0.985 and 1.062; neither ships.
 - Under `-r mip-lp`, once a rebuild has come back unchanged, the incumbent
   restart and the guessed-cutoff restart of a pair model with integer
   columns go ahead only when the better incumbent's cutoff decides
