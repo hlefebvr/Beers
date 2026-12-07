@@ -395,18 +395,23 @@ namespace beers
       // ---------------------------------------------------------------------
       // Follower-policy root cuts (generic; see policy_cuts.h).
       //
-      // A Kelley loop on a fresh HPR LP whose cuts -- linear minorants of
+      // Registers the cut search as the model's row source for a vacuous
+      // strong-duality root block (Highs::setSdVacuousRowSource): the B&B
+      // calls it at the root, once, only when the SD root block has a link
+      // without an overestimator and so delivers no row.  The search is a
+      // Kelley loop on a fresh HPR LP; its cuts -- linear minorants of
       // the follower value function from affine follower rules that are
       // feasible on the whole HPR polyhedron, valid at every
-      // bilevel-feasible point -- are added to the B&B model.  Skipped in
+      // bilevel-feasible point -- come back over the original columns and
+      // the root maps them into the presolved model.  Not registered in
       // exact strong-duality mode, where the strategy-value cuts fired
-      // (`strategy_cuts_fired`), on a quadratic follower objective and
-      // over the size gates.  Same call-order rules as
-      // add_strategy_value_root_cuts().
+      // (`strategy_cuts_fired`), on a quadratic follower objective, on an
+      // integer follower and over the size gates.  Call after
+      // add_strategy_value_root_cuts(); this object must outlive the solve.
       // ---------------------------------------------------------------------
-      Count
-      add_follower_policy_root_cuts(Real bnb_time_limit, Count threads,
-                                    Real wall_cap, bool strategy_cuts_fired);
+      void
+      register_follower_policy_root_cuts(Real bnb_time_limit, Count threads,
+                                         bool strategy_cuts_fired);
 
       // PADM root-heuristic options, the results table and the cout
       // silencer now live on HeuristicManager (core/heuristic_manager.h) -- the

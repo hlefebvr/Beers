@@ -742,6 +742,127 @@ static void rebuildGlobalDomainWithPools(HighsMipSolverData& mipdata) {
   mipdata.getDomain().addConflictPool(mipdata.getConflictPool());
 }
 
+// The vacuous-SD fallback: the SD root block has no row to deliver (a
+// link without an overestimator), so the model's own row source is asked
+// for rows that bound the follower's value another way
+// (HighsLp::bilevel_.sd_vacuous_row_source; the bilevel driver installs
+// the follower-policy cuts there).  Called at most once per solve.
+//
+// The source's rows are over ORIGINAL columns and valid at every feasible
+// point of the original model with its pairs.  Postsolve maps every
+// feasible point of the presolved model to such a point, and the affine
+// map is an identity along that recovery, so the mapped row holds at
+// every feasible point of the presolved model: the argument
+// remapSdTemplate rests on.  A row whose support has no affine recovery
+// is dropped.  The mapped rows are appended as PERMANENT MODEL ROWS, the
+// channel of the SD rows they stand in for: present in every node LP and
+// in propagation, and carried through a restart presolve with the model
+// (cut-pool rows age out and are not kept across a restart).  A mapped
+// row with no column left and a positive right-hand side proves the model
+// infeasible.
+//
+// Returns the text the verdict row appends.
+static std::string addSdVacuousFallbackRows(HighsMipSolverData& mipdata,
+                                            double drop_shift_cap) {
+  HighsMipSolver& mipsolver = mipdata.mipsolver;
+  const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
+  if (mipdata.sd_vacuous_rows_done) return "";
+  const auto& source = mipsolver.orig_model_->bilevel_.sd_vacuous_row_source;
+  if (!source) return "";
+  mipdata.sd_vacuous_rows_done = true;
+  using OriginalRow = HighsLp::HighsBilevelAnnotations::HighsOriginalSpaceRow;
+  std::vector<OriginalRow> rows;
+  source(std::max(0.0, mipsolver.options_mip_->time_limit -
+                           mipsolver.timer_.read()),
+         rows);
+  if (rows.empty()) return "";
+
+  struct MappedRow {
+    std::vector<HighsInt> inds;
+    std::vector<double> vals;
+    double rhs = 0.0;
+  };
+  std::vector<MappedRow> mapped;
+  bool infeasible = false;
+  for (const OriginalRow& row : rows) {
+    MappedRow m;
+    double shift = 0.0;
+    const char* why = nullptr;
+    HighsInt why_col = -1;
+    if (!mipdata.mapOriginalFormToPresolved(row.index, row.value, m.inds,
+                                            m.vals, shift, &why, &why_col)) {
+      if (sdVerbose())
+        highsLogUser(log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] fallback row not mapped: %s at original "
+                     "column %d\n",
+                     why ? why : "unknown", (int)why_col);
+      continue;
+    }
+    m.rhs = row.lower - shift;
+    // The permanent-row contract of the SD rows: a dropped tiny
+    // coefficient is paid for by an rhs weakening over the column box.
+    highsSafeDropTinyCoefficientsOverBox(
+        m.inds, m.vals, m.rhs, HighsCutSense::kGe,
+        mipdata.presolvedModel.col_lower_, mipdata.presolvedModel.col_upper_,
+        1e-11, drop_shift_cap);
+    // What is left below the matrix's own storage threshold sits on a
+    // column without a finite box, where no rhs weakening can pay for it:
+    // cancellation noise of the affine composition (measured 7e-22 next to
+    // 2e3).  The matrix would not store it for any model row; leave it out
+    // here rather than have addRow report the row.
+    {
+      const double small = mipsolver.options_mip_->small_matrix_value;
+      size_t keep = 0;
+      for (size_t k = 0; k < m.inds.size(); ++k)
+        if (std::abs(m.vals[k]) > small) {
+          m.inds[keep] = m.inds[k];
+          m.vals[keep] = m.vals[k];
+          ++keep;
+        }
+      m.inds.resize(keep);
+      m.vals.resize(keep);
+    }
+    if (m.inds.empty()) {
+      if (sdVerbose())
+        highsLogUser(log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] fallback row has no column left: 0 >= "
+                     "%.9g\n",
+                     m.rhs);
+      if (m.rhs > mipdata.feastol) infeasible = true;
+      continue;
+    }
+    if (!sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
+                                     m.inds, "a vacuous-SD fallback row"))
+      continue;
+    mapped.push_back(std::move(m));
+  }
+  const std::string of_n = " of " + std::to_string((long long)rows.size()) +
+                           " fallback rows";
+  if (infeasible) {
+    mipsolver.modelstatus_ = HighsModelStatus::kInfeasible;
+    return "; a fallback row proves the model infeasible";
+  }
+  HighsInt appended = 0;
+  if (!mapped.empty()) {
+    Highs h;
+    h.setOptionValue("output_flag", false);
+    // The same copy-then-adopt rule as the SD rows: a failed passModel or
+    // a refused addRow leaves presolvedModel as it was.
+    if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk)
+      return "; 0" + of_n + " appended (passModel failed)";
+    for (const MappedRow& m : mapped)
+      if (h.addRow(m.rhs, kHighsInf, (HighsInt)m.inds.size(), m.inds.data(),
+                   m.vals.data()) == HighsStatus::kOk)
+        ++appended;
+    if (appended > 0) {
+      mipdata.presolvedModel = h.getLp();
+      mipdata.postSolveStack.appendRowsToModel(appended);
+      rebuildGlobalDomainWithPools(mipdata);
+    }
+  }
+  return "; " + std::to_string((long long)appended) + of_n + " appended";
+}
+
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
@@ -898,9 +1019,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   if (!deriveSdBlockAndCorners(mipdata.presolvedModel, tmpl, drop_shift_cap,
                                mipsolver.options_mip_->bilevel_sd_root_corners,
                                d)) {
+    const std::string fallback =
+        addSdVacuousFallbackRows(mipdata, drop_shift_cap);
     reportRoot("skipped: link " + std::to_string((long long)d.uncovered_link) +
                " has no overestimator in presolved space, so the SD row "
-               "would be vacuous for every link");
+               "would be vacuous for every link" + fallback);
     return 0;
   }
   // A successful derivation is final for this solve.

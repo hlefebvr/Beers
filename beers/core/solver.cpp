@@ -371,14 +371,14 @@ Solver::add_root_cuts(const Options& options,
         stamp_phase(prep_phases, "strategy-value root cuts");
         // Follower-policy root cuts: the generic counterpart, value-
         // function minorants from affine follower rules that are feasible
-        // on the whole high-point relaxation.  Same Kelley architecture
-        // and the same cap; skipped in exact strong-duality mode and where
-        // the strategy-value cuts fired.
+        // on the whole high-point relaxation.  Only registered here: the
+        // B&B's SD root block calls the search when it has no SD row to
+        // deliver (a link without an overestimator), which is where the
+        // cuts were measured to matter.  Not registered in exact
+        // strong-duality mode and where the strategy-value cuts fired.
         // bilevel_follower_policy_cuts=off disables.
-        problem_.add_follower_policy_root_cuts(
-          options.time_limit(), configured_threads(), wall_left(),
-          strategy_cuts > 0);
-        stamp_phase(prep_phases, "follower-policy root cuts");
+        problem_.register_follower_policy_root_cuts(
+          options.time_limit(), configured_threads(), strategy_cuts > 0);
       }
 
 void

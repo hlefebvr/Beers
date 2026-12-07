@@ -936,21 +936,20 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
                                             wall_cap);
       }
 
-KktReformulation::Count
-KktReformulation::add_follower_policy_root_cuts(Real bnb_time_limit,
-                                                  Count threads, Real wall_cap,
-                                                  bool strategy_cuts_fired)
+void
+KktReformulation::register_follower_policy_root_cuts(Real bnb_time_limit,
+                                                       Count threads,
+                                                       bool strategy_cuts_fired)
       {
         // DEFAULT ON; bilevel_follower_policy_cuts=off disables
         // (literature-only arms).
         if (!features_.bilevel_follower_policy_cuts)
-          return 0;
+          return;
         auto skipped = [](const char* why)
         {
           if (::beers::util::beers_verbose())
             std::cout << ::beers::util::log_row(
-              "Policy cuts", std::string("skipped (") + why + ")");
-          return Count(0);
+              "Policy cuts", std::string("not registered (") + why + ")");
         };
         // The exact strong-duality row and the strategy-value cuts already
         // describe the follower's value on their instances.
@@ -972,19 +971,29 @@ KktReformulation::add_follower_policy_root_cuts(Real bnb_time_limit,
         if (data_.num_primal_vars > policy_cuts::kMaxHprDimension ||
             data_.num_primal_constraints > policy_cuts::kMaxHprDimension)
           return skipped("size gate: relaxation dimensions");
-        // The HPR, integrality relaxed, as for the strategy-value cuts.
-        Highs hpr;
-        ::beers::util::hgs_init(hpr);
-        ModelBuilder::hpr(hpr, data_);
-        ::beers::util::hgs_vtype_range(
-            hpr, Index(0), data_.num_primal_vars - 1,
-            ::beers::util::hgs_continuous());
-        ::beers::util::hgs_update(hpr);
         const Real time_cap =
           std::min(Real(30), std::max(Real(5), Real(0.1) * bnb_time_limit));
-        return policy_cuts::add_root_cuts(model_, hpr, data_, features_,
-                                          time_cap, IntValue(threads),
-                                          wall_cap);
+        const int num_threads = IntValue(threads);
+        // Called from inside the B&B's root, on this object's data only:
+        // the search builds its own HPR and never touches model_.
+        ::beers::util::hgs_check(
+          model_.setSdVacuousRowSource(
+            [this, time_cap, num_threads](
+              double wall_left, std::vector<policy_cuts::Row>& rows)
+            {
+              // The HPR, integrality relaxed, as for the strategy-value
+              // cuts.
+              Highs hpr;
+              ::beers::util::hgs_init(hpr);
+              ModelBuilder::hpr(hpr, data_);
+              ::beers::util::hgs_vtype_range(
+                  hpr, Index(0), data_.num_primal_vars - 1,
+                  ::beers::util::hgs_continuous());
+              ::beers::util::hgs_update(hpr);
+              policy_cuts::find_root_cuts(hpr, data_, features_, time_cap,
+                                          num_threads, wall_left, rows);
+            }),
+          "setSdVacuousRowSource(follower-policy cuts)");
       }
 
 

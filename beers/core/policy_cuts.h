@@ -40,18 +40,21 @@ namespace beers
       constexpr int kMaxRuleUnknowns = 20000;
       constexpr int kMaxHprDimension = 20000;   // columns, and rows
 
+      // A cut  sum value*col >= lower  over the original (x, y) columns.
+      using Row = HighsLp::HighsBilevelAnnotations::HighsOriginalSpaceRow;
+
       // -----------------------------------------------------------------
-      // Kelley root loop.  `hpr` is a fresh HPR model (integrality
-      // relaxed), loaded into the loop's master LP.  Each round solves the
-      // master, the follower LP at the master's leader point, and -- when
-      // the master's follower point is worse than the follower optimum --
-      // the rule LP whose rule gives the tightest cut at the master point.
+      // Kelley loop.  `hpr` is a fresh HPR model (integrality relaxed),
+      // loaded into the loop's master LP.  Each round solves the master,
+      // the follower LP at the master's leader point, and -- when the
+      // master's follower point is worse than the follower optimum -- the
+      // rule LP whose rule gives the tightest cut at the master point.
       // A cut is taken only from a rule proven feasible on the whole HPR
       // polyhedron, by constraint generation: the rule LP holds the rule
       // constraints at sampled HPR points, and a check sweep that finds no
       // violated HPR vertex (to the LP feasibility tolerance) proves the
-      // rule.  Every cut is added to the master and, as a row, to `target`
-      // (the B&B model, whose first columns are the HPR's).
+      // rule.  Every cut is added to the master and appended to `rows`
+      // (over the HPR's columns, the first columns of the B&B model).
       //
       // All LPs are auxiliary LPs on the LP interface (`threads` as
       // configured; with the node-LP engine selected in `controls` its
@@ -61,13 +64,14 @@ namespace beers
       // bounds the whole step (as work under deterministic effort, and in
       // wall seconds as the safety net) and `wall_cap` is the wall time
       // left of the solve.  Prints the step's log row.  Returns the number
-      // of cuts added.
+      // of cuts found.
       // -----------------------------------------------------------------
       int
-      add_root_cuts(Highs& target, Highs& hpr,
-                    const InstanceData& data,
-                    const FeatureControlFields& controls,
-                    double time_cap, int threads, double wall_cap = kHighsInf);
+      find_root_cuts(Highs& hpr,
+                     const InstanceData& data,
+                     const FeatureControlFields& controls,
+                     double time_cap, int threads, double wall_cap,
+                     std::vector<Row>& rows);
 
     } // namespace policy_cuts
   } // namespace core

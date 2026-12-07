@@ -78,31 +78,13 @@ Value-function minorants of the follower, added as rows of the KKT model before 
 
 The cuts are model rows: the MIP presolve ([section 2](#2-mip-presolve-and-the-root-model)) sees them, they are never removed, and they are not separated again at the root or in the tree. They are the closure of the family over the high-point relaxation, not over the root LP.
 
-### 1.9 Follower-policy root cuts (`bilevel_follower_policy_cuts`)
-
-Value-function minorants of the follower from affine follower rules, added as rows of the KKT model before it goes to the MIP solver. The generic counterpart of the strategy-value cuts: it needs no structure, only a continuous follower with a linear objective.
-
-A rule `y0 + Y x` that satisfies every follower row and every follower bound for all points of the high-point relaxation is one feasible follower response per leader decision. The follower's optimum is at least as good, so with the follower objective `dl` in the stored maximize convention the row `dl'y - (dl'Y) x >= dl'y0` holds at every bilevel-feasible point.
-
-The step is skipped in exact strong-duality mode, where the strategy-value cuts added a cut, on a quadratic leader or follower objective, when the high-point relaxation has more than 20000 columns or rows, and when the rule has more than 20000 unknowns.
-
-1. **Relaxation.** The same separate LP as in 1.8: the high-point relaxation with integrality relaxed.
-2. **Gap test.** The follower LP is solved at the relaxation's leader point. The loop ends when the relaxation's follower point is as good as the follower optimum (relative 1e-6).
-3. **Rule.** The unknowns are `y0` and the entries of `Y` on the pattern "follower variable and leader variable share a follower row", all boxed to [-1e3, 1e3]. The rule LP maximizes the cut's right-hand side at the relaxation's point. Follower rows without a follower variable restrict the leader, not the rule, and are left out.
-4. **Proof of the rule.** A cut is taken only from a rule proven feasible on the whole high-point relaxation, by constraint generation: the rule LP holds the rule constraints at sampled points only. A check sweep then maximizes each constraint side over the relaxation (interval arithmetic over the column bounds first, an LP where that does not decide), adds up to 40 violated vertices and solves again, until a sweep is clean. A side counts as violated above 1e-7 × (1 + |bound|), the LP feasibility tolerance. Out of time, an LP that is not solved, or a side that is unbounded on the relaxation: no cut from that rule, and the loop ends.
-5. **Give-up rule.** The search for the first rule may cost the LP work of 20 first solves of the relaxation, and at least one nominal second of work. Without a proven rule by then the step ends without a cut. Later searches use what is left of the step's cap.
-6. **Cut.** Coefficients up to 1e-9 are dropped with their worst case over the column box moved into the right-hand side, and the right-hand side is relaxed by 1e-7 relative. A cut violated by less than 1e-6 relative at the relaxation's point ends the loop.
-7. **Loop.** The cut is added to the relaxation and, as a row, to the KKT model; the LP is solved again. The loop ends after 30 cuts or after min(30, max(5, 0.1 × time limit)) seconds, counted as work under deterministic effort (the LPs' work and the step's own row building); the same figure in wall seconds is the safety net behind it. A relaxation that a cut makes infeasible ends the loop too; the row is in the KKT model, and the MIP solver reports the infeasibility.
-
-The cuts are model rows like the strategy-value cuts. The log row `Policy cuts` reports the number of cuts and the relaxation's value before and after, or why none was added.
-
-### 1.10 Heuristic setup
+### 1.9 Heuristic setup
 
 Configures the root engines (PADM, greedy, rounding) and installs the heuristic hook, through which the MIP solver calls them at its own timings.
 
 With every heuristic switched off, no hook is installed.
 
-### 1.11 Handover
+### 1.10 Handover
 
 The KKT model goes to the MIP solver with the time limit minus the preparation time.
 
@@ -173,7 +155,7 @@ The rows are permanent, not pool cuts, so every later root snapshot (first LP so
 
 The order: derive the corner rows, solve the first root LP with them, test whether the aggregated row could add anything, and only if so solve the extended formulation, append the aggregated row and re-solve the root. No LP is solved without the corner rows.
 
-1. **Fold and cover.** Links whose factor has collapsed to a point join the linear part. One link without a usable facet would make the sum vacuous, so the block is dropped.
+1. **Fold and cover.** Links whose factor has collapsed to a point join the linear part. One link without a usable facet would make the sum vacuous, so the block is dropped. The follower-policy cuts ([2.9](#29-follower-policy-root-cuts-bilevel_follower_policy_cuts-only-when-28-is-vacuous)) are then searched in its place.
 2. **Corners.** One row per facet family that every link has, by box arithmetic, no LP.
 3. **Single surviving type.** When every link keeps exactly one facet, the extended formulation projects onto one row. With one family on every link it is that family's corner; with different families it is built in closed form (not with `bilevel_sd_root_ef=off`, which keeps corner rows only). No LP is solved in the block, at any model size.
 4. **First root LP and test.** The presolved model with the corner rows is solved, and the family is evaluated in closed form at its optimum. If the optimum satisfies the block, the aggregated row cannot add anything beyond the corners: no further LP is solved, and the root LP, which is this LP, starts from its basis. The optimum is kept as a second starting point for the heuristics.
@@ -181,7 +163,33 @@ The order: derive the corner rows, solve the first root LP with them, test wheth
 6. **Dual aggregation.** The block rows combined with the LP's duals. The link columns must cancel exactly; a row where they do not is not a valid projection and is discarded.
 7. **Append.** The corner rows, then the aggregated row (when there is one), go into the model before any row-indexed structure is built. The root LP starts from the first LP's basis; with an aggregated row it is a warm dual simplex re-solve across that row.
 
-### 2.9 Setup
+### 2.9 Follower-policy root cuts (`bilevel_follower_policy_cuts`, only when 2.8 is vacuous)
+
+Value-function minorants of the follower from affine follower rules. They are searched only when the strong-duality root block drops out at its cover step: a link without a usable facet, so no strong-duality row exists (log verdict `skipped: link N has no overestimator`). This is where the cuts were measured to matter; wherever the block delivers a row, the cuts were redundant against it (434 `lp-lp`, 2026-12-07). The search runs at most once per solve, not again after a restart.
+
+A rule `y0 + Y x` that satisfies every follower row and every follower bound for all points of the high-point relaxation is one feasible follower response per leader decision. The follower's optimum is at least as good, so with the follower objective `dl` in the stored maximize convention the row `dl'y - (dl'Y) x >= dl'y0` holds at every bilevel-feasible point. The argument uses no follower dual, so it does not depend on what made the block vacuous. It needs a continuous follower with a linear objective.
+
+The search is registered by the driver before the MIP solver starts and is not registered in exact strong-duality mode, where the strategy-value cuts added a cut, on a quadratic follower objective, on a follower with integer variables, or when the high-point relaxation has more than 20000 columns or rows. It ends without a cut on a quadratic leader objective and when the rule has more than 20000 unknowns.
+
+The search works in the original space, on the instance's own data:
+
+1. **Relaxation.** The same separate LP as in 1.8: the high-point relaxation with integrality relaxed.
+2. **Gap test.** The follower LP is solved at the relaxation's leader point. The loop ends when the relaxation's follower point is as good as the follower optimum (relative 1e-6).
+3. **Rule.** The unknowns are `y0` and the entries of `Y` on the pattern "follower variable and leader variable share a follower row", all boxed to [-1e3, 1e3]. The rule LP maximizes the cut's right-hand side at the relaxation's point. Follower rows without a follower variable restrict the leader, not the rule, and are left out.
+4. **Proof of the rule.** A cut is taken only from a rule proven feasible on the whole high-point relaxation, by constraint generation: the rule LP holds the rule constraints at sampled points only. A check sweep then maximizes each constraint side over the relaxation (interval arithmetic over the column bounds first, an LP where that does not decide), adds up to 40 violated vertices and solves again, until a sweep is clean. A side counts as violated above 1e-7 × (1 + |bound|), the LP feasibility tolerance. Out of time, an LP that is not solved, or a side that is unbounded on the relaxation: no cut from that rule, and the loop ends.
+5. **Give-up rule.** The search for the first rule may cost the LP work of 20 first solves of the relaxation, and at least one nominal second of work. Without a proven rule by then the search ends without a cut. Later searches use what is left of the cap.
+6. **Cut.** Coefficients up to 1e-9 are dropped with their worst case over the column box moved into the right-hand side, and the right-hand side is relaxed by 1e-7 relative. A cut violated by less than 1e-6 relative at the relaxation's point ends the loop.
+7. **Loop.** The cut is added to the relaxation; the LP is solved again. The loop ends after 30 cuts or after min(30, max(5, 0.1 × time limit)) seconds, counted as work under deterministic effort (the LPs' work and the search's own row building); the same figure in wall seconds is the safety net behind it. A relaxation that a cut makes infeasible ends the loop too.
+
+Delivery, in the root block:
+
+8. **Map.** Each cut is pushed through the affine postsolve map that carries the strong-duality template into the presolved model ([2.7](#27-remap-to-the-presolved-model)). Postsolve takes every feasible point of the presolved model to a bilevel-feasible point of the original, and the map is an identity along that recovery, so the mapped row is valid for the presolved model. A cut with a column that has no affine recovery is dropped.
+9. **Clean.** Coefficients up to 1e-11 are dropped against the presolved column box, as for the strong-duality rows. What is left below the matrix's storage threshold (1e-9, on a column without a finite box) is cancellation noise of the map and is left out.
+10. **Append.** The mapped rows become permanent model rows, like the strong-duality rows they stand in for: in every node LP and in propagation, and carried through a restart presolve with the model. A mapped row with no column left and a right-hand side above the feasibility tolerance ends the solve as infeasible; a cut set that makes the relaxation infeasible is reported by the root LP.
+
+The log row `Policy cuts` (printed only when the search ran) reports the number of cuts and the relaxation's value before and after, or why none was found. The `SD root block` row then ends with `k of n fallback rows appended`.
+
+### 2.10 Setup
 
 Domain and clique structures, plus the λ-cleanup and λ-probe structures. Symmetry detection and conflict analysis stay off on any model with pairs.
 

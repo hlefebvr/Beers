@@ -2,7 +2,7 @@
 /// @file
 /// @brief  Out-of-line bodies for the follower-policy root cuts (see
 ///         policy_cuts.h): the rule's pattern, its feasibility proof by
-///         constraint generation and the Kelley loop add_root_cuts().
+///         constraint generation and the Kelley loop find_root_cuts().
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -600,10 +600,11 @@ namespace policy_cuts_detail
 } // namespace policy_cuts_detail
 
 int
-add_root_cuts(Highs& target, Highs& hpr,
-                    const InstanceData& data,
-                    const FeatureControlFields& controls,
-                    double time_cap, int threads, double wall_cap)
+find_root_cuts(Highs& hpr,
+                     const InstanceData& data,
+                     const FeatureControlFields& controls,
+                     double time_cap, int threads, double wall_cap,
+                     std::vector<Row>& rows)
       {
         using namespace policy_cuts_detail;
         namespace lg = ::beers::util;
@@ -701,7 +702,7 @@ add_root_cuts(Highs& target, Highs& hpr,
             if (n_cuts == 0) master_work = master->effort() - master_before;
             if (master_code != MIPSolverExitCode::OPTIMAL)
               {
-                // The cut rows are in the B&B model already; an infeasible
+                // The cut rows are handed out already; an infeasible
                 // relaxation is the MIP's verdict to report.
                 stop = master_code == MIPSolverExitCode::INFEASIBLE
                   ? Stop::kMasterInfeasible : failure(master_code, budget);
@@ -800,13 +801,12 @@ add_root_cuts(Highs& target, Highs& hpr,
             ::beers::util::aux_lp_add_constr(
               *master, int(idx.size()), idx.data(), val.data(),
               ::beers::util::hgs_greater_equal(), rhs);
-            ::beers::util::hgs_add_constr(
-              target, int(idx.size()), std::vector<int>(idx.begin(), idx.end()),
-              val, ::beers::util::hgs_greater_equal(), rhs,
-              "policy_cut_" + std::to_string(n_cuts));
+            rows.emplace_back();
+            rows.back().index = std::move(idx);
+            rows.back().value = std::move(val);
+            rows.back().lower = rhs;
             ++n_cuts;
           }
-        if (n_cuts > 0) ::beers::util::hgs_update(target);
 
         const double elapsed = budget.elapsed();
         if (verbose)

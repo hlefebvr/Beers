@@ -145,6 +145,11 @@ is moved exactly, not estimated away.  The root prints one default-view row,
 `SD root block`, with the verdict (skipped: link N uncovered / linear /
 one facet per link / no gain over the corners at the first LP optimum / EF
 outcome), corner rows and, under `-V`, the remap, first-LP and EF seconds.
+On the skipped verdict the block calls the model's row source for a vacuous
+block once per solve (`HighsLp::bilevel_.sd_vacuous_row_source`, where the
+driver registers the follower-policy cuts), maps the returned original-space
+rows through the same affine postsolve map as the template and appends them
+as permanent model rows (`addSdVacuousFallbackRows`; solver_flow.md 2.9).
 
 PROTECTION POLICY (a cost decision, not a gate): HPresolve's mappability
 veto and the extra root separation rounds are spent only on templates whose

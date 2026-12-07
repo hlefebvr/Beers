@@ -11,6 +11,7 @@
 #ifndef LP_DATA_HIGHS_LP_H_
 #define LP_DATA_HIGHS_LP_H_
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -434,6 +435,25 @@ class HighsLp {
     // pairs to exist.
     bool from_driver = false;
 
+    // Row source for a vacuous strong-duality root block.  When the SD
+    // root block finds a link without an overestimator in presolved space
+    // (HighsSdRootAggregate: no SD row exists), it calls this once per
+    // solve with the wall seconds left of the solve.  The source returns
+    // rows  sum_k value[k] * x[index[k]] >= lower  over the ORIGINAL
+    // model's columns, each valid at every feasible point of the model
+    // with its complementarity pairs.  The root block pushes them through
+    // the affine postsolve map and appends the mapped ones as permanent
+    // model rows.  Read from the original model only, like
+    // follower_free_duals; it carries no indices of its own, so it is
+    // deliberately NOT part of empty().  Unset: nothing is called.
+    struct HighsOriginalSpaceRow {
+      std::vector<HighsInt> index;
+      std::vector<double> value;
+      double lower = 0.0;
+    };
+    std::function<void(double, std::vector<HighsOriginalSpaceRow>&)>
+        sd_vacuous_row_source;
+
     bool from_bilevel_driver() const {
       return from_driver || !pairs.empty() || !row_pairs.empty();
     }
@@ -455,6 +475,7 @@ class HighsLp {
       follower_free_duals.clear();
       prep_time.clear();
       from_driver = false;
+      sd_vacuous_row_source = nullptr;
     }
   };
 

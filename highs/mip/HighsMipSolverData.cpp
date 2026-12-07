@@ -8223,6 +8223,22 @@ void HighsMipSolverData::remapSdTemplate() {
   dst = HighsLp::HighsSdTemplate();
 }
 
+bool HighsMipSolverData::mapOriginalFormToPresolved(
+    const std::vector<HighsInt>& idx, const std::vector<double>& val,
+    std::vector<HighsInt>& out_idx, std::vector<double>& out_val,
+    double& out_const, const char** why, HighsInt* why_col) {
+  // The remapper's form composer, on a map built for this form's support.
+  static const HighsLp::HighsSdTemplate no_template;
+  SdTemplateRemapper remap(no_template);
+  if (why) *why = "affine map unavailable";
+  if (why_col) *why_col = -1;
+  if (!postSolveStack.buildAffinePrimalMap(idx, remap.amap)) return false;
+  const bool ok = remap.transformForm(idx, val, out_idx, out_val, out_const);
+  if (why) *why = ok ? nullptr : remap.fail.kind;
+  if (why_col) *why_col = remap.fail.col;
+  return ok;
+}
+
 void HighsMipSolverData::saveReportMipSolution(const double new_upper_limit) {
   const bool non_improving = new_upper_limit >= upper_limit;
   if (mipsolver.submip) return;

@@ -39,7 +39,7 @@ export const taps = {
   },
   bilevel_follower_policy_cuts: {
     group: "Cuts",
-    what: "Value-function minorants from affine follower rules that are feasible on the whole high-point relaxation, separated in a Kelley loop and added as model rows before the MIP presolve.",
+    what: "Value-function minorants from affine follower rules that are feasible on the whole high-point relaxation, searched at the root only when the strong-duality root block is skipped as vacuous, and appended as permanent model rows.",
   },
   bilevel_compl_root_cuts: {
     group: "Cuts",

@@ -383,6 +383,10 @@ struct HighsMipSolverData {
   // presolve (addSdRootAggregateModelRows).  Never reset: one derivation
   // per solve, restart presolve reduces the rows with the rest of the model.
   bool sd_root_agg_rows_done = false;
+  // The vacuous-SD row source (HighsLp::bilevel_.sd_vacuous_row_source)
+  // was called.  Never reset: one call per solve; the rows it delivered
+  // are model rows and pass through a restart presolve with the rest.
+  bool sd_vacuous_rows_done = false;
   // The optimal point of the first root LP (the presolved model with the
   // SD corner rows), solved by the SD root block, in presolved-model column
   // space.  Published to the user-solution callback at the end-of-root
@@ -1138,6 +1142,19 @@ struct HighsMipSolverData {
   // separator can run with presolve on; drops the template if presolve broke
   // the base form.  See remapSdTemplate.
   void remapSdTemplate();
+  // Push one linear form over ORIGINAL columns through the affine
+  // postsolve map, with remapSdTemplate's rules (duplicate-column pair
+  // rewrite included):  sum val*x_orig = sum out_val*z + out_const  at
+  // every feasible point of the presolved model.  False when a support
+  // column has no affine recovery (`why` and `why_col` then name the
+  // mechanism and the original column); the outputs are then unspecified.
+  bool mapOriginalFormToPresolved(const std::vector<HighsInt>& idx,
+                                  const std::vector<double>& val,
+                                  std::vector<HighsInt>& out_idx,
+                                  std::vector<double>& out_val,
+                                  double& out_const,
+                                  const char** why = nullptr,
+                                  HighsInt* why_col = nullptr);
   // Push the ORIGINAL-space capacity-bound links through the cumulative
   // postsolve map into presolved space, so HighsSdCapBoundCuts can run WITH
   // presolve and restarts enabled. Unlike the SD template -- whose channels

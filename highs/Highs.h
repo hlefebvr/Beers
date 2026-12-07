@@ -1364,6 +1364,18 @@ class Highs {
   HighsStatus setSdTemplate(const HighsLp::HighsSdTemplate& tmpl);
 
   /**
+   * @brief Install the row source the SD root block calls when it is
+   * skipped as vacuous (see
+   * HighsLp::bilevel_.sd_vacuous_row_source).  The rows it returns are
+   * over this model's columns.
+   */
+  HighsStatus setSdVacuousRowSource(
+      std::function<void(
+          double,
+          std::vector<HighsLp::HighsBilevelAnnotations::HighsOriginalSpaceRow>&)>
+          source);
+
+  /**
    * @brief Install the lazy SD capacity-bound link data (see
    * HighsLp::bilevel_.sd_capbound) from which HighsSdCapBoundCuts separates.
    * Indices are this model's columns.
