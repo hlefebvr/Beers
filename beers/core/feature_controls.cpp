@@ -344,6 +344,12 @@ namespace beers::core
              "LP work schedule, and the restart its point asks for (pair "
              "models with integer columns, -r mip-lp)",
              ""),
+      on_off("bilevel_candidate_one_opt", &F::bilevel_candidate_one_opt,
+             "Before a candidate point is offered, move every costed integer "
+             "column outside the complementarity pairs and pair rows to its "
+             "cheaper bound as far as its rows allow; the point as given "
+             "follows when the moved one is rejected (pair models, main MIP)",
+             ""),
       on_off("bilevel_root_lp_race", &F::bilevel_root_lp_race,
              "Race the first root LP's dual simplex against IPX / HiPO lanes "
              "on spare threads",

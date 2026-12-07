@@ -4170,6 +4170,7 @@ void HighsMipSolverData::runSetup() {
   // rely on complementarityRootProbe running again (it may be budget-skipped),
   // which would otherwise leave the search preferring an unrelated pair.
   compl_leverage_pairs_.clear();
+  setupCandidateOneOpt();
 
   last_disptime = -kHighsInf;
   disptime = 0;
@@ -5672,17 +5673,53 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       bool* rejected) {
   probeSideThreadNote("addIncumbent");
   assert(!parallelLockActive());
+  // The offer of a moved point (candidate one-opt, below) is part of this
+  // call.
+  const bool moved_offer = in_one_opt_;
+  in_one_opt_ = false;
   // profile for the [clns] cost line (cheap; no behaviour depends on it)
-  ++addinc_calls_;
+  if (!moved_offer) ++addinc_calls_;
   struct AddIncTimer {
     HighsMipSolverData& md;
     double t0;
-    ~AddIncTimer() { md.addinc_time_ += md.mipsolver.timer_.read() - t0; }
-  } addinc_timer{*this, mipsolver.timer_.read()};
+    bool on;
+    ~AddIncTimer() {
+      if (on) md.addinc_time_ += md.mipsolver.timer_.read() - t0;
+    }
+  } addinc_timer{*this, mipsolver.timer_.read(), !moved_offer};
   // Reject solutions that violate complementarity, column pairs and row pairs
   // alike (for a row pair the residual of the inequality row must be
   // complementary to its dual column).
   if (!complementarityFeasible(sol)) return false;
+  // Candidate one-opt: the point with its costed columns outside the
+  // follower's structure moved to where its rows allow is offered first;
+  // the point as given follows when that one is not taken.
+  std::vector<double> moved;
+  double moved_obj;
+  if (!moved_offer && !one_opt_cols_.empty() &&
+      candidateOneOpt(sol, solobj, upper_bound, moved, moved_obj)) {
+    // The repair tick cap a caller set (rootLambdaOverlay) holds for the
+    // point as given as well.
+    const double cap = repair_tick_cap_;
+    bool moved_rejected = false;
+    in_one_opt_ = true;
+    const bool taken =
+        addIncumbent(moved, moved_obj, solution_source, print_display_line,
+                     is_user_solution, &moved_rejected);
+    in_one_opt_ = false;
+    const bool log = ::beers::core::root_primal_config().log;
+    if (taken) {
+      if (log)
+        printf("[one-opt] objective %.10g -> %.10g at node %lld\n", solobj,
+               moved_obj, (long long)num_nodes);
+      return true;
+    }
+    repair_tick_cap_ = cap;
+    if (moved_rejected && log)
+      printf("[one-opt] objective %.10g rejected by the acceptance, the "
+             "point as given (%.10g) follows\n",
+             moved_obj, solobj);
+  }
   const bool execute_mip_solution_callback =
       !is_user_solution && !mipsolver.submip &&
       (mipsolver.callback_->user_callback

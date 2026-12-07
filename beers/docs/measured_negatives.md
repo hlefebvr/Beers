@@ -21,6 +21,61 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Guessed cutoff one unit step below the incumbent, and a unit-count neighbourhood (2026-12-06, issue #281)
+
+On the generalized-interdiction family under `-r mip-lp` the objective counts relaxed leader rows
+in units of 1e5 (one relaxing binary per leader row, coefficient -1e5, cost 1e5) plus a fine part
+far below one unit. The tree waits for a point one unit below the incumbent; the guessed-cutoff
+sub-MIP guesses halfway between bound and incumbent and finds it in 1 of 182 calls. Two
+unit-aware variants were measured as full solves of modified instances (relaxing binaries
+outside a kept set fixed to 0), seed 0, develop a70aae8bcd. That is what a sub-MIP restricted the
+same way must search, with the whole solver's heuristics on its side:
+
+| instance | kept relaxing binaries | objective bound | first point at the target count: node / LP iterations | whole solve: nodes |
+|---|---|---|---|---|
+| general20-20-20-20-20-8 | the optimum's one | none | 73 471 / 534 148 | 103 023 |
+| general20-20-20-20-20-8 | the incumbent's two | one unit below the incumbent (100 086) | 81 179 / 534 321 | 133 650 |
+| general20-30-20-20-20-8 | the optimum's two | none | 301 212 / 2.66M | 793 962 |
+| general20-30-20-20-20-8 | the incumbent's three | one unit below the incumbent (200 152) | 198 081 / 1.41M | 977 098 |
+| general20-30-20-20-20-8 | the incumbent's three | the optimum (199 920) | 338 697 / 2.26M | 412 238 |
+
+develop itself reaches the target count at node 169 093 (1.03M iterations) and 767 577 (5.4M).
+Even the most favourable neighbourhood needs half a million LP iterations, while the
+guessed-cutoff schedule gives a call about 5 000 once calls miss, and every call misses on these
+instances. The leader's interdiction pattern moves 9 to 14 binaries between the incumbents and
+the point one unit lower, so no local neighbourhood of the incumbent holds it either. Neither
+variant was built; the candidate one-opt (heuristics.md) works on the points the tree does find.
+
+### Candidate one-opt restricted to a dominant cost class (2026-12-06, issue #281)
+
+The candidate one-opt (heuristics.md) moves every costed integer column outside the pairs. A
+restriction to the dominant cost class (taken from the largest cost magnitude down while a
+magnitude exceeds the sum of all smaller ones: the 1e5 relaxing binaries of the
+generalized-interdiction family, and no column on any other instance of the 434) was measured
+against it on the same code, `-r mip-lp -j 1 -t 300`, seeds 0-9, nine generalized-interdiction
+instances, against develop a70aae8bcd:
+
+| set | develop solved | restricted: solved / ratio | unrestricted: solved / ratio |
+|---|---|---|---|
+| all nine (90 runs) | 81 | 84 / 0.891 | 84 / 0.938 |
+| without general20-30-10-20-20-7 and general20-20-10-20-20-3 (70 runs) | 61 | 64 / 0.880 | 64 / 0.863 |
+| general20-30-10-20-20-7 | 10 | 10 / 1.020 | 10 / 1.664 |
+
+The restricted form wins only on general20-30-10-20-20-7, plus one seed of
+general20-20-10-20-20-3 (236 -> 36 s; its other nine runs keep the trees without the step). On
+general20-30-10-20-20-7 the unrestricted form moves a fine leader binary at node 0. The leader row
+then holds without its relaxing binary, so the first 4-unit point 400 097.96 becomes 300 061.96, and
+the tree starts with a 3-unit incumbent. The incumbent trigger needs an improvement of a quarter
+of the tree-start gap and never fires (0 of 10 seeds). Without the step the first incumbent has 4
+units, a 3-unit point comes at node 2 700-3 100, and the trigger fires on 7 of 10 seeds. Tree
+size follows it: without the step 0.74M-1.13M nodes with the trigger, 1.38M-1.54M without, the
+unrestricted form 1.56M-1.82M on every seed. All of these end on the optimum or within the gap,
+and the optimum as objective bound from the start gives 0.46M-0.48M nodes. The incumbent restart
+check (`restart_policy.md`) leaves these trees unchanged. Outside the family the unrestricted form moves points only on
+cvs16r128-89 and weish11.dat-100. The restriction needs its own detection for no measured gain
+elsewhere, so the shipped step is the unrestricted one and general20-30-10-20-20-7 is its known
+cost.
+
 ### Incumbent restarts that the cutoff does not decide: the variants not shipped (2026-12-06, issue #271)
 
 **Decision: the check of the incumbent's cutoff runs once a rebuild has come

@@ -241,6 +241,147 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
            ub_after, mipsolver.timer_.read() - t0);
 }
 
+void HighsMipSolverData::setupCandidateOneOpt() {
+  // CANDIDATE ONE-OPT (bilevel_candidate_one_opt).  Before a candidate point
+  // is offered, every integer column with an objective cost that no
+  // complementarity pair holds and that is in no row of a row pair moves
+  // towards its cheaper bound as far as its rows and bounds allow.  Such a
+  // column is outside the follower's problem: moving it changes no pair and
+  // no follower row, so the moved point stays feasible for the single-level
+  // model whenever its rows hold.  It is offered through the ordinary
+  // acceptance (addIncumbent), which re-checks it in the original space, and
+  // the point as given follows when it is not taken.  Nothing else leaves
+  // this step.
+  //
+  // Why: on the generalized-interdiction family each leader row has its own
+  // binary that relaxes it (coefficient -1e5 in the row, objective cost
+  // 1e5), so the objective counts relaxed leader rows in units of 1e5.  The
+  // tree reaches a point that relaxes one row fewer only deep in the tree,
+  // and the leaves it reaches on the way often hold a relaxing binary at 1
+  // that their row does not need, because a branching fixed it there.  Such
+  // a point costs a whole unit too much and is discarded when it does not
+  // beat the incumbent, although the same point without that unit would.
+  //
+  // Scope: main MIP of a pair model with the option on.  A sub-MIP's points
+  // are moved where the main solve receives them, so the step runs once per
+  // point; a model without such columns (every lp-lp model) gets an empty
+  // list and is not touched.
+  one_opt_cols_.clear();
+  one_opt_pair_row_.clear();
+  const HighsLp& model = *mipsolver.model_;
+  const auto& bl = model.bilevel_;
+  if (!mipsolver.options_mip_->bilevel_candidate_one_opt || mipsolver.submip ||
+      (bl.pairs.empty() && bl.row_pairs.empty()))
+    return;
+  const HighsInt ncol = model.num_col_;
+  const HighsInt nrow = model.num_row_;
+  std::vector<uint8_t> member(ncol, 0);
+  for (const auto& p : bl.pairs) {
+    if (p.first >= 0 && p.first < ncol) member[p.first] = 1;
+    if (p.second >= 0 && p.second < ncol) member[p.second] = 1;
+  }
+  one_opt_pair_row_.assign(nrow, 0);
+  for (const auto& p : bl.row_pairs) {
+    if (p.first >= 0 && p.first < nrow) one_opt_pair_row_[p.first] = 1;
+    if (p.second >= 0 && p.second < ncol) member[p.second] = 1;
+  }
+  const auto& A = model.a_matrix_;
+  if (!A.isColwise() || model.integrality_.empty()) return;
+  for (HighsInt j = 0; j < ncol; ++j) {
+    if (member[j] || model.col_cost_[j] == 0.0 ||
+        model.integrality_[j] != HighsVarType::kInteger)
+      continue;
+    bool free_of_pairs = true;
+    for (HighsInt k = A.start_[j]; k < A.start_[j + 1]; ++k)
+      if (one_opt_pair_row_[A.index_[k]]) {
+        free_of_pairs = false;
+        break;
+      }
+    if (free_of_pairs) one_opt_cols_.push_back(j);
+  }
+  if (one_opt_cols_.empty()) one_opt_pair_row_.clear();
+}
+
+bool HighsMipSolverData::candidateOneOpt(const std::vector<double>& sol,
+                                         double solobj, double upper,
+                                         std::vector<double>& moved,
+                                         double& moved_obj) const {
+  if (one_opt_cols_.empty()) return false;
+  const HighsLp& model = *mipsolver.model_;
+  const HighsInt nrow = model.num_row_;
+  if ((HighsInt)sol.size() != model.num_col_ ||
+      (HighsInt)ARstart_.size() != nrow + 1)
+    return false;
+  // Rows and bounds get only a rounding slack: a move that uses the
+  // feasibility tolerance leaves the point on the tolerance in the presolved
+  // model, which the original-space check of the acceptance rejects.
+  constexpr double kRoundingSlack = 1e-9;
+  // A column's value within the feasibility tolerance of an integer counts
+  // as that integer; how far its bound lets it move towards cheaper.
+  auto rounded = [&](HighsInt j, double& xr) {
+    xr = std::round(sol[j]);
+    return std::fabs(sol[j] - xr) <= feastol;
+  };
+  auto bound_room = [&](HighsInt j, double xr) {
+    return model.col_cost_[j] > 0 ? xr - model.col_lower_[j]
+                                  : model.col_upper_[j] - xr;
+  };
+  // The bounds alone limit the gain: when even the full move cannot bring
+  // the point below the caller's upper bound, there is nothing to offer.
+  double reach = solobj;
+  for (HighsInt j : one_opt_cols_) {
+    double xr;
+    if (!rounded(j, xr)) continue;
+    const double room = std::floor(bound_room(j, xr) + kRoundingSlack);
+    if (room >= 1.0) reach -= std::fabs(model.col_cost_[j]) * room;
+  }
+  if (!(reach < upper)) return false;
+  const auto& A = model.a_matrix_;
+  std::vector<double> act(nrow, 0.0);
+  std::vector<uint8_t> have(nrow, 0);
+  auto activity = [&](HighsInt r) {
+    if (!have[r]) {
+      double a = 0.0;
+      for (HighsInt k = ARstart_[r]; k < ARstart_[r + 1]; ++k)
+        a += ARvalue_[k] * sol[ARindex_[k]];
+      act[r] = a;
+      have[r] = 1;
+    }
+    return act[r];
+  };
+  moved = sol;
+  double delta = 0.0;
+  for (HighsInt j : one_opt_cols_) {
+    double xr;
+    if (!rounded(j, xr)) continue;
+    const double x0 = sol[j];
+    const double dir = model.col_cost_[j] > 0 ? -1.0 : 1.0;
+    double room = bound_room(j, xr) + kRoundingSlack;
+    if (room < 1.0) continue;
+    for (HighsInt k = A.start_[j]; k < A.start_[j + 1] && room >= 1.0; ++k) {
+      const HighsInt r = A.index_[k];
+      const double a = dir * A.value_[k];
+      // The row's activity with this column at its rounded value.
+      const double x = activity(r) + A.value_[k] * (xr - x0);
+      if (a > 0 && model.row_upper_[r] < kHighsInf)
+        room = std::min(room, (model.row_upper_[r] - x + kRoundingSlack) / a);
+      else if (a < 0 && model.row_lower_[r] > -kHighsInf)
+        room = std::min(room, (x - model.row_lower_[r] + kRoundingSlack) / -a);
+    }
+    // An infinite cheaper bound with no row to stop the move: no point.
+    if (!std::isfinite(room)) continue;
+    const double step = std::floor(room);
+    if (step < 1.0) continue;
+    moved[j] = xr + dir * step;
+    for (HighsInt k = A.start_[j]; k < A.start_[j + 1]; ++k)
+      act[A.index_[k]] = activity(A.index_[k]) + A.value_[k] * (moved[j] - x0);
+    delta += model.col_cost_[j] * (moved[j] - x0);
+  }
+  if (!(delta < 0) || !(solobj + delta < upper)) return false;
+  moved_obj = solobj + delta;
+  return true;
+}
+
 // The ladder's Heuristics-table row.  Geometry is
 // KktHeuristics::print_heuristics_table's row loop: two spaces, the
 // injection marker, the 17-wide name, the objective at ten significant

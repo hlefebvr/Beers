@@ -534,6 +534,40 @@ if(BUILD_BEERS)
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=40000
             --require "^  LP iterations +([5-9][0-9]{4}|[1-9][0-9]{5,})$"
             --forbid "guessed-cutoff")
+  # The candidate one-opt (setupCandidateOneOpt, heuristics.md):
+  # general20-20-20-20-20-2 relaxes leader rows at objective cost 1e5 each.
+  # At seed 5 the overlay finds 299 948.125 at node 21 789 with a relaxing
+  # binary its row does not need; the one-opt offers it one unit lower, and
+  # the run ends Optimal at 99 941 after about 61 000 nodes (5.6 s).  The
+  # -V line of the move is the check: without the option the run moves
+  # nothing (the tree reaches 99 941 only at node 123 485).
+  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 60
+            "_miplp_candidate_one_opt"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 99941
+            --solver-arg=--seed --solver-arg=5 --solver-arg=-V
+            --require "^.one-opt. objective .* -> .* at node ")
+  # Its controls: with bilevel_candidate_one_opt off, and under the
+  # literature preset (which sets it off), the same run moves no point up
+  # to a node limit of 40 000, almost twice the node of the move (the
+  # require on the Nodes row keeps the run that far).
+  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 60
+            "_miplp_candidate_one_opt_off"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=5 --solver-arg=-V
+            --solver-arg=-o --solver-arg=bilevel_candidate_one_opt=off
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=40000
+            --require "^  Nodes +40000$"
+            --forbid "one-opt")
+  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 60
+            "_miplp_candidate_one_opt_literature"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=5 --solver-arg=-V
+            --solver-arg=--preset --solver-arg=literature
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=40000
+            --require "^  Nodes +40000$"
+            --forbid "one-opt")
+
   # The same trigger restarts the asynchronous tree at four threads (issue
   # #192): checked at each pause on the synced incumbent.  On
   # interKP-400-100-5-5 with seed 1 the first trees' incumbents are poor
@@ -582,6 +616,9 @@ if(BUILD_BEERS)
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_off_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_literature_highs_bnb
+    beers_general20-20-20-20-20-2_miplp_candidate_one_opt_highs_bnb
+    beers_general20-20-20-20-20-2_miplp_candidate_one_opt_off_highs_bnb
+    beers_general20-20-20-20-20-2_miplp_candidate_one_opt_literature_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_K5050W12.KNP_miplp_sd_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb

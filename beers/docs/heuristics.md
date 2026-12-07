@@ -272,6 +272,48 @@ gap to the cutoff:
   runs the call; its point waits in the worker's bound until a pause syncs it, and the
   asynchronous tree's restart is served there (only `-j 1` was measured).
 
+**Candidate one-opt** (`bilevel_candidate_one_opt`, `setupCandidateOneOpt`, `candidateOneOpt`,
+`beers/mip/HighsRootPrimal.cpp`, issue #281). On the generalized-interdiction family each leader
+row has its own binary that relaxes it (coefficient -1e5 in the row, objective cost 1e5), so the
+objective counts relaxed leader rows in units of 1e5 plus a fine part far below one unit. The
+incumbents keep the same set of relaxed rows; a point that relaxes one row of that set fewer is
+found only deep in the tree, and the leaves on the way often hold a relaxing binary at 1 that
+their row does not need, because a branching fixed it there. Such a leaf arrives a whole unit too
+high, or is discarded when it does not beat the incumbent.
+
+- **The step.** Before any candidate point is offered (both incumbent funnels, every source),
+  each integer column with an objective cost that no complementarity pair holds and that is in
+  no row of a row pair moves towards its cheaper bound as far as its rows (within the
+  feasibility tolerance) and its bounds allow. The column list comes from the presolved model at
+  every setup; a sub-MIP has an empty list, its points are moved where the main solve receives
+  them.
+- **Soundness.** The moved point keeps the follower's problem and every pair as they are, so
+  it stays feasible for the single-level model when its rows hold; it is offered through the
+  ordinary acceptance (`addIncumbent`), which re-checks it in the original space. When the
+  acceptance rejects it, the point as given is offered after it (`-V` logs `[one-opt] ...
+  rejected by the acceptance`). At `-j >= 2` a worker buffers the moved point and the point as
+  given behind it, and the acceptance at the next sync takes the second when it rejects the
+  first. Nothing else leaves the step. `-V` logs a moved point that is taken as
+  `[one-opt] objective a -> b at node n`.
+- **Scope.** An offline scan of the 434 instance files finds such columns on 78 instances: the
+  45 generalized-interdiction instances and 33 MIPLIB-derived ones. The list is built on the
+  presolved model, which can hold such columns where the files do not (weish11.dat-100). Every
+  `-r lp-lp` model, and every run with the option off or under the literature preset, gets an
+  empty list and keeps its tree.
+- **Measured** (`-r mip-lp -j 1 -t 300`, seeds 0-9, against develop d90cd54252, nine
+  generalized-interdiction instances that carry the seed swing): 81 of 90 solved against 76,
+  shifted geometric mean 0.955 of develop (0.890 without general20-30-10-20-20-7);
+  general30-30-20-20-20-8 0.72 with 10 instead of 6 solved, general20-20-20-20-20-8 0.84. One
+  known cost, general20-30-10-20-20-7 1.67: at node 0 the step moves a fine leader binary, which
+  frees a relaxing binary, so every seed starts its tree with a 3-unit incumbent and the
+  incumbent trigger (`restart_policy.md`) has no improvement to fire on. With the option off it
+  fires on 7 of 10 seeds, which take 0.74M-1.13M nodes, the others 1.38M-1.54M; with the step it
+  fires on none and every seed takes 1.56M-1.82M. 20 controls from other families at three
+  seeds: it moves points on weish11.dat-100 (2 of 3 seeds, 0.79); the other runs keep the trees
+  of the option off. On the 33
+  MIPLIB-derived instances, seeds 0-2, `-t 120`, it moves points only on cvs16r128-89 (same
+  primal bound at the time limit); every run that ends solved keeps the tree of the option off.
+
 Integer-aware heuristics for the nonzero case were measured not worth building now
 ([measured_negatives.md](measured_negatives.md#heuristics), issue #104). A leader whose integer
 columns are all fixed by bounds still counts as integer: its `mip-lp` model keeps the integer
