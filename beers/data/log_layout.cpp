@@ -855,7 +855,7 @@ namespace beers::util
           table += l + "\n";
       }
     // Back to the state before the first title, so a later solve in the
-    // same process (a test binary, a highspy session) gets its own footer
+    // same process (a test binary, another library caller) gets its own footer
     // and tree view.
     f.running = false;
     f.stop = false;

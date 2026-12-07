@@ -294,18 +294,6 @@ void HSimplexNla::addCols(const HighsLp* updated_lp) {
   setLpAndScalePointers(updated_lp);
 }
 
-void HSimplexNla::addRows(const HighsLp* updated_lp, HighsInt* basic_index,
-                          const HighsSparseMatrix* scaled_ar_matrix) {
-  // Adding rows is not so easy, since their slacks are basic
-  //
-  // Set the pointers for the LP, scaling and basic variables. The
-  // HFactor matrix isn't needed until reinversion has to be performed
-  setLpAndScalePointers(updated_lp);
-  basic_index_ = basic_index;
-  factor_.basic_index = basic_index;
-  factor_.addRows(scaled_ar_matrix);
-}
-
 bool HSimplexNla::sparseLoopStyle(const HighsInt count, const HighsInt dim,
                                   HighsInt& to_entry) const {
   // Parameter to decide whether to use just the values in a HVector, or

@@ -41,7 +41,6 @@ struct HighsObjectiveSolution {
 };
 
 struct RefactorInfo {
-  bool use = false;
   std::vector<HighsInt> pivot_row;
   std::vector<HighsInt> pivot_var;
   std::vector<int8_t> pivot_type;

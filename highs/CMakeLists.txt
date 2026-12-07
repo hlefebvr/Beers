@@ -191,18 +191,16 @@ else()
   endif()
 
   if (BUILD_SHARED_EXTRAS_LIB)
-    if (NOT HIPO_PYTHON)
-      if(APPLE)
-        set_target_properties(highs PROPERTIES
-          INSTALL_RPATH "@loader_path;@loader_path/../${CMAKE_INSTALL_LIBDIR}"
-          BUILD_RPATH   "$<TARGET_FILE_DIR:highs_extras>"
-        )
-      elseif(UNIX)
-        set_target_properties(highs PROPERTIES
-          INSTALL_RPATH "$ORIGIN"
-          BUILD_RPATH   "$<TARGET_FILE_DIR:highs_extras>"
-        )
-      endif()
+    if(APPLE)
+      set_target_properties(highs PROPERTIES
+        INSTALL_RPATH "@loader_path;@loader_path/../${CMAKE_INSTALL_LIBDIR}"
+        BUILD_RPATH   "$<TARGET_FILE_DIR:highs_extras>"
+      )
+    elseif(UNIX)
+      set_target_properties(highs PROPERTIES
+        INSTALL_RPATH "$ORIGIN"
+        BUILD_RPATH   "$<TARGET_FILE_DIR:highs_extras>"
+      )
     endif()
   else()
     # PUBLIC: propagate link dependency in the highs library, so that 
@@ -286,70 +284,6 @@ else()
     target_compile_options(highs PRIVATE "-fno-semantic-interposition")
   endif()
 
-  # Optional Cuda
-  if (CUPDLP_GPU)
-
-    target_include_directories(highs PUBLIC "$<BUILD_INTERFACE:${CMAKE_CUDA_PATH}/include>")
-
-    if (HIGHS_GPU_LIB)
-      # like in cuda CMakeLists
-      enable_language(CXX CUDA)
-
-      # Remove /MP flag from CUDA targets (nvcc doesn't support it)
-      if(MSVC)
-        string(REPLACE "/MP" "" CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS}")
-        string(REPLACE "/bigobj" "" CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS}")
-
-        foreach(flag_var
-          CMAKE_CUDA_FLAGS_DEBUG
-          CMAKE_CUDA_FLAGS_RELEASE
-          CMAKE_CUDA_FLAGS_RELWITHDEBINFO
-          CMAKE_CUDA_FLAGS_MINSIZEREL)
-          string(REPLACE "/MP" "" ${flag_var} "${${flag_var}}")
-          string(REPLACE "/bigobj" "" ${flag_var} "${${flag_var}}")
-        endforeach()
-      endif()
-
-      target_sources(highs PRIVATE
-        pdlp/cupdlp/cuda/cupdlp_cuda_kernels.cu
-        pdlp/cupdlp/cuda/cupdlp_cuda_kernels.cuh
-        pdlp/cupdlp/cuda/cupdlp_cudalinalg.cuh
-        pdlp/cupdlp/cuda/cupdlp_cudalinalg.cu
-        pdlp/cupdlp/cupdlp_cs.c
-        pdlp/hipdlp/pdhg.cu)
-
-      set_target_properties(highs PROPERTIES
-        CUDA_SEPARABLE_COMPILATION ON
-        #CUDA_ARCHITECTURES "60;70;75;80;86" )
-        #Deleted 60;70 due to errors
-        #nvcc fatal   : Unsupported gpu architecture 'compute_60'
-        #nvcc fatal   : Unsupported gpu architecture 'compute_70'
-        CUDA_ARCHITECTURES "75;80;86" )
-
-      # set_target_properties(cudalin PROPERTIES CUDA_ARCHITECTURES native)
-
-      target_include_directories(highs PUBLIC "$<BUILD_INTERFACE:${CMAKE_CUDA_PATH}/include>")
-
-      if (WIN32)
-        target_link_libraries(highs PRIVATE ${CUDA_LIBRARY})  # linking happens here
-      else() # linux
-        target_link_libraries(highs PRIVATE ${CUDA_LIBRARY} m)
-      endif()
-
-    else()
-        set(CUPDLP_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/highs/pdlp/cupdlp/")
-        add_subdirectory(pdlp/cupdlp/cuda)
-
-        if (WIN32)
-            target_link_libraries(highs PRIVATE cudalin ${CUDA_LIBRARY})
-          else()
-            target_link_libraries(highs PRIVATE cudalin ${CUDA_LIBRARY} m)
-          endif()
-
-          set_target_properties(highs PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-      endif()
-    endif()
-
   target_include_directories(highs PRIVATE ${include_dirs})
 
   target_include_directories(highs PRIVATE
@@ -360,24 +294,21 @@ else()
   )
 
   if(MSVC)
-    if (NOT HIGHS_GPU_LIB)
-      list(APPEND highs_compile_opts
-        "/bigobj" # Allow big object
-        "/DNOMINMAX"
-        "/DWIN32_LEAN_AND_MEAN=1"
-        "/D_CRT_SECURE_NO_WARNINGS"
-        "/D_CRT_SECURE_NO_DEPRECATE"
-        "/MP" # Build with multiple processes
-        "/Zc:preprocessor" # Enable preprocessor conformance mode
-        "/fp:precise"
-        )
-    endif()
+    list(APPEND highs_compile_opts
+      "/bigobj" # Allow big object
+      "/DNOMINMAX"
+      "/DWIN32_LEAN_AND_MEAN=1"
+      "/D_CRT_SECURE_NO_WARNINGS"
+      "/D_CRT_SECURE_NO_DEPRECATE"
+      "/MP" # Build with multiple processes
+      "/Zc:preprocessor" # Enable preprocessor conformance mode
+      "/fp:precise"
+      )
     if (CMAKE_BUILD_TYPE STREQUAL Release)
       list(APPEND highs_compile_opts
         "/DNDEBUG")
     endif()
     # MSVC warning suppressions
-    if (NOT HIGHS_GPU_LIB)
     list(APPEND highs_compile_opts
       "/wd4005" # 'macro-redefinition'
       "/wd4018" # 'expression' : signed/unsigned mismatch
@@ -400,7 +331,6 @@ else()
       "/wd4800" # 'type' : forcing value to bool 'true' or 'false' (performance warning)
       "/wd4996" # The compiler encountered a deprecated declaration.
       )
-    endif()
     target_compile_options(highs PRIVATE ${highs_compile_opts})
   # else()
   #   list(APPEND highs_compile_opts "-fwrapv")
@@ -464,88 +394,6 @@ else()
       target_compile_options(highs PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-Wno-invalid-offsetof>")
   endif()
 
-  if (BUILD_DOTNET)
-
-      # see: https://docs.microsoft.com/en-us/dotnet/core/rid-catalog
-      if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)")
-        set(DOTNET_PLATFORM arm64)
-      elseif(WIN32 AND (CMAKE_GENERATOR_PLATFORM STREQUAL "Win32" OR CMAKE_SIZEOF_VOID_P EQUAL 4))
-        set(DOTNET_PLATFORM x86)
-      else()
-        set(DOTNET_PLATFORM x64)
-      endif()
-
-      if(APPLE)
-        set(DOTNET_RID osx-${DOTNET_PLATFORM})
-      elseif(UNIX)
-        set(DOTNET_RID linux-${DOTNET_PLATFORM})
-      elseif(WIN32)
-        set(DOTNET_RID win-${DOTNET_PLATFORM})
-      else()
-        message(FATAL_ERROR "Unsupported system !")
-      endif()
-      message(STATUS ".Net RID: ${DOTNET_RID}")
-
-      set(DOTNET_PROJECT Highs.Native)
-      set(DOTNET_PROJECT_DIR ${PROJECT_BINARY_DIR}/dotnet/${DOTNET_PROJECT})
-      file(MAKE_DIRECTORY ${DOTNET_PROJECT_DIR}/runtimes/${DOTNET_RID}/native)
-
-      if (APPLE)
-        set(TARGET_FILE_NAME "highs.dylib")
-      elseif(UNIX)
-        set(TARGET_FILE_NAME "highs.so")
-      elseif(WIN32)
-        set(TARGET_FILE_NAME "highs.dll")
-      endif()
-
-      add_custom_command(TARGET highs POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy
-          "$<TARGET_FILE:highs>"
-        ${DOTNET_PROJECT_DIR}/runtimes/${DOTNET_RID}/native/${TARGET_FILE_NAME}
-        COMMENT "Copying to output directory")
-  endif()
-
-endif()
-
-if(FORTRAN_FOUND)
-  set(fortransources interfaces/highs_fortran_api.f90)
-  set(CMAKE_Fortran_MODULE_DIRECTORY ${HIGHS_BINARY_DIR}/modules)
-  add_library(FortranHighs interfaces/highs_fortran_api.f90)
-
-  if(NOT FAST_BUILD)
-    target_link_libraries(FortranHighs PUBLIC libhighs)
-  else()
-    target_link_libraries(FortranHighs PUBLIC highs)
-  endif()
-
-  install(TARGETS FortranHighs
-    LIBRARY
-    ARCHIVE
-    RUNTIME
-    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/highs
-    MODULES DESTINATION modules)
-  if(NOT MSVC)
-    install(FILES ${HIGHS_BINARY_DIR}/modules/highs_fortran_api.mod DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/highs/fortran)
-  else()
-    install(FILES ${HIGHS_BINARY_DIR}/modules/${CMAKE_BUILD_TYPE}/highs_fortran_api.mod DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/highs/fortran)
-  endif()
-  # use link rpath
-  # set_target_properties(FortranHighs PROPERTIES INSTALL_RPATH
-  #   "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
-endif(FORTRAN_FOUND)
-
-if(CSHARP_FOUND)
-  message(STATUS "CSharp supported")
-  set(csharpsources
-    interfaces/highs_csharp_api.cs)
-  add_library(HighsCsharp SHARED interfaces/highs_csharp_api.cs)
-  add_library(${PROJECT_NAMESPACE}::HighsCsharp ALIAS HighsCsharp)
-  target_compile_options(HighsCsharp PUBLIC "/unsafe")
-  add_executable(csharpexample ../examples/call_highs_from_csharp.cs)
-  target_compile_options(csharpexample PUBLIC "/unsafe")
-  target_link_libraries(csharpexample PUBLIC HighsCsharp)
-else()
-  message(STATUS "No CSharp support")
 endif()
 
 find_package(Threads)

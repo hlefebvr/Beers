@@ -83,7 +83,6 @@ class HEkk {
   void updateStatus(LpAction action);
   void setNlaPointersForLpAndScale(const HighsLp& lp);
   void setNlaPointersForTrans(const HighsLp& lp);
-  void setNlaRefactorInfo();
   void btran(HVector& rhs, const double expected_density);
   void ftran(HVector& rhs, const double expected_density);
 

@@ -12,11 +12,10 @@ Beers is a solver for **linear bilevel optimization problems** that uses
 **complementarity branch-and-bound** — no binary indicators and no big-M constants — supported
 by bilevel-specific presolve, cutting planes, and primal heuristics.
 
-The upstream solver is still here and still works: `highs`, `libhighs`, `highspy` and the
-C / C# / Fortran interfaces build and behave as they do upstream. Beers is an
-*additional* executable, `beers`. Upstream's own README — installation, interfaces,
-LP/QP/MIP usage — is kept at [`README_HiGHS.md`](README_HiGHS.md), with upstream's CI
-badges and the unsupported Meson build instructions removed.
+The upstream solver builds and works: `highs` and `libhighs` behave as they do upstream.
+Beers is an *additional* executable, `beers`. Upstream's own README — installation and LP/QP/MIP
+usage — is kept at [`README_HiGHS.md`](README_HiGHS.md), without upstream's CI badges, its
+Meson build instructions and its sections on language interfaces.
 
 ## What it does
 
@@ -100,7 +99,7 @@ no optimum rather than merely not to crash.
 | **Module map and documentation index** | [`beers/README.md`](beers/README.md) — one line per module, plus the index of the ~35 design and specification documents |
 | **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the fork's relationship to upstream, what is bilevel-gated and what is not |
 | **Changes below the MIP layer** | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |
-| **Upstream HiGHS itself** | [`README_HiGHS.md`](README_HiGHS.md) — LP/QP/MIP usage, interfaces, installation |
+| **Upstream HiGHS itself** | [`README_HiGHS.md`](README_HiGHS.md) — LP/QP/MIP usage, installation |
 
 ## Repository layout
 

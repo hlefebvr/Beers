@@ -367,15 +367,7 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   // Ensure that the A matrix is valid for factorization
   assert(this->a_matrix_valid);
   FactorTimer factor_timer;
-  // Possibly use the refactorization information!
-  if (refactor_info_.use) {
-    factor_timer.start(FactorReinvert, factor_timer_clock_pointer);
-    rank_deficiency = rebuild(factor_timer_clock_pointer);
-    factor_timer.stop(FactorReinvert, factor_timer_clock_pointer);
-    if (!rank_deficiency) return 0;
-  }
-  // Refactoring from just the list of basic variables. Initialise the
-  // refactorization information.
+  // Initialise the refactorization information.
   refactor_info_.clear();
   // Start the timer
   factor_timer.start(FactorInvert, factor_timer_clock_pointer);
@@ -421,7 +413,6 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
     // matrix is incomplete, so clear any refactorization information
     // and return
     this->refactor_info_.clear();
-    assert(!this->refactor_info_.use);
     const HighsInt basic_index_rank_deficiency =
         rank_deficiency - (num_row - num_basic);
     return basic_index_rank_deficiency;
@@ -440,9 +431,6 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   if (rank_deficiency) {
     this->refactor_info_.clear();
   } else {
-    // Check that the refactorization information is not (yet) flagged
-    // to be used in a future call
-    assert(!this->refactor_info_.use);
     // Record build_synthetic_tick to use as the value of
     // build_synthetic_tick if refactorization is performed. Not only
     // is there no build_synthetic_tick measure for refactorization,
@@ -1512,19 +1500,16 @@ void HFactor::buildFinish() {
   pf_index.clear();
   pf_value.clear();
 
-  if (!this->refactor_info_.use) {
-    // Finally, if not calling buildFinish after refactorizing,
-    // permute the basic variables
-    iwork.assign(basic_index, basic_index + num_basic);
-    for (HighsInt i = 0; i < num_basic; i++) basic_index[permute[i]] = iwork[i];
-    // If there are more basic variables than rows, basic_index
-    // should have been permuted so that its last num_basic-num_row
-    // entries are logicals
-    for (HighsInt i = num_row; i < num_basic; i++)
-      assert(basic_index[i] >= num_col);
-    // Add cost of buildFinish to build_synthetic_tick
-    build_synthetic_tick += num_row * 80 + (LcountX + u_countX) * 60;
-  }
+  // Finally, permute the basic variables
+  iwork.assign(basic_index, basic_index + num_basic);
+  for (HighsInt i = 0; i < num_basic; i++) basic_index[permute[i]] = iwork[i];
+  // If there are more basic variables than rows, basic_index
+  // should have been permuted so that its last num_basic-num_row
+  // entries are logicals
+  for (HighsInt i = num_row; i < num_basic; i++)
+    assert(basic_index[i] >= num_col);
+  // Add cost of buildFinish to build_synthetic_tick
+  build_synthetic_tick += num_row * 80 + (LcountX + u_countX) * 60;
 }
 
 void HFactor::zeroCol(const HighsInt jCol, const double pivot_multiplier,

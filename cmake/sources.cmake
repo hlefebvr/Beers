@@ -2,7 +2,6 @@ set(include_dirs
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/extern>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/interfaces>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/io>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/io/filereader>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/ipm>
@@ -18,7 +17,6 @@ set(include_dirs
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/presolve>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/qpsolver>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/simplex>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/test_kkt>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/util>
   $<BUILD_INTERFACE:${HIGHS_BINARY_DIR}>)
 
@@ -125,13 +123,6 @@ set(cupdlp_headers
   pdlp/cupdlp/cupdlp_solver.h
   pdlp/cupdlp/cupdlp_step.h
   pdlp/cupdlp/cupdlp_utils.c)
-
-set(cuda_sources
-  pdlp/cupdlp/cuda/cupdlp_cuda_kernels.cu
-  pdlp/cupdlp/cuda/cupdlp_cuda_kernels.cuh
-  pdlp/cupdlp/cuda/cupdlp_cudalinalg.cuh
-  pdlp/cupdlp/cuda/cupdlp_cudalinalg.cu)
-
 
 set(basiclu_sources
   ipm/basiclu/basiclu_factorize.c
@@ -342,7 +333,6 @@ set(hipo_util_headers
 set_source_files_properties (io/filereaderlp/reader.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 set(highs_sources
-    interfaces/highs_c_api.cpp
     io/Filereader.cpp
     io/FilereaderLp.cpp
     io/FilereaderMps.cpp
@@ -512,12 +502,8 @@ set(highs_sources
     simplex/HSimplexNlaFreeze.cpp
     simplex/HSimplexNlaProductForm.cpp
     simplex/HSimplexReport.cpp
-    test_kkt/KktCh2.cpp
-    test_kkt/DevKkt.cpp
     util/HFactor.cpp
     util/HFactorDebug.cpp
-    util/HFactorExtend.cpp
-    util/HFactorRefactor.cpp
     util/HFactorUtils.cpp
     util/HighsDynamicLibrary.cpp
     util/HighsHash.cpp
@@ -538,7 +524,6 @@ set(highs_headers
     ../extern/pdqsort/pdqsort.h
     ../extern/zstr/strict_fstream.hpp
     ../extern/zstr/zstr.hpp
-    interfaces/highs_c_api.h
     io/Filereader.h
     io/FilereaderLp.h
     io/FilereaderMps.h
@@ -744,8 +729,6 @@ set(highs_headers
     simplex/SimplexConst.h
     simplex/SimplexStruct.h
     simplex/SimplexTimer.h
-    test_kkt/DevKkt.h
-    test_kkt/KktCh2.h
     util/FactorTimer.h
     util/HFactor.h
     util/HFactorConst.h

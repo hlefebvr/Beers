@@ -30,7 +30,7 @@ import os
 import re
 import sys
 
-DIRS = ("highs", "beers", "app", "check", "examples", "extern", "highspy")
+DIRS = ("highs", "beers", "app", "check", "examples", "extern")
 EXT = (".h", ".hh", ".hpp", ".cpp", ".cc", ".cxx", ".c")
 NAME = "ekk_instance_"
 BUILTIN = {"highs/lp_data/HighsSimplex.h", "highs/lp_data/HighsSimplex.cpp"}

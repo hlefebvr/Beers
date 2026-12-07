@@ -251,7 +251,7 @@ Beers uses.
 | #3355, #3446, #3283, #3340, #3431, #3321 | LP reader rewrite, file precision, solution-file contents | skip / not applicable | Beers reads MPS models and writes no HiGHS solution files |
 | #3165, #3243, #3372, #3335, #3477, #3466, #3168, #3432, #3496, #3517 | Model validation messages, name hashes, integrality setter, crossover from a user point, exception wrappers, tolerance getters, log header | skip | API and logging; Beers builds its models internally |
 | #3330, #3485 | Debug-only objective check; transpose without a copy | skip | No hot path in Beers |
-| #3141, #3148, #3403, #3495 | C API scheduler calls, enum constants, docs | skip | Beers does not use the C API |
+| #3141, #3148, #3403, #3495 | C API scheduler calls, enum constants, docs | skip | Beers has no C API |
 | #3238, #3247, #3254, #3436, #3555, #3605 | Logging, typos, option description, Windows DLL docs, version bump | skip | Text only |
 | #3423, #3447, #3572, #3242, #3399, #3409, #3480, #3482, #3483, #3486, #3489, #3501, #3530, #3541, #3567, #3577 | Windows ARM64, Intel compiler, pkg-config, BLAS lookup, METIS, clang-cl, ROCm | skip | Packaging and platforms Beers does not build |
 | #3085, #3130, #3136, #3158, #3161, #3222, #3229, #3337, #3338, #3502, #3526, #3527, #3532, #3533, #3534, #3539, #3542 | Upstream CI workflows, issue templates, Julia, Python and Rust tests, documentation build | not applicable | The fork deleted upstream's CI |

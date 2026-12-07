@@ -1,11 +1,9 @@
-# Require CMake 3.15+ (matching scikit-build-core) Use new versions of all
-# policies up to CMake 3.27
+# Require CMake 3.15+. Use new versions of all policies up to CMake 3.27
 cmake_minimum_required(VERSION 3.15...3.27)
 option(BUILD_SHARED_EXTRAS_LIB "Build shared extras library" ON)
 
 # configure the version
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/../cmake")
-include(vcpkg)
 include(sources)
 include(set-version)
 

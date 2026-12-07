@@ -44,7 +44,6 @@ const double kExcessivelyLargeBoundValue = 1e6;
 
 const HighsInt kNoThreadInstance = -1;
 const bool kAllowDeveloperAssert = false;
-const bool kExtendInvertWhenAddingRows = false;
 
 enum class HighsLogType { kInfo = 1, kDetailed, kVerbose, kWarning, kError };
 
@@ -228,8 +227,7 @@ enum class HighsModelStatus {
   kTimeLimit,
   kIterationLimit,
   // V2.0: put kUnknown after kSolutionLimit and kInterrupt - and then
-  // modify kMax and highs_c_api.h, highs_csharp_api.cs,
-  // highspy/highs_bindings.cpp
+  // modify kMax
   kUnknown,
   kSolutionLimit,
   kInterrupt,

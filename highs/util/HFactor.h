@@ -261,24 +261,6 @@ class HFactor {
   void setWorkLimit(const double work_limit);
 
   /**
-   * @brief Updates instance with respect to new columns in the
-   * constraint matrix (assuming columns are nonbasic)
-   */
-  void addCols(const HighsInt num_new_col);
-
-  /**
-   * @brief Updates instance with respect to nonbasic columns in the
-   * constraint matrix being deleted
-   */
-  void deleteNonbasicCols(const HighsInt num_deleted_col);
-
-  /**
-   * @brief Updates instance with respect to new rows in the
-   * constraint matrix (assuming slacks are basic)
-   */
-  void addRows(const HighsSparseMatrix* ar_matrix);
-
-  /**
    * @brief Wall clock time for INVERT
    */
   double build_realTick;
@@ -346,8 +328,8 @@ class HFactor {
     this->debug_report_ = debug_report;
   }
 
-  // Information required to perform refactorization of the current
-  // basis
+  // The pivot sequence of the current INVERT, recorded for the hot
+  // start record
   RefactorInfo refactor_info_;
 
   // Properties of data held in HFactor.h
@@ -488,8 +470,6 @@ class HFactor {
   void zeroCol(const HighsInt iCol, const double pivot_multiplier,
                int64_t& work);
   void luClear();
-  // Rebuild using refactor information
-  HighsInt rebuild(HighsTimerClock* factor_timer_clock_pointer);
 
   // Action to take when pointers to the A matrix are no longer valid
   void invalidAMatrixAction();

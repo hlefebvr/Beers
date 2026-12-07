@@ -26,17 +26,16 @@ inline const HighsExtrasFeatureInfo* wrapper_storage<highs_family>::getInfo() {
 template <int Index>
 struct highs_feature : feature_base<highs_family, Index> {
   static const char* name() {
-    return std::get<Index>(std::make_tuple("pdqsort", "zstr", "zlib", "cuda"));
+    return std::get<Index>(std::make_tuple("pdqsort", "zstr", "zlib"));
   }
 };
 
 using pdqsort = highs_feature<0>;
 using zstr = highs_feature<1>;
 using zlib = highs_feature<2>;
-using cuda = highs_feature<3>;
 
 // define feature sets
-using all = require<extrasAll, pdqsort, zstr, zlib, cuda>;
+using all = require<extrasAll, pdqsort, zstr, zlib>;
 
 }  // namespace HighsExtras
 

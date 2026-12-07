@@ -60,6 +60,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   HiGHS #3353, #3352, #3354); two solve errors of upstream's regression
   models are gone, `beers-lp` trees are unchanged (#220).
 
+### Removed
+
+- On the upstream ports branch, upstream parts without a bilevel use: the
+  documentation site, the examples no build compiles, the NuGet, Julia,
+  COIN-OR, Nix, web-demo and vcpkg packaging, the GPU build of PDLP, code
+  upstream never calls (`highs/test_kkt`, `HPresolve::debug`, the
+  refactorization and INVERT-extension paths of `HFactor`), the Python
+  bindings and the C, C# and Fortran interfaces; trees are unchanged (#291).
+
 ### Fixed
 
 - On the upstream ports branch, when the strong-duality root block appends

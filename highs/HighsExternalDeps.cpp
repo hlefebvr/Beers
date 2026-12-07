@@ -21,18 +21,10 @@ constexpr bool __zlib_enabled = false;
 #define ZLIB_VERSION "unknown"
 #endif
 
-#ifdef CUPDLP_GPU
-constexpr bool __cuda_enabled = true;
-#else
-constexpr bool __cuda_enabled = false;
-#endif
-
 const HighsExtrasFeatureInfo highs_family_info_[] = {
     {"pdqsort", "git:b1ef26a", "Zlib", true},
     {"zstr", "1.0.6", "MIT", __zlib_enabled},
-    {"ZLIB", ZLIB_VERSION, "Zlib", __zlib_enabled},
-    {"NVIDIA Driver API", "runtime", "N/A (not redistributed)",
-     __cuda_enabled}};
+    {"ZLIB", ZLIB_VERSION, "Zlib", __zlib_enabled}};
 
 // defined in cpp to avoid link issues with BUILD_SHARED_LIBS
 const HighsExtrasFeatureInfo* highs_family::getInfo() {

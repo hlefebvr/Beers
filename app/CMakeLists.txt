@@ -161,9 +161,3 @@ else()
   install(TARGETS highs EXPORT highs-targets
     RUNTIME)
 endif()
-
-# Add demo to FAST_BUILD as well.
-if(EMSCRIPTEN AND EMSCRIPTEN_HTML)
-  set(CMAKE_EXECUTABLE_SUFFIX ".html")
-  set_target_properties(highs PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/highs_webdemo_shell.html)
-endif()

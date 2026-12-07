@@ -1181,8 +1181,8 @@ void HighsMipSolver::cleanupSolve() {
   // space is not feasible for the bilevel model and must not be reported as
   // kOptimal.  The failure mode is a solver defect (lost pair), not model
   // infeasibility, hence kSolveError -- and no new HighsModelStatus value:
-  // the enum is int-cast through the C/C#/Python bindings and must only grow
-  // at the end, alongside kMax.
+  // the enum is part of the library's API and must only grow at the end,
+  // alongside kMax.
   bool complementarity_failed = false;
   if (havesolution && (complementarity_violation_ >
                            options_mip_->mip_feasibility_tolerance ||

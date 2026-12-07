@@ -43,7 +43,6 @@ on:
     tags: ['beers-v*']
     paths-ignore:
       - '**.md'
-      - 'docs/**'
       - 'beers/docs/**'
       - 'website/**'
   pull_request:
@@ -51,7 +50,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - '**.md'
-      - 'docs/**'
       - 'beers/docs/**'
       - 'website/**'
   workflow_dispatch:

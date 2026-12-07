@@ -19,7 +19,6 @@ This directory contains the code for external dependencies. We consider three in
 | pdqsort |  | pdqsort | git:b1ef26a | Zlib | Pattern-defeating quicksort |
 | zstr | `ZLIB_FOUND` | zstr | 1.0.6 | MIT | Streaming support used with compressed model IO |
 | zlib | `ZLIB_FOUND` | ZLIB | `ZLIB_VERSION` | Zlib | Compressed input support |
-| cuda | `CUPDLP_GPU` | NVIDIA Driver API | runtime-detected | N/A (not redistributed) | NVIDIA GPU acceleration via PTX JIT compilation (runtime optional) |
 
 ## `highs_extras`
 

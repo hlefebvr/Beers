@@ -1,18 +1,5 @@
 include(CTest)
 
-if (FORTRAN AND NOT BUILD_EXTRA_UNIT_ONLY)
-    set(CMAKE_Fortran_MODULE_DIRECTORY ${HIGHS_BINARY_DIR}/modules)
-    add_executable(fortrantest TestFortranAPI.f90)
-    if (NOT FAST_BUILD)
-        target_link_libraries(fortrantest libhighs FortranHighs)
-    else()
-        target_link_libraries(fortrantest highs FortranHighs)
-    endif()
-    target_include_directories(fortrantest PUBLIC 
-        ${PROJECT_SOURCE_DIR}/highs/interfaces
-        ${PROJECT_SOURCE_DIR}/check)
-endif()
-
 
 if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   # prepare Catch library
@@ -139,22 +126,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
   if (FAST_BUILD)
     target_link_libraries(unit_tests highs Catch)
-
-    if (CUPDLP_GPU)
-        # Link unit tests to cuda too!
-        target_include_directories(unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/highs/pdlp/cupdlp/cuda)
-        set_target_properties(unit_tests PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-        if (WIN32)
-            target_link_libraries(unit_tests ${CUDA_LIBRARY})
-        else()
-            target_link_libraries(unit_tests ${CUDA_LIBRARY} m)
-        endif()
-
-        # If cudalin is used, link to cudalin too.
-        if (NOT HIGHS_GPU_LIB)
-            target_link_libraries(unit_tests cudalin)
-        endif()
-    endif()
   else()
     target_link_libraries(unit_tests libhighs Catch)
   endif()
@@ -171,17 +142,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       INSTALL_RPATH "$ORIGIN/${libdir_relative_path}")
   endif()
 
-
-  # check the C API
-  add_executable(capi_unit_tests TestCAPI.c TestCAPIPin.cpp)
-
-  if (FAST_BUILD)
-    target_link_libraries(capi_unit_tests highs)
-  else()
-    target_link_libraries(capi_unit_tests libhighs)
-  endif()
-
-  add_test(NAME capi_unit_tests COMMAND capi_unit_tests)
 
   # Check whether test executable builds OK.
   if ((NOT HIGHS_COVERAGE) AND
@@ -346,75 +306,40 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
         NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM"
         AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64"
         AND NOT IS_32)
-    if (CUPDLP_GPU)
-        set(pdlpInstances
-            "25fv47\; 5.501847\;"
-            "adlittle\; 2.254949\;"
-            "afiro\;-4.647531\;"
-            "avgas\;-7.7499999\;"
-            "blending\;-3.19999999\;"
-            "chip\;-9.0000000\;"
-            "e226\;-1.1638932\;"
-            "scrs8\; 9.042968\;"
-            "sctest\; 5.750000001\;"
-            "shell\; 1.20882535\;"
-            "stair\;-2.5126695\;"
-            "standata\; 1.2576995\;"
-            "standgub\; 1.2576994\;"
-            )
-    else() # CUPDLP_CPU
-        set(pdlpInstances
-            "25fv47\; 5.5018469\;"
-            "adlittle\; 2.254949\;"
-            "afiro\;-4.64753150\;"
-            "avgas\;-7.7499999\;"
-            "blending\;-3.1999999\;"
-            "chip\;-8.9999999\;"
-            "e226\;-1.16389294\;"
-            "scrs8\; 9.04297094\;"
-            "sctest\; 5.75000000\;"
-            "shell\; 1.20882534\;"
-            "stair\;-2.51266942\;"
-            "standata\; 1.25769944\;"
-            "standgub\; 1.25769944\;"
-            )
-    endif()
+    set(pdlpInstances
+        "25fv47\; 5.5018469\;"
+        "adlittle\; 2.254949\;"
+        "afiro\;-4.64753150\;"
+        "avgas\;-7.7499999\;"
+        "blending\;-3.1999999\;"
+        "chip\;-8.9999999\;"
+        "e226\;-1.16389294\;"
+        "scrs8\; 9.04297094\;"
+        "sctest\; 5.75000000\;"
+        "shell\; 1.20882534\;"
+        "stair\;-2.51266942\;"
+        "standata\; 1.25769944\;"
+        "standgub\; 1.25769944\;"
+        )
   elseif(WIN32 AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM" AND
             NOT (CMAKE_SIZEOF_VOID_P EQUAL 4) AND
             CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64")
-    if (CUPDLP_GPU)
-        set(pdlpInstances
-            "25fv47\; 5.50184\;"
-            "adlittle\; 2.254949\;"
-            "afiro\;-4.647531\;"
-            "avgas\;-7.749999\;"
-            "blending\;-3.19999999\;"
-            "chip\;-9.0000000\;"
-            "scrs8\; 9.0429693\;"
-            "sctest\; 5.7500000\;"
-            "shell\; 1.20882535\;"
-            "stair\;-2.512669\;" # 96 release 95 debug
-            "standata\; 1.2576995\;"
-            "standgub\; 1.257699\;"
-            )
-    else() # CUPDLP_CPU
-        # on windows e226 model status is unknown
-        # on windows 25fv47 model status can be unknown, with objective 5.5018458957e+03
-        set(pdlpInstances
-            "25fv47\; 5.50184\;"
-            "adlittle\; 2.25494944\;"
-            "afiro\;-4.647531504\;"
-            "avgas\;-7.7499999\;"
-            "blending\;-3.19999999\;"
-            "chip\;-8.9999999\;"
-            "scrs8\; 9.04297094\;"
-            "sctest\; 5.7500000\;"
-            "shell\; 1.20882534\;"
-            "stair\;-2.51266942\;"
-            "standata\; 1.257699393\;"
-            "standgub\; 1.25769939\;"
-            )
-    endif()
+    # on windows e226 model status is unknown
+    # on windows 25fv47 model status can be unknown, with objective 5.5018458957e+03
+    set(pdlpInstances
+        "25fv47\; 5.50184\;"
+        "adlittle\; 2.25494944\;"
+        "afiro\;-4.647531504\;"
+        "avgas\;-7.7499999\;"
+        "blending\;-3.19999999\;"
+        "chip\;-8.9999999\;"
+        "scrs8\; 9.04297094\;"
+        "sctest\; 5.7500000\;"
+        "shell\; 1.20882534\;"
+        "stair\;-2.51266942\;"
+        "standata\; 1.257699393\;"
+        "standgub\; 1.25769939\;"
+        )
   elseif(APPLE)
     set(pdlpInstances
         "25fv47\; 5.501846\;"
@@ -606,18 +531,6 @@ if (BUILD_EXTRA_UNIT_TESTS AND BUILD_EXTRA_UNIT_ONLY)
                         DEPENDS unit-test-extra-build)
     set_tests_properties(unit_tests_extra PROPERTIES TIMEOUT 10000) 
 
-    if (CUPDLP_GPU)
-        set_target_properties(unit_tests_extra PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-        target_link_libraries(unit_tests_extra ${CUDA_LIBRARY})
-
-        add_executable(cublas_example cublas_example.cpp)
-        set_target_properties(cublas_example PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-        target_link_libraries(cublas_example ${CUDA_LIBRARY})
-
-        add_executable(cublas_gpu_start cublas_gpu_start.cpp)
-        set_target_properties(cublas_gpu_start PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-        target_link_libraries(cublas_gpu_start ${CUDA_LIBRARY})
-    endif()
 
 endif()
 

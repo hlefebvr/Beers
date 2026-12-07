@@ -48,7 +48,8 @@
 //
 // While extern "C" is typically for C-compatible interfaces,
 // using C++ types (references, classes) works here because:
-// 1. Both highspy and highspy-extras are built with the same C++ compiler/ABI
+// 1. Both libhighs and the extras library are built with the same C++
+//    compiler/ABI
 // 2. The ABI version check ensures struct layouts match between builds
 // 3. We only need C linkage for symbol lookup, not C type compatibility
 extern "C" {

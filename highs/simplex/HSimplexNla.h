@@ -93,8 +93,6 @@ class HSimplexNla {
   double rowEp2NormInScaledSpace(const HighsInt iRow,
                                  const HVector& row_ep) const;
   void addCols(const HighsLp* updated_lp);
-  void addRows(const HighsLp* updated_lp, HighsInt* basic_index,
-               const HighsSparseMatrix* scaled_ar_matrix);
   bool sparseLoopStyle(const HighsInt count, const HighsInt dim,
                        HighsInt& to_entry) const;
   void reportVector(const std::string message, const HighsInt num_index,

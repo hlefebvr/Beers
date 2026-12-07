@@ -683,8 +683,7 @@ none, `highs/lp_data/BeersSimplexSolver.cpp`); the engine layer registers
 interface, `highs/` on the hook only. That translation unit is linked
 whenever an LP of the MIP or bilevel layer is (each is a `BeersObjectLp`),
 so a static library keeps the registration as well. The engine layer is compiled into every build of the
-library: the `highs` binary links `libhighs` (shared by default), and the
-Python module (`highspy`, `HIPO_PYTHON`) links the same `highs` target;
+library: the `highs` and `beers` binaries link `libhighs` (shared by default);
 in a static link the registration's translation unit is pulled in through
 the MIP layer (not built or checked here). Without a registered factory `beers-lp` builds
 `BeersSimplexUnregistered`: every solve and basis install fails with
@@ -716,8 +715,7 @@ block shows no engine solve in a solver object (ctests
 **The HiGHS `check/` suite** tests the built-in simplex (iteration counts,
 edge weights): its unit-test main (`check/TestMain.cpp`) pins every
 option set of its process to `highs` through
-`beers::core::set_simplex_solver_process_default`, the C API tests call
-the same through a helper (`check/TestCAPIPin.cpp`), and the instance tests
+`beers::core::set_simplex_solver_process_default`, and the instance tests
 pass `bilevel_simplex_solver=highs` in their options file. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
