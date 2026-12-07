@@ -1328,8 +1328,8 @@ Off, the block is the solver object alone and no request carries the hint.
 - **What stays a solver object.** A block with integer columns (the 1st
   block when the host certifies integrality for linking columns) is a MIP
   solve of the block's own solver object; its LPs are routed by the other
-  controls (tree, dive, cold). A block with a quadratic objective needs a QP
-  solver and passes no route.
+  controls (tree, dive, cold). A block handed a quadratic objective is
+  refused (Beers solves linear bilevel problems).
 - **MIP start of a MIP block.** The previous solve's point seeds the next
   MIP solve. When an edit made it infeasible while its discrete values stay
   integral, the solver object would complete it by an LP over the

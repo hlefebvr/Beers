@@ -269,7 +269,6 @@ const string kHighsRunLogFile = "Highs.log";
 const string kSimplexString = "simplex";
 const string kIpmString = "ipm";
 const string kIpxString = "ipx";
-const string kQpAsmString = "qpasm";
 
 const HighsInt kKeepNRowsDeleteRows = -1;
 const HighsInt kKeepNRowsDeleteEntries = 0;
@@ -371,11 +370,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   double ipm_optimality_tolerance;
   HighsInt ipm_iteration_limit;
 
-  // Options for QP solver
-  bool qp_allow_hot_start;
-  HighsInt qp_iteration_limit;
-  HighsInt qp_nullspace_limit;
-  double qp_regularization_value;
 
   // Options for IIS calculation
   HighsInt iis_strategy;
@@ -542,10 +536,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         timeless_log(false),
         ipm_optimality_tolerance(0.0),
         ipm_iteration_limit(0),
-        qp_allow_hot_start(false),
-        qp_iteration_limit(0),
-        qp_nullspace_limit(0),
-        qp_regularization_value(0),
         iis_strategy(0),
         iis_time_limit(0.0),
         blend_multi_objectives(false),
@@ -707,8 +697,8 @@ class HighsOptions : public HighsOptionsStruct {
 
     record_string = new OptionRecordString(
         kSolverString,
-        "LP/QP solver: \"choose\", \"simplex\", "
-        "\"ipm\", \"ipx\" or \"qpasm\", ",
+        "LP solver: \"choose\", \"simplex\", "
+        "\"ipm\" or \"ipx\", ",
         advanced, &solver, kHighsChooseString);
     records.push_back(record_string);
 
@@ -1330,28 +1320,6 @@ class HighsOptions : public HighsOptionsStruct {
         &ipm_iteration_limit, 0, kHighsIInf, kHighsIInf);
     records.push_back(record_int);
 
-    record_bool = new OptionRecordBool(
-        "qp_allow_hot_start", "Allow the active set QP solver to hot start",
-        advanced, &qp_allow_hot_start, false);
-    records.push_back(record_bool);
-
-    record_int = new OptionRecordInt(
-        "qp_iteration_limit", "Iteration limit for the active set QP solver",
-        advanced, &qp_iteration_limit, 0, kHighsIInf, kHighsIInf);
-    records.push_back(record_int);
-
-    record_int = new OptionRecordInt(
-        "qp_nullspace_limit", "Nullspace limit for the active set QP solver",
-        advanced, &qp_nullspace_limit, 0, 4000, kHighsIInf);
-    records.push_back(record_int);
-
-    record_double = new OptionRecordDouble(
-        "qp_regularization_value",
-        "Regularization value added to the Hessian in the active set QP solver",
-        advanced, &qp_regularization_value, 0, kHessianRegularizationValue,
-        kHighsInf);
-    records.push_back(record_double);
-
     record_int = new OptionRecordInt(
         "iis_strategy",
         "Strategy for IIS calculation: "
@@ -1681,6 +1649,5 @@ void warnSolverInvalid(const HighsOptions& options,
 
 bool solverValidForLp(const std::string& solver);
 bool solverValidForMip(const std::string& solver);
-bool solverValidForQp(const std::string& solver);
 
 #endif

@@ -739,7 +739,7 @@ seed).
 ## PADM block presolve and postsolve (2026-11-16)
 
 PADM's blocks are outside `make_aux_lp` (a continuous linear block is an
-LP on its own solver object from `make_lp_from` with `BeersLpWorkClock::kBlock`, a MIP or QP block a raw `Highs`
+LP on its own solver object from `make_lp_from` with `BeersLpWorkClock::kBlock`, a MIP block a raw `Highs`
 model); their measure
 is the block work (`BeersObjectLp::blockWorkOf`, formerly `padm_work`; since
 2026-11-10: update + build / 64 + 0.25 x scan entries, priced at

@@ -118,7 +118,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | Module | What it owns |
 |---|---|
 | `padm_reformulation.h` | Builds the two alternating (primal / dual) blocks from the shared instance. |
-| `padm_block.h` | One block: its model, edits and solves. A continuous linear block runs on the LP interface, a MIP or QP block in a solver object. |
+| `padm_block.h` | One block: its model, edits and solves. A continuous linear block runs on the LP interface, a MIP block in a solver object; a quadratic objective is refused. |
 | `padm_heuristic.h` | The PADM solve loop: alternate, update penalties, run improvement rounds. |
 | `options.hpp` | PADM configuration. |
 | `default_terminator.hpp` | Termination criteria (tick and wall budgets). |

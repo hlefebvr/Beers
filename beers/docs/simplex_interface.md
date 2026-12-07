@@ -93,8 +93,8 @@ its costs from the LP, sense included, when the LP is moved in for the
 next solve; the engine implementation compares the LP's sense and offset
 with those of its load at every solve and reloads on a change, O(1), since
 a sense flip negates its costs and duals), `changeColsIntegrality` (no
-simplex reads integrality: an LP solve ignores it) and `passHessian` (QP
-data; it calls `clearSolver`, which reaches the solver as `clear()`).
+simplex reads integrality: an LP solve ignores it) and `passHessian` (a
+quadratic objective, which `run()` refuses; it calls `clearSolver`, which reaches the solver as `clear()`).
 
 The object also rewrites its LP in place outside the edit functions. Each
 such writer calls `onLpRewritten()` (an implementation with a copy of the
@@ -271,7 +271,7 @@ condition excludes a skeleton duty:
 | `highs_debug_level` at its minimum | the debug-level assessment of the LP and the options |
 | `solver` = `simplex` or `choose`, no centring, no iCrash | another method |
 | no infinite costs | `handleInfCost` / `restoreInfCost` |
-| not QP, not MIP (semi-variables included) | the QP, MIP and semi-variable routes |
+| not QP, not MIP (semi-variables included) | the QP refusal, the MIP and semi-variable routes |
 | at least one column | the empty-model answer |
 | valid and useful basis | presolve, or a basis built from a solution (`basisForSolution`) |
 | column-wise matrix | `ensureColwise` |
@@ -706,8 +706,7 @@ SD root probe and extended formulation, the root race and recovery lanes,
 the repair LP) give the object the host's value
 (`BeersObjectLp::selectSimplexSolver`); so do the object's own helper objects (the
 ill-conditioning LP, the `repairSolution` clone of the callback, the
-analytic centre's object, the QP solver's phase-1 LP through its
-settings). The route tally checks it: under `highs` the LP routes
+analytic centre's object). The route tally checks it: under `highs` the LP routes
 block shows no engine solve in a solver object (ctests
 `beers_lp_builtin_simplex_*_highs_bnb`, which forbid the block), under
 `beers-lp` no built-in solve (`beers_simplex_never_builtin_*`).

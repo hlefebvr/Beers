@@ -19,6 +19,7 @@
 
 #include <beers/data/aux_lp.h>
 #include <beers/data/default_exception.hpp>
+#include <beers/data/instance_data.h>
 #include <beers/data/pbc.hpp>
 #include <beers/data/solver_parameters.hpp>
 
@@ -152,8 +153,7 @@ PadmBlock::model() const
 bool
 PadmBlock::lp_eligible() const
 {
-  return !mip_ && !quadratic_ && !model_.getLp().isMip()
-    && model_.getModel().hessian_.dim_ == 0;
+  return !mip_ && !model_.getLp().isMip();
 }
 
 void
@@ -274,21 +274,6 @@ PadmBlock::set_rhs(Index row, Real rhs)
 }
 
 void
-PadmBlock::pass_hessian(
-  const std::map<std::pair<HighsInt, HighsInt>, double>& hess)
-{
-  require(!lp_);
-  ::beers::util::hgs_pass_hessian_from_map(model_, hess);
-}
-
-void
-PadmBlock::remove_qobj()
-{
-  require(!lp_);
-  ::beers::util::hgs_remove_qobj(model_);
-}
-
-void
 PadmBlock::set_threads(int threads)
 {
   ::beers::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, threads,
@@ -332,6 +317,10 @@ MIPSolverExitCode
 PadmBlock::solve(Real time_limit, double tick_clamp,
                  const std::atomic<bool>* stop, const TraceTag& tag)
 {
+  // A block is linear: one handed a quadratic objective is refused
+  if (!lp_ && model_.getModel().isQp())
+    throw ::beers::util::DefaultException("PadmBlock",
+                                          ::beers::util::kQuadraticObjectiveRefusal);
   if (!lp_ && lp_eligible()) to_block_lp();
   return lp_ ? solve_lp(time_limit, tick_clamp, stop, tag)
              : solve_model(time_limit, tick_clamp, stop, tag);

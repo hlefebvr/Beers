@@ -510,13 +510,6 @@ namespace beers
       // per-iteration dense objective scratch buffers (see update_1st/2nd)
       RealVector coeffs_scratch_1st_;
       RealVector coeffs_scratch_2nd_;
-      // cached triangular hessian maps (see update_1st/2nd): the 0.5 Hu +
-      // 0.5 Gu part of the 1st model and the whole -0.5 Gl map of the 2nd
-      // model are model-constant
-      std::map<std::pair<HighsInt, HighsInt>, double> hess_1st_base_;
-      std::map<std::pair<HighsInt, HighsInt>, double> hess_2nd_;
-      bool hess_1st_base_built_ = false;
-      bool hess_2nd_built_ = false;
       RealVector seeded_2nd_;      //< Warm-start 2nd-block solution (until first solve_2nd)
       RealVector seeded_1st_;      //< Warm-start 1st-block solution (until first solve_1st)
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)

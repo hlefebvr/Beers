@@ -166,8 +166,9 @@ if(BUILD_BEERS)
 
   # A PADM block (beers/padm/padm_block.h): a continuous linear block on
   # the LP interface solves, edits and stops under a tick clamp as the
-  # solver object it was built in; integer and quadratic blocks stay
-  # solver objects; the warm state of a PadmReformulation on one instance.
+  # solver object it was built in; integer blocks stay solver objects; the
+  # warm state of a PadmReformulation on one instance; quadratic data is
+  # refused by the instance loader, a block and a reformulation.
   add_executable(beers-test-padm-block TestPadmBlock.cpp)
   # The test starts a std::thread (the scheduler case).
   find_package(Threads REQUIRED)
@@ -175,7 +176,8 @@ if(BUILD_BEERS)
     Threads::Threads)
   target_compile_features(beers-test-padm-block PRIVATE cxx_std_17)
   add_test(NAME beers_padm_block COMMAND beers-test-padm-block
-    "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+    "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+    "${BEERS_INSTANCE_ROOT}/malformed/quadratic_objective")
 
   add_executable(beers-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(beers-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
@@ -701,6 +703,13 @@ if(BUILD_BEERS)
                      "AUX_FILE_PARSER: Trailing characters after the @NUMVARS")
   add_beers_aux_reject(aux_bad_coeff
                      "AUX_FILE_PARSER: Trailing characters in objective coefficient")
+  # A quadratic objective (synth_deadrow with a QUADOBJ, QMATRIX or
+  # QSECTION section) is refused with one message: Beers solves linear
+  # bilevel problems.
+  foreach(_quadratic quadratic_objective quadratic_qmatrix quadratic_qsection)
+    add_beers_aux_reject(${_quadratic}
+                       "the instance has a quadratic objective, and Beers solves linear bilevel problems only")
+  endforeach()
 
   # ---------------------------------------------------------------------------
   # Lower-level presolve (beers/core/ll_presolve.h, spec in

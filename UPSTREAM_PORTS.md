@@ -146,7 +146,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3319 | ipx | IPX with free rows: mapped slack indices, no read past the end | yes | ported | #228 | Wrong model handed to IPX; 3 lines |
 | #3320 | domain | Round new bounds of integer columns | yes | ported | #225 | Fractional integer bounds; about 6 lines in a hot function |
 | #3324 | postsolve | Sparsify records original row indices for dual postsolve | yes | skip | | Only LPs solved by IPM without crossover or by PDLP, which Beers never postsolves |
-| #3325 | qp | Convex QPs no longer reported non-convex | yes | skip | | Beers solves no QPs |
+| #3325 | qp | Convex QPs no longer reported non-convex | yes | skip | | Beers has no QP solver |
 | #3327 | domain | Hash tree `findCommonInLeaf` misses common elements | no | present | | Backported on develop |
 | #3332 | presolve | Clear implied row-dual bounds when a column bound changes | yes | ported | #226, #247 | Wrong optimum upstream (pairless); about 60 lines. It moves the satellites twins' value onto the follower in the root LP; #241 and #247 run Completion, DVS and PADM again from the leader-lifted point |
 | #3336 | search | Cap a dive at 10000 nodes; faster reduction of long domain stacks | | open | | Stack part superseded by the fork; measure dive lengths first |
@@ -192,7 +192,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3448 | ipx | Small HiPO fixes | | not applicable | | Beers has no HiPO |
 | #3450 | pdlp | cuPDLP-C uses the remaining time limit | yes | skip | | Beers has no PDLP |
 | #3456 | domain | Analytic-centre fixings only from a centred IPX point | yes | ported | #228 | Fixings at an uncentred point gave wrong optima upstream; applies to pair models; with #3408 and #3522 |
-| #3458 | qp | QP factor resize for row-less QPs | yes | skip | | Beers solves no QPs |
+| #3458 | qp | QP factor resize for row-less QPs | yes | skip | | Beers has no QP solver |
 | #3468 | presolve | Coefficient strengthening keeps small terms instead of dropping them | yes | ported | #226 | Invalid coefficient, wrong optimum upstream; runs on non-pair rows of pair models; about 45 lines |
 | #3469 | pdlp | HiPDLP handles maximisation | yes | skip | | Beers has no PDLP |
 | #3472 | presolve | Dominated-column row check without the shared buffer a fix can overwrite | yes | ported | #227 | Memory-safety bug (pairless); about 15 lines |
@@ -245,7 +245,7 @@ Beers uses.
 | #3219, #3299, #3329 | Postsolve debug logging, effective LP costs, weakly-dominated switch | skip | Developer or LP-analysis tooling |
 | #3197, #3143, #3215, #3230, #3263, #3377, #3410, #3479, #3217, #3240, #3412, #3206 | `std::vector<bool>` replacement, clang-tidy, warnings, deduplication | skip / not applicable | No behaviour change; large mechanical conflicts |
 | #3137, #3281, #3416, #3449 | Thread count from the affinity mask, scheduler constants, log line, scheduler docs | skip | The fork sets threads explicitly |
-| #3153, #3214 | QP Hessian oracle, QP callbacks | skip | Beers solves no QPs |
+| #3153, #3214 | QP Hessian oracle, QP callbacks | skip | Beers has no QP solver |
 | #3066, #3159, #3175, #3187, #3200, #3402, #3547 | HiPO: C interface, factorisation, parallel solves, OpenBLAS threads, extras loading | not applicable / skip | Beers has no HiPO |
 | #3083, #3378, #3388 | PDLP on AMD and CUDA GPUs | skip | Beers has no PDLP |
 | #3355, #3446, #3283, #3340, #3431, #3321 | LP reader rewrite, file precision, solution-file contents | skip / not applicable | Beers reads MPS models and writes no HiGHS solution files |

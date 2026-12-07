@@ -883,56 +883,6 @@ TEST_CASE("Rays-464b", "[highs_test_rays]") {
   highs.resetGlobalScheduler(true);
 }
 
-TEST_CASE("Rays-infeasible-qp", "[highs_test_rays]") {
-  HighsModel model;
-  HighsLp& lp = model.lp_;
-  HighsHessian& hessian = model.hessian_;
-  lp.num_col_ = 2;
-  lp.num_row_ = 1;
-  lp.col_cost_ = {0, 0};
-  lp.col_lower_ = {0, 0};
-  lp.col_upper_ = {inf, inf};
-  lp.row_lower_ = {-1};
-  lp.row_upper_ = {-1};
-  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
-  lp.a_matrix_.start_ = {0, 2};
-  lp.a_matrix_.index_ = {0, 1};
-  lp.a_matrix_.value_ = {1, 1};
-  hessian.dim_ = 2;
-  hessian.start_ = {0, 1, 2};
-  hessian.index_ = {0, 1};
-  hessian.value_ = {1, 1};
-  Highs highs;
-  highs.setOptionValue("output_flag", dev_run);
-  REQUIRE(highs.passModel(model) == HighsStatus::kOk);
-  highs.run();
-  if (dev_run)
-    printf("Solved infeasible QP: status = %s\n",
-           highs.modelStatusToString(highs.getModelStatus()).c_str());
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kInfeasible);
-  bool has_dual_ray = false;
-  REQUIRE(highs.getDualRay(has_dual_ray) == HighsStatus::kOk);
-  REQUIRE(has_dual_ray == false);
-  std::vector<double> dual_ray_value(2);
-  vector<double> dual_unboundedness_direction_value;
-  //  dual_ray_value.assign(2, NAN);
-  REQUIRE(highs.getDualRay(has_dual_ray, dual_ray_value.data()) ==
-          HighsStatus::kOk);
-  REQUIRE(has_dual_ray);
-  REQUIRE(checkDualRayValue(highs, dual_ray_value));
-  // Now check dual unboundedness direction
-  dual_unboundedness_direction_value.resize(lp.num_col_);
-  bool has_dual_unboundedness_direction;
-  REQUIRE(highs.getDualUnboundednessDirection(
-              has_dual_unboundedness_direction,
-              dual_unboundedness_direction_value.data()) == HighsStatus::kOk);
-  REQUIRE(has_dual_unboundedness_direction);
-  REQUIRE(checkDualUnboundednessDirection(highs,
-                                          dual_unboundedness_direction_value));
-
-  highs.resetGlobalScheduler(true);
-}
-
 TEST_CASE("Rays-2415", "[highs_test_rays]") {
   HighsLp lp;
   lp.num_col_ = 1;

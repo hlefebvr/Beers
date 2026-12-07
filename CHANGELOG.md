@@ -79,6 +79,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   ctest instance cases and the plain-MIP checks of the Beers suite that ran
   it (`beers_plain_mip_identity`, the plain-MIP arm of
   `beers_lambda_probe_propagation_identity`); trees are unchanged (#294).
+- On the upstream ports branch, the QP solver (`qpasm`, the `qp_*`
+  options); an instance with a quadratic objective is refused with one
+  message by the instance loader and PADM; trees are unchanged (#295).
 
 ### Fixed
 

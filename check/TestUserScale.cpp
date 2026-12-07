@@ -228,23 +228,6 @@ HighsLp mip1(const double cost, const double col_lower, const double bound) {
   return lp;
 }
 
-HighsHessian hessian(const double value) {
-  // Together with lp1:
-  //
-  // Optimal minimizer is [3B, 3B] so, if this should scale with B and
-  // test the scaling bounds down scenario
-  //
-  // Optimal maximizer is [b, b] so, if b and B are small (but bigger
-  // than B) this should test the "all small bounds" scaled up
-  // scenario
-  HighsHessian hessian;
-  hessian.dim_ = 2;
-  hessian.start_ = {0, 1, 2};
-  hessian.index_ = {0, 1};
-  hessian.value_ = {value, 2 * value};
-  return hessian;
-}
-
 void testUserScale(Highs& h) {
   h.setOptionValue("user_objective_scale", 0);
   h.setOptionValue("user_bound_scale", 0);
@@ -301,24 +284,9 @@ void testMip(Highs& h, const double cost, const double col_lower,
   testUserScale(h);
 }
 
-void testQp(Highs& h, const double cost, const double value,
-            const double col_lower, const double bound) {
-  HighsModel qp;
-  qp.lp_ = lp1(cost, col_lower, bound);
-  qp.hessian_ = hessian(value);
-  h.passModel(qp);
-  testUserScale(h);
-  qp.lp_.sense_ = ObjSense::kMaximize;
-  for (HighsInt iEl = 0; iEl < qp.hessian_.start_[qp.hessian_.dim_]; iEl++)
-    qp.hessian_.value_[iEl] *= -1;
-  h.passModel(qp);
-  testUserScale(h);
-}
-
 TEST_CASE("ill-scaled-model", "[highs_user_scale]") {
   Highs h;
   h.setOptionValue("output_flag", dev_run);
-  h.setOptionValue("qp_regularization_value", 0);
   h.setOptionValue("presolve", kHighsOffString);
   // Preolve on triggers assert
   const bool expose_presolve_bug = false;
@@ -333,7 +301,6 @@ TEST_CASE("ill-scaled-model", "[highs_user_scale]") {
   const bool all_test = true;  // false;//
   const bool lp_test = all_test || true;
   const bool mip_test = all_test || false;
-  const bool qp_test = all_test || false;
 
   const bool ok_test = all_test || false;
   const double ok_cost = 1.0;
@@ -412,32 +379,6 @@ TEST_CASE("ill-scaled-model", "[highs_user_scale]") {
           "\n================\nill-scaled-model: MIP test - large costs and "
           "bounds\n================\n");
     testMip(h, large_cost, small_col_lower, large_bound);
-  }
-
-  if (qp_test) {
-    if (ok_test) {
-      if (dev_run)
-        printf(
-            "\n================\nill-scaled-model: QP "
-            "test\n================\n");
-      testQp(h, ok_cost, ok_hessian, ok_col_lower, ok_bound);
-    }
-    // QP solver can't handle small costs and Hessian
-    if (dev_run)
-      printf(
-          "\n================\nill-scaled-model: QP test - large "
-          "costs\n================\n");
-    testQp(h, large_cost, ok_hessian, ok_col_lower, ok_bound);
-    if (dev_run)
-      printf(
-          "\n================\nill-scaled-model: QP test - large "
-          "bounds\n================\n");
-    testQp(h, ok_cost, ok_hessian, small_col_lower, large_bound);
-    if (dev_run)
-      printf(
-          "\n================\nill-scaled-model: QP test - large costs and "
-          "bounds\n================\n");
-    testQp(h, large_cost, large_hessian, small_col_lower, large_bound);
   }
 
   h.resetGlobalScheduler(true);

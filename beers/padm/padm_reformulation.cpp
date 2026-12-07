@@ -29,6 +29,11 @@ PadmReformulation::PadmReformulation(const InstanceData& instance_data,
 	  ll_objective_value_(0)
       {
 	data_ = instance_data;
+	// The blocks are linear: quadratic instance data is refused
+	if (data_.Hu.num_nonzeros() != 0 || data_.Gu.num_nonzeros() != 0 ||
+	    data_.Hl.num_nonzeros() != 0 || data_.Gl.num_nonzeros() != 0)
+	  throw ::beers::util::DefaultException(
+	    "PadmReformulation", ::beers::util::kQuadraticObjectiveRefusal);
       }
 
 void
@@ -269,49 +274,6 @@ PadmReformulation::update_1st(Real penalty_param)
 	// set linear objective coefficents
 	block_1st_.set_costs(coeffs);
 
-	// 2. update the quadratic coeffs
-	///   this depends whether or not the lower level is quadratic!
-	///   if the lower level is linear, then all quadratric terms remain unchanged
-	if (data_.Gl.num_nonzeros() > 0)
-	  {
-	    // the full quadratic objective is 0.5 x Hu x + 0.5 y Gu y - 0.5 mu y Gl y
-	    //
-	    // The 0.5 Hu + 0.5 Gu part is model-constant (data_ never
-	    // changes), so its triangular map is built ONCE; only the
-	    // penalty-scaled Gl merge varies per iteration.  This replaces
-	    // the remove_qobj + 3x hgs_add_qobj_coeffs sequence, each of
-	    // which re-READ the model hessian into a fresh std::map every
-	    // ADM iteration.  hgs_pass_hessian_from_map replaces the model
-	    // hessian wholesale, so the end state is identical.
-	    if (!hess_1st_base_built_)
-	      {
-		auto add = [this](const SparseMatrix& mat, Real scale)
-		{
-		  for (Count pos = 0; pos < mat.num_nonzeros(); ++pos)
-		    {
-		      HighsInt r = (HighsInt)mat.row(pos);
-		      HighsInt c = (HighsInt)mat.col(pos);
-		      if (r > c) std::swap(r, c);
-		      hess_1st_base_[{r, c}] +=
-			((r == c) ? 2.0 : 1.0) * scale * mat.value(pos);
-		    }
-		};
-		add(data_.Hu, Real(0.5));
-		add(data_.Gu, Real(0.5));
-		hess_1st_base_built_ = true;
-	      }
-	    auto hess = hess_1st_base_;
-	    for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
-	      {
-		HighsInt r = (HighsInt)data_.Gl.row(pos);
-		HighsInt c = (HighsInt)data_.Gl.col(pos);
-		if (r > c) std::swap(r, c);
-		hess[{r, c}] += ((r == c) ? 2.0 : 1.0)
-		  * (-0.5 * penalty_param) * data_.Gl.value(pos);
-	      }
-	    block_1st_.pass_hessian(hess);
-	  }
-
       }
 
 void
@@ -366,42 +328,6 @@ PadmReformulation::update_2nd()
 
 	/// set linear objective of the 2nd padm problem
 	block_2nd_.set_costs(coeffs);
-
-	// 2. update/set the quadratic objective.  NOTE: must happen after the
-	// initial feasible point for the 2nd PADM exists, else the model with
-	// quadratic terms set may be unbounded.
-	if (data_.Gl.num_nonzeros() > 0)
-	  {
-	    // -0.5 mu Gl mu at the shifted dual indices.  The map is
-	    // MODEL-CONSTANT (no penalty factor here), so it is built once
-	    // and re-passed wholesale each iteration -- the old
-	    // remove_qobj + hgs_add_qobj_coeffs pair re-read the model
-	    // hessian into a fresh std::map every call for the same result.
-	    if (!hess_2nd_built_)
-	      {
-		// index shift to arrive at the dual variables mu for the
-		// primal variables
-		const Index idx_shift = data_.num_ll_duals();
-		const Index n2 = block_2nd_.num_vars();
-		for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
-		  {
-		    const Index col =
-		      map_Gl_index_to_Gl_unique_pos_[data_.Gl.col(pos)] + idx_shift;
-		    ensure(col >= 0);
-		    ensure(col < n2);
-		    const Index row =
-		      map_Gl_index_to_Gl_unique_pos_[data_.Gl.row(pos)] + idx_shift;
-		    ensure(row >= 0);
-		    ensure(row < n2);
-		    HighsInt r = (HighsInt)row, c = (HighsInt)col;
-		    if (r > c) std::swap(r, c);
-		    hess_2nd_[{r, c}] +=
-		      ((r == c) ? 2.0 : 1.0) * (-0.5) * data_.Gl.value(pos);
-		  }
-		hess_2nd_built_ = true;
-	      }
-	    block_2nd_.pass_hessian(hess_2nd_);
-	  }
       }
 
 void
@@ -627,9 +553,6 @@ PadmReformulation::build_1st()
 	require(ModelSanityChecker::ll_vars_all_continuous(model,
 							     data_.ul_num_primal_vars,
 							     data_.ll_num_primal_vars));
-	// update_1st gives the block a quadratic objective when the lower
-	// level has one: it is then never an LP-interface block
-	if (data_.Gl.num_nonzeros() > 0) block_1st_.set_quadratic();
       }
 
 void
@@ -654,13 +577,6 @@ PadmReformulation::build_2nd()
 	/// delete objective of the 2nd padm problem
 	RealVector coeffs(block_2nd_.num_vars(), 0);
 	block_2nd_.set_costs(coeffs);
-	if (data_.Gl.num_nonzeros() > 0)
-	  {
-	    block_2nd_.remove_qobj();
-	    // update_2nd passes the quadratic objective after the first
-	    // solve: the block is never an LP-interface block
-	    block_2nd_.set_quadratic();
-	  }
 	// The linearity check must run AFTER this model exists (build_1st runs
 	// first and would only see an empty model).  NB currently vacuous:
 	// hgs_is_qcp is hardcoded false because HiGHS has no quadratic

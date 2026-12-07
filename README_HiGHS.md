@@ -2,7 +2,7 @@
 
 This is the README of upstream [HiGHS](https://github.com/ERGO-Code/HiGHS), kept here
 because this repository is a fork of it and builds upstream's `libhighs` library, unchanged
-in behaviour apart from having no PDLP solver. Everything below describes **that** solver,
+in behaviour apart from having no PDLP and no QP solver. Everything below describes **that** solver,
 not the bilevel one.
 
 For the fork — the bilevel solver, what it adds, and how to build and run it — see

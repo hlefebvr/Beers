@@ -54,9 +54,6 @@ namespace beers
       /// The block is on its LP (after its first solve as a continuous
       /// linear block).
       bool on_block_lp() const { return bool(lp_); }
-      /// The block gets a quadratic objective at some point (it may not
-      /// carry one yet): it is never moved onto an LP.
-      void set_quadratic() { quadratic_ = true; }
       /// Integrality on `cols`: every later solve is a MIP solve of the
       /// solver object, seeded with mip_start().  Before the first solve
       /// only (a block on its LP is not moved back; non-empty
@@ -80,10 +77,6 @@ namespace beers
       void add_constr(const std::vector<Index>& idxs, const RealVector& coeffs,
                       char sense, Real rhs, const std::string& name);
       void set_rhs(Index row, Real rhs);
-      /// Quadratic objective (blocks marked set_quadratic only).
-      void pass_hessian(
-        const std::map<std::pair<HighsInt, HighsInt>, double>& hess);
-      void remove_qobj();
       //@}
 
       /** @name  Solver set-up (either representation). */
@@ -180,7 +173,6 @@ namespace beers
       Highs model_;
       std::unique_ptr<BeersObjectLp> lp_;
       LpSettings lp_settings_;       //< of lp_: thread policy, method, output
-      bool quadratic_ = false;
       bool mip_ = false;
       bool primal_simplex_ = false;
       RealVector mip_start_;

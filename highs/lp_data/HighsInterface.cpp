@@ -4374,7 +4374,6 @@ void HighsProfiling::initialize(HighsTimer& timer_, const bool sub_solver,
     this->name[kSubSolverPrSimplexNoBasis] = "Pr simplex (no basis)";
     this->name[kSubSolverIpx] = "IPX";
     this->name[kSubSolverIpxAc] = "IPX (AC)";
-    this->name[kSubSolverQpAsm] = "QP ASM";
     this->name[kSubSolverMip] = "MIP";
     this->name[kSubSolverSubMip] = "Sub-MIP";
   }

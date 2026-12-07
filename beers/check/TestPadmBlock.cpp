@@ -665,23 +665,55 @@ static void integerBlock() {
   check(refused, "integrality imposed on a block on its LP");
 }
 
-// A block that will get a quadratic objective is never moved onto an LP.
-static void quadraticBlock() {
+// Whether `run` throws an exception whose message carries the refusal of a
+// quadratic objective.
+template <class Run>
+static bool refusesQuadratic(Run run) {
+  try {
+    run();
+  } catch (const std::exception& e) {
+    return std::string(e.what()).find(
+               beers::util::kQuadraticObjectiveRefusal) != std::string::npos;
+  }
+  return false;
+}
+
+// Quadratic data is refused with one message: by the instance loader (a
+// QUADOBJ section), by a block handed a Hessian and by a reformulation of
+// instance data with quadratic terms.
+static void quadraticRefusal(const std::string& quadratic_stem) {
+  check(refusesQuadratic([&] {
+          beers::util::InstanceLoader loader(quadratic_stem + ".mps",
+                                             quadratic_stem + ".aux");
+          loader.get_instance_data();
+        }),
+        "the loader refuses a quadratic objective");
   const Model d = model(20, 12, 11u);
   PadmBlock block;
   build(block.model(), d);
-  block.set_quadratic();
-  const beers::MIPSolverExitCode code =
-      block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag());
-  check(code == beers::MIPSolverExitCode::OPTIMAL, "solve");
-  check(!block.on_block_lp(), "a quadratic block on its LP");
-  std::map<std::pair<HighsInt, HighsInt>, double> hess;
-  for (int j = 0; j < d.n; ++j) hess[{j, j}] = 1.0;
-  block.pass_hessian(hess);
-  check(block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag()) ==
-            beers::MIPSolverExitCode::OPTIMAL,
-        "QP solve");
-  check(!block.on_block_lp(), "a QP block on its LP");
+  std::vector<HighsInt> start(d.n + 1), index(d.n);
+  std::vector<double> value(d.n, 1.0);
+  for (int j = 0; j < d.n; ++j) {
+    start[j] = j;
+    index[j] = j;
+  }
+  start[d.n] = d.n;
+  check(block.model().passHessian(d.n, d.n, (HighsInt)HessianFormat::kTriangular,
+                                  start.data(), index.data(),
+                                  value.data()) == HighsStatus::kOk,
+        "pass a Hessian to the block's solver object");
+  check(refusesQuadratic([&] {
+          block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag());
+        }),
+        "a block refuses a quadratic objective");
+  check(!block.on_block_lp(), "a refused block on its LP");
+  beers::util::InstanceData data;
+  data.Gu.add_entry(0, 0, 1.0);
+  check(refusesQuadratic([&] {
+          beers::padm_heuristic::PadmReformulation p(
+              data, beers::padm_heuristic::RelaxationMode::LP_LP);
+        }),
+        "a reformulation refuses quadratic instance data");
 }
 
 // The MIP start of a MIP block whose discrete values stay integral but
@@ -731,8 +763,9 @@ static void mipStartCompletion() {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 2) {
-    std::cerr << "usage: " << argv[0] << " <instance stem>\n";
+  if (argc != 3) {
+    std::cerr << "usage: " << argv[0]
+              << " <instance stem> <quadratic-objective instance stem>\n";
     return 2;
   }
   try {
@@ -748,7 +781,7 @@ int main(int argc, char** argv) {
     }
     integerBlock();
     mipStartCompletion();
-    quadraticBlock();
+    quadraticRefusal(argv[2]);
   } catch (const std::exception& e) {
     std::cerr << "FAILED: " << e.what() << "\n";
     return 1;

@@ -343,7 +343,6 @@ enum SubSolverIndex : int {
   kSubSolverPrSimplexNoBasis,
   kSubSolverIpx,
   kSubSolverIpxAc,
-  kSubSolverQpAsm,
   kSubSolverSubMip,
   kLastSubSolver = kSubSolverSubMip,
   kToSubSolver = kLastSubSolver + 1
@@ -360,9 +359,6 @@ const double kDefaultMipTolerance = 1e-6;
 // Minimum and default IPM optimality tolerance
 const double kMinimumIpmTolerance = 1e-12;
 const double kDefaultIpmTolerance = 1e-1 * kDefaultKktTolerance;
-
-// Default QP Hessian regularization value
-const double kHessianRegularizationValue = 1e-7;
 
 // Default and max allowed power-of-two matrix scale factor
 const HighsInt kDefaultAllowedMatrixPow2Scale = 20;

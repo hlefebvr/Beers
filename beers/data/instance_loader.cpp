@@ -527,6 +527,9 @@ InstanceLoader::HuGu()
       {
 	// get number of quadratic non-zeros in objective
 	Count num_qnzs = ::beers::util::hgs_num_qnzs(mps_model_);
+	if (num_qnzs > 0)
+	  throw beers::util::DefaultException("InstanceLoader",
+					      kQuadraticObjectiveRefusal);
 
 	// build vectors of appropriate size
 	IndexVector col_var_idxs(num_qnzs);

@@ -12,7 +12,6 @@ set(include_dirs
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/model>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/parallel>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/presolve>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/qpsolver>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/simplex>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/util>
   $<BUILD_INTERFACE:${HIGHS_BINARY_DIR}>)
@@ -285,13 +284,6 @@ set(highs_sources
     presolve/ICrashUtil.cpp
     presolve/ICrashX.cpp
     presolve/PresolveComponent.cpp
-    qpsolver/a_asm.cpp
-    qpsolver/a_quass.cpp
-    qpsolver/basis.cpp
-    qpsolver/perturbation.cpp
-    qpsolver/quass.cpp
-    qpsolver/ratiotest.cpp
-    qpsolver/scaling.cpp
     simplex/HEkk.cpp
     simplex/HEkkControl.cpp
     simplex/HEkkDebug.cpp
@@ -486,30 +478,6 @@ set(highs_headers
     presolve/ICrashUtil.h
     presolve/ICrashX.h
     presolve/PresolveComponent.h
-    qpsolver/a_asm.hpp
-    qpsolver/a_quass.hpp
-    qpsolver/basis.hpp
-    qpsolver/dantzigpricing.hpp
-    qpsolver/devexpricing.hpp
-    qpsolver/eventhandler.hpp
-    qpsolver/factor.hpp
-    qpsolver/feasibility_bounded.hpp
-    qpsolver/feasibility_highs.hpp
-    qpsolver/gradient.hpp
-    qpsolver/instance.hpp
-    qpsolver/matrix.hpp
-    qpsolver/perturbation.hpp
-    qpsolver/pricing.hpp
-    qpsolver/qpconst.hpp
-    qpsolver/qpvector.hpp
-    qpsolver/quass.hpp
-    qpsolver/ratiotest.hpp
-    qpsolver/runtime.hpp
-    qpsolver/scaling.hpp
-    qpsolver/settings.hpp
-    qpsolver/snippets.hpp
-    qpsolver/statistics.hpp
-    qpsolver/steepestedgepricing.hpp
     simplex/HApp.h
     simplex/HEkk.h
     simplex/HEkkDual.h

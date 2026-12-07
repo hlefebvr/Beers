@@ -34,8 +34,10 @@ TEST_CASE("highs-model", "[highs_model]") {
   hessian.start_[dim] = dim;
   status = highs.passModel(model);
   REQUIRE(status == HighsStatus::kOk);
+  // There is no QP solver: a model with a quadratic objective is refused
   status = highs.run();
-  REQUIRE(status == HighsStatus::kOk);
+  REQUIRE(status == HighsStatus::kError);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kModelError);
 
   highs.clear();
   model.clear();

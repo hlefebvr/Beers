@@ -233,19 +233,6 @@ TEST_CASE("beers-simplex-ranging-file-and-install",
   HighsRanging none;
   REQUIRE(infeasible.getRanging(none) == HighsStatus::kError);
   REQUIRE(!none.valid);
-
-  // A QP's optimum has no simplex ranging: refused, as by the built-in
-  for (const char* selector : {"highs", "beers-lp"}) {
-    INFO("selector " << selector);
-    Highs qp;
-    select(qp, selector);
-    REQUIRE(qp.readModel(instance("qjh")) != HighsStatus::kError);
-    qp.run();
-    REQUIRE(qp.getModelStatus() == HighsModelStatus::kOptimal);
-    HighsRanging refused;
-    REQUIRE(qp.getRanging(refused) == HighsStatus::kError);
-    REQUIRE(!refused.valid);
-  }
 }
 
 // Ranging of a routed LP (a hinted solve; the routes hold the live state):

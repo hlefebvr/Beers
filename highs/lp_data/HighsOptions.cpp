@@ -81,16 +81,15 @@ bool optionOffOnOk(const HighsLogOptions& report_log_options,
 bool optionSolverOk(const HighsLogOptions& report_log_options,
                     const string& value) {
   if (value == kHighsChooseString || value == kSimplexString ||
-      value == kIpmString || value == kIpxString || value == kQpAsmString)
+      value == kIpmString || value == kIpxString)
     return true;
   else {
     highsLogUser(report_log_options, HighsLogType::kWarning,
                  "Value \"%s\" for LP solver option (\"%s\") is not one of "
-                 "\"%s\", \"%s\", \"%s\", \"%s\" or \"%s\"\n",
+                 "\"%s\", \"%s\", \"%s\" or \"%s\"\n",
                  value.c_str(), kSolverString.c_str(),
                  kHighsChooseString.c_str(), kSimplexString.c_str(),
-                 kIpmString.c_str(), kIpxString.c_str(),
-                 kQpAsmString.c_str());
+                 kIpmString.c_str(), kIpxString.c_str());
     return false;
   }
 }
@@ -1092,8 +1091,4 @@ bool solverValidForLp(const std::string& solver) {
 }
 bool solverValidForMip(const std::string& solver) {
   return solver == kHighsChooseString;
-}
-bool solverValidForQp(const std::string& solver) {
-  return solver == kHighsChooseString || solver == kQpAsmString ||
-         solver == kIpmString;
 }

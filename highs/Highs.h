@@ -2057,7 +2057,6 @@ class Highs {
   HighsStatus callSolveLp(
       HighsLp& lp, const std::string& message,
       BeersSimplexSolveKind kind = BeersSimplexSolveKind::kIncumbent);
-  HighsStatus callSolveQp();
   HighsStatus callSolveMip();
   HighsStatus callRunPostsolve(const HighsSolution& solution,
                                const HighsBasis& basis);

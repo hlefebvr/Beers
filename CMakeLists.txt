@@ -717,7 +717,6 @@ if(NOT FAST_BUILD)
     ${PROJECT_SOURCE_DIR}/highs/mip
     ${PROJECT_SOURCE_DIR}/highs/model
     ${PROJECT_SOURCE_DIR}/highs/presolve
-    ${PROJECT_SOURCE_DIR}/highs/qpsolver
     ${PROJECT_SOURCE_DIR}/highs/simplex
     ${PROJECT_SOURCE_DIR}/highs/util)
 
@@ -835,8 +834,8 @@ set(CPACK_PACKAGE_VERSION_PATCH "${HIGHS_VERSION_PATCH}")
 set(CPACK_PACKAGE_VENDOR "University of Edinburgh")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "\
 Beers, a solver for linear bilevel optimization problems, and the \
-HiGHS library for linear programming (LP), mixed-integer \
-programming (MIP) and quadratic programming (QP) it builds on")
+HiGHS library for linear programming (LP) and mixed-integer \
+programming (MIP) it builds on")
 
 set(CPACK_COMPONENTS_ALL cli libs)
 set(CPACK_COMPONENT_CLI_DISPLAY_NAME "Beers executable")

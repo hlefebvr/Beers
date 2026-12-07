@@ -1939,9 +1939,6 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
             HighsStatus::kOk);
     REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
     REQUIRE(be.honoursInterrupt(LpMethod::kDefault));
-    REQUIRE(be.highs().setOptionValue("solver", "qpasm") == HighsStatus::kOk);
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kDefault));
-    REQUIRE(!be.honoursInterrupt(LpMethod::kDefault));
   }
   // Refusals: no work, no side effect.
   struct Case {

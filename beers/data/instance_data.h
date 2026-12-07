@@ -38,6 +38,13 @@ namespace beers
   namespace util
   {
 
+    /// The refusal of a quadratic objective: Beers solves linear bilevel
+    /// problems, and the instance loader and the PADM blocks stop with
+    /// this message on quadratic data.
+    constexpr const char* kQuadraticObjectiveRefusal =
+      "the instance has a quadratic objective, and Beers solves linear "
+      "bilevel problems only";
+
     /**
      * @brief  Instance data struct for MIQP-QP bilevel problems.
      *         It holds all data for problems of the form:
