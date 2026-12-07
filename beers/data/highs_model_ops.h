@@ -282,8 +282,6 @@ namespace beers
       return hgs_vartype_to_char(vtype);
     }
 
-    inline bool hgs_is_qcp(const Highs&) { return false; }
-
     inline std::string hgs_version(const Highs& m)
     {
       return "HiGHS " + const_cast<Highs&>(m).version();

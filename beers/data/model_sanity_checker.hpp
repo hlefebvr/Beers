@@ -61,22 +61,6 @@ namespace beers
       }
 
       /**
-       *  @brief Checker for the linear constraints condition
-       */
-      static
-      bool
-      constraints_all_linear(const Highs& model)
-      {
-	const bool is_qcp = ::beers::util::hgs_is_qcp(model);
-	if (is_qcp)
-	  {
-	    std::cout << "Model has quadratic constraints.\n";
-	    return false;
-	  }
-	return true;
-      }
-
-      /**
        *  @brief Checker for inequalities sense
        */
       static

@@ -493,7 +493,6 @@ PadmReformulation::build_1st()
 	relax_integer_vars();
 	/// require that model matches needed properties for the theory to work
 	require(ModelSanityChecker::sizes_are_sane(model, data_));
-	require(ModelSanityChecker::constraints_all_linear(model));
 	require(ModelSanityChecker::inequalities_have_correct_sense(model,
 								      data_.ul_num_primal_constraints,
 								      data_.ll_num_primal_constraints));
@@ -524,12 +523,6 @@ PadmReformulation::build_2nd()
 	/// delete objective of the 2nd padm problem
 	RealVector coeffs(block_2nd_.num_vars(), 0);
 	block_2nd_.set_costs(coeffs);
-	// The linearity check must run AFTER this model exists (build_1st runs
-	// first and would only see an empty model).  NB currently vacuous:
-	// hgs_is_qcp is hardcoded false because HiGHS has no quadratic
-	// constraints at all -- kept as the correct place for the check should
-	// that ever change.
-	ensure(ModelSanityChecker::constraints_all_linear(model));
       }
 
   } // namespace padm_heuristic

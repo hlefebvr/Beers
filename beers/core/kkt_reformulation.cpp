@@ -1482,7 +1482,6 @@ bool
 KktReformulation::hpr_model_is_sane()
       {
         require(ModelSanityChecker::sizes_are_sane(model_, data_));
-        require(ModelSanityChecker::constraints_all_linear(model_));
         require(ModelSanityChecker::inequalities_have_correct_sense(
           model_, data_.ul_num_primal_constraints, data_.ll_num_primal_constraints));
         require(ModelSanityChecker::ll_vars_all_continuous(
