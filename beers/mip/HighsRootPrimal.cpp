@@ -97,18 +97,25 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // incumbent below it turns up, after 5k to 2M nodes depending on the seed.
   // This heuristic solves the whole model as a work-limited sub-MIP under a
   // GUESSED objective bound halfway between the dual bound and the cutoff,
-  // so the collapse happens inside the sub-MIP.  A point that closes a
-  // quarter of the gap at the call asks for a restart
-  // (consumeGuessedCutoffRestart, checked where the incumbent trigger is), which
-  // hands the new cutoff to the restarted root's reductions.
+  // so the collapse happens inside the sub-MIP.  A sub-MIP that ends
+  // Infeasible refutes its guess: the next call guesses halfway between that
+  // guess and the cutoff instead (guessed_cutoff_refuted_), as long as the
+  // refuted guess lies between the dual bound and the cutoff.  A point that
+  // closes a quarter of the gap at the call asks for a restart
+  // (consumeGuessedCutoffRestart, checked where the incumbent trigger is),
+  // which hands the new cutoff to the restarted root's reductions.
   //
   // Soundness: the guess is not a valid cutoff.  Everything the sub-MIP
   // learns under it (bounds, cuts, conflicts, its infeasibility) stays in its
   // own HighsMipSolverData; only a feasible point leaves it, through
   // trySolution and the bilevel feasibility check every sub-MIP point passes
-  // (solveSubMip).  An infeasible sub-MIP proves nothing about the model: it
-  // is work-limited, and its presolve may use reductions that are valid for
-  // its optimum only.
+  // (solveSubMip).  An Infeasible sub-MIP only moves the next guess, which
+  // steers the heuristic and bounds nothing.  It is not used as a dual
+  // bound: on a pair model the status is not always a complete search (a
+  // sub-MIP whose stored point fails the original-space check can end
+  // Infeasible, HighsMipSolver::run), and a guess stays more than the
+  // optimality tolerance below the incumbent (kMinRelGap), so a bound at it
+  // would not close a tree on its own.
   //
   // Schedule, in LP iterations outside heuristics (the solve's work): a call
   // runs when the work reaches 50 000, then four times the work at the
@@ -157,9 +164,9 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // a call runs; a call on any other worker would park them all at the
   // next pause (the pause waits for every worker to leave its plunge) and
   // leave the tree on one thread until the call ends.  One caller also
-  // keeps the schedule and the miss state single-writer.  The tree's stop
-  // flag (tree_stop) is set when the other workers end the tree (an
-  // infeasible global domain, or a node, leaf, time, memory or
+  // keeps the schedule, the miss state and the refuted guess single-writer.
+  // The tree's stop flag (tree_stop) is set when the other workers end the
+  // tree (an infeasible global domain, or a node, leaf, time, memory or
   // objective-target limit): a call does not start once it is set, and a
   // running call ends at the sub-MIP's next limit check and offers what
   // point it has like any other.  The point waits in
@@ -180,10 +187,11 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // nonzeros at 3 800 main LP iterations per second; bmilplib_460_1: 3.0 s
   // for 207 623 at 4 900).
   constexpr double kSetupItersPerNonzero = 0.07;
-  // No call while the incumbent is within this relative gap of the dual
-  // bound (relative to max(1, |incumbent|)): the guess would sit almost on
-  // the incumbent and the cutoff-driven reductions have little left to
-  // gain.  1e-3 is ten times the default mip_rel_gap.
+  // No call while the incumbent is within this relative gap of the lower
+  // end of the guess interval, the dual bound or a refuted guess (relative
+  // to max(1, |incumbent|)): the guess would sit almost on the incumbent and
+  // the cutoff-driven reductions have little left to gain.  1e-3 is ten
+  // times the default mip_rel_gap.
   constexpr double kMinRelGap = 1e-3;
   constexpr double kGuessFraction = 0.5;
   if (!guessedCutoffApplies()) return;
@@ -198,8 +206,14 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   const double ub = std::min(double(upper_bound), worker.upper_bound);
   const double lb = lower_bound;
   const double limit = std::min(double(upper_limit), worker.upper_limit);
+  // The lower end of the guess interval: the dual bound, or the guess of the
+  // last call whose sub-MIP ended Infeasible when that lies between the dual
+  // bound and the cutoff, so a refuted guess is not tried again.
+  const double refuted_stored = guessed_cutoff_refuted_.load();
+  const double refuted = refuted_stored - offset;
+  const double lo = refuted > lb && refuted < limit ? refuted : lb;
   if (limit == kHighsInf || lb == -kHighsInf || !(lb < limit) ||
-      ub - lb < kMinRelGap * std::max(1.0, std::fabs(ub)))
+      ub - lo < kMinRelGap * std::max(1.0, std::fabs(ub)))
     return;
   guessed_cutoff_next_work_.store(work * kGrowth, std::memory_order_relaxed);
   // A tenth of the work so far, divided by four for each call in a row that
@@ -225,7 +239,7 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // A tree that has stopped since the plunge began does not pay the
   // sub-MIP's build, presolve and root (tree_stop is null at -j 1).
   if (tree_stop && tree_stop->load(std::memory_order_relaxed)) return;
-  const double guess = lb + kGuessFraction * (limit - lb);
+  const double guess = lo + kGuessFraction * (limit - lo);
   const double t0 = mipsolver.timer_.read();
   const int64_t iters0 = guessed_cutoff_lp_iterations_;
   HighsDomain& dom = worker.getGlobalDomain();
@@ -248,11 +262,13 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   if (::beers::core::root_primal_config().log)
     printf("[guessed-cutoff] at work %lld node %lld: allowance %lld setup "
            "%lld sub-MIP LP iterations %lld guess %.10g lb %.10g ub_before "
-           "%.10g ub_after %.10g time %.3f\n",
+           "%.10g ub_after %.10g time %.3f%s\n",
            (long long)work, (long long)num_nodes, (long long)allowance,
            (long long)setup,
            (long long)(guessed_cutoff_lp_iterations_ - iters0), guess, lb, ub,
-           ub_after, mipsolver.timer_.read() - t0);
+           ub_after, mipsolver.timer_.read() - t0,
+           guessed_cutoff_refuted_.load() != refuted_stored ? " infeasible"
+                                                            : "");
 }
 
 void HighsMipSolverData::setupCandidateOneOpt() {

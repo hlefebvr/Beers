@@ -333,7 +333,8 @@ the pauses, so no pause waits for a call and the other workers keep
 plunging while it runs; a call on another worker would park every other
 worker at the next pause until the call returned (the pause waits for
 each worker to leave its plunge).  Worker 0 alone also writes the
-schedule and the miss state that sizes each call.  The sub-MIP watches
+schedule, the miss state that sizes each call and the refuted guess
+that sets the lower end of the next guess.  The sub-MIP watches
 the tree's stop flag (`tree_stop`, inherited by its own sub-MIPs): when
 the other workers end the tree (an infeasible global domain, or a node,
 leaf, time, memory or objective-target limit), no call starts and a

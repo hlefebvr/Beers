@@ -222,8 +222,16 @@ built model, before the SD-exact path's binarization (the same in both modes);
 cutoff-driven reductions collapse the model (interKP-400-100-4-4: about 2 300 nodes under any
 cutoff up to 6 500, millions above 7 000, optimum 4 755), and the tree reaches such a cutoff only
 when an incumbent below it turns up -- after 5k to 2M nodes depending on the seed. The heuristic
-solves the whole model as a sub-MIP under a guessed objective bound, the dual bound plus half the
-gap to the cutoff:
+solves the whole model as a sub-MIP under a guessed objective bound, the lower end of the guess
+interval plus half the gap to the cutoff:
+
+- **Guess.** The lower end is the dual bound, or the guess of the last call whose sub-MIP ended
+  Infeasible when that guess lies between the dual bound and the cutoff. A refuted guess is so
+  not tried again while the incumbent and the dual bound stay where they are: the next call
+  guesses halfway between it and the cutoff. No call runs while the incumbent is within a
+  relative gap of 1e-3 (of max(1, |incumbent|)) of the lower end, so under an optimal incumbent
+  the calls stop after a few refutations. A call that ends on its allowance without a point
+  refutes nothing. `-V` ends the `[guessed-cutoff]` line of a refuting call with `infeasible`.
 
 - **Schedule.** The tree checks it once per plunge, outside the stock heuristic budget. It runs
   once the solve's LP iterations outside heuristics reach 50 000, then when they reach four times
@@ -253,11 +261,14 @@ gap to the cutoff:
   report as `+ N (guessed-cutoff sub-MIPs)` beside the LP iterations, and are not part of the solve's LP or
   heuristic iteration counts. A call that finds nothing therefore leaves the stock heuristics'
   budget (`moreHeuristicsAllowed`) and the tree as they are.
-- **Soundness.** Nothing the sub-MIP learns under the guess leaves it: no bounds, cuts,
-  conflicts, and no conclusion from its infeasibility (it is work-limited, and its presolve may
-  use reductions valid for its optimum only). Only a feasible point leaves it, through
-  `trySolution` and the bilevel feasibility check every sub-MIP point passes, and it does not
-  enter the fixing-rate statistics of the other sub-MIP heuristics.
+- **Soundness.** Nothing the sub-MIP learns under the guess leaves it: no bounds, cuts or
+  conflicts. Its infeasibility only moves the next guess, which steers the heuristic and bounds
+  nothing. It is not taken as a dual bound: on a pair model an Infeasible status is not always a
+  complete search (a sub-MIP whose stored point fails the original-space check can end
+  Infeasible), and a guess stays more than the optimality tolerance below the incumbent, so a
+  bound at it would not close a tree on its own. Only a feasible point leaves the sub-MIP,
+  through `trySolution` and the bilevel feasibility check every sub-MIP point passes, and it does
+  not enter the fixing-rate statistics of the other sub-MIP heuristics.
 - **Restart.** A point that closes a quarter of the gap at its call (the incumbent trigger's
   share) asks for one restart (`consumeGuessedCutoffRestart`), checked where the incumbent trigger
   is and on its terms otherwise (restarts allowed, presolve on, under 0.1 of the tree weight
@@ -288,10 +299,17 @@ gap to the cutoff:
   K5050W12.KNP 0.56, mod010-0.100000 0.81, K5050W15.KNP 0.80; the assignment-interdiction
   controls pay up to 1.21 (2AP05-18). The calls cost more wall time at four threads, since a
   call runs on one thread while its allowance is a share of the work of all four (up to 134 s
-  of calls in a 300 s run of interKP-400-100-4-3). A guess below the optimum misses on every
-  call while the incumbent and the dual bound stay put (interKP-400-100-4-4 with a first
-  incumbent of 5 772: guess 4 617, optimum 4 755); 5 of 48 four-thread runs of that instance
-  failed so.
+  of calls in a 300 s run of interKP-400-100-4-3).
+- **Refuted guesses measured** (issue #287, develop fe5cb86b61 against the refuted-guess lower
+  end, report `refuted-guess-20261207.md`). On interKP-400-100-4-4 a first incumbent below
+  about 6 050 puts the first guess below the optimum 4 755, and its sub-MIP ends Infeasible in
+  presolve (0 LP iterations). Repeating that guess, the run ends on the time limit: 6 of 64
+  one-thread seeds (seeds 10-73) and 1 of 72 four-thread seeds. With the guess formed above the
+  refuted one, the second call (at 200 000 iterations) finds 4 755 on every such run, and the
+  check closes the tree: the six one-thread seeds end Optimal in 19 to 57 s, eight four-thread
+  seeds in 8 to 12 s (72 of 72 solved against 71). A one-thread panel of 15 instances, seeds
+  0-9, keeps every tree: 6 calls end Infeasible (mod010-0.100000, weish11.dat-50), each the
+  last call of its run.
 
 **Candidate one-opt** (`bilevel_candidate_one_opt`, `setupCandidateOneOpt`, `candidateOneOpt`,
 `beers/mip/HighsRootPrimal.cpp`, issue #281). On the generalized-interdiction family each leader

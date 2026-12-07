@@ -512,6 +512,20 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=3
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=50000
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. guessed-cutoff check at node [0-9]+: incumbent 4755, the probe proves no better solution. tree closed$")
+  # A refuted guess is not repeated: at seed 53 the first incumbent is 5 759,
+  # so the first call guesses 4 610.7, below the optimum 4 755, and its
+  # sub-MIP ends Infeasible.  The incumbent and the dual bound stay where
+  # they are, and the next call guesses halfway between the refuted guess
+  # and the cutoff (5 184.8), finds 4 755, and the check closes the tree in
+  # about 52 000 nodes.  A second call at the first guess finds nothing, and
+  # the run does not end inside the node limit.
+  _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
+            "_miplp_guessed_cutoff_refuted"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 4755
+            --solver-arg=--seed --solver-arg=53 --solver-arg=-V
+            --solver-arg=--highs-option --solver-arg=mip_max_nodes=100000
+            --require "(?s)^.guessed-cutoff. [^\n]* infeasible$.*^.guessed-cutoff. [^\n]* ub_after 4755 ")
   # Its controls: with bilevel_guessed_cutoff_submip off, and under the
   # literature preset (which sets it off), the same run makes no call.  Both
   # node limits take the run past the first work milestone (50 000 LP
@@ -614,6 +628,7 @@ if(BUILD_BEERS)
     beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
     beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_highs_bnb
+    beers_interKP-400-100-4-4_miplp_guessed_cutoff_refuted_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_off_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_literature_highs_bnb
     beers_general20-20-20-20-20-2_miplp_candidate_one_opt_highs_bnb

@@ -93,7 +93,8 @@ bool HighsPrimalHeuristics::solveSubMip(
   // the incumbent (runGuessedCutoffSubMip).  The guess is not a valid
   // cutoff of the model, so nothing the sub-MIP concludes leaves it: its
   // feasible point is offered through trySolution like any sub-MIP point,
-  // and its infeasibility (or success) does not enter the fixing-rate
+  // its infeasibility only records the guess as refuted for the next guess
+  // (guessed_cutoff_refuted_), and neither enters the fixing-rate
   // observations the other sub-MIP heuristics adapt to.
   const bool guessed = guessed_objective_bound < kHighsInf;
   HighsOptions submipoptions = *mipsolver.options_mip_;
@@ -255,6 +256,9 @@ bool HighsPrimalHeuristics::solveSubMip(
       mipsolver.mipdata_->guessed_cutoff_lp_iterations_ +=
           int64_t(submipsolver.mipdata_->total_lp_iterations);
       adjusted_lp_iterations = 0;
+      if (submipsolver.modelstatus_ == HighsModelStatus::kInfeasible)
+        mipsolver.mipdata_->guessed_cutoff_refuted_ =
+            guessed_objective_bound + mipsolver.model_->offset_;
     }
     worker.updateHeurStatsLpIters(
         adjusted_lp_iterations, submipsolver.mipdata_->total_repair_lp,

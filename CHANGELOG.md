@@ -34,6 +34,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- Under `-r mip-lp`, a guessed-cutoff sub-MIP that ends Infeasible moves the
+  next guess above its own, so a refuted guess is not repeated while the
+  incumbent and the dual bound stay put; interKP-400-100-4-4 seeds whose
+  first guess lies below the optimum solve instead of running into the time
+  limit (#296).
 - `measured_negatives.md` records two restart rules for the point the
   candidate one-opt improves at node 0 on general20-30-10-20-20-7 (the
   trigger's reference taken before the move, a restart at the end of the

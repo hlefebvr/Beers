@@ -601,6 +601,11 @@ struct HighsMipSolverData {
   std::atomic<int> guessed_cutoff_misses_{0};
   std::atomic<double> guessed_cutoff_last_ub_{kHighsInf};
   std::atomic<double> guessed_cutoff_last_lb_{-kHighsInf};
+  // The guess of the last guessed-cutoff call whose sub-MIP ended
+  // Infeasible (no point below the guess), with the model offset added
+  // (set in solveSubMip).  The next guess is formed above it while it lies
+  // between the dual bound and the cutoff.
+  std::atomic<double> guessed_cutoff_refuted_{-kHighsInf};
   // LP iterations of the guessed-cutoff sub-MIPs.  Kept out of
   // total_lp_iterations and heuristic_lp_iterations, so the stock heuristic
   // budget (moreHeuristicsAllowed) and every other reader of those counters
