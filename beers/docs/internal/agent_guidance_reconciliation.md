@@ -20,7 +20,7 @@ skill now own the operating instructions.
 | A green bilevel suite covers relaxation/integrality changes in both modes | Registered end-to-end tests currently use `lp-lp`; validate `mip-lp` and model state too when those paths change. Old case counts and blanket PADM-coverage claims are stale | `bilevel-test-coverage-gaps.md`, current `beers/check/CMakeLists.txt`; development skill |
 | Old branch names, test counts, knob names or unfinished TODOs describe the current tree | Check current source, git/worktree state, option docs and run provenance before acting; historical failures do not prescribe current workarounds | Development skill; module map and measured negatives |
 | Worktree build isolation pins a benchmark | Copy executable and libraries, force library resolution to the pin, verify it and record the source commit | `shared-build-dir-contaminates-runs.md`, `runpath-does-not-pin-libhighs.md`; evaluation skill |
-| A HiPO solver target alone is enough | Build and pin `highs_extras`, then verify the HiPO lane runs | `hipo-build-requirement.md`; development skill |
+| A HiPO build adds a root LP race lane | The repository has no HiPO solver: IPX is the only interior point solver and the one race lane | `hipo-build-requirement.md`; `root_lp_racing.md` |
 | Background probe/FJ should be removed because an old cleanup list says so | Historical proposals do not authorize changes; check the current tree and the owner's later decisions | `root-lp-racing-findings.md`, `parallel-cleanup-branch.md`; current option docs |
 
 The note filenames above are provenance, not required files to install.

@@ -114,18 +114,6 @@ exit_code_of(beers::core::StatusCode status)
 int
 main(int argc, char** argv)
 {
-  // HiPO wants serial BLAS and says so (openblas_set_num_threads(1) in
-  // IpxWrapper), but an OpenMP build of OpenBLAS -- the Debian/Ubuntu
-  // default -- re-reads omp_get_max_threads() of the CALLING thread on each
-  // call, and HiPO calls BLAS from HiGHS executor workers, whose OpenMP
-  // default is one thread per core.  A -j 4 root LP race then ran 22
-  // threads at 950% CPU, and the HiPO lane itself starved (0 IPM iterations
-  // in 8.6 s on ex9_50_50; 13 with this).  libgomp reads OMP_NUM_THREADS
-  // once, when libhighs_extras is first loaded, so set the default here,
-  // while the process is still single-threaded; a value the caller exported
-  // wins.  Nothing else in the solver uses OpenMP.
-  setenv("OMP_NUM_THREADS", "1", 0);
-
   // An environment variable the solver no longer reads stops the run before
   // anything else: a script that still exports one would otherwise measure
   // the defaults (feature_controls.h).

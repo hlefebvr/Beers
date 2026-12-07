@@ -78,11 +78,9 @@ The steps of a race:
    relaxation's own `LpSettings` (LP presolve above all: hand-picked lane
    options silently measure a different solver) and, on HiGHS, the same
    `applyRelaxationTuning`; a lane overrides only its method, threads,
-   output and the remaining wall clock.  HiGHS lanes: ipx, hipo (the
-   barrier solver is chosen with `HighsLpBackend::setBarrierSolver`); HiPO
-   takes the spare threads and `parallel=on` (under `choose` it goes serial
-   on these models), so j = 2 is dual+IPX, j = 3 dual+IPX+HiPO (1 thread),
-   j >= 4 gives HiPO the rest.  The LP is copied (`getModel`) before the
+   output and the remaining wall clock.  The one lane is IPX (the barrier
+   solver is chosen with `setBarrierSolver`) on one thread, so every
+   j >= 2 races dual simplex against IPX.  The LP is copied (`getModel`) before the
    dual starts -- during a simplex solve HiGHS moves the incumbent LP into
    the solver, so it cannot be copied from another thread -- and each lane
    loads it on its own thread after the grace.
@@ -99,71 +97,76 @@ The steps of a race:
    Losers stop through the request's
    interrupt flag, which the launcher thread also raises when the MIP's own
    deadline passes.  A lane stops only where it polls, though: HiGHS LP
-   presolve and HiPO's analyse / factorisation steps never do, so the
-   joining thread can wait for one such step past a lane win, a dual
-   finish or the deadline.  A lane that has not reached them yet checks the
-   stop flag first and skips them.  All lanes are joined before shared
+   presolve never does, so the joining thread can wait for it past a lane
+   win, a dual finish or the deadline.  A lane that has not reached it yet checks the
+   stop flag first and skips it.  All lanes are joined before shared
    state is touched.
 5. **Install**: the winner's basis goes into `lpsolver` (for the first LP:
-   into the first LP's own object) and is re-solved warm (0 iterations in
-   every observed case), the iteration-limit IPM fallback's pattern, so
+   into the first LP's own object) and is re-solved warm (378 iterations
+   in the run of the Log section below), the iteration-limit IPM fallback's pattern, so
    the LP's state is consistent and the usual status handling applies.
    For the first LP the dual's discarded iterations, the winner's pivots
    and the warm re-solve are credited to the root with its basis.  The
    first LP's `-V` race lines read `[root-race] first LP: ...`.  A lane that is not Optimal is never
-   trusted; an unavailable HiPO (no extras library) or a failing one just
-   drops out.
+   trusted; a failing lane just drops out.
 
 Switch: `bilevel_root_lp_race` (default on at j >= 2).  Constants: the grace
-(1.0 s), the lanes (`ipx,hipo`; the primal-simplex lane was removed, see
+(1.0 s), the lane (`ipx`; a primal-simplex lane does not pay, see
 below) and the size limit (50e6 nonzeros, so no copies of a 1.4M-row
 model on a 16 GB box).
 
 ## Log
 
-Default output, two places:
+The output below is one run: `beers -i s100_0_100 -r lp-lp -j 4 -t 150 -V`
+(the curated instance, 4 threads), where the IPX lane wins.  Default
+output, two places:
 
 ```
 Configuration
-  Root LP            Dual simplex, IPX, HiPO        # j = 1: Dual simplex
+  Root LP            Dual simplex, IPX
 ...
-6.80s / 7.73s total
+12.00s / 14.38s total
 
 Root
-  Relaxation         -0.171097 (41 HiPO iterations, 47.55s, thereof IPM 44.04s, crossover 0.87s)
+  Relaxation         -0.171097 (66 IPX iterations) (52.53s)
 ```
 
-The Configuration row lists the methods that race at this `-j` (one lane
-per spare thread, HiPO only when it is available in the build).  The Root
-block opens before the root LP, so its time is charged to Root and not to
-Single-level Reformulation.  The Relaxation row names the method whose
-answer was used; an IPM winner reports its IPM iterations and splits its
-wall time into IPM and crossover in the same row.  The split comes from the
-lane's IPM interrupt callback: IPX and HiPO pass the iteration number only
-from IPM iterations (crossover and IPX's inner linear solves pass -1), so
-the last numbered callback marks the end of IPM.  Exact for HiPO (it makes
-a numbered call as it hands over to crossover); for IPX the final IPM
-iteration runs after its last numbered call and is counted as crossover
-(the interrupted ipx lane above: "0 crossover iterations (0.45s)").
-
-On an interactive terminal the Relaxation row is live while the root LP
-runs, redrawn in place every 100 ms after 0.5 s:
+The Configuration row lists the methods that race at this `-j` (at
+`-j 1`: Dual simplex).  The Root block opens before the root LP, so its
+time is charged to Root and not to Single-level Reformulation.  The
+Relaxation row names the method whose answer was used and, for an IPM
+winner, its IPM iterations.  `-V` adds the split of the winner's wall time
+into IPM and crossover:
 
 ```
-  Relaxation         ⠴ Concurrent Dual Simplex, IPX, and HiPO  48s
+  LP timing          IPM 48.25s, crossover 0.48s
 ```
 
-(`Dual Simplex  12s` without a race.)  It is erased as soon as the
-simplex solve returns, before `run()` can log a status warning, and the
-final row takes its place.  Piped or redirected output -- every benchmark
-log -- never gets it (`log_styled()`), nor does `-V`, whose per-lane trace
-prints between the title and the row:
+The split comes from the lane's IPM interrupt callback: IPX passes the
+iteration number only from IPM iterations (crossover and its inner linear
+solves pass -1), so the last numbered callback marks the end of IPM.  The
+final IPM iteration runs after the last numbered call and is counted as
+crossover.
+
+On an interactive terminal the status line at the bottom shows the root
+LP while it runs, redrawn in place every 100 ms after 0.5 s.  The same
+command on a terminal 160 columns wide (with `-t 70`) shows:
 
 ```
-[root-race] lane dual: Interrupted by user, 49442 iterations, 44.30s (lanes from 1.00s)
-[root-race] lane ipx (1 thread): Interrupted by user, 53 IPM (42.86s) + 0 crossover iterations (0.45s), 43.31s
-[root-race] lane hipo (2 threads): Optimal, 41 IPM (42.44s) + 2936 crossover iterations (0.84s), 43.28s  <- winner
-[root-race] winner hipo installed: warm re-solve Optimal, 0 iterations; race total 45.07s
+•  6s in Root · total 18s / 70s  › Relaxation · Concurrent Dual Simplex and IPX
+```
+
+(`Dual Simplex` without a race.)  It is erased as soon as the simplex
+solve returns, before `run()` can log a status warning, and the final row
+takes its place.  Piped or redirected output -- every benchmark log --
+never gets it (`log_styled()`), nor does `-V`, whose per-lane trace prints
+between the title and the row:
+
+```
+[root-race] racing the root LP (cold, 4 threads)
+[root-race] lane dual: Interrupted, 29839 iterations, 49.91s (lanes from 1.00s)
+[root-race] lane ipx (1 thread): Optimal, 66 IPM (48.25s) + 3486 crossover iterations (0.48s), 48.73s  <- winner
+[root-race] winner ipx installed: warm re-solve Optimal, 378 iterations; race total 52.26s
 ```
 
 The same live row (`util::LiveRow`, `beers/data/log_layout.hpp`) covers
@@ -230,7 +233,8 @@ instance measured here (the same outcome, not a byte-identical run; see
 opm2 is the seeding case: the root LP cost collapses, the run then explores
 a different root vertex and more nodes inside the same limit.
 
-**The race** -- root LP seconds, winner in brackets:
+**The race** -- root LP seconds, winner in brackets.  These runs had a
+HiPO lane beside IPX at j >= 3; HiPO is not part of this repository:
 
 | instance | base j1 | j2 | j3 | j4 |
 |---|---|---|---|---|
@@ -247,15 +251,14 @@ incumbent.  n3seq24 solves to optimality 2.4x faster end to end (143.9 s ->
 63.8 s at j = 2).
 
 **More lanes are not better.**  IPX wins ex10, n3seq24, netdiversion and
-neos-848589 at every j, and adding the HiPO lane costs 15-25 % there
+neos-848589 at every j, and a second barrier lane costs 15-25 % there
 (ex10 54.5 -> 66.4 -> 69.0) because the lanes contend for memory bandwidth
-on these LPs.  Only s100 is won by HiPO, and only at j = 4.  On this
-hardware j = 2 (dual + IPX) is the best setting on four of the five; the
-HiPO lane pays for itself on one.
+on these LPs.  On this hardware j = 2 (dual + IPX) is the best setting on
+four of the five.
 
 **Cancellation latency** (from the `-V` trace): dual and IPX stop
-within 0.02 s of a win; HiPO within ~0.9 s, one factorisation step.  The
-winner's warm re-solve was 0 iterations in every run.
+within 0.02 s of a win.  The winner's warm re-solve is 0 iterations in
+every run of this table.
 
 ## What did not work / open
 
@@ -263,9 +266,6 @@ winner's warm re-solve was 0 iterations in every run.
   phase 1 (ex10: 70k phase-1 infeasibilities at the start, still 11.6k
   after 400 s; neos-631710_50_50 385 s against dual's 120 s).  It was
   never in the default set and was removed in the 2026-09 cleanup.
-* **HiPO fails outright on some instances**: netdiversion returns "Solve
-  error" after 45 s.  It drops out and IPX wins, which is the intended
-  behaviour, but a HiPO-only lane set would be unsafe.
 * **Root separation still overruns the time limit** (pre-existing; see
   `measured_negatives.md`), and the race makes it *more* visible:
   with the root LP no longer eating the whole budget, separation now gets

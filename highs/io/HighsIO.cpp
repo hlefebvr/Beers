@@ -14,7 +14,6 @@
 #include <cstdarg>
 #include <cstdio>
 
-#include "HighsExternalApi.h"
 #include "lp_data/HighsLp.h"
 #include "lp_data/HighsOptions.h"
 
@@ -28,13 +27,9 @@ void highsLogHeader(const HighsLogOptions& log_options,
                (int)HIGHS_VERSION_MINOR, (int)HIGHS_VERSION_PATCH,
                githash_text.c_str(), kHighsCopyrightStatement.c_str());
 
-  highsLogUser(log_options, HighsLogType::kInfo, "%s\n",
-               HighsExternalApi::thirdPartyNoticeHeader().c_str());
-
-  if (HighsExternalApi::isAvailable<HighsExtras::blas>()) {
-    highsLogUser(log_options, HighsLogType::kInfo, "Using BLAS: %s \n",
-                 HighsExtras::blas::getInfo()->provider);
-  }
+  highsLogUser(log_options, HighsLogType::kInfo,
+               "Includes third-party software components, see "
+               "THIRD_PARTY_NOTICES.md for full details\n");
 }
 
 std::array<char, 32> highsDoubleToString(const double val,

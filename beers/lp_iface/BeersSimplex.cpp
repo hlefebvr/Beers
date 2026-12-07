@@ -1627,7 +1627,7 @@ class BeersSimplex::Host final : public BeersLpRouteHost {
       return options.simplex_strategy == kSimplexStrategyPrimal
                  ? LpMethod::kPrimalSimplex
                  : LpMethod::kDualSimplex;
-    if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
+    if (solver == kIpmString || solver == kIpxString)
       return LpMethod::kBarrier;
     return LpMethod::kDefault;
   }

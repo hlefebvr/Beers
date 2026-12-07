@@ -1098,13 +1098,8 @@ TEST_CASE("mip-lp-solver-string", "[highs_test_mip_solver]") {
           HighsStatus::kOk);
   REQUIRE(h.setOptionValue(kMipLpSolverString, kIpmString) == HighsStatus::kOk);
 
-#ifdef HIPO
-  REQUIRE(h.setOptionValue(kMipLpSolverString, kHipoString) ==
-          HighsStatus::kOk);
-#else
-  REQUIRE(h.setOptionValue(kMipLpSolverString, kHipoString) ==
+  REQUIRE(h.setOptionValue(kMipLpSolverString, "hipo") ==
           HighsStatus::kError);
-#endif
 
   REQUIRE(h.setOptionValue(kMipLpSolverString, kIpxString) == HighsStatus::kOk);
   REQUIRE(h.setOptionValue(kMipLpSolverString, "pdlp") ==
@@ -1118,13 +1113,8 @@ TEST_CASE("mip-lp-solver-string", "[highs_test_mip_solver]") {
   REQUIRE(h.setOptionValue(kMipIpmSolverString, kIpmString) ==
           HighsStatus::kOk);
 
-#ifdef HIPO
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, kHipoString) ==
-          HighsStatus::kOk);
-#else
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, kHipoString) ==
+  REQUIRE(h.setOptionValue(kMipIpmSolverString, "hipo") ==
           HighsStatus::kError);
-#endif
 
   REQUIRE(h.setOptionValue(kMipIpmSolverString, kIpxString) ==
           HighsStatus::kOk);
@@ -1137,29 +1127,17 @@ TEST_CASE("mip-lp-solver", "[highs_test_mip_solver]") {
       std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
   Highs h;
   h.setOptionValue("output_flag", dev_run);
-  const bool just_hipo_test = false;
-  if (!just_hipo_test) {
-    REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
-    REQUIRE(h.run() == HighsStatus::kOk);
-    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
-
-    REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
-    REQUIRE(h.setOptionValue(kMipLpSolverString, kIpxString) ==
-            HighsStatus::kOk);
-    REQUIRE(h.setOptionValue(kMipIpmSolverString, kIpxString) ==
-            HighsStatus::kOk);
-    REQUIRE(h.run() == HighsStatus::kOk);
-    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
-  }
-#ifdef HIPO
   REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
-  REQUIRE(h.setOptionValue(kMipLpSolverString, kHipoString) ==
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+
+  REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue(kMipLpSolverString, kIpxString) ==
           HighsStatus::kOk);
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, kHipoString) ==
+  REQUIRE(h.setOptionValue(kMipIpmSolverString, kIpxString) ==
           HighsStatus::kOk);
   REQUIRE(h.run() == HighsStatus::kOk);
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
-#endif
 }
 
 /*

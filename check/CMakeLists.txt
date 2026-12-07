@@ -33,7 +33,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestFactor.cpp
       TestFilereader.cpp
       TestHighsCDouble.cpp
-      TestHighsExternalDeps.cpp
       TestHighsGFkSolve.cpp
       TestHighsHash.cpp
       TestHighsHessian.cpp
@@ -83,10 +82,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestUserScale.cpp
       Avgas.cpp)
 
-
-  if (HIPO)
-      list(APPEND TEST_SOURCES TestHipo.cpp)
-  endif()
 
   set(OPT_LEVEL_CHANGED OFF)
 
@@ -142,9 +137,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
 
   # Check whether test executable builds OK.
-  if ((NOT HIGHS_COVERAGE) AND
-        (NOT BUILD_OPENBLAS OR
-        (LINUX AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64")))
+  if (NOT HIGHS_COVERAGE)
     add_test(NAME unit-test-build
             COMMAND ${CMAKE_COMMAND}
                     --build ${HIGHS_BINARY_DIR}

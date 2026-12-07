@@ -70,23 +70,6 @@ if (NOT HIGHS_COVERAGE)
     APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
 endif()
 
-if (BUILD_OPENBLAS AND TARGET ${HIGHS_BLAS_TARGET})
-  install(TARGETS ${HIGHS_BLAS_TARGET}
-      EXPORT ${lower}-targets
-      INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-      ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-      LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-      COMPONENT libs)
-
-  if (NOT HIGHS_COVERAGE)
-    # Add library targets to the build-tree export set
-    export(TARGETS ${HIGHS_BLAS_TARGET}
-      NAMESPACE ${PROJECT_NAMESPACE}::
-      APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
-  endif()
-endif()
-
 if (NOT HIGHS_COVERAGE)
   install(EXPORT ${lower}-targets
     NAMESPACE ${PROJECT_NAMESPACE}::

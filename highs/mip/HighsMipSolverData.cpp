@@ -949,12 +949,7 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     // AC. It can have implications leading to erroneous fixing of
     // variables and a suboptimal solution declared as optimal.
     ipm.setOptionValue("presolve", kHighsOffString);
-    // Determine the solver
-    const std::string mip_ipm_solver = mipsolver.options_mip_->mip_ipm_solver;
-    // HiPO does not have centring yet, so use IPX
-    const bool use_hipo = false;
-    const std::string ipm_solver = use_hipo ? kHipoString : kIpxString;
-    ipm.setOptionValue("solver", ipm_solver);
+    ipm.setOptionValue("solver", kIpxString);
     ipm.setOptionValue("ipm_iteration_limit", 200);
     ipm.setOptionValue("run_crossover", kHighsOffString);
     ipm.setOptionValue("run_centring", true);
@@ -983,22 +978,11 @@ void HighsMipSolverData::startAnalyticCenterComputation(
       (void)output_flag;
       ipm.setOptionValue("output_flag", !mipsolver.submip);
     }
-    const HighsInt profiling_clock =
-        use_hipo ? kSubSolverHipoAc : kSubSolverIpxAc;
+    const HighsInt profiling_clock = kSubSolverIpxAc;
     if (mipsolver.profiling_) mipsolver.profiling_->start(profiling_clock);
     ipm.optimizeLp();
     if (mipsolver.profiling_) mipsolver.profiling_->stop(profiling_clock);
     if (ipm_logging) ipm.setOptionValue("output_flag", false);
-    if (use_hipo && mip_ipm_solver == kHighsChooseString &&
-        HighsInt(sol.size()) != mipsolver.numCol()) {
-      printf(
-          "In HighsMipSolverData::startAnalyticCenterComputation HiPO has "
-          "failed to get a solution: status = %s Try IPX\n",
-          ipm.modelStatusToString(ipm.getModelStatus()).c_str());
-      // HiPO has failed to get a solution, so try IPX
-      ipm.setOptionValue("solver", kIpxString);
-      ipm.optimizeLp();
-    }
     if (HighsInt(sol.size()) != mipsolver.numCol()) return;
     analyticCenterStatus = ipm.getModelStatus();
     // The model status only indicates that the LP is solved, which is
@@ -4725,8 +4709,8 @@ static LpSettings repairLpSettings(const HighsMipSolver& mipsolver) {
   // presolve is allowed.
   if (mipsolver.options_mip_->mip_root_presolve_only)
     settings.presolve = LpToggle::kOff;
-  // Until a good decision can be made on whether to use simplex,
-  // HiPO or IPX to solve an LP without a basis, use simplex
+  // Until a good decision can be made on whether to use simplex or
+  // IPX to solve an LP without a basis, use simplex
   settings.method = LpMethod::kDualSimplex;
   // Serial, on whichever thread publishes the solution.
   settings.threads = LpThreads::kSerial;
@@ -6819,7 +6803,7 @@ restart:
     if (beers::util::live_rows_enabled() && mo.output_flag &&
         mo.log_to_console) {
       std::string what;
-      // "Concurrent Dual Simplex, IPX, and HiPO" / "Dual Simplex".
+      // "Concurrent Dual Simplex and IPX" / "Dual Simplex".
       std::vector<std::string> ms{"Dual Simplex"};
       if (getLp().rootRaceWillArm()) {
         const std::vector<std::string> all = HighsLpRelaxation::rootLpMethods(

@@ -140,9 +140,6 @@ class BeersObjectLp {
   // (applyThreadPolicy).
   LpReturn configure(const LpSettings& settings);
   const LpSettings& settings() const { return settings_; }
-  // Whether this build offers `solver` as a barrier solver (HiPO is
-  // optional).
-  static bool barrierSolverAvailable(const std::string& solver);
   // `solver` value for LpMethod::kBarrier.
   void setBarrierSolver(const std::string& solver) { barrier_solver_ = solver; }
   const std::string& barrierSolver() const { return barrier_solver_; }

@@ -107,18 +107,8 @@ option(BUILD_BEERS "Build Beers, the bilevel solver (beers)" ON)
 message(STATUS "Build Beers: ${BUILD_BEERS}")
 
 option(BUILD_TESTING "Build Tests" ON)
-option(BUILD_SHARED_EXTRAS_LIB "Build shared extras library" ON)
-message(STATUS "Build shared extras library: ${BUILD_SHARED_EXTRAS_LIB}")
 
 option(BUILD_STATIC_EXE "Build static executable" OFF)
-if (BUILD_STATIC_EXE)
-  set (BUILD_SHARED_EXTRAS_LIB OFF)
-endif()
-
-set(HIGHS_SHARED_EXTRAS_LIBRARY ${BUILD_SHARED_EXTRAS_LIB})
-
-option(HIPO "Build HIPO" OFF)
-message(STATUS "Build HIPO: ${HIPO}")
 
 include(${PROJECT_SOURCE_DIR}/beers/cmake/pristine-lp-reference.cmake)
 
@@ -156,22 +146,6 @@ option(HIGHS_COVERAGE "Activate the code coverage compilation" OFF)
 # See below for RelWithDeb info, todo test wip
 set(DEBUG_MEMORY "Off" CACHE STRING "Sanitizers")
 
-
-option(BUILD_OPENBLAS "Build OpenBLAS" OFF)
-message(STATUS "Build OpenBLAS: ${BUILD_OPENBLAS}")
-option(NO_AVX512 "Build OpenBLAS without AVX512" OFF)
-
-if (BUILD_STATIC_EXE)
-  set(NO_AVX512 ON)
-endif()
-
-if (NO_AVX512)
-  message(STATUS "Build OpenBLAS without AVX512: ON")
-endif()
-
-if (HIPO AND NOT FAST_BUILD)
-  message(ERROR "HIPO is only available with FAST_BUILD=ON.")
-endif()
 
 if(BUILD_STATIC_EXE)
   set(BUILD_SHARED_LIBS OFF)
@@ -807,7 +781,6 @@ else(FAST_BUILD)
 
 endif()
 
-add_subdirectory(extern)
 
 # Prevent nested directory structure in the archive
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
@@ -854,17 +827,9 @@ endif()
 
 # Set CPack filename
 if(BUILD_STATIC_EXE)
-  if (HIPO)
-    set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-static-apache")
-  else()
-    set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-static-mit")
-  endif()
+  set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-static-mit")
 else()
-  if (HIPO)
-    set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-apache")
-  else()
-    set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-mit")
-  endif()
+  set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-mit")
 endif()
 
 set(CPACK_PACKAGE_NAME "HiGHS")

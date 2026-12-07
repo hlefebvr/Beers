@@ -526,11 +526,7 @@ TEST_CASE("solver-string", "[highs_lp_solver]") {
   REQUIRE(h.setOptionValue(kSolverString, kSimplexString) == HighsStatus::kOk);
   REQUIRE(h.setOptionValue(kSolverString, kIpmString) == HighsStatus::kOk);
 
-#ifdef HIPO
-  REQUIRE(h.setOptionValue(kSolverString, kHipoString) == HighsStatus::kOk);
-#else
-  REQUIRE(h.setOptionValue(kSolverString, kHipoString) == HighsStatus::kError);
-#endif
+  REQUIRE(h.setOptionValue(kSolverString, "hipo") == HighsStatus::kError);
   REQUIRE(h.setOptionValue(kSolverString, kIpxString) == HighsStatus::kOk);
   REQUIRE(h.setOptionValue(kSolverString, "pdlp") == HighsStatus::kError);
 }

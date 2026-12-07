@@ -14,7 +14,6 @@
 #include <cassert>
 #include <cctype>
 
-#include "HighsExternalApi.h"
 #include "util/stringutil.h"
 
 void highsOpenLogFile(HighsLogOptions& log_options,
@@ -82,26 +81,13 @@ bool optionOffOnOk(const HighsLogOptions& report_log_options,
 bool optionSolverOk(const HighsLogOptions& report_log_options,
                     const string& value) {
   if (value == kHighsChooseString || value == kSimplexString ||
-      value == kIpmString ||
-      (value == kHipoString &&
-       HighsExternalApi::isAvailable<HighsExtras::hipo>()) ||
-      value == kIpxString || value == kQpAsmString)
+      value == kIpmString || value == kIpxString || value == kQpAsmString)
     return true;
-  else if (value == kHipoString &&
-           !HighsExternalApi::isAvailable<HighsExtras::hipo>()) {
-    HighsExternalApi::logUnavailable<HighsExtras::hipo>(
-        report_log_options, HighsLogType::kError,
-        "The HiPO solver was requested via the \"%s\" option.",
-        kSolverString.c_str());
-    return false;
-  } else {
+  else {
     highsLogUser(report_log_options, HighsLogType::kWarning,
                  "Value \"%s\" for LP solver option (\"%s\") is not one of "
-                 "%s\"%s\", \"%s\", \"%s\", \"%s\" or \"%s\"\n",
+                 "\"%s\", \"%s\", \"%s\", \"%s\" or \"%s\"\n",
                  value.c_str(), kSolverString.c_str(),
-                 HighsExternalApi::isAvailable<HighsExtras::hipo>()
-                     ? (kHipoString + "\", \"").c_str()
-                     : "",
                  kHighsChooseString.c_str(), kSimplexString.c_str(),
                  kIpmString.c_str(), kIpxString.c_str(),
                  kQpAsmString.c_str());
@@ -112,26 +98,13 @@ bool optionSolverOk(const HighsLogOptions& report_log_options,
 bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
                          const string& value) {
   if (value == kHighsChooseString || value == kSimplexString ||
-      value == kIpmString ||
-      (value == kHipoString &&
-       HighsExternalApi::isAvailable<HighsExtras::hipo>()) ||
-      value == kIpxString)
+      value == kIpmString || value == kIpxString)
     return true;
-  else if (value == kHipoString &&
-           !HighsExternalApi::isAvailable<HighsExtras::hipo>()) {
-    HighsExternalApi::logUnavailable<HighsExtras::hipo>(
-        report_log_options, HighsLogType::kError,
-        "The HiPO solver was requested via the \"%s\" option.",
-        kMipLpSolverString.c_str());
-    return false;
-  } else {
+  else {
     highsLogUser(report_log_options, HighsLogType::kError,
                  "Value \"%s\" for MIP LP solver option (\"%s\") is not one of "
-                 "%s\"%s\", \"%s\", \"%s\" or \"%s\"\n",
+                 "\"%s\", \"%s\", \"%s\" or \"%s\"\n",
                  value.c_str(), kMipLpSolverString.c_str(),
-                 HighsExternalApi::isAvailable<HighsExtras::hipo>()
-                     ? (kHipoString + "\", \"").c_str()
-                     : "",
                  kHighsChooseString.c_str(), kSimplexString.c_str(),
                  kIpmString.c_str(), kIpxString.c_str());
     return false;
@@ -141,69 +114,17 @@ bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
 bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
                           const string& value) {
   if (value == kHighsChooseString || value == kIpmString ||
-      (value == kHipoString &&
-       HighsExternalApi::isAvailable<HighsExtras::hipo>()) ||
       value == kIpxString)
     return true;
-  else if (value == kHipoString &&
-           !HighsExternalApi::isAvailable<HighsExtras::hipo>()) {
-    HighsExternalApi::logUnavailable<HighsExtras::hipo>(
-        report_log_options, HighsLogType::kError,
-        "The HiPO solver was requested via the \"%s\" option.",
-        kMipIpmSolverString.c_str());
-    return false;
-  } else {
+  else {
     highsLogUser(
         report_log_options, HighsLogType::kError,
         "Value \"%s\" for MIP IPM solver (\"%s\") option is not one of "
-        "%s\"%s\", \"%s\" or \"%s\"\n",
+        "\"%s\", \"%s\" or \"%s\"\n",
         value.c_str(), kMipIpmSolverString.c_str(),
-        HighsExternalApi::isAvailable<HighsExtras::hipo>()
-            ? (kHipoString + "\", \"").c_str()
-            : "",
         kHighsChooseString.c_str(), kIpmString.c_str(), kIpxString.c_str());
     return false;
   }
-}
-
-bool optionHipoParallelTypeOk(const HighsLogOptions& report_log_options,
-                              const string& value) {
-  if (value == kHipoNodeString || value == kHipoTreeString ||
-      value == kHipoBothString)
-    return true;
-  highsLogUser(
-      report_log_options, HighsLogType::kError,
-      "Value \"%s\" for %s option is not one of \"%s\", \"%s\" or \"%s\"\n",
-      value.c_str(), kHipoParallelString.c_str(), kHipoTreeString.c_str(),
-      kHipoNodeString.c_str(), kHipoBothString.c_str());
-  return false;
-}
-
-bool optionHipoSystemOk(const HighsLogOptions& report_log_options,
-                        const string& value) {
-  if (value == kHipoNormalEqString || value == kHipoAugmentedString ||
-      value == kHighsChooseString)
-    return true;
-  highsLogUser(
-      report_log_options, HighsLogType::kError,
-      "Value \"%s\" for %s option is not one of \"%s\", \"%s\" or \"%s\"\n",
-      value.c_str(), kHipoSystemString.c_str(), kHipoNormalEqString.c_str(),
-      kHipoAugmentedString.c_str(), kHighsChooseString.c_str());
-  return false;
-}
-
-bool optionHipoOrderingOk(const HighsLogOptions& report_log_options,
-                          const string& value) {
-  if (value == kHipoAmdString || value == kHipoMetisString ||
-      value == kHipoRcmString || value == kHighsChooseString)
-    return true;
-  highsLogUser(report_log_options, HighsLogType::kError,
-               "Value \"%s\" for %s option is not one of \"%s\", \"%s\", "
-               "\"%s\" or \"%s\"\n",
-               value.c_str(), kHipoOrderingString.c_str(),
-               kHipoAmdString.c_str(), kHipoMetisString.c_str(),
-               kHipoRcmString.c_str(), kHighsChooseString.c_str());
-  return false;
 }
 
 bool boolFromString(std::string value, bool& bool_value) {
@@ -483,15 +404,6 @@ OptionStatus checkOptionValue(const HighsLogOptions& report_log_options,
       return OptionStatus::kIllegalValue;
   } else if (option.name == kRangingString) {
     if (!optionOffOnOk(report_log_options, option.name, value))
-      return OptionStatus::kIllegalValue;
-  } else if (option.name == kHipoParallelString) {
-    if (!optionHipoParallelTypeOk(report_log_options, value))
-      return OptionStatus::kIllegalValue;
-  } else if (option.name == kHipoSystemString) {
-    if (!optionHipoSystemOk(report_log_options, value))
-      return OptionStatus::kIllegalValue;
-  } else if (option.name == kHipoOrderingString) {
-    if (!optionHipoOrderingOk(report_log_options, value))
       return OptionStatus::kIllegalValue;
   } else if (const beers::core::FeatureControl* control =
                  beers::core::find_feature_control(option.name)) {
@@ -1176,13 +1088,12 @@ void warnSolverInvalid(const HighsOptions& options,
 }
 bool solverValidForLp(const std::string& solver) {
   return solver == kHighsChooseString || solver == kSimplexString ||
-         solver == kIpmString || solver == kIpxString ||
-         solver == kHipoString;
+         solver == kIpmString || solver == kIpxString;
 }
 bool solverValidForMip(const std::string& solver) {
   return solver == kHighsChooseString;
 }
 bool solverValidForQp(const std::string& solver) {
   return solver == kHighsChooseString || solver == kQpAsmString ||
-         solver == kIpmString || solver == kHipoString;
+         solver == kIpmString;
 }

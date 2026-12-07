@@ -1043,8 +1043,8 @@ class HighsLpRelaxation {
 
   // Root LP racing (bilevel-only; docs/root_lp_racing.md).  At the main
   // MIP's first root solve (with or without a basis), dual simplex runs
-  // alone for a static grace period; if it has not finished, IPX / HiPO
-  // lanes start cold on private copies of the LP and the first optimal
+  // alone for a static grace period; if it has not finished, an IPX
+  // lane starts cold on a private copy of the LP and the first optimal
   // finisher wins.  runRootRace returns the call status of the solve that
   // left its result in lpsolver (an IPM winner's basis has been installed
   // and re-solved warm); `warm_start`: the dual starts from the basis the
@@ -1104,7 +1104,7 @@ class HighsLpRelaxation {
   // current basis and mip_lp_solver, without the -V "not racing" line.
   bool rootRaceWillArm() const;
   // Root LP methods at `threads`, in display order, "Dual simplex" first;
-  // one entry means no race.  HiPO is listed only when it is available.
+  // one entry means no race.
   static std::vector<std::string> rootLpMethods(const HighsOptions& options,
                                                 HighsInt threads);
   // What solved the root LP, for the Root block's Relaxation row: the race

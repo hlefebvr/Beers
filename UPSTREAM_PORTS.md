@@ -133,7 +133,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3272 | presolve | Round integer bounds and check trivial infeasibility before presolve | no | present | | Core fix on develop (#166); the reduced-to-empty status guard is an optional follow-up |
 | #3275 | domain | No objective explanation when two or more contributions are infinite | yes | ported | #218 | Invalid conflicts in release builds; 3 lines |
 | #3276 | presolve | Tighten to implied bounds before rounding when a column becomes implied integer | yes | ported | #226 | Wrong result upstream |
-| #3284 | ipx | Keep HiPO's status if IPX refinement fails | | not applicable | | HiPO is not built by default |
+| #3284 | ipx | Keep HiPO's status if IPX refinement fails | | not applicable | | Beers has no HiPO |
 | #3285 | presolve | Dominated columns ignore infinite bounds; duplicate-column postsolve rounds integers the right way | yes | ported | #226 | Wrong bounds and wrong postsolved values; port with #3290 |
 | #3286 | presolve | Stronger clique extraction from rows | | open | | Rewrites rows; pair rows must be excluded |
 | #3290 | presolve | Dominated-column analysis returns after fixing the column | yes | ported | #226 | Double fixing corrupts presolve |
@@ -166,7 +166,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3370 | lp | Feasibility relaxation minimises violation for max models | yes | skip | | Beers never calls it |
 | #3371 | domain | Set the solver pointer of dual-fix probing propagation | | not applicable | | Code from #3244 |
 | #3375 | lp | Remove `HighsOptions` move constructor that leaves dangling records | yes | ported | #228 | Latent; no caller moves options today |
-| #3376 | ipx | HiPO slack values of empty rows | | not applicable | | HiPO is not built by default |
+| #3376 | ipx | HiPO slack values of empty rows | | not applicable | | Beers has no HiPO |
 | #3379 | io | LP writer checks the file can be opened | yes | skip | | LP writing only |
 | #3380 | io | LP writer handles semi-integer variables | yes | skip | | No semi-variables in Beers |
 | #3382 | lp | Matrix assessment independent of entry order | no | not applicable | | Order dependence came with #3169 |
@@ -189,7 +189,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3442 | presolve | Initial sweep does not take an address past the matrix end | no | not applicable | | Initial sweep is 1.16 code (#3300) |
 | #3443 | domain | Conflict frontier keeps the stronger of two bounds | yes | ported | #218 | Invalid conflict, wrong optimum upstream; about 30 lines |
 | #3445 | heuristics | Node limit of 1000 in the RENS/RINS depth-first search | | open | | Pairless and sub-MIPs. Measured on develop: no tree changed on inter-fire or the pair-model panel (no search reached 1000 nodes); try other pairless families |
-| #3448 | ipx | Small HiPO fixes | | not applicable | | HiPO is not built by default |
+| #3448 | ipx | Small HiPO fixes | | not applicable | | Beers has no HiPO |
 | #3450 | pdlp | cuPDLP-C uses the remaining time limit | yes | skip | | Beers has no PDLP |
 | #3456 | domain | Analytic-centre fixings only from a centred IPX point | yes | ported | #228 | Fixings at an uncentred point gave wrong optima upstream; applies to pair models; with #3408 and #3522 |
 | #3458 | qp | QP factor resize for row-less QPs | yes | skip | | Beers solves no QPs |
@@ -226,7 +226,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3578 | presolve | Row-wise matrix may keep small values | no | not applicable | | The assert came with #3372 |
 | #3580 | postsolve | Duplicate-column basis postsolve warns instead of `assert(111 == 679)` | yes | ported | #227 | Aborts assert builds; 4 lines |
 | #3591 | cuts | Machine-scheduling separator merges coefficients | | not applicable | | Separator from #2990 |
-| #3592 | ipx | HiPO log output | | not applicable | | HiPO is not built by default |
+| #3592 | ipx | HiPO log output | | not applicable | | Beers has no HiPO |
 | #3596 | presolve | Variable-bound cliques only for sides with an origin row | no | not applicable | | Code from #3264 |
 
 ## Pull requests, grouped
@@ -246,7 +246,7 @@ Beers uses.
 | #3197, #3143, #3215, #3230, #3263, #3377, #3410, #3479, #3217, #3240, #3412, #3206 | `std::vector<bool>` replacement, clang-tidy, warnings, deduplication | skip / not applicable | No behaviour change; large mechanical conflicts |
 | #3137, #3281, #3416, #3449 | Thread count from the affinity mask, scheduler constants, log line, scheduler docs | skip | The fork sets threads explicitly |
 | #3153, #3214 | QP Hessian oracle, QP callbacks | skip | Beers solves no QPs |
-| #3066, #3159, #3175, #3187, #3200, #3402, #3547 | HiPO: C interface, factorisation, parallel solves, OpenBLAS threads, extras loading | not applicable / skip | HiPO is not built by default |
+| #3066, #3159, #3175, #3187, #3200, #3402, #3547 | HiPO: C interface, factorisation, parallel solves, OpenBLAS threads, extras loading | not applicable / skip | Beers has no HiPO |
 | #3083, #3378, #3388 | PDLP on AMD and CUDA GPUs | skip | Beers has no PDLP |
 | #3355, #3446, #3283, #3340, #3431, #3321 | LP reader rewrite, file precision, solution-file contents | skip / not applicable | Beers reads MPS models and writes no HiGHS solution files |
 | #3165, #3243, #3372, #3335, #3477, #3466, #3168, #3432, #3496, #3517 | Model validation messages, name hashes, integrality setter, crossover from a user point, exception wrappers, tolerance getters, log header | skip | API and logging; Beers builds its models internally |

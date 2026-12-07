@@ -118,20 +118,10 @@ TEST_CASE("test-1966", "[highs_ipm]") {
   highs.setOptionValue("presolve", kHighsOffString);
   //  if (dev_run) highs.writeModel("");
   HighsModelStatus require_model_status = HighsModelStatus::kNotset;
-  int to_k = 2;
-#ifdef HIPO
-  // to_k = 3;
-#endif
-  for (int k = 1; k < to_k; k++) {
-    if (k == 1) {
-      highs.setOptionValue("solver", kIpxString);
-      if (dev_run) printf("Solving with IPX\n");
-      require_model_status = HighsModelStatus::kInfeasible;
-    } else {
-      highs.setOptionValue("solver", kHipoString);
-      if (dev_run) printf("Solving with HiPO\n");
-      require_model_status = HighsModelStatus::kInfeasible;
-    }
+  {
+    highs.setOptionValue("solver", kIpxString);
+    if (dev_run) printf("Solving with IPX\n");
+    require_model_status = HighsModelStatus::kInfeasible;
     highs.run();
     REQUIRE(info.primal_solution_status != kSolutionStatusFeasible);
     REQUIRE(info.dual_solution_status != kSolutionStatusFeasible);

@@ -10,12 +10,7 @@ const bool dev_run = false;
 const double inf = kHighsInf;
 const double double_equal_tolerance = 1e-5;
 
-const std::vector<std::string> solvers{kQpAsmString
-#ifdef HIPO
-                                       ,
-                                       kHipoString
-#endif
-};
+const std::vector<std::string> solvers{kQpAsmString};
 
 HighsModelStatus unboundedStatus(const std::string& solver) {
   return solver == kQpAsmString ? HighsModelStatus::kUnbounded
@@ -1159,20 +1154,6 @@ TEST_CASE("test-qp-terminations", "[qpsolver]") {
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kSolveError);
   highs.setOptionValue("qp_nullspace_limit", 4000);
 
-#ifdef HIPO
-  highs.setOptionValue("solver", kHipoString);
-
-  highs.setOptionValue("ipm_iteration_limit", 1);
-  REQUIRE(highs.run() == HighsStatus::kWarning);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kIterationLimit);
-  highs.clearSolver();
-  highs.setOptionValue("ipm_iteration_limit", kHighsIInf);
-
-  highs.setOptionValue("time_limit", 0);
-  REQUIRE(highs.run() == HighsStatus::kWarning);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kTimeLimit);
-  highs.setOptionValue("time_limit", kHighsInf);
-#endif
 
   highs.resetGlobalScheduler(true);
 }
@@ -1259,7 +1240,7 @@ TEST_CASE("issue-2489", "[qpsolver]") {
              : run_status == HighsStatus::kWarning ? "Warning"
                                                    : "OK");
 
-    // test fails using asm, but succeeds using hipo
+    // test fails using asm
     const HighsStatus expected_status =
         (solver == kQpAsmString ? HighsStatus::kWarning : HighsStatus::kOk);
     REQUIRE(run_status == expected_status);
@@ -1427,8 +1408,7 @@ TEST_CASE("issue-3045", "[qpsolver]") {
     for (auto& solver : solvers) {
       h.setOptionValue("solver", solver);
       h.run();
-      REQUIRE(h.run() ==
-              (solver == kHipoString ? HighsStatus::kOk : HighsStatus::kError));
+      REQUIRE(h.run() == HighsStatus::kError);
     }
   }
   if (test1) {
@@ -1472,16 +1452,11 @@ TEST_CASE("issue-3045", "[qpsolver]") {
     model.lp_.a_matrix_.value_ = {1, 1, -1, 1};
     REQUIRE(h.passModel(model) == HighsStatus::kOk);
 
-    // Asserts with HiPO
-    //
-    //    for (auto& solver : solvers) {
     std::string solver = kQpAsmString;
     h.setOptionValue("solver", solver);
     h.run();
     h.writeSolution("", 1);
-    REQUIRE(h.run() ==
-            (solver == kHipoString ? HighsStatus::kOk : HighsStatus::kError));
-    //    }
+    REQUIRE(h.run() == HighsStatus::kError);
   }
   h.resetGlobalScheduler(true);
 }

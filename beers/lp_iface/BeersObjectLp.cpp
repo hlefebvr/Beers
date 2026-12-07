@@ -173,7 +173,7 @@ LpMethod BeersObjectLp::effectiveMethodOf(const HighsOptions& options,
     return options.simplex_strategy == kSimplexStrategyPrimal
                ? LpMethod::kPrimalSimplex
                : LpMethod::kDualSimplex;
-  if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
+  if (solver == kIpmString || solver == kIpxString)
     return LpMethod::kBarrier;
   return LpMethod::kDefault;  // unknown: honours nothing
 }
@@ -404,12 +404,6 @@ HighsStatus BeersObjectLp::setOption(const std::string& name,
   return lp_.setOptionValue(name, value);
 }
 
-bool BeersObjectLp::barrierSolverAvailable(const std::string& solver) {
-  Highs probe;
-  probe.setOptionValue("output_flag", false);
-  return probe.setOptionValue("solver", solver) == HighsStatus::kOk;
-}
-
 HighsStatus BeersObjectLp::passOptions(const HighsOptions& options) {
   lp_.dropSimplexRetainedStates();
   HighsStatus status = lp_.passOptions(options);
@@ -584,7 +578,7 @@ LpReturn BeersObjectLp::applyRequest(const LpSolveRequest& request,
   if (request.time_limit < kLpInf) {
     saved.time_limit = options.time_limit;
     saved.time_limit_set = true;
-    // Never negative: IPX and HiPO read a negative limit as "none".
+    // Never negative: IPX reads a negative limit as "none".
     status = worseStatus(
         status, lp_.setOptionValue(
                     "time_limit", std::max(lp_.getRunTime() + request.time_limit, 0.0)));

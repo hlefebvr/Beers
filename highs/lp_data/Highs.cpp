@@ -18,7 +18,6 @@
 #include <memory>
 #include <sstream>
 
-#include "HighsExternalApi.h"
 #include "io/Filereader.h"
 #include "io/LoadOptions.h"
 #include "ipm/IpxWrapper.h"
@@ -255,10 +254,6 @@ bool Highs::simplexCrossedBounds() const {
     simplex_crossed_ = count;
   }
   return simplex_crossed_ > 0;
-}
-
-std::string Highs::getThirdPartyNotice() const {
-  return HighsExternalApi::getThirdPartyNotice<HighsExtras::all>();
 }
 
 HighsStatus Highs::clear() {
@@ -4777,18 +4772,7 @@ HighsStatus Highs::callSolveQp() {
 
   HighsStatus return_status;
 
-  // Choose solver
-  bool use_hipo =
-      (options_.solver == kHipoString || options_.solver == kIpmString) &&
-      HighsExternalApi::isAvailable<HighsExtras::hipo>();
-
-  if (use_hipo) {
-    if (this->profiling_) this->profiling_->start(kSubSolverHipo);
-    return_status = solveHipo(options_, timer_, lp, hessian, basis_, solution_,
-                              model_status_, info_, callback_);
-    if (this->profiling_) this->profiling_->stop(kSubSolverHipo);
-    if (return_status == HighsStatus::kError) return return_status;
-  } else {
+  {
     //
     // Run the QP solver
     if (this->profiling_) this->profiling_->start(kSubSolverQpAsm);

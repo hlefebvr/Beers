@@ -4372,9 +4372,7 @@ void HighsProfiling::initialize(HighsTimer& timer_, const bool sub_solver,
     this->name[kSubSolverDuSimplexNoBasis] = "Du simplex (no basis)";
     this->name[kSubSolverPrSimplexBasis] = "Pr simplex (basis)";
     this->name[kSubSolverPrSimplexNoBasis] = "Pr simplex (no basis)";
-    this->name[kSubSolverHipo] = "HiPO";
     this->name[kSubSolverIpx] = "IPX";
-    this->name[kSubSolverHipoAc] = "HiPO (AC)";
     this->name[kSubSolverIpxAc] = "IPX (AC)";
     this->name[kSubSolverQpAsm] = "QP ASM";
     this->name[kSubSolverMip] = "MIP";
@@ -4457,8 +4455,7 @@ void HighsProfiling::start(const HighsInt profiling_clock, const bool restart) {
   }
   const bool clock_running =
       std::signbit(thread_record->start_time[profiling_clock]);
-  if (clock_running && profiling_clock != kSubSolverHipoAc &&
-      profiling_clock != kSubSolverIpxAc) {
+  if (clock_running && profiling_clock != kSubSolverIpxAc) {
     // Check for starting a clock that's currently running - except
     // for analytic centre calculation that may by stopped by
     // terminating the task

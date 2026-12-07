@@ -4,8 +4,8 @@ endif()
 
 # Define library.
 include(sources)
-set(sources ${highs_sources} ${ipx_sources} ${basiclu_sources} ${hipo_sources} ${factor_highs_sources} ${hipo_util_sources})
-set(headers ${highs_headers} ${ipx_headers} ${basiclu_headers} ${hipo_headers} ${factor_highs_headers} ${hipo_util_headers})
+set(sources ${highs_sources} ${ipx_sources} ${basiclu_sources})
+set(headers ${highs_headers} ${ipx_headers} ${basiclu_headers})
 
 # The Beers version: beers_version.h is written at BUILD time from the
 # beers-v* git tags (fallback beers/VERSION), so a rebuild after a new commit
@@ -190,24 +190,6 @@ else()
       set_target_properties(highs PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
 
-  if (BUILD_SHARED_EXTRAS_LIB)
-    if(APPLE)
-      set_target_properties(highs PROPERTIES
-        INSTALL_RPATH "@loader_path;@loader_path/../${CMAKE_INSTALL_LIBDIR}"
-        BUILD_RPATH   "$<TARGET_FILE_DIR:highs_extras>"
-      )
-    elseif(UNIX)
-      set_target_properties(highs PROPERTIES
-        INSTALL_RPATH "$ORIGIN"
-        BUILD_RPATH   "$<TARGET_FILE_DIR:highs_extras>"
-      )
-    endif()
-  else()
-    # PUBLIC: propagate link dependency in the highs library, so that 
-    # consumers don't need to explicitly link against highs_extras
-    target_link_libraries(highs PUBLIC highs_extras)
-  endif()
-
   # Layout-perturbation pad for debugging binary-layout nondeterminism.
   # cmake -DBEERS_PAD=N inserts N bytes of inert .text/.data/.bss into libhighs;
   # solver behavior must be invariant under this knob.  Linked FIRST so the
@@ -285,13 +267,6 @@ else()
   endif()
 
   target_include_directories(highs PRIVATE ${include_dirs})
-
-  target_include_directories(highs PRIVATE
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/hipo>
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/hipo/auxiliary>
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/hipo/factorhighs>
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/hipo/ipm>
-  )
 
   if(MSVC)
     list(APPEND highs_compile_opts

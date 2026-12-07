@@ -338,8 +338,8 @@ namespace beers::core
              "the issue #87 panel)",
              ""),
       on_off("bilevel_root_lp_race", &F::bilevel_root_lp_race,
-             "Race the first root LP's dual simplex against IPX / HiPO lanes "
-             "on spare threads",
+             "Race the first root LP's dual simplex against an IPX lane "
+             "on a spare thread",
              "HBS_ROOT_RACE", "", true),
       on_off("bilevel_parallel_tree", &F::bilevel_parallel_tree,
              "Parallel tree search on spare threads",

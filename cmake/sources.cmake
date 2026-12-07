@@ -17,89 +17,6 @@ set(include_dirs
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/util>
   $<BUILD_INTERFACE:${HIGHS_BINARY_DIR}>)
 
-set(amd_sources
-  amd/amd_1.c
-  amd/amd_2.c
-  amd/amd_aat.c
-  amd/amd_control.c
-  amd/amd_defaults.c
-  amd/amd_info.c
-  amd/amd_order.c
-  amd/amd_post_tree.c
-  amd/amd_postorder.c
-  amd/amd_preprocess.c
-  amd/amd_valid.c
-  amd/SuiteSparse_config.c)
-
-set(amd_headers 
-  amd/amd.h
-  amd/amd_internal.h
-  amd/SuiteSparse_config.h)
-
-set(blas_sources
-  blas/myblas.cpp)
-
-set(blas_headers 
-  blas/mycblas.h)
-
-set(metis_sources
-  metis/GKlib/error.c
-  metis/GKlib/mcore.c
-  metis/GKlib/memory.c
-  metis/GKlib/random.c
-  metis/libmetis/auxapi.c
-  metis/libmetis/balance.c
-  metis/libmetis/bucketsort.c
-  metis/libmetis/coarsen.c
-  metis/libmetis/compress.c
-  metis/libmetis/contig.c
-  metis/libmetis/fm.c
-  metis/libmetis/gklib.c
-  metis/libmetis/graph.c
-  metis/libmetis/initpart.c
-  metis/libmetis/mcutil.c
-  metis/libmetis/mmd.c
-  metis/libmetis/ometis.c
-  metis/libmetis/options.c
-  metis/libmetis/refine.c
-  metis/libmetis/separator.c
-  metis/libmetis/sfm.c
-  metis/libmetis/srefine.c
-  metis/libmetis/util.c
-  metis/libmetis/wspace.c)
-
-set(metis_headers 
-  metis/GKlib/gk_arch.h
-  metis/GKlib/gk_defs.h
-  metis/GKlib/gk_macros.h
-  metis/GKlib/gk_mkblas.h
-  metis/GKlib/gk_mkmemory.h
-  metis/GKlib/gk_mkpqueue.h
-  metis/GKlib/gk_mkrandom.h
-  metis/GKlib/gk_mksort.h
-  metis/GKlib/gk_ms_inttypes.h
-  metis/GKlib/gk_ms_stat.h
-  metis/GKlib/gk_ms_stdint.h
-  metis/GKlib/gk_proto.h
-  metis/GKlib/gk_struct.h
-  metis/GKlib/gk_types.h
-  metis/GKlib/GKlib.h
-  metis/libmetis/defs.h
-  metis/libmetis/gklib_defs.h
-  metis/libmetis/macros.h
-  metis/libmetis/metislib.h
-  metis/libmetis/proto.h
-  metis/libmetis/stdheaders.h
-  metis/libmetis/struct.h
-  metis/metis.h)
-
-set(rcm_sources
-  rcm/rcm.cpp)
-
-set(rcm_headers 
-  rcm/rcm.h
-)
-
 set(basiclu_sources
   ipm/basiclu/basiclu_factorize.c
   ipm/basiclu/basiclu_get_factors.c
@@ -225,85 +142,6 @@ set(ipx_headers
   ipm/ipx/symbolic_invert.h
   ipm/ipx/timer.h
   ipm/ipx/utils.h)
-
-set(hipo_sources
-    ipm/hipo/ipm/IpmData.cpp
-    ipm/hipo/ipm/FactorHiGHSSolver.cpp
-    ipm/hipo/ipm/Control.cpp
-    ipm/hipo/ipm/Iterate.cpp
-    ipm/hipo/ipm/KktMatrix.cpp
-    ipm/hipo/ipm/Model.cpp
-    ipm/hipo/ipm/PreProcess.cpp
-    ipm/hipo/ipm/Refine.cpp
-    ipm/hipo/ipm/Solver.cpp)
-
-set(hipo_headers
-    ipm/hipo/ipm/IpmData.h
-    ipm/hipo/ipm/FactorHiGHSSolver.h
-    ipm/hipo/ipm/Parameters.h
-    ipm/hipo/ipm/Control.h
-    ipm/hipo/ipm/Info.h
-    ipm/hipo/ipm/Iterate.h
-    ipm/hipo/ipm/KktMatrix.h
-    ipm/hipo/ipm/LinearSolver.h
-    ipm/hipo/ipm/Model.h
-    ipm/hipo/ipm/Options.h
-    ipm/hipo/ipm/PreProcess.h
-    ipm/hipo/ipm/Solver.h
-    ipm/hipo/ipm/Status.h)
-
-set(factor_highs_sources
-    ipm/hipo/factorhighs/Analyse.cpp
-    ipm/hipo/factorhighs/CallAndTimeBlas.cpp
-    ipm/hipo/factorhighs/CliqueStack.cpp
-    ipm/hipo/factorhighs/DataCollector.cpp
-    ipm/hipo/factorhighs/DenseFactHybrid.cpp
-    ipm/hipo/factorhighs/DenseFactKernel.cpp
-    ipm/hipo/factorhighs/DgemmParallel.cpp
-    ipm/hipo/factorhighs/FactorHiGHS.cpp
-    ipm/hipo/factorhighs/Factorise.cpp
-    ipm/hipo/factorhighs/FormatHandler.cpp
-    ipm/hipo/factorhighs/HybridHybridFormatHandler.cpp
-    ipm/hipo/factorhighs/HybridSolveHandler.cpp
-    ipm/hipo/factorhighs/KrylovMethodsIpm.cpp
-    ipm/hipo/factorhighs/Numeric.cpp
-    ipm/hipo/factorhighs/SolveHandler.cpp
-    ipm/hipo/factorhighs/Swaps.cpp
-    ipm/hipo/factorhighs/Symbolic.cpp)
-
-set(factor_highs_headers
-    ipm/hipo/factorhighs/Analyse.h
-    ipm/hipo/factorhighs/CallAndTimeBlas.h
-    ipm/hipo/factorhighs/CliqueStack.h
-    ipm/hipo/factorhighs/DataCollector.h
-    ipm/hipo/factorhighs/DenseFact.h
-    ipm/hipo/factorhighs/DgemmParallel.h
-    ipm/hipo/factorhighs/FactorHiGHS.h
-    ipm/hipo/factorhighs/FactorHiGHSSettings.h
-    ipm/hipo/factorhighs/Factorise.h
-    ipm/hipo/factorhighs/FormatHandler.h
-    ipm/hipo/factorhighs/HybridHybridFormatHandler.h
-    ipm/hipo/factorhighs/HybridSolveHandler.h
-    ipm/hipo/factorhighs/KrylovMethodsIpm.h
-    ipm/hipo/factorhighs/Numeric.h
-    ipm/hipo/factorhighs/ReturnValues.h
-    ipm/hipo/factorhighs/SolveHandler.h
-    ipm/hipo/factorhighs/Swaps.h
-    ipm/hipo/factorhighs/Symbolic.h
-    ipm/hipo/factorhighs/Timing.h)
-
-set(hipo_util_sources
-    ipm/hipo/auxiliary/Auxiliary.cpp
-    ipm/hipo/auxiliary/KrylovMethods.cpp
-    ipm/hipo/auxiliary/Logger.cpp
-    ipm/hipo/auxiliary/VectorOperations.cpp)
-
-set(hipo_util_headers
-    ipm/hipo/auxiliary/Auxiliary.h
-    ipm/hipo/auxiliary/IntConfig.h
-    ipm/hipo/auxiliary/KrylovMethods.h
-    ipm/hipo/auxiliary/Logger.h
-    ipm/hipo/auxiliary/VectorOperations.h)
 
 # redefinition of 'kHighsInf'
 set_source_files_properties (io/filereaderlp/reader.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
@@ -484,9 +322,7 @@ set(highs_sources
     util/HighsUtils.cpp
     util/HSet.cpp
     util/HVectorBase.cpp
-    util/stringutil.cpp
-    HighsExternalApi.cpp
-    HighsExternalDeps.cpp)
+    util/stringutil.cpp)
 
 # add catch header?
 set(highs_headers
@@ -720,7 +556,5 @@ set(highs_headers
     util/HVector.h
     util/HVectorBase.h
     util/stringutil.h
-    HighsExternalApi.h
-    HighsExternalDeps.h
     Highs.h
   )

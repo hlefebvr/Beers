@@ -17,7 +17,6 @@
 
 #include "../extern/cli11/CLI11.hpp"
 #include "HConfig.h"
-#include "HighsAppExternalDeps.h"
 #include "io/HighsIO.h"
 #include "io/LoadOptions.h"
 #include "util/stringutil.h"
@@ -106,7 +105,6 @@ void setupCommandLineOptions(CLI::App& app,
                  "Set solver option to:\n"
                  "\"choose\" * default\n"
                  "\"simplex\"\n"
-                 "\"hipo\"\n"
                  "\"ipm\"");
 
   app.add_option("--" + kParallelString, cmd_options.cmd_parallel,
@@ -158,13 +156,9 @@ bool loadOptions(const CLI::App& app, const HighsLogOptions& report_log_options,
               << HIGHS_VERSION_MINOR << "." << HIGHS_VERSION_PATCH;
     std::cout << " Githash " << HIGHS_GITHASH << ". ";
     std::cout << kHighsCopyrightStatement << std::endl;
-    std::cout << HighsExternalApi::thirdPartyNoticeHeader() << std::endl;
-
-    if (c.cmd_notice) {
-      std::cout << std::endl
-                << HighsExternalApi::getThirdPartyNotice<HighsExtras::appAll>()
-                << std::endl;
-    }
+    std::cout << "Includes third-party software components, see "
+                 "THIRD_PARTY_NOTICES.md for full details"
+              << std::endl;
 
     exit(0);
   }

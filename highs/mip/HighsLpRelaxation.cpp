@@ -1027,8 +1027,7 @@ void HighsLpRelaxation::setUpSolver() {
   lp_object_.setUpRouted(mo);
   // The barrier solver a basis-less root solve asks for (mip_lp_solver),
   // and the simplex tuning block.
-  lp_object_.setBarrierSolver(mo.mip_lp_solver == kHipoString ? kHipoString
-                                                               : kIpxString);
+  lp_object_.setBarrierSolver(kIpxString);
   applyRelaxationTuning(lpsolver, mo);
   if (lpsolver.simplexClass().lanes != kBeersSimplexLaneNone) {
     BeersSimplexClass cls = lpsolver.simplexClass();
@@ -2516,15 +2515,15 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   if (use_ipm) {
     assert(!valid_basis);
     sharedProfilingSolveCall("LP1");
-    // The barrier solver (IPX or HiPO, from mip_lp_solver) was chosen at
-    // set-up.
+    // The barrier solver (IPX) was chosen at set-up.
     callstatus =
         solveLpWith(LpMethod::kBarrier, kLpHintNone, /*trace=*/true)
             .call_status;
     if (callstatus == LpReturn::kError) {
       highsLogDev(
           mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-          "HighsLpRelaxation::run HiPO has failed : status = %s Try IPX\n",
+          "HighsLpRelaxation::run IPM has failed : status = %s Try "
+          "simplex\n",
           lpStatusToString(currentLpStatus()));
       use_simplex = true;
       // The simplex fallback (possibly a race) solves this root, not the IPM.
@@ -2758,27 +2757,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // check if only root presolve is allowed
         const bool use_presolve =
             !mipsolver.options_mip_->mip_root_presolve_only;
-        // Determine the solver
-        const std::string mip_ipm_solver =
-            mipsolver.options_mip_->mip_ipm_solver;
-        // Currently use HiPO by default and take action on failure
-        // here. Later pass mip_ipm_solver and take action on failure in
-        // solveLp
-        bool use_hipo =
-            /*
-      #ifdef HIPO
-            // Later use HiPO by default
-            mip_ipm_solver == kHighsChooseString ||
-      #endif
-            */
-            mip_ipm_solver == kHipoString;
         // HiGHS-only set-up: profiling target, the MIP's solve entry, and
-        // which barrier solver (Later still, pass mip_ipm_solver and take
-        // action on failure in solveLp).
+        // the barrier solver.
         probeSideThreadNote("shared profiler (recovery IPM)");
         ipm->highs().setProfiling(mipsolver.profiling_);
         ipm->setRunEntry(false);
-        ipm->setBarrierSolver(use_hipo ? kHipoString : kIpxString);
+        ipm->setBarrierSolver(kIpxString);
         LpSettings ipm_settings;
         // Silent, explicitly.
         ipm_settings.output = LpToggle::kOff;
@@ -2815,18 +2799,6 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         LpSolveResult ipm_result;
         sharedProfilingSolveCall("LP3");
         ipm->solve(ipm_request, ipm_result);
-        if (use_hipo && !ipm->highs().basisValid()) {
-          // HiPO has failed to get a solution, so try IPX
-          highsLogDev(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                      "HighsLpRelaxation::run HiPO has failed to get a valid "
-                      "basis: status = %s Try IPX\n",
-                      lpStatusToString(ipm_result.status));
-          ipm->setBarrierSolver(kIpxString);
-          ipm->configure(ipm_settings);
-          sharedProfilingSolveCall("LP4");
-          if (!setRecoveryTimeLimit()) return Status::kError;
-          ipm->solve(ipm_request, ipm_result);
-        }
         // Stopped by the time limit: no recovery (the re-solve would start
         // from whatever basis IPX left, with no time to run).
         if (ipm_result.status == LpStatus::kTimeLimit) return Status::kError;
@@ -2864,8 +2836,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
 // Root LP racing (docs/root_lp_racing.md)
 //
 // Measured 2026-09-23 on the ten heaviest-root curated instances: no single
-// algorithm wins even half of them (dual simplex 4, IPX 5 incl. two that
-// nothing else finishes, HiPO 2), with 2-10x margins.  The race picks the
+// algorithm wins even half of them, with 2-10x margins.  The race picks the
 // winner per instance without a rule.  Only the main MIP's FIRST basis-less
 // root solve races (node LPs and re-solves are warm dual simplex); the
 // bilevel gate keeps the plain-MIP path byte-identical; j = 1 never enters
@@ -2883,10 +2854,9 @@ struct RootRaceShared {
   std::atomic<bool> lane_stop{false};
   std::atomic<int> winner{-1};  // 0 = dual simplex on lpsolver, k = lane k
 };
-// When a HiGHS lane's IPM phase ended.  IPX and HiPO pass the iteration
-// number to the IPM interrupt callback only from IPM iterations; crossover
-// (IPX's, which HiPO also runs) and IPX's inner linear solves call it with
-// -1.  So the last callback with a count >= 0 marks the end of IPM.  Another
+// When a HiGHS lane's IPM phase ended.  IPX passes the iteration number
+// to the IPM interrupt callback only from IPM iterations; its crossover and
+// inner linear solves call it with -1.  So the last callback with a count >= 0 marks the end of IPM.  Another
 // LP has no such hook: its lane reports its whole wall as IPM.
 struct RootRaceLaneClock {
   std::atomic<double> ipm_end{-1.0};
@@ -2930,33 +2900,20 @@ std::string raceSecs(double t) {
 // Display name of a lane / method, as the log prints it mid-sentence.
 std::string rootLpMethodLabel(const std::string& name) {
   if (name == "ipx") return "IPX";
-  if (name == "hipo") return "HiPO";
   if (name == "barrier") return "barrier";
   if (name == "primal") return "primal simplex";
   return "dual simplex";
 }
 // Lane set beside the dual simplex, which is implicit and always runs on
-// lpsolver: IPX and HiPO (a primal-simplex lane was measured out, and more
-// lanes are not better, docs/root_lp_racing.md).  A name the LP does
-// not offer is skipped.
+// lpsolver: IPX (a primal-simplex lane was measured out, and more lanes
+// are not better, docs/root_lp_racing.md).  A name the LP does not offer is
+// skipped.
 const std::vector<std::string>& rootRaceLaneNames() {
-  static const std::vector<std::string> names{"ipx", "hipo"};
+  static const std::vector<std::string> names{"ipx"};
   return names;
 }
-// Whether lane `name` can run: ipx always, hipo when the HiPO solver is
-// built in.
-bool rootRaceLaneAvailable(const std::string& name) {
-  if (name == "ipx") return true;
-  if (name == "hipo") {
-    static const bool ok = BeersObjectLp::barrierSolverAvailable(kHipoString);
-    return ok;
-  }
-  return false;
-}
-// The lane that takes the spare threads left after the single-thread ones.
-bool rootRaceLaneMultithreaded(const std::string& name) {
-  return name == "hipo";
-}
+// Whether lane `name` can run.
+bool rootRaceLaneAvailable(const std::string& name) { return name == "ipx"; }
 }  // namespace
 
 const char* HighsLpRelaxation::raceGateReason(const HighsMipSolver& mipsolver,
@@ -3036,7 +2993,7 @@ std::vector<std::string> HighsLpRelaxation::rootLpMethods(
 void HighsLpRelaxation::resetRootLpMethod() {
   const std::string& s = mipsolver.options_mip_->mip_lp_solver;
   root_lp_method_ = !lpsolver.basisValid() && useIpm(s)
-                        ? (s == kHipoString ? "HiPO" : "IPX")
+                        ? "IPX"
                         : "dual simplex";
   root_lp_method_iters_ = -1;
   root_lp_ipm_time_ = root_lp_crossover_time_ = 0.0;
@@ -3095,10 +3052,6 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
   {
     const std::vector<std::string> names = rootRaceLaneNames();
     const HighsInt spare = nthreads - 1;  // dual keeps its thread
-    HighsInt singles = 0;
-    for (const std::string& n : names)
-      if (!rootRaceLaneMultithreaded(n) && rootRaceLaneAvailable(n))
-        ++singles;
     HighsInt used = 0;
     for (const std::string& name : names) {
       if (used >= spare) break;
@@ -3112,10 +3065,6 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
       RootRaceLane lane;
       lane.name = name;
       lane.method = LpMethod::kBarrier;
-      // The multithreaded lane takes the spare threads left after the
-      // single-thread lanes; every lane gets at least one.
-      if (rootRaceLaneMultithreaded(name))
-        lane.threads = std::max<HighsInt>(1, spare - std::min(singles, spare - 1));
       lane.lp.reset(new BeersObjectLp());
       lane.lp->selectSimplexSolver(mo);
       // The lane solves in the relaxation's environment: its LpSettings
@@ -3127,10 +3076,9 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
       settings.output = LpToggle::kOff;
       settings.threads = LpThreads::kFixed;
       settings.num_threads = (int)lane.threads;
-      if (name == "hipo") settings.parallel = LpToggle::kOn;
       {
         lane.lp->setRunEntry(true);
-        lane.lp->setBarrierSolver(name == "hipo" ? kHipoString : kIpxString);
+        lane.lp->setBarrierSolver(kIpxString);
         applyRelaxationTuning(lane.lp->highs(), mo);
         std::shared_ptr<RootRaceLaneClock> clock = lane.clock;
         const HighsTimer* lane_timer = &timer;
@@ -3219,9 +3167,9 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
               lane.profiling.reset(new HighsProfiling());
               lane.lp->highs().initializeSingleThreadedProfiling(
                   lane.profiling.get());
-              // LP presolve and HiPO's analyse/factorise do not poll the
-              // interrupt, so a lane that has entered them keeps the joining
-              // thread waiting until they finish.  Do not enter them at all
+              // LP presolve does not poll the
+              // interrupt, so a lane that has entered it keeps the joining
+              // thread waiting until it finishes.  Do not enter it at all
               // once the race is decided (a dual that finishes just after the
               // grace).
               auto decided = [&] {

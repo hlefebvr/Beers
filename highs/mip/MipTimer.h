@@ -100,9 +100,7 @@ enum iClockMip : int {
   // LP solves
   kMipClockDuSimplexBasisSolveLp,
   kMipClockDuSimplexNoBasisSolveLp,
-  kMipClockHipoSolveAnalyticCentreLp,
   kMipClockIpxSolveAnalyticCentreLp,
-  kMipClockHipoSolveLp,
   kMipClockIpxSolveLp,
   kMipClockPrSimplexBasisSolveLp,
   kMipClockPrSimplexNoBasisSolveLp,
@@ -227,8 +225,7 @@ class MipTimer {
     // runs on a separate thread. Although it would be good to
     // understand this better, for now don't assert that this clock
     // has stopped in HighsTimer.h. This is done with a hard-coded
-    // clock IDs that need to equal clock[kMipClockHipoSolveAnalyticCentreLp]
-    // and clock[kMipClockIpxSolveAnalyticCentreLp]
+    // clock ID that needs to equal clock[kMipClockIpxSolveAnalyticCentreLp]
     //
     // Define the clocks for evaluating the LPs first, so that they
     // aren't changed by inserting new clocks
@@ -238,11 +235,8 @@ class MipTimer {
            thread_mip_clock_offset + 7);
     clock[kMipClockDuSimplexNoBasisSolveLp] =
         timer_pointer->clock_def("Solve LP - du simplex no basis");
-    clock[kMipClockHipoSolveAnalyticCentreLp] =
-        timer_pointer->clock_def("Solve LP: HiPO analytic centre");
     clock[kMipClockIpxSolveAnalyticCentreLp] =
         timer_pointer->clock_def("Solve LP: IPX analytic centre");
-    clock[kMipClockHipoSolveLp] = timer_pointer->clock_def("Solve LP: HiPO");
     clock[kMipClockIpxSolveLp] = timer_pointer->clock_def("Solve LP: IPX");
     clock[kMipClockPrSimplexBasisSolveLp] =
         timer_pointer->clock_def("Solve LP - pr simplex basis");
@@ -473,9 +467,7 @@ class MipTimer {
         kMipClockDuSimplexNoBasisSolveLp,
         kMipClockPrSimplexBasisSolveLp,
         kMipClockPrSimplexNoBasisSolveLp,
-        kMipClockHipoSolveAnalyticCentreLp,
         kMipClockIpxSolveAnalyticCentreLp,
-        kMipClockHipoSolveLp,
         kMipClockIpxSolveLp};
     reportMipClockList("MipSlvLp", mip_clock_list, mip_timer_clock,
                        kMipClockTotal);  //, tolerance_percent_report);

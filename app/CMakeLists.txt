@@ -11,7 +11,7 @@ if(FAST_BUILD)
     endif()
 
     add_executable(highs-bin)
-    target_sources(highs-bin PRIVATE RunHighs.cpp HighsRuntimeOptions.h HighsAppExternalDeps.h ${win_version_file})
+    target_sources(highs-bin PRIVATE RunHighs.cpp HighsRuntimeOptions.h ${win_version_file})
 
     target_include_directories(highs-bin PRIVATE
       $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/app>
@@ -65,23 +65,11 @@ if(FAST_BUILD)
         list(APPEND highs_bin_build_rpath "$<TARGET_FILE_DIR:highs>")
       endif()
 
-      if(HIPO AND BUILD_SHARED_EXTRAS_LIB)
-        list(APPEND highs_bin_build_rpath "$<TARGET_FILE_DIR:highs_extras>")
-      endif()
-
       if(highs_bin_build_rpath)
         list(REMOVE_DUPLICATES highs_bin_build_rpath)
         set_target_properties(highs-bin PROPERTIES
           BUILD_RPATH "${highs_bin_build_rpath}")
       endif()
-    endif()
-
-    if(WIN32 AND HIPO AND BUILD_OPENBLAS AND BUILD_SHARED_LIBS)
-      add_custom_command(TARGET highs-bin POST_BUILD
-          COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          $<TARGET_FILE:openblas>
-          $<TARGET_FILE_DIR:highs-bin>
-      )
     endif()
 
     # install the binary

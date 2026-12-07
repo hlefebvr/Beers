@@ -139,12 +139,6 @@ bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
                          const string& value);
 bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
                           const string& value);
-bool optionHipoParallelTypeOk(const HighsLogOptions& report_log_options,
-                              const string& value);
-bool optionHipoSystemOk(const HighsLogOptions& report_log_options,
-                        const string& value);
-bool optionHipoOrderingOk(const HighsLogOptions& report_log_options,
-                          const string& value);
 
 bool boolFromString(std::string value, bool& bool_value);
 
@@ -274,7 +268,6 @@ const string kHighsRunLogFile = "Highs.log";
 
 const string kSimplexString = "simplex";
 const string kIpmString = "ipm";
-const string kHipoString = "hipo";
 const string kIpxString = "ipx";
 const string kQpAsmString = "qpasm";
 
@@ -311,25 +304,9 @@ const string kMipDebugSolutionFileString = "mip_debug_solution_file";
 #endif
 const string kMipImprovingSolutionFileString = "mip_improving_solution_file";
 
-// Strings for HiPO system option
-const string kHipoSystemString = "hipo_system";
-const string kHipoAugmentedString = "augmented";
-const string kHipoNormalEqString = "normaleq";
-
 // Strings for MIP LP/IPM options
 const string kMipLpSolverString = "mip_lp_solver";
 const string kMipIpmSolverString = "mip_ipm_solver";
-// Strings for HiPO parallel method
-const string kHipoParallelString = "hipo_parallel_type";
-const string kHipoTreeString = "tree";
-const string kHipoNodeString = "node";
-const string kHipoBothString = "both";
-
-// Strings for HiPO matrix reordering
-const string kHipoOrderingString = "hipo_ordering";
-const string kHipoMetisString = "metis";
-const string kHipoAmdString = "amd";
-const string kHipoRcmString = "rcm";
 
 struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   // Run-time options read from the command line
@@ -393,10 +370,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   // Options for IPM solver
   double ipm_optimality_tolerance;
   HighsInt ipm_iteration_limit;
-  std::string hipo_system;
-  std::string hipo_parallel_type;
-  std::string hipo_ordering;
-  HighsInt hipo_block_size;
 
   // Options for QP solver
   bool qp_allow_hot_start;
@@ -569,10 +542,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         timeless_log(false),
         ipm_optimality_tolerance(0.0),
         ipm_iteration_limit(0),
-        hipo_system(""),
-        hipo_parallel_type(""),
-        hipo_ordering(""),
-        hipo_block_size(0),
         qp_allow_hot_start(false),
         qp_iteration_limit(0),
         qp_nullspace_limit(0),
@@ -739,7 +708,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_string = new OptionRecordString(
         kSolverString,
         "LP/QP solver: \"choose\", \"simplex\", "
-        "\"ipm\", \"ipx\", \"hipo\" or \"qpasm\", ",
+        "\"ipm\", \"ipx\" or \"qpasm\", ",
         advanced, &solver, kHighsChooseString);
     records.push_back(record_string);
 
@@ -1335,12 +1304,12 @@ class HighsOptions : public HighsOptionsStruct {
     record_string =
         new OptionRecordString(kMipLpSolverString,
                                "MIP LP solver: \"choose\", \"simplex\", "
-                               "\"ipm\", \"ipx\" or \"hipo\"",
+                               "\"ipm\" or \"ipx\"",
                                advanced, &mip_lp_solver, kHighsChooseString);
     records.push_back(record_string);
 
     record_string = new OptionRecordString(
-        kMipIpmSolverString, "MIP IPM solver: \"choose\", \"ipx\" or \"hipo\"",
+        kMipIpmSolverString, "MIP IPM solver: \"choose\" or \"ipx\"",
         advanced, &mip_ipm_solver, kHighsChooseString);
     records.push_back(record_string);
 
@@ -1359,31 +1328,6 @@ class HighsOptions : public HighsOptionsStruct {
     record_int = new OptionRecordInt(
         "ipm_iteration_limit", "Iteration limit for IPM solver", advanced,
         &ipm_iteration_limit, 0, kHighsIInf, kHighsIInf);
-    records.push_back(record_int);
-
-    record_string = new OptionRecordString(
-        kHipoSystemString,
-        "HiPO Newton system: \"choose\", \"augmented\" or \"normaleq\"",
-        advanced, &hipo_system, kHighsChooseString);
-    records.push_back(record_string);
-
-    record_string =
-        new OptionRecordString(kHipoParallelString,
-                               "HiPO parallelism: \"tree\", "
-                               "\"node\" or \"both\"",
-                               advanced, &hipo_parallel_type, kHipoBothString);
-    records.push_back(record_string);
-
-    record_string =
-        new OptionRecordString(kHipoOrderingString,
-                               "HiPO matrix reordering: \"choose\", \"metis\", "
-                               "\"amd\" or \"rcm\"",
-                               advanced, &hipo_ordering, kHighsChooseString);
-    records.push_back(record_string);
-
-    record_int = new OptionRecordInt(
-        "hipo_block_size", "Block size for dense linear algebra within HiPO",
-        advanced, &hipo_block_size, 0, 128, kHighsIInf);
     records.push_back(record_int);
 
     record_bool = new OptionRecordBool(

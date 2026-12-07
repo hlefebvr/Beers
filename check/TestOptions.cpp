@@ -574,10 +574,4 @@ TEST_CASE("string-option-case-insensitivity", "[highs_options]") {
   REQUIRE(highs.setOptionValue(kSolverString, "Simplex") == HighsStatus::kOk);
   REQUIRE(highs.setOptionValue(kSolverString, " IPM") == HighsStatus::kOk);
   REQUIRE(highs.setOptionValue(kSolverString, "IPX ") == HighsStatus::kOk);
-  REQUIRE(highs.setOptionValue(kHipoOrderingString, "Metis") ==
-          HighsStatus::kOk);
-  REQUIRE(highs.setOptionValue(kHipoParallelString, "Tree") ==
-          HighsStatus::kOk);
-  REQUIRE(highs.setOptionValue(kHipoSystemString, "NormalEQ") ==
-          HighsStatus::kOk);
 }

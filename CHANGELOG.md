@@ -71,6 +71,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - On the upstream ports branch, PDLP (cuPDLP-C and HiPDLP, the `pdlp` and
   `hipdlp` values of `solver`, the `pdlp_*` options) and the first-order
   method of the LP interface; trees are unchanged (#292).
+- On the upstream ports branch, HiPO with its AMD, METIS, RCM and BLAS
+  libraries and the extras library, the `HIPO` build option, the `hipo`
+  solver values and `hipo_*` options, and the HiPO lane of the root LP
+  race (IPX is the one lane); trees are unchanged (#293).
 
 ### Fixed
 
