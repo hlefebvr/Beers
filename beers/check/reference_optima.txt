@@ -139,7 +139,8 @@ synth_sdjoint                  0.5
 # A1 -> A2 -> A3, gates G2, G3, G2 + G3 <= 1.  Interdicting any one node
 # leaves two nodes the follower can reach with at most one gate (y1: G2 opens
 # A2, A3 follows; y2: A1 free, G3 opens A3; y3: A1, A2 free), so 2; y = 0
-# gives 3.  Optimum 2; the strategy-value cuts fire here.
+# gives 3.  Optimum 2; with bilevel_strategy_value_cuts on, the
+# strategy-value cuts fire here.
 # _attract: _clean plus idle C in the budget row (G2 + G3 + C <= 1), C in
 # [0, 1] with follower weight 3.  At y1 = 1 the follower prefers C (3) to the
 # gate G2 (2 more nodes), so a = 0: optimum 0.  Before the fix the cut
