@@ -585,10 +585,13 @@ struct HighsMipSolverData {
   // at its call.  0.10 fires on 13 instances and hurts.
   static constexpr double kIncumbentRestartGapShare = 0.25;
   // The guessed-cutoff sub-MIP (HighsRootPrimal.cpp), called from the tree
-  // search on any worker; it runs when the solve's LP work (iterations
-  // outside heuristics) has reached guessed_cutoff_next_work_, which the
-  // call that claims it moves on (-1: the first milestone).
-  void runGuessedCutoffSubMip(HighsMipWorker& worker);
+  // search: on the serial tree's worker, and in the asynchronous tree on
+  // worker 0 only, which passes the tree's stop flag (tree_stop).  It runs
+  // when the solve's LP work (iterations outside heuristics) has reached
+  // guessed_cutoff_next_work_, which each call moves on (-1: the first
+  // milestone).
+  void runGuessedCutoffSubMip(HighsMipWorker& worker,
+                              const std::atomic<bool>* tree_stop = nullptr);
   std::atomic<int64_t> guessed_cutoff_next_work_{-1};
   // Guessed-cutoff calls in a row that found no better point: each divides
   // the share of the next call by four.  A call that finds one resets it, and so

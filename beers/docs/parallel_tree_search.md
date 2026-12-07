@@ -328,14 +328,19 @@ pre-phase and each pause, also when `bilevel_mixed_pair_restarts` is off.
 A worker's point stays in that worker's bound until a pause syncs it; the
 request is served once the synced incumbent has reached the point's
 objective, so a point the serial acceptance rejects never restarts the
-tree.  The sub-MIP itself runs inline on the worker that claimed the
-milestone, so a pause waits for a call that is running.  The miss state
-that sizes each call (the count of fruitless calls in a row and the
-incumbent and bound after the last call) is shared between the workers,
-and calls that overlap read and write it without synchronisation; this
-affects at most one call's allowance.  Only one thread
-was measured; at `-j 4` the request was checked to be set and served (on
-K5050W15.KNP and weish11.dat-50), not benchmarked.
+tree.  The sub-MIP itself runs inline on worker 0 only.  Worker 0 runs
+the pauses, so no pause waits for a call and the other workers keep
+plunging while it runs; a call on another worker would park every other
+worker at the next pause until the call returned (the pause waits for
+each worker to leave its plunge).  Worker 0 alone also writes the
+schedule and the miss state that sizes each call.  The sub-MIP watches
+the tree's stop flag (`tree_stop`, inherited by its own sub-MIPs): when
+the other workers end the tree (an infeasible global domain, or a node,
+leaf, time, memory or objective-target limit), no call starts and a
+running call ends at the sub-MIP's next limit check.  The restart
+request was checked to be set and served at `-j 4` (K5050W15.KNP and
+weish11.dat-50), and a `-j 4` seed panel measures the option on against
+off ([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104)).
 
 `-V` marks a tree that ended in a restart: `[async-tree] workers=... restart`.
 The serial tree and the barrier loop are unchanged: on 16 instances at

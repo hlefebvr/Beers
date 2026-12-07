@@ -1532,9 +1532,9 @@ bool HighsTreeSearchDriver::run() {
           return mipdata_->moreHeuristicsAllowed();
         };
         // The guessed-cutoff sub-MIP runs on its own work schedule, outside
-        // the stock heuristic budget (runGuessedCutoffSubMip).
-        if (worker.getAllowHeuristics())
-          mipdata_->runGuessedCutoffSubMip(worker);
+        // the stock heuristic budget, on worker 0 only: the pause runs on
+        // worker 0, so no pause waits for a call (runGuessedCutoffSubMip).
+        if (i == 0) mipdata_->runGuessedCutoffSubMip(worker, &st.stop);
         while (true) {
           if (considerHeuristics && worker.getAllowHeuristics() &&
               heuristicsAllowed()) {

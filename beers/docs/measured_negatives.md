@@ -21,6 +21,25 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Guessed-cutoff allowance divided by the asynchronous tree's workers (2026-12-07, issue #278)
+
+At `-j >= 2` the guessed-cutoff sub-MIP runs on worker 0 while its allowance is a tenth of the
+LP work of all workers, so a call lasts about k/10 of the elapsed time, during which worker 0
+holds no pause and nothing syncs (up to 134 s of calls in a 300 s run of interKP-400-100-4-3 at
+`-j 4`). Dividing the allowance by the number of workers keeps the call's wall time at the
+one-thread share. Measured against the shipped allowance under `-r mip-lp` on metalgearray
+(report `guessed-cutoff-threads-20261207.md`):
+
+* `-j 4`, 9 instances, seeds 0-7: 1.018 in shifted geometric mean, 72 = 72 solved; mod010-0.100000
+  1.351 (hits 11 -> 5 in 15 calls), general20-20-20-20-20-8 1.219, K5050W15.KNP 0.854.
+* `-j 8`, 4 instances, seeds 0-7: 1.053 against develop where the shipped allowance gives 1.010;
+  weish11.dat-50 1.258 (hits 5 -> 1), mod010-0.100000 hits 13 -> 6.
+
+Why it loses: the hits on mod010 and weish11.dat-50 come late in a full allowance (the
+schedule's own finding at one thread), so a quarter or an eighth of it turns hits into misses,
+and each miss divides the next allowance by four on top. The wall time it saves sits in calls
+that miss anyway, and with the calls on worker 0 the other workers keep plunging through them.
+
 ### An incumbent restart for a point the candidate one-opt improves at the root (2026-12-07, issue #285)
 
 With the candidate one-opt (heuristics.md) on, general20-30-10-20-20-7 (`-r mip-lp -j 1`) takes

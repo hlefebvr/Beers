@@ -87,7 +87,8 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   return clns_limit;
 }
 
-void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
+void HighsMipSolverData::runGuessedCutoffSubMip(
+    HighsMipWorker& worker, const std::atomic<bool>* tree_stop) {
   // GUESSED-CUTOFF SUB-MIP.  On a pair model with integer columns a good
   // enough cutoff makes the cutoff-driven reductions (presolve, the
   // complementarity probe) collapse the model: interKP-400-100-4-4 -r mip-lp
@@ -149,12 +150,22 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   // sub-MIPs at what is left (the last solve may finish a few iterations
   // past it: at most 19, 0.4 %, over 37 measured calls).  The sub-MIP does
   // not restart: a restart would repeat its presolve on a model already
-  // presolved under the guess.  The work is deterministic at -j 1.  At
-  // -j >= 2 the worker that first sees a milestone claims it
-  // (compare-exchange) and runs the call from its thread, as RINS does; the
-  // asynchronous tree's order is not deterministic.  Its point waits in the
-  // worker's bound until a pause syncs it, and the restart it asks for is
-  // served there.
+  // presolved under the guess.  The work is deterministic at -j 1.
+  //
+  // At -j >= 2 only worker 0 calls it, inline in its plunge.  Worker 0 is
+  // the one that runs the pauses, so the other workers keep plunging while
+  // a call runs; a call on any other worker would park them all at the
+  // next pause (the pause waits for every worker to leave its plunge) and
+  // leave the tree on one thread until the call ends.  One caller also
+  // keeps the schedule and the miss state single-writer.  The tree's stop
+  // flag (tree_stop) is set when the other workers end the tree (an
+  // infeasible global domain, or a node, leaf, time, memory or
+  // objective-target limit): a call does not start once it is set, and a
+  // running call ends at the sub-MIP's next limit check and offers what
+  // point it has like any other.  The point waits in
+  // worker 0's bound until the pause right after the plunge syncs it, and
+  // the restart it asks for is served there.  The asynchronous tree's order
+  // is not deterministic.
   //
   // Scope (guessedCutoffApplies): bilevel_guessed_cutoff_submip on, a main
   // MIP with integer columns and pairs, so pure pair models (lp-lp) never run
@@ -190,8 +201,7 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
   if (limit == kHighsInf || lb == -kHighsInf || !(lb < limit) ||
       ub - lb < kMinRelGap * std::max(1.0, std::fabs(ub)))
     return;
-  if (!guessed_cutoff_next_work_.compare_exchange_strong(next, work * kGrowth))
-    return;
+  guessed_cutoff_next_work_.store(work * kGrowth, std::memory_order_relaxed);
   // A tenth of the work so far, divided by four for each call in a row that
   // found no better point (at most 4^10), unless the tree has since closed
   // the incumbent trigger's share of the gap the last call ended with.
@@ -212,13 +222,17 @@ void HighsMipSolverData::runGuessedCutoffSubMip(HighsMipWorker& worker) {
              "%lld\n", (long long)work, (long long)setup, (long long)allowance);
     return;
   }
+  // A tree that has stopped since the plunge began does not pay the
+  // sub-MIP's build, presolve and root (tree_stop is null at -j 1).
+  if (tree_stop && tree_stop->load(std::memory_order_relaxed)) return;
   const double guess = lb + kGuessFraction * (limit - lb);
   const double t0 = mipsolver.timer_.read();
   const int64_t iters0 = guessed_cutoff_lp_iterations_;
   HighsDomain& dom = worker.getGlobalDomain();
   heuristics.solveSubMip(worker, *mipsolver.model_, firstrootbasis, 0.0,
                          dom.col_lower_, dom.col_upper_, kHighsIInf,
-                         kHighsIInf, kHighsIInf, guess, allowance - setup);
+                         kHighsIInf, kHighsIInf, guess, allowance - setup,
+                         tree_stop);
 
   // The point, if any: at -j 1 it is the synced incumbent already, at
   // -j >= 2 it is in this worker's bound until the next sync.

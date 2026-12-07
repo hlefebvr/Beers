@@ -79,6 +79,10 @@ class HighsMipSolver {
   // by the caller of a work-budgeted sub-MIP (solveSubMip), unlimited
   // otherwise.
   int64_t submip_lp_iteration_limit = std::numeric_limits<int64_t>::max();
+  // A sub-MIP stops (kInterrupt) once this flag is set: the asynchronous
+  // tree's stop flag, handed to a sub-MIP that runs inline in its plunge
+  // (solveSubMip) and inherited by that sub-MIP's own sub-MIPs.
+  const std::atomic<bool>* tree_stop = nullptr;
   const HighsBasis* rootbasis;
   const HighsPseudocostInitialization* pscostinit;
   const HighsCliqueTable* clqtableinit;

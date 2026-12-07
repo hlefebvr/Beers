@@ -51,6 +51,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Under `-r mip-lp` at `-j >= 2`, the guessed-cutoff sub-MIP runs on worker 0 only, so no
+  pause parks the other workers while a call runs, and a call ends when the tree stops (#278).
 - Presolve of a restart skips the gcd substitution on an integer equation
   with a single column, a complementarity row the singleton-row rule keeps,
   instead of dividing by zero (2AP05-23 under mip-lp at seed 10) (#279).

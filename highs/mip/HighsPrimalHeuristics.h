@@ -8,6 +8,7 @@
 #ifndef HIGHS_PRIMAL_HEURISTICS_H_
 #define HIGHS_PRIMAL_HEURISTICS_H_
 
+#include <atomic>
 #include <limits>
 #include <mutex>
 #include <vector>
@@ -46,7 +47,8 @@ class HighsPrimalHeuristics {
                    std::vector<double> colLower, std::vector<double> colUpper,
                    HighsInt maxleaves, HighsInt maxnodes, HighsInt stallnodes,
                    double guessed_objective_bound = kHighsInf,
-                   int64_t lp_iteration_limit = std::numeric_limits<int64_t>::max());
+                   int64_t lp_iteration_limit = std::numeric_limits<int64_t>::max(),
+                   const std::atomic<bool>* tree_stop = nullptr);
 
   double determineTargetFixingRate(HighsMipWorker& worker);
 
