@@ -21,6 +21,183 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Guessed-cutoff allowance divided by the asynchronous tree's workers (2026-12-07, issue #278)
+
+At `-j >= 2` the guessed-cutoff sub-MIP runs on worker 0 while its allowance is a tenth of the
+LP work of all workers, so a call lasts about k/10 of the elapsed time, during which worker 0
+holds no pause and nothing syncs (up to 134 s of calls in a 300 s run of interKP-400-100-4-3 at
+`-j 4`). Dividing the allowance by the number of workers keeps the call's wall time at the
+one-thread share. Measured against the shipped allowance under `-r mip-lp` on metalgearray
+(report `guessed-cutoff-threads-20261207.md`):
+
+* `-j 4`, 9 instances, seeds 0-7: 1.018 in shifted geometric mean, 72 = 72 solved; mod010-0.100000
+  1.351 (hits 11 -> 5 in 15 calls), general20-20-20-20-20-8 1.219, K5050W15.KNP 0.854.
+* `-j 8`, 4 instances, seeds 0-7: 1.053 against develop where the shipped allowance gives 1.010;
+  weish11.dat-50 1.258 (hits 5 -> 1), mod010-0.100000 hits 13 -> 6.
+
+Why it loses: the hits on mod010 and weish11.dat-50 come late in a full allowance (the
+schedule's own finding at one thread), so a quarter or an eighth of it turns hits into misses,
+and each miss divides the next allowance by four on top. The wall time it saves sits in calls
+that miss anyway, and with the calls on worker 0 the other workers keep plunging through them.
+
+### An incumbent restart for a point the candidate one-opt improves at the root (2026-12-07, issue #285)
+
+With the candidate one-opt (heuristics.md) on, general20-30-10-20-20-7 (`-r mip-lp -j 1`) takes
+1.56M-1.82M nodes on every seed; with the option off 0.74M-1.54M, and the incumbent trigger
+(restart_policy.md) fires on 7 of 10 seeds. Two rules that would give the trigger a restart there
+were built with temporary switches and measured on metalgearray against develop 2f7c12a2b5
+(time: shifted geometric mean, shift 1 s, a time limit counted as 300 s).
+
+general20-30-10-20-20-7, seeds 0-9:
+
+| arm | fires | nodes | time ratio to develop |
+|---|---|---|---|
+| develop (one-opt on) | 0 of 10 | 1.56M-1.82M | 1.000 |
+| one-opt off | 7 of 10 | 0.74M-1.54M | 0.607 |
+| trigger reference = the tree-start incumbent's objective before the one-opt moved it | 0 of 10 | as develop | 1.000 |
+| the same, without the tree-weight cap | 10 of 10 | 1.27M-1.80M | 0.931 |
+| at the end of the first root, a restart whenever the cutoff check's test passes | 10 of 10 | 0.58M-1.80M | 0.881 |
+
+* **The reference alone never fires.**  The first tree starts without an incumbent (the one-opt
+  point is found at node 0 inside it), so it has no reference.  The second tree starts after the
+  stock restart at node 1 205 with reference 400 097.96 and incumbent 300 061.96, but by its first
+  check 0.37 of the tree weight is pruned (the incumbent cuts the 3- and 4-unit subtrees near the
+  root), above the 0.1 cap for models with integer columns.
+* **A restart under the better cutoff is not what is missing.**  Develop's three stock restarts
+  (nodes 1 205, 2 992, 5 739) all run under 300 061.96.  Every restarted root's probe decides 26
+  sides, under 400 059.60 and under 300 061.96 alike, and with the option off the rebuild after
+  the incumbent trigger comes back unchanged.  The end-of-root check passes on 29 of 94 open pairs,
+  all resolved in the global domain by the root's propagation and none by its probe pass under
+  the cutoff: it fires for the reason a stock root restart fires, not for the incumbent.
+* **What sets the tree size is when the first point below 300 000 arrives** (53 runs: the arms
+  above and an objective-bound sweep).  Either a dive finds one within the first 33 000 nodes
+  (8 runs, 0.58M-0.92M nodes in all; with the option off the dive right after the triggered
+  restart, at node 3 341, on seeds 2, 5, 6 and 7, which share one trajectory), or it arrives
+  once the dual bound has entered the 3-unit band, at 0.52M-1.62M, and the run ends 0.18M-0.23M
+  nodes later (39 of 44 runs; 0.35M-0.56M in the other five).  Trigger seeds without the early
+  dive (3, 4) still take 1.09M-1.13M.
+* **The rest of the gap is the same sensitivity.**  The objective bounds 300 099 and 300 181 lie
+  above the node-0 incumbent 300 061.96 and change only the first root (its probe runs under the
+  bound): the first point below 300 000 arrives at node 9 401 and at 1.62M, the runs take 0.83M
+  and 1.84M nodes against develop's 1.79M.  Seeds barely move these trees, so ten seeds sample
+  few trajectories, and the 15-25 % between the one-opt runs and the option-off runs without the
+  trigger is where in the bound's climb the point happens to arrive.
+* **Wider check**, 13 instances where the incumbent trigger fires (eight generalized-interdiction
+  instances, interdiction45-3, K5050W15.KNP, weish11.dat-50, interKP-400-100-4-4,
+  plusBCPIns_15_9_4), seeds 0-2, `-t 300`, 39 cells, same solved counts in every arm:
+
+| arm | fires | time ratio, all 39 | on the cells where it fires | largest swings |
+|---|---|---|---|---|
+| reference before the one-opt, no tree-weight cap | 15 | 0.985 | 0.954 (5 better, 2 worse by 5 %) | general30-30-20-20-20-8 0.75, general20-20-20-20-20-8 1.27 |
+| restart at the end of the first root | 18 | 1.062 | 1.139 (7 better, 9 worse) | general20-30-10-20-20-8 1.70, weish11.dat-50 1.30 (seed 0: 29 213 -> 884 407 nodes), K5050W15.KNP 0.86 |
+
+Neither rule brings the cutoff anything to decide; each redraws the trajectory.  The first is
+the closer call, but it fires only on the seed-swing generalized-interdiction instances, wins and
+loses there, and needs the tree-weight cap removed, which protects interdiction45-3.  The candidate
+one-opt keeps general20-30-10-20-20-7 as its known cost.
+
+### Guessed cutoff one unit step below the incumbent, and a unit-count neighbourhood (2026-12-06, issue #281)
+
+On the generalized-interdiction family under `-r mip-lp` the objective counts relaxed leader rows
+in units of 1e5 (one relaxing binary per leader row, coefficient -1e5, cost 1e5) plus a fine part
+far below one unit. The tree waits for a point one unit below the incumbent; the guessed-cutoff
+sub-MIP guesses halfway between bound and incumbent and finds it in 1 of 182 calls. Two
+unit-aware variants were measured as full solves of modified instances (relaxing binaries
+outside a kept set fixed to 0), seed 0, develop a70aae8bcd. That is what a sub-MIP restricted the
+same way must search, with the whole solver's heuristics on its side:
+
+| instance | kept relaxing binaries | objective bound | first point at the target count: node / LP iterations | whole solve: nodes |
+|---|---|---|---|---|
+| general20-20-20-20-20-8 | the optimum's one | none | 73 471 / 534 148 | 103 023 |
+| general20-20-20-20-20-8 | the incumbent's two | one unit below the incumbent (100 086) | 81 179 / 534 321 | 133 650 |
+| general20-30-20-20-20-8 | the optimum's two | none | 301 212 / 2.66M | 793 962 |
+| general20-30-20-20-20-8 | the incumbent's three | one unit below the incumbent (200 152) | 198 081 / 1.41M | 977 098 |
+| general20-30-20-20-20-8 | the incumbent's three | the optimum (199 920) | 338 697 / 2.26M | 412 238 |
+
+develop itself reaches the target count at node 169 093 (1.03M iterations) and 767 577 (5.4M).
+Even the most favourable neighbourhood needs half a million LP iterations, while the
+guessed-cutoff schedule gives a call about 5 000 once calls miss, and every call misses on these
+instances. The leader's interdiction pattern moves 9 to 14 binaries between the incumbents and
+the point one unit lower, so no local neighbourhood of the incumbent holds it either. Neither
+variant was built; the candidate one-opt (heuristics.md) works on the points the tree does find.
+
+### Candidate one-opt restricted to a dominant cost class (2026-12-06, issue #281)
+
+The candidate one-opt (heuristics.md) moves every costed integer column outside the pairs. A
+restriction to the dominant cost class (taken from the largest cost magnitude down while a
+magnitude exceeds the sum of all smaller ones: the 1e5 relaxing binaries of the
+generalized-interdiction family, and no column on any other instance of the 434) was measured
+against it on the same code, `-r mip-lp -j 1 -t 300`, seeds 0-9, nine generalized-interdiction
+instances, against develop a70aae8bcd:
+
+| set | develop solved | restricted: solved / ratio | unrestricted: solved / ratio |
+|---|---|---|---|
+| all nine (90 runs) | 81 | 84 / 0.891 | 84 / 0.938 |
+| without general20-30-10-20-20-7 and general20-20-10-20-20-3 (70 runs) | 61 | 64 / 0.880 | 64 / 0.863 |
+| general20-30-10-20-20-7 | 10 | 10 / 1.020 | 10 / 1.664 |
+
+The restricted form wins only on general20-30-10-20-20-7, plus one seed of
+general20-20-10-20-20-3 (236 -> 36 s; its other nine runs keep the trees without the step). On
+general20-30-10-20-20-7 the unrestricted form moves a fine leader binary at node 0. The leader row
+then holds without its relaxing binary, so the first 4-unit point 400 097.96 becomes 300 061.96, and
+the tree starts with a 3-unit incumbent. The incumbent trigger needs an improvement of a quarter
+of the tree-start gap and never fires (0 of 10 seeds). Without the step the first incumbent has 4
+units, a 3-unit point comes at node 2 700-3 100, and the trigger fires on 7 of 10 seeds. Tree
+size follows it: without the step 0.74M-1.13M nodes with the trigger, 1.38M-1.54M without, the
+unrestricted form 1.56M-1.82M on every seed. All of these end on the optimum or within the gap,
+and the optimum as objective bound from the start gives 0.46M-0.48M nodes. The incumbent restart
+check (`restart_policy.md`) leaves these trees unchanged. Outside the family the unrestricted form moves points only on
+cvs16r128-89 and weish11.dat-100. The restriction needs its own detection for no measured gain
+elsewhere, so the shipped step is the unrestricted one and general20-30-10-20-20-7 is its known
+cost.
+
+### Incumbent restarts that the cutoff does not decide: the variants not shipped (2026-12-06, issue #271)
+
+**Decision: the check of the incumbent's cutoff runs once a rebuild has come
+back byte-identical and while the global domain has tightened fewer than a
+tenth of the column bounds past the model's; a declined check keeps the
+pass's column decisions (restart_policy.md).**  metalgearray, `-r mip-lp
+-j 1 -t 300`, develop a70aae8bcd against each variant; time is the shifted
+geometric mean, shift 1 s, a time limit counted as 300 s.
+
+| variant | cells | solved develop -> variant | time ratio | where it lost |
+|---|---|---|---|---|
+| check at every trigger; a check that keeps the tree moves the trigger's reference to its incumbent | 75 | 71 -> 74 | 0.933 | weish11.dat-50 seed 1: 31 s -> time limit (the reference move left the next incumbents under a quarter of the gap until the tree weight passed 0.1) |
+| check at every trigger; the next check waits for a better incumbent | 170 | 165 -> 169 | 1.007 | plusBCPIns_15_9_4 1.92 (8 seeds), plusBCPIns_8_7_1 1.39 (8), weish11.dat-50 1.20 (10) |
+| the same check, only after an unchanged rebuild, keeping nothing on a decline | 211 | 204 -> 210 | 0.962 | weish11.dat-50 1.23 (20 seeds), plusBCPIns_8_9_8 1.12 (20) |
+
+On top of the last row (five instances, 75 cells, develop 69 solved):
+
+| variant | time ratio | where it lost |
+|---|---|---|
+| a declined check keeps nothing (the last row) | 0.916 | weish11.dat-50 1.22, plusBCPIns_8_9_8 1.12 |
+| stale stall flag at any tightened column, without the decisions | 0.945 | weish11.dat-50 1.17; the plusBCPIns_15_9_4 win goes (1.00) |
+| stale flag at any tightened column, with the decisions | 0.880 | interdiction45-3 10 -> 8 of 10 solved (0.71): the applied decisions tighten a column, the flag goes stale, and the null restart follows |
+| close the tree on a proof, alone | 0.916 | never fired on the five instances |
+| stale flag at a tenth of the columns, without the decisions | 0.893 | weish11.dat-50 1.09 |
+
+* **Why the stall flag alone misleads.**  It records that one rebuild came
+  back byte-identical; the global domain moves after it.  On weish11.dat-50
+  at seed 11 a declined restart (8 of 82 open pairs) would have rebuilt
+  with tighter bounds, and its root's 215 separation rounds lift the bound
+  406.27 -> 425.46; the kept tree stays near 408 for 54 000 nodes.
+* **Why checks before the stall flag lose.**  A restart that resolves few
+  pairs still rebuilds a smaller model and re-runs the root under the
+  better incumbent's cutoff.  plusBCPIns_15_9_4 (root bound 6, the optimum)
+  restarts on 10 -> 9 and 9 -> 8 with 0 of 336 pairs resolved and ends
+  after 27 000 nodes at seed 0; the kept tree needs 810 000.
+* **No prediction without the probe.**  Reduced-cost fixing on the global
+  domain, and each pair's two side bounds stored from the last root probe
+  pass, see 1 of 63 pairs on K5050W15.KNP where the restarted root's probe
+  decides 13 and closes the run.
+* **No pair threshold separates the panel below a tenth.**  The
+  interdiction45-3 checks resolve 0-2 of 66 open pairs (3 %, above the
+  stock end-of-root restart rate of 2.5 %); the weish11.dat-50 checks 4-9 of
+  72-82.  The pruned tree weight and the nodes since the tree start do not
+  separate gains from losses either (interdiction45-3 gains at 3 900-21 800
+  nodes, weish11.dat-50 loses at 1 800-8 100, plusBCPIns_15_9_4 both ways at
+  100-1 200).
+
 ### Strong-duality box by a separate propagation, presolve range kept (2026-12-05, #261, #274)
 
 **Decision: the MIP presolve uses the tree's bound range and derives the

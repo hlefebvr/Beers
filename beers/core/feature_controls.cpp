@@ -337,6 +337,19 @@ namespace beers::core
              "while under 0.1 of the tree weight is pruned (cap chosen on "
              "the issue #87 panel)",
              ""),
+      on_off("bilevel_guessed_cutoff_submip",
+             &F::bilevel_guessed_cutoff_submip,
+             "Sub-MIP of the whole model under a guessed objective bound "
+             "halfway between the dual bound and the cutoff, on the solve's "
+             "LP work schedule, and the restart its point asks for (pair "
+             "models with integer columns, -r mip-lp)",
+             ""),
+      on_off("bilevel_candidate_one_opt", &F::bilevel_candidate_one_opt,
+             "Before a candidate point is offered, move every costed integer "
+             "column outside the complementarity pairs and pair rows to its "
+             "cheaper bound as far as its rows allow; the point as given "
+             "follows when the moved one is rejected (pair models, main MIP)",
+             ""),
       on_off("bilevel_root_lp_race", &F::bilevel_root_lp_race,
              "Race the first root LP's dual simplex against an IPX lane "
              "on a spare thread",

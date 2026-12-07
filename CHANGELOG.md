@@ -15,6 +15,23 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Added
+
+- Under `-r mip-lp`, a candidate point is offered first with every costed
+  integer column outside the complementarity pairs moved to its cheaper bound
+  as far as its rows allow; on the generalized-interdiction family the point
+  one relaxed row lower arrives earlier (nine seed-swing instances, ten seeds:
+  81 of 90 solved against 76, 0.955 of develop's time; general20-30-10-20-20-7
+  1.67). New option `bilevel_candidate_one_opt` (default on, off in the
+  literature preset).
+- Under `-r mip-lp`, pair models with integer columns run a sub-MIP under a
+  guessed cutoff halfway between the dual bound and the incumbent, scheduled
+  on the solve's LP work, and restart on a point it finds; seeds whose tree
+  found no incumbent below the collapse threshold no longer run for millions
+  of nodes (interKP-400-100-4-4, K5050W15.KNP). New option
+  `bilevel_guessed_cutoff_submip` (default on, off in the literature
+  preset) (#275).
+
 ### Changed
 
 - On the upstream ports branch, the MIP presolve gives a continuous column
@@ -59,6 +76,26 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   keeps a column's minimum pivot at the absolute pivot tolerance (upstream
   HiGHS #3353, #3352, #3354); two solve errors of upstream's regression
   models are gone, `beers-lp` trees are unchanged (#220).
+
+- Under `-r mip-lp`, a guessed-cutoff sub-MIP that ends Infeasible moves the
+  next guess above its own, so a refuted guess is not repeated while the
+  incumbent and the dual bound stay put; interKP-400-100-4-4 seeds whose
+  first guess lies below the optimum solve instead of running into the time
+  limit (#296).
+- `measured_negatives.md` records two restart rules for the point the
+  candidate one-opt improves at node 0 on general20-30-10-20-20-7 (the
+  trigger's reference taken before the move, a restart at the end of the
+  first root): the cutoff decides nothing new there, the tree size follows
+  when a dive finds a point below 300 000, and on 13 trigger instances the
+  rules measure 0.985 and 1.062; neither ships.
+- Under `-r mip-lp`, once a rebuild has come back unchanged, the incumbent
+  restart and the guessed-cutoff restart of a pair model with integer
+  columns go ahead only when the better incumbent's cutoff decides
+  something (a tenth of the open pairs resolved, counted with one probe
+  pass) or the global domain has moved past the model's bounds; otherwise
+  the tree keeps the pass's column fixings, and a pass that proves the
+  incumbent optimal ends the solve (interdiction45-3 solves 10 of 10 seeds
+  instead of 5) (#282).
 
 ### Removed
 
@@ -158,6 +195,35 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   iterators, finite sides for implied equations, and dual infeasibility
   detection in row presolve (off on models with complementarity pairs); no
   measured tree changes (#227).
+
+- Under `-r mip-lp` at `-j >= 2`, the guessed-cutoff sub-MIP runs on worker 0 only, so no
+  pause parks the other workers while a call runs, and a call ends when the tree stops (#278).
+- Presolve of a restart skips the gcd substitution on an integer equation
+  with a single column, a complementarity row the singleton-row rule keeps,
+  instead of dividing by zero (2AP05-23 under mip-lp at seed 10) (#279).
+
+- At two or more threads a model with integer columns and pairs restarts
+  after a large improvement of its incumbent, as it does at one thread:
+  checked in the asynchronous tree's pre-phase and at its pauses.  A run
+  whose earlier rebuilds came back unchanged no longer stays on the weak
+  model for millions of nodes (weish11.dat-50 under mip-lp at four threads)
+  (#192).
+
+- When the strong-duality root block appends rows, the rebuilt global
+  domain propagates the cut pool and the conflict pool again, including the
+  cuts and conflicts the pools already hold when the block runs after a
+  restart; it ran without either for the rest of the solve before (#266).
+- A cut that complements a column with a bound near 1e10 keeps its right-hand
+  side in double-double through the bound substitution and its reversal, so
+  rounding no longer makes it cut off feasible points (large-int-bounds.lp
+  with presolve off ended at 16 instead of 9) (#233).
+
+- The tests that require the parallel tree to fan out run on instances whose
+  trees always reach a second worker at two and four threads, also on a
+  loaded machine (#258).
+- The four-thread incumbent restart test repeats its run, at most six
+  times, until the trigger restarts the asynchronous tree at a pause, instead
+  of failing when thread timing lets the pre-phase fire it first (#277).
 
 ## beers-v0.4.0 - 2026-12-04
 

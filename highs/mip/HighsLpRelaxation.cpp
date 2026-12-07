@@ -291,6 +291,18 @@ LpSolveRequest HighsLpRelaxation::makeRequest(LpMethod method) const {
   request.time_limit = std::max(
       mipsolver.options_mip_->time_limit - mipsolver.timer_.read(), 0.0);
   request.objective_cutoff = objective_cutoff_;
+  // A budgeted sub-MIP (submip_lp_iteration_limit) caps each simplex solve
+  // at the iterations it has left, so its root LP and separation rounds
+  // stop at the budget too, not only at its next limit check.
+  if (mipsolver.submip &&
+      mipsolver.submip_lp_iteration_limit !=
+          std::numeric_limits<int64_t>::max()) {
+    const int64_t left = std::max(
+        int64_t{0}, mipsolver.submip_lp_iteration_limit -
+                        int64_t(mipsolver.mipdata_->total_lp_iterations));
+    request.iteration_limit =
+        std::min<LpCount>(lp_settings_.iteration_limit, LpCount(left));
+  }
   // The work deadline bounds simplex work only (an interior point solve
   // counts none).
   if (method == LpMethod::kDualSimplex || method == LpMethod::kPrimalSimplex)

@@ -130,8 +130,10 @@ hook's node call point does not run inside a dive either: the points are
 deferred to the next pause (next section).  Nor does the pure-pair
 incumbent restart (`bilevel_pair_restarts`, serial tree only, its
 single-worker pre-phase included; measured mixed here, measured_negatives.md),
-so a pure-pair model never restarts in this mode.  The stock huge-tree
-restart does, since 2026-11-27 ("Tree restarts in the asynchronous tree"
+so a pure-pair model never restarts in this mode.  A model with pairs and
+integer columns restarts through the stock huge-tree vote and through the
+incumbent trigger of `bilevel_mixed_pair_restarts`, checked in the
+pre-phase and at each pause ("Tree restarts in the asynchronous tree"
 below).
 
 **The node-heuristic hook (issue #102, 2026-11-26).**  The hook (node PADM,
@@ -291,6 +293,55 @@ later -- so on a pure-pair model the loop is unchanged):
    node points are discarded in `runSetup` (`discarded=` in the
    `[node-hook]` line); the heartbeat timer and every other piece of async
    state live in the loop's own scope.
+
+*The incumbent trigger of a model with integer columns* (issue #192).
+Under `bilevel_mixed_pair_restarts` the asynchronous tree also restarts
+through `pairIncumbentRestartDue`, checked against the incumbent and dual
+bound at tree start, as in the serial tree.  It is checked in the
+single-worker pre-phase, which runs the serial round loop, and at each
+pause, after the stock vote.  At a pause it decides on the incumbent the
+pause synced and the public queues bounded against it: when the
+external-solution query after the bounding improves the incumbent, the
+trigger waits for the next pause (a buffered solution or the 5 s heartbeat
+brings one), so the restart never fires on a frontier that was not
+bounded against the incumbent that fired it.  A trigger that fires sets the restart and stop
+flags like a confirmed vote, and steps 3 and 4 follow.  Nothing fires
+when a limit fired, the tree is exhausted or a worker abandoned nodes.
+The trigger passes the stall flag that blocks the stock vote after a
+byte-identical rebuild, so a model whose rebuilds came back unchanged
+still restarts once the tree finds a far better incumbent (weish11.dat-50
+under `-r mip-lp -j 4` otherwise stays on the weak model for millions of
+nodes), provided the incumbent's cutoff decides something.  That check
+runs at the pause on the main thread, with the other workers parked: one
+complementarity probe pass on a copy of the global domain, whose column
+decisions enter the master domain when the tree is kept (the workers'
+copies are reset again before they resume), and a pass that proves the
+incumbent optimal ends the tree like an infeasible domain
+([restart_policy.md](restart_policy.md), issue #271).  Its log line says
+`at a pause`.  Pure-pair models stay without it here (rejected list below).
+ctest `beers_interKP-400-100-5-5_miplp_j4_incumbent_restart`.
+
+*The guessed-cutoff sub-MIP's restart request* (`bilevel_guessed_cutoff_submip`,
+[heuristics.md](heuristics.md#mip-lp-heuristics-issue-104), issue #275).
+The asynchronous tree serves it at the same two places, the single-worker
+pre-phase and each pause, also when `bilevel_mixed_pair_restarts` is off.
+A worker's point stays in that worker's bound until a pause syncs it; the
+request is served once the synced incumbent has reached the point's
+objective, so a point the serial acceptance rejects never restarts the
+tree.  The sub-MIP itself runs inline on worker 0 only.  Worker 0 runs
+the pauses, so no pause waits for a call and the other workers keep
+plunging while it runs; a call on another worker would park every other
+worker at the next pause until the call returned (the pause waits for
+each worker to leave its plunge).  Worker 0 alone also writes the
+schedule, the miss state that sizes each call and the refuted guess
+that sets the lower end of the next guess.  The sub-MIP watches
+the tree's stop flag (`tree_stop`, inherited by its own sub-MIPs): when
+the other workers end the tree (an infeasible global domain, or a node,
+leaf, time, memory or objective-target limit), no call starts and a
+running call ends at the sub-MIP's next limit check.  The restart
+request was checked to be set and served at `-j 4` (K5050W15.KNP and
+weish11.dat-50), and a `-j 4` seed panel measures the option on against
+off ([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104)).
 
 `-V` marks a tree that ended in a restart: `[async-tree] workers=... restart`.
 The serial tree and the barrier loop are unchanged: on 16 instances at

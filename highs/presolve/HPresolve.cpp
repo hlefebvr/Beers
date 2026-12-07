@@ -4854,7 +4854,12 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
               }
             }
 
-            if (x1Cand != -1) {
+            // The substitution x1 = d * z + b needs d, the gcd of the other
+            // integer coefficients.  d == 0 means x1 is the only integer
+            // entry left: a complementarity row is kept by the singleton
+            // case above, so a singleton equation reaches this block, and
+            // there is nothing to substitute.
+            if (x1Cand != -1 && d != 0) {
               HighsInt x1Pos = rowpositions[x1Cand];
               HighsInt x1 = Acol[x1Pos];
               double rhs2 = rhs / static_cast<double>(d);
