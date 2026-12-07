@@ -370,9 +370,8 @@ namespace beers
       publish_prep_time(Real total,
                         std::vector<std::pair<std::string, Real>> phases);
 
-      // Publish the follower's objective (linear part, in the instance's own
-      // sense) onto the B&B model, for the log's per-incumbent follower
-      // value.  Skipped when the follower objective is quadratic.
+      // Publish the follower's objective (in the instance's own sense) onto
+      // the B&B model, for the log's per-incumbent follower value.
       void publish_follower_objective();
 
       // ---------------------------------------------------------------------

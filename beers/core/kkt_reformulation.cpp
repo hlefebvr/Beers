@@ -892,7 +892,6 @@ KktReformulation::publish_prep_time(Real total,
 void
 KktReformulation::publish_follower_objective()
       {
-        if (data_.Gl.num_nonzeros() > 0) return;   // quadratic: not shown
         HighsLp::HighsBilevelAnnotations::HighsBilevelFollowerObjective obj;
         // dl is MAXIMIZE convention, dl = -sense * c, so c.y = -sense * dl.y;
         // the KKT model's first columns are the bilevel variables (x, y) in

@@ -267,7 +267,7 @@ namespace beers
             const HighsLp& lp = r_.model_.getLp();
             const Index n_ul = r_.data_.ul_num_primal_vars;
             const Index n_pv = r_.data_.num_primal_vars;
-            if (r_.model_.getModel().hessian_.dim_ == 0 && n_ul > 0
+            if (n_ul > 0
                 && n_pv > n_ul && Index(lp.num_col_) >= n_pv)
               {
                 RealVector fcost(n_pv, Real(0));

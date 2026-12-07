@@ -39,12 +39,6 @@ ModelBuilder::hpr(Highs& model, const InstanceData& data)
         if (data.ul_obj_const != Real(0))
           ::beers::util::hgs_obj_offset(model, data.ul_obj_const);
 
-        /// 0.5 * x^T H_u x + 0.5 * y^T G_u y
-	if (data.Hu.num_nonzeros()>0 || data.Gu.num_nonzeros()>0)
-	  {
-	    quadratic_objective(model, data.Hu, data.Gu);
-	  }
-
 	::beers::util::hgs_update(model);
 
         // some more sanity checks
@@ -69,12 +63,6 @@ ModelBuilder::lower_level(Highs& lower_level_model, const InstanceData& data)
         /// d_l^T y
         SparseVector empty_cl;
         linear_objective(lower_level_model, empty_cl, data.dl);
-
-	if( data.Hl.num_nonzeros()>0 || data.Gl.num_nonzeros()>0)
-	  {
-	    /// 0.5 * x^T H_l x + 0.5 * y^T G_l y
-	    quadratic_objective(lower_level_model, data.Hl, data.Gl);
-	  }
 
         // set lower level to maximization
         ::beers::util::hgs_model_sense(lower_level_model, ::beers::util::hgs_maximize());
@@ -107,9 +95,8 @@ ModelBuilder::dual_lower_level(Highs& model,
         // add dual variables for primal variable bounds
         ll_dual_variables_for_primal_var_bounds(model, data, facts);
 
-        // By interpreting mu = -y the dual lower level constraints are
-        // exactly the stationarity constraints of the lower level
-        // this avoids using additional dual variables mu
+        // The dual lower level constraints are the stationarity
+        // constraints of the lower level
         ll_stationarity_constraints(model, data, first_dual_var_idx);
 
         ::beers::util::hgs_update(model);
@@ -129,11 +116,8 @@ ModelBuilder::dual_lower_level_native(Highs& model,
         ll_dual_variables_for_primal_constraints(model, data, signs);
         ll_dual_variables_for_primal_var_bounds(model, data, signs);
 
-        // add dual variables for quadratic terms
-        ll_dual_variables_for_quadratic_terms(model, data);
-
 	// add all lower-level dual constraints to the second model:
-	// Gl mu + D^T lambda = dl
+	// D^T lambda = dl
 	ll_dual_constraints(model, data, first_dual_var_idx);
 
         ::beers::util::hgs_update(model);
@@ -263,30 +247,6 @@ ModelBuilder::linear_objective(Highs& model,
         ::beers::util::hgs_obj_coeffs(model, coeffs);
       }
 
-void
-ModelBuilder::quadratic_objective(Highs& model,
-                            const SparseMatrix& x_mat,
-                            const SparseMatrix& y_mat)
-      {
-	// @TK here you create the 1/2 quadratic objective,
-	// somehow CPLEX claims to do this internally
-	// see, e.g. CPXXcopyquad documentation
-
-        // first, delete quadratic objective
-        ::beers::util::hgs_remove_qobj(model);
-        // build 0.5 * Matrix
-        RealVector x_values = x_mat.values();
-        std::transform(x_values.begin(), x_values.end(), x_values.begin(),
-                       std::bind(std::multiplies<Real>(),std::placeholders::_1, 0.5));
-        RealVector y_values = y_mat.values();
-        std::transform(y_values.begin(), y_values.end(), y_values.begin(),
-                       std::bind(std::multiplies<Real>(),std::placeholders::_1, 0.5));
-
-        // add terms
-        ::beers::util::hgs_add_qobj_coeffs(model, x_mat.rows(), x_mat.cols(), x_values);
-        ::beers::util::hgs_add_qobj_coeffs(model, y_mat.rows(), y_mat.cols(), y_values);
-      }
-
 // The dual SIGN (lambda >= 0 for '<=', free for '=') is no longer decided
 // here: it is the default of the facts table
 // (DualColumnFacts::sign_constraints), which every caller starts from.
@@ -327,19 +287,6 @@ ModelBuilder::ll_dual_variables_for_primal_var_bounds(Highs& model,
       }
 
 void
-ModelBuilder::ll_dual_variables_for_quadratic_terms(Highs& model,
-                                              InstanceData& data)
-      {
-        for (Index ll_primal_var_idx : data.Gl.unique_indices())
-          {
-            std::string var_name = std::string("mu_for_") + std::to_string(ll_primal_var_idx);
-            Real lb = -data.primal_vars.ub(ll_primal_var_idx);
-            Real ub = -data.primal_vars.lb(ll_primal_var_idx);
-            ::beers::util::hgs_add_var(model, lb, ub, 0.0, ::beers::util::hgs_continuous(), var_name);
-          }
-      }
-
-void
 ModelBuilder::ll_dual_constraints(Highs& model,
                             InstanceData& data,
                             Index first_dual_var_idx)
@@ -347,27 +294,6 @@ ModelBuilder::ll_dual_constraints(Highs& model,
 	// init helper maps to get row format
 	std::map<Index, IndexVector> row_to_vars_map;
 	std::map<Index, RealVector> row_to_coeffs_map;
-
-	// collect coefficients and vars of G_l*mu: map each Gl index to its
-	// position among Gl.unique_indices()
-	IndexVector map_Gl_index_to_Gl_unique_pos(data.num_primal_vars);
-	Count Gl_unique_pos = 0;
-	for (Index global_var_idx : data.Gl.unique_indices())
-	  {
-	    map_Gl_index_to_Gl_unique_pos[global_var_idx] = Gl_unique_pos;
-	    ++Gl_unique_pos;
-	  }
-	for (Count pos = 0; pos < data.Gl.num_nonzeros(); ++pos)
-	  {
-	    // get the correct index of the dual variable mu
-	    Index dual_var_idx = first_dual_var_idx // starting point
-	      + data.ll_num_primal_constraints // plus dual vars for ll constraints
-	      + data.ll_num_var_with_lb
-	      + data.ll_num_var_with_ub // dual_vars for bounds
-	      + map_Gl_index_to_Gl_unique_pos[data.Gl.col(pos)];
-	    row_to_vars_map[data.Gl.row(pos)].push_back(dual_var_idx);
-	    row_to_coeffs_map[data.Gl.row(pos)].push_back(data.Gl.value(pos));
-	  }
 
 	// collect coefficients and vars of D^T * lambda
 	for (Count pos = 0; pos < data.D.num_nonzeros(); ++pos)
@@ -429,13 +355,6 @@ ModelBuilder::ll_stationarity_constraints(Highs& model,
 	// init helper maps to get row format
 	std::map<Index, IndexVector> row_to_vars_map;
 	std::map<Index, RealVector> row_to_coeffs_map;
-
-	// collect coefficients and vars of G_l*y
-	for (Count pos = 0; pos < data.Gl.num_nonzeros(); ++pos)
-	  {
-	    row_to_vars_map[data.Gl.row(pos)].push_back(data.Gl.col(pos));
-	    row_to_coeffs_map[data.Gl.row(pos)].push_back(data.Gl.value(pos));
-	  }
 
 	// collect coefficients and vars of D^T * lambda
 	for (Count pos = 0; pos < data.D.num_nonzeros(); ++pos)

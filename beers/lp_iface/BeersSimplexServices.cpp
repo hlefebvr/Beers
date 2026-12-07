@@ -29,13 +29,6 @@ HighsStatus BeersSimplex::ranging(HighsLpSolverObject& solver_object,
                  "Cannot get ranging without an optimal solution\n");
     return HighsStatus::kError;
   }
-  // The ranging of the LP's basis says nothing about a QP's optimum (the
-  // built-in holds no simplex instance after a QP solve and refuses too)
-  if (highs_ && highs_->getModel().isQp()) {
-    highsLogUser(log_options, HighsLogType::kError,
-                 "Cannot determine ranging information for QP\n");
-    return HighsStatus::kError;
-  }
   const HighsLp& lp = solver_object.lp_;
   const HighsBasis& basis = solver_object.basis_;
   const HighsSolution& solution = solver_object.solution_;

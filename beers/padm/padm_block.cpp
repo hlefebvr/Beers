@@ -337,7 +337,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
   // solves so far add up to it.  Offset it to mean this solve.
   ::beers::util::hgs_param(m, util::SolverRealParam::TIME_LIMIT,
                            Real(m.getRunTime()) + Real(time_limit), false);
-  // tick clamp: LP and QP solves only -- a MIP block solves its node LPs on
+  // tick clamp: not on a MIP block -- a MIP block solves its node LPs on
   // internal solver instances whose ticks the outer counter never sees, so
   // the clamp could not fire there anyway
   const bool clamp = (tick_clamp > 0.0 || stop) && !mip_;
@@ -417,7 +417,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
   clamp_hit_ = clamp && tick_clamp > 0.0
     && !(stop && stop->load(std::memory_order_relaxed))
     && m.getModelStatus() == HighsModelStatus::kInterrupt;
-  // LP and QP only: a MIP block's work is invisible here (see clamp)
+  // not on a MIP block: its work is invisible here (see clamp)
   if (tracing && !mip_)
     trace(tag, start, work0, time_limit, int(m.getModelStatus()),
           double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count)),
@@ -612,7 +612,7 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
                  double wall_secs, bool clamped, double tick_clamp,
                  double engine_max_step) const
 {
-  // BEERS_PADM_SUBSOLVE_TRACE: one line per LP or QP block solve.  A
+  // BEERS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A
   // solve's work is update ticks + build ticks / 64 + scan entries x 0.25
   // + presolve units x 26 + postsolve units x 0.73 (the block work of the
   // solver object) plus, on a routed block, the engine's charge; it is the

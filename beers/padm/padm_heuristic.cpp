@@ -65,14 +65,6 @@ PadmHeuristic::solve(const Options& options)
 	time_start_ = std::chrono::steady_clock::now();
 	configure(options);
 
-	// the objective cut requires a linear upper-level objective
-	if (objective_cut_enabled_ && !problem_.ul_objective_is_linear())
-	  {
-	    out() << "WARNING: The objective cut requires a linear upper-level "
-		      << "objective. Objective cut disabled." << std::endl;
-	    objective_cut_enabled_ = false;
-	  }
-
 	problem_.build_models();
 	// Note: at this point the objective functions are empty
 

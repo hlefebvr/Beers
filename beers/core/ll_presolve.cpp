@@ -98,19 +98,6 @@ LLPresolve::run(InstanceData& data, const LLPresolveOptions& options)
         pinned_dual_ids_.clear();
         if (!enabled_) return outcome_;
 
-        // Quadratic follower data (Gl) changes both the duality-fixing rule
-        // and the stationarity system (Gl*y terms); none of the certificates
-        // below cover it.  The fork's KKT path requires an LP follower
-        // anyway (loader ensures Hl empty; LL vars relaxed), but be
-        // defensive: a nonzero Gl silently disables the whole component.
-        if (data.Gl.num_nonzeros() > 0 || data.Hl.num_nonzeros() > 0)
-          {
-            enabled_ = false;
-            stats_.secs += std::chrono::duration<double>(
-                std::chrono::steady_clock::now() - t0).count();
-            return outcome_;
-          }
-
         // C1.e's detection rides inside build_ll_structure (it is the one
         // place that already holds the per-row D lists), so its gate has to
         // be read BEFORE the call rather than in the dispatch block below.

@@ -2,8 +2,8 @@
 // onto its LP at its first solve and from then on behaves as the
 // solver object it was built in did -- same optimum, same point, same
 // charged work after every edit and re-solve, the same stop under a tick
-// clamp -- while a block with integer columns or a quadratic objective
-// stays a solver object.  The reference is a second solver object given the
+// clamp -- while a block with integer columns stays a solver object, and a
+// block handed a quadratic objective is refused.  The reference is a second solver object given the
 // same model, the same edits and the callback clamp a solver-object block
 // uses.
 //
@@ -678,9 +678,9 @@ static bool refusesQuadratic(Run run) {
   return false;
 }
 
-// Quadratic data is refused with one message: by the instance loader (a
-// QUADOBJ section), by a block handed a Hessian and by a reformulation of
-// instance data with quadratic terms.
+// A quadratic objective is refused with one message: by the instance loader
+// (a QUADOBJ section) and by a block handed a Hessian.  InstanceData has no
+// quadratic blocks, so a reformulation is built from linear data only.
 static void quadraticRefusal(const std::string& quadratic_stem) {
   check(refusesQuadratic([&] {
           beers::util::InstanceLoader loader(quadratic_stem + ".mps",
@@ -707,13 +707,6 @@ static void quadraticRefusal(const std::string& quadratic_stem) {
         }),
         "a block refuses a quadratic objective");
   check(!block.on_block_lp(), "a refused block on its LP");
-  beers::util::InstanceData data;
-  data.Gu.add_entry(0, 0, 1.0);
-  check(refusesQuadratic([&] {
-          beers::padm_heuristic::PadmReformulation p(
-              data, beers::padm_heuristic::RelaxationMode::LP_LP);
-        }),
-        "a reformulation refuses quadratic instance data");
 }
 
 // The MIP start of a MIP block whose discrete values stay integral but

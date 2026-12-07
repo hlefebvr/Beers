@@ -498,98 +498,13 @@ namespace beers
     }
 
     // ------------------------------------------------------------------
-    // quadratic objective staging (preserved for correctness; unused on
-    // LP-LP).  addQObjCoeffs merges (i,j,value) triplets into the model's
-    // HiGHS (upper-triangular CSC) hessian immediately:
-    //   diagonal (r==c): H[r,r] += 2*v ;  off-diagonal: H[min,max] += v.
+    // quadratic objective: its nonzero count, for the refusal of an
+    // instance with a quadratic objective
     // ------------------------------------------------------------------
-    inline void hgs_pass_hessian_from_map(Highs& m,
-                                          const std::map<std::pair<HighsInt,HighsInt>,double>& hess)
-    {
-      HighsInt dim = m.getNumCol();
-      if (dim == 0) return;
-      HighsInt nnz = (HighsInt)hess.size();
-      std::vector<HighsInt> starts(dim + 1, 0);
-      std::vector<HighsInt> index(nnz);
-      std::vector<double>   value(nnz);
-      for (const auto& e : hess) starts[e.first.second + 1]++;
-      for (HighsInt j = 0; j < dim; ++j) starts[j + 1] += starts[j];
-      std::vector<HighsInt> col_pos(dim, 0);
-      for (const auto& e : hess)
-        {
-          HighsInt r = e.first.first, c = e.first.second;
-          HighsInt pos = starts[c] + col_pos[c];
-          index[pos] = r; value[pos] = e.second; col_pos[c]++;
-        }
-      hgs_check(m.passHessian(dim, nnz, (HighsInt)HessianFormat::kTriangular,
-                              starts.data(), index.data(), value.data()), "passHessian");
-    }
-
-    inline std::map<std::pair<HighsInt,HighsInt>,double> hgs_read_hessian(const Highs& m)
-    {
-      std::map<std::pair<HighsInt,HighsInt>,double> hess;
-      const HighsHessian& h = m.getModel().hessian_;
-      const HighsInt dim = h.dim_;
-      for (HighsInt j = 0; j < dim; ++j)
-        for (HighsInt k = h.start_[j]; k < h.start_[j + 1]; ++k)
-          hess[{h.index_[k], j}] += h.value_[k];
-      return hess;
-    }
-
-    inline void hgs_add_qobj_coeffs(Highs& m, const std::vector<int>& rows,
-                                    const std::vector<int>& cols,
-                                    const std::vector<double>& vals)
-    {
-      auto hess = hgs_read_hessian(m);
-      for (std::size_t k = 0; k < vals.size(); ++k)
-        {
-          HighsInt r = (HighsInt)rows[k], c = (HighsInt)cols[k];
-          if (r > c) std::swap(r, c);
-          hess[{r, c}] += ((r == c) ? 2.0 : 1.0) * vals[k];
-        }
-      hgs_pass_hessian_from_map(m, hess);
-    }
-
-    inline void hgs_remove_qobj(Highs& m)
-    {
-      HighsInt dim = m.getNumCol();
-      if (dim > 0)
-        {
-          std::vector<HighsInt> starts(dim + 1, 0);
-          m.passHessian(dim, 0, (HighsInt)HessianFormat::kTriangular,
-                        starts.data(), nullptr, nullptr);
-        }
-    }
-
     inline int hgs_num_qnzs(const Highs& m)
     {
       const HighsHessian& h = m.getModel().hessian_;
       return h.dim_ > 0 ? int(h.numNz()) : 0;
-    }
-
-    // Quadratic objective read (wrapper QObjCoeffs): reconstruct (i,j,value)
-    // triplets from the HiGHS triangular hessian (diagonal /2).  On LP-LP the
-    // hessian is empty and this returns nothing.
-    inline std::vector<double> hgs_qobj_coeffs(const Highs& m, int numQNZs,
-                                               std::vector<int>& col_var_idxs,
-                                               std::vector<int>& row_var_idxs)
-    {
-      std::vector<double> vals(numQNZs, 0.0);
-      col_var_idxs.resize(numQNZs);
-      row_var_idxs.resize(numQNZs);
-      const HighsHessian& h = m.getModel().hessian_;
-      const HighsInt dim = h.dim_;
-      int pos = 0;
-      for (HighsInt j = 0; j < dim && pos < numQNZs; ++j)
-        for (HighsInt k = h.start_[j]; k < h.start_[j + 1] && pos < numQNZs; ++k)
-          {
-            HighsInt r = h.index_[k];
-            row_var_idxs[pos] = r;
-            col_var_idxs[pos] = j;
-            vals[pos] = (r == j) ? 0.5 * h.value_[k] : h.value_[k];
-            ++pos;
-          }
-      return vals;
     }
 
     // ------------------------------------------------------------------

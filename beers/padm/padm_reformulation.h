@@ -110,7 +110,7 @@ namespace beers
        *
        *  @param  time_limit  wall-clock cap handed to the sub-solver
        *  @param  tick_clamp  if > 0, deterministic work cap for THIS solve
-       *                      (LP and QP solves only)
+       *                      (not on a MIP block)
        *
        *  The tick clamp.  The progress probe used to clamp early
        *  sub-solves by WALL seconds (probe ticks converted at the reference
@@ -125,8 +125,7 @@ namespace beers
        *  refactorization, and the stop is evaluated once per iteration, so
        *  it is exactly reproducible.  The clamp also stops the block's LP
        *  presolve.  A continuous linear block is an LP on its own solver
-       *  object and the clamp is its request's work limit; a QP block is a solver
-       *  object with the same stop in its callback (PadmBlock).  The stop
+       *  object and the clamp is its request's work limit.  The stop
        *  maps to TIME_LIMIT.
        */
       MIPSolverExitCode
@@ -161,8 +160,7 @@ namespace beers
        *  own column order: build_2nd() calls dual_lower_level_native at
        *  offset 0 and the KKT model's dual block is built by the SAME
        *  builder from the SAME InstanceData, so entry k describes this
-       *  model's column k over [0, lb.size()).  Extra 2nd-model columns
-       *  beyond that (the Gl mus) are left alone.
+       *  model's column k over [0, lb.size()).
        *
        *  WHY.  The host commits a whole family of dual-column facts that
        *  this model, built free-ranged, knows nothing about:
@@ -275,12 +273,6 @@ namespace beers
        */
       void
       use_primal_simplex();
-
-      /**
-       *  @brief  True iff the upper-level objective is linear (no Hu/Gu terms).
-       */
-      bool
-      ul_objective_is_linear() const;
 
       /**
        *  @brief  Add (or tighten) the upper-level objective cut
@@ -501,7 +493,6 @@ namespace beers
       // takes a non-const InstanceData&, and SparseMatrix caches unique
       // indices lazily).
       InstanceData data_;
-      IndexVector map_Gl_index_to_Gl_unique_pos_;
       RelaxationMode relaxation_mode_;
       bool has_objective_cut_;  //< Whether the objective cut row exists in the 1st model
       Index objective_cut_row_; //< Row index of the objective cut in the 1st model

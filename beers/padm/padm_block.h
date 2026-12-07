@@ -8,7 +8,8 @@
 ///         solver object with the per-solve recipe, BeersObjectLp) at its
 ///         first solve and stays there: its edits are that LP's edits and
 ///         its re-solves warm solves of it.  A block with integer columns
-///         or a quadratic objective is solved in its solver object.
+///         is solved in its solver object; a block handed a quadratic
+///         objective is refused.
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert

@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  General instance data struct for a MIQP-QP bilevel problem.
+/// @brief  General instance data struct for a linear bilevel problem.
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
@@ -40,17 +40,18 @@ namespace beers
 
     /// The refusal of a quadratic objective: Beers solves linear bilevel
     /// problems, and the instance loader and the PADM blocks stop with
-    /// this message on quadratic data.
+    /// this message on a quadratic objective.  InstanceData has no
+    /// quadratic blocks, so instance data built in memory is linear.
     constexpr const char* kQuadraticObjectiveRefusal =
       "the instance has a quadratic objective, and Beers solves linear "
       "bilevel problems only";
 
     /**
-     * @brief  Instance data struct for MIQP-QP bilevel problems.
+     * @brief  Instance data struct for linear bilevel problems.
      *         It holds all data for problems of the form:
-     *         min  0.5 x^T H_u x + c_u^T x + 0.5 y^T G_u y + d_u^T y
+     *         min  c_u^T x + d_u^T y
      *         s.t. Ax + By >= a
-     *              min  0.5 x^T H_l x + c_l^T x + 0.5 y^T G_l y + d_l^T y
+     *              min  c_l^T x + d_l^T y
      *              s.t. Cx + Dy <= b
      *
      */
@@ -77,9 +78,7 @@ namespace beers
       /** @name:  Matrices, vectors and sizes, that are needed in any case. */
       //@{
       /// upper level objective
-      SparseMatrix Hu;
       SparseVector cu;
-      SparseMatrix Gu;
       SparseVector du;
       // Leader objective CONSTANT (HighsLp::offset_ of the .mps, already
       // multiplied by the leader's sense the same way cu/du are).  The MPS
@@ -92,9 +91,7 @@ namespace beers
       SparseMatrix B;
       SparseVector a;
       /// lower level objective
-      SparseMatrix Hl;
       SparseVector cl;
-      SparseMatrix Gl;
       SparseVector dl;
       /// The follower objective's sense in the instance file (+1 minimize,
       /// -1 maximize); dl is stored in MAXIMIZE convention, dl = -sense * c.

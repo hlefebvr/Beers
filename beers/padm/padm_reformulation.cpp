@@ -19,7 +19,6 @@ namespace beers
 PadmReformulation::PadmReformulation(const InstanceData& instance_data,
 		      RelaxationMode relaxation_mode)
 	:	  data_(),
-	  map_Gl_index_to_Gl_unique_pos_(),
 	  relaxation_mode_(relaxation_mode),
 	  has_objective_cut_(false),
 	  objective_cut_row_(0),
@@ -29,11 +28,6 @@ PadmReformulation::PadmReformulation(const InstanceData& instance_data,
 	  ll_objective_value_(0)
       {
 	data_ = instance_data;
-	// The blocks are linear: quadratic instance data is refused
-	if (data_.Hu.num_nonzeros() != 0 || data_.Gu.num_nonzeros() != 0 ||
-	    data_.Hl.num_nonzeros() != 0 || data_.Gl.num_nonzeros() != 0)
-	  throw ::beers::util::DefaultException(
-	    "PadmReformulation", ::beers::util::kQuadraticObjectiveRefusal);
       }
 
 void
@@ -44,16 +38,6 @@ PadmReformulation::build_models()
 	// build_models each time
 	if (models_built_) return;
 	models_built_ = true;
-
-	// map each Gl index to its position among Gl.unique_indices()
-	// (holes for indices not present)
-	map_Gl_index_to_Gl_unique_pos_.resize(data_.num_primal_vars);
-	Count Gl_unique_pos = 0;
-	for (Index global_var_idx : data_.Gl.unique_indices())
-	  {
-	    map_Gl_index_to_Gl_unique_pos_[global_var_idx] = Gl_unique_pos;
-	    ++Gl_unique_pos;
-	  }
 
 	build_1st();
 
@@ -359,12 +343,6 @@ PadmReformulation::use_primal_simplex()
 	block_2nd_.use_primal_simplex();
       }
 
-bool
-PadmReformulation::ul_objective_is_linear() const
-      {
-	return (data_.Hu.num_nonzeros() == 0) && (data_.Gu.num_nonzeros() == 0);
-      }
-
 void
 PadmReformulation::add_or_update_objective_cut(Real rhs)
       {
@@ -407,7 +385,7 @@ PadmReformulation::Real
 PadmReformulation::eval_strong_duality_error()
       {
 	strong_duality_error_ = 0;
-	// -0.5 mu * Gl * mu + (b-Cx)^T \lambda + bounds_stuff
+	// (b-Cx)^T \lambda + bounds_stuff
 	strong_duality_error_ += block_2nd_.objective_value();
 
 	/// fetch the 1st solution once instead of one X() call per nonzero
@@ -417,16 +395,6 @@ PadmReformulation::eval_strong_duality_error()
       	{
       	  strong_duality_error_ -= data_.dl.value(pos) * xy[data_.dl.index(pos)];
       	}
-
-	// additional stuff if lower level is quadratic
-	// if lower level is linear the respective matrices are empty...
-	// -0.5 y^T Gl y
-	for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
-	  {
-	    const Real y_l = xy[data_.Gl.row(pos)];
-	    const Real y_r = xy[data_.Gl.col(pos)];
-	    strong_duality_error_ -= y_l * 0.5 * data_.Gl.value(pos) * y_r;
-	  }
 	return strong_duality_error_;
       }
 
@@ -441,13 +409,6 @@ PadmReformulation::eval_lower_level_objective_value()
       	{
       	  ll_objective_value_ += data_.dl.value(pos) * xy[data_.dl.index(pos)];
       	}
-	// 0.5 y^T Gl y
-	for (Count pos = 0; pos < data_.Gl.num_nonzeros(); ++pos)
-	  {
-	    const Real y_l = xy[data_.Gl.row(pos)];
-	    const Real y_r = xy[data_.Gl.col(pos)];
-	    ll_objective_value_ += y_l * data_.Gl.value(pos) * y_r;
-	  }
       }
 
 void
@@ -466,20 +427,6 @@ PadmReformulation::eval_upper_level_objective_value()
 	for (Count pos=0; pos<data_.du.num_nonzeros(); ++pos)
 	  {
 	    ul_objective_value_ += data_.du.value(pos) * xy[data_.du.index(pos)];
-	  }
-	// 0.5 * x Hu x
-	for (Count pos=0; pos<data_.Hu.num_nonzeros(); ++pos)
-	  {
-	    const Real x_l = xy[data_.Hu.row(pos)];
-	    const Real x_r = xy[data_.Hu.col(pos)];
-	    ul_objective_value_ += 0.5 * x_l * data_.Hu.value(pos) * x_r;
-	  }
-	// 0.5 * y Gu y
-	for (Count pos=0; pos<data_.Gu.num_nonzeros(); ++pos)
-	  {
-	    const Real y_l = xy[data_.Gu.row(pos)];
-	    const Real y_r = xy[data_.Gu.col(pos)];
-	    ul_objective_value_ += 0.5 * y_l * data_.Gu.value(pos) * y_r;
 	  }
       }
 

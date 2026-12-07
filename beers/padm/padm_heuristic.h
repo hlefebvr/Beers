@@ -328,7 +328,7 @@ namespace beers
       std::ostream&
       out() { return quiet_ ? null_out_ : std::cout; }
 
-      /// The relaxed (and successively tightened) MIQP-QP bilevel problem
+      /// The relaxed (and successively tightened) linear bilevel problem
       Problem& problem_;
 
       bool         quiet_ = false;

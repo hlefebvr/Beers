@@ -1726,7 +1726,6 @@ LpReturn BeersSimplex::Host::reduceModel(double time_limit,
   if (lp.num_col_ <= 0 || lp.num_row_ <= 0 || !lp.a_matrix_.isColwise() ||
       lp.a_matrix_.numNz() == 0 || integral ||
       s_.highs_->simplexCrossedBounds() ||
-      s_.highs_->getModel().isQp() ||
       s_.highs_->getModel().needsMods(s_.options_->infinite_cost))
     return LpReturn::kError;
   if (time_limit <= 0) {

@@ -20,19 +20,6 @@ InstanceData::ZeroSumCertificate
 InstanceData::zero_sum_interdiction_certificate() const
       {
         ZeroSumCertificate cert;
-        // Quadratic objective blocks void everything below: "leader
-        // objective = ratio * phi on the follower columns" is a claim
-        // about LINEAR objectives, and the concave-vertex argument the
-        // consumers build on it (enable_sd_exact_mode's dropped
-        // complementarity, report_structure's integral-vertex line) needs
-        // the leader objective linear in the leader vars. Before this
-        // guard a QUADOBJ instance fired the certificate and then crashed
-        // in the resulting MIQP solve -- safe only by accident. Component
-        // flags deliberately stay false: a report showing all legs green
-        // with ok=no would only mislead.
-        if (Hu.num_nonzeros() != 0 || Gu.num_nonzeros() != 0 ||
-            Hl.num_nonzeros() != 0 || Gl.num_nonzeros() != 0)
-          return cert;
         std::set<Index> leadvars;
         for (Count p = 0; p < A.num_nonzeros(); ++p) leadvars.insert(A.col(p));
         for (Count p = 0; p < C.num_nonzeros(); ++p) leadvars.insert(C.col(p));

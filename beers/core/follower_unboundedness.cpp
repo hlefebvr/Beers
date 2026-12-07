@@ -176,10 +176,6 @@ FollowerUnboundednessResult check_follower_unboundedness(
   result.reason = "inconclusive: check budget exhausted";
   auto expired = [&] { return Clock::now() >= deadline; };
   if (expired()) return result;
-  if (data.Gl.num_nonzeros() || data.Hl.num_nonzeros()) {
-    result.reason = "inconclusive: nonlinear follower objective";
-    return result;
-  }
   // Deterministic structural admission charge. Scans/certificate recovery
   // have fixed, size-bounded loops; the remaining allowance bounds the LP.
   // This is a policy proxy, not a calibration of those non-LP operations.

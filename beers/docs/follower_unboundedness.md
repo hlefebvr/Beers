@@ -60,7 +60,6 @@ original follower bounds and follower row senses. It excludes upper-level
 rows, leader directions, follower RHS and artificial/shared bounds. Thus an
 upper row bounding the shared feasible set does not hide follower
 unboundedness. Leader-dependent RHS does not change this recession cone.
-Nonlinear follower objectives make the check inconclusive.
 
 Zero is always feasible. A feasible direction with `dl'r > 0` implies that
 every feasible follower problem is unbounded, so no bilevel-feasible point

@@ -167,8 +167,8 @@ if(BUILD_BEERS)
   # A PADM block (beers/padm/padm_block.h): a continuous linear block on
   # the LP interface solves, edits and stops under a tick clamp as the
   # solver object it was built in; integer blocks stay solver objects; the
-  # warm state of a PadmReformulation on one instance; quadratic data is
-  # refused by the instance loader, a block and a reformulation.
+  # warm state of a PadmReformulation on one instance; a quadratic
+  # objective is refused by the instance loader and by a block.
   add_executable(beers-test-padm-block TestPadmBlock.cpp)
   # The test starts a std::thread (the scheduler case).
   find_package(Threads REQUIRED)
@@ -773,8 +773,9 @@ if(BUILD_BEERS)
   _beers_test(beers_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff" ${_beers_llpoff})
   _beers_test(beers_synth_elastic "synthetic/synth_elastic" 30 "_llpoff" ${_beers_llpoff})
   _beers_test(beers_synth_emptyd "synthetic/synth_emptyd" 30 "_llpoff" ${_beers_llpoff})
-  # End-to-end optima for the three LL-presolve corners pinned by the unit
-  # binary above (C1.b ub release, C1.c elastic flip, Gl/Hl stand-down).
+  # End-to-end optima for three LL-presolve corners (C1.b ub release and
+  # C1.c elastic flip, pinned by the unit binary above, and the duality fix
+  # of synth_glstand).
   # Derivations in reference_optima.txt; each also runs an _llpoff arm so the
   # reduction is proven to change no optimum.
   add_beers_test(beers_synth_release "synthetic/synth_release" 30)
@@ -1087,15 +1088,6 @@ if(BUILD_BEERS)
   add_test(
     NAME beers_unit_ll_presolve_c1c
     COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_c1c"
-  )
-  # Gl/Hl (quadratic follower) stand-down: unit-level, because the .aux
-  # loader cannot express nonzero Gl/Hl.  Loads a firing instance, injects a
-  # Gl (and separately Hl) nonzero, and asserts enabled() is false, no stat
-  # fires, the primal box is untouched and the dual-side appliers no-op; the
-  # un-mutated run is the mutation contrast.
-  add_test(
-    NAME beers_unit_ll_presolve_glstand
-    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_glstand"
   )
 
   # ---------------------------------------------------------------------------

@@ -82,6 +82,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - On the upstream ports branch, the QP solver (`qpasm`, the `qp_*`
   options); an instance with a quadratic objective is refused with one
   message by the instance loader and PADM; trees are unchanged (#295).
+- On the upstream ports branch, the Beers code that the refusal of quadratic
+  instances leaves unreachable: the quadratic blocks of the instance data
+  and their loader, model-builder, PADM and solution-handler terms, the
+  Hessian helpers, the quadratic-follower stand-downs of the lower-level
+  presolve and the follower unboundedness check, and the QP checks of the
+  engine's ranging and reduction; trees are unchanged (#297).
 
 ### Fixed
 
