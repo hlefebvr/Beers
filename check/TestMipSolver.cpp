@@ -1104,22 +1104,6 @@ TEST_CASE("mip-lp-solver-string", "[highs_test_mip_solver]") {
   REQUIRE(h.setOptionValue(kMipLpSolverString, kIpxString) == HighsStatus::kOk);
   REQUIRE(h.setOptionValue(kMipLpSolverString, "pdlp") ==
           HighsStatus::kError);
-
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, "fred") == HighsStatus::kError);
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, kHighsChooseString) ==
-          HighsStatus::kOk);
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, kSimplexString) ==
-          HighsStatus::kError);
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, kIpmString) ==
-          HighsStatus::kOk);
-
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, "hipo") ==
-          HighsStatus::kError);
-
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, kIpxString) ==
-          HighsStatus::kOk);
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, "pdlp") ==
-          HighsStatus::kError);
 }
 
 TEST_CASE("mip-lp-solver", "[highs_test_mip_solver]") {
@@ -1133,8 +1117,6 @@ TEST_CASE("mip-lp-solver", "[highs_test_mip_solver]") {
 
   REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
   REQUIRE(h.setOptionValue(kMipLpSolverString, kIpxString) ==
-          HighsStatus::kOk);
-  REQUIRE(h.setOptionValue(kMipIpmSolverString, kIpxString) ==
           HighsStatus::kOk);
   REQUIRE(h.run() == HighsStatus::kOk);
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);

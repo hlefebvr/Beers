@@ -367,8 +367,6 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   // Ensure that the A matrix is valid for factorization
   assert(this->a_matrix_valid);
   FactorTimer factor_timer;
-  // Initialise the refactorization information.
-  refactor_info_.clear();
   // Start the timer
   factor_timer.start(FactorInvert, factor_timer_clock_pointer);
   build_synthetic_tick = 0;
@@ -410,9 +408,7 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   }
   if (incomplete_basis) {
     // Completing the factorization is not relevant if the basis
-    // matrix is incomplete, so clear any refactorization information
-    // and return
-    this->refactor_info_.clear();
+    // matrix is incomplete, so return
     const HighsInt basic_index_rank_deficiency =
         rank_deficiency - (num_row - num_basic);
     return basic_index_rank_deficiency;
@@ -425,19 +421,6 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   factor_timer.start(FactorInvertFinish, factor_timer_clock_pointer);
   buildFinish();
   factor_timer.stop(FactorInvertFinish, factor_timer_clock_pointer);
-  //
-  // Indicate that the refactorization information is known unless the basis was
-  // rank deficient
-  if (rank_deficiency) {
-    this->refactor_info_.clear();
-  } else {
-    // Record build_synthetic_tick to use as the value of
-    // build_synthetic_tick if refactorization is performed. Not only
-    // is there no build_synthetic_tick measure for refactorization,
-    // if there were it would give an unrealistic underestimate of the
-    // cost of factorization from scratch
-    this->refactor_info_.build_synthetic_tick = this->build_synthetic_tick;
-  }
 
   // Record the number of entries in the INVERT
   invert_num_el = l_start[num_row] + u_last_p[num_row - 1] + num_row;
@@ -504,10 +487,6 @@ void HFactor::btranCall(std::vector<double>& vector,
 }
 
 void HFactor::update(HVector* aq, HVector* ep, HighsInt* iRow, HighsInt* hint) {
-  // Updating implies a change of basis. Since the refactorizaion info
-  // no longer corresponds to the current basis, it must be
-  // invalidated
-  this->refactor_info_.clear();
   // Special case
   if (aq->next) {
     updateCFT(aq, ep, iRow);
@@ -596,7 +575,6 @@ void HFactor::buildSimple() {
 
     HighsInt iMat = basic_index[iCol];
     HighsInt iRow = -1;
-    int8_t pivot_type = kPivotIllegal;
     // Look for unit columns as pivots. If there is already a pivot
     // corresponding to the nonzero in a unit column - evidenced by
     // mr_count_before[iRow] being negative - then, obviously, it
@@ -613,7 +591,6 @@ void HFactor::buildSimple() {
       if (mr_count_before[lc_iRow] >= 0) {
         if (report_unit)
           printf("Stage %d: Logical\n", (int)(l_start.size() - 1));
-        pivot_type = kPivotLogical;
         iRow = lc_iRow;
       } else {
         mr_count_before[lc_iRow]++;
@@ -641,7 +618,6 @@ void HFactor::buildSimple() {
         // Don't exploit this special case in case the matrix is
         // re-factorized after scaling has been applied, making this
         // column non-unit.
-        pivot_type = kPivotColSingleton;  //;kPivotUnit;//
         iRow = a_index[start];
       } else {
         for (HighsInt k = start; k < start + count; k++) {
@@ -665,10 +641,6 @@ void HFactor::buildSimple() {
       // to be great enough so that, starting from it, the accumulated
       // count can never reach zero
       mr_count_before[iRow] = -num_basic;
-      assert(pivot_type != kPivotIllegal);
-      this->refactor_info_.pivot_row.push_back(iRow);
-      this->refactor_info_.pivot_var.push_back(iMat);
-      this->refactor_info_.pivot_type.push_back(pivot_type);
     }
     b_start[iCol + 1] = BcountX;
     b_var[iCol] = iMat;
@@ -754,10 +726,6 @@ void HFactor::buildSimple() {
         u_pivot_value.push_back(b_value[pivot_k]);
         u_start.push_back(u_index.size());
         assert(b_var[iCol] == basic_index[iCol]);
-
-        this->refactor_info_.pivot_row.push_back(iRow);
-        this->refactor_info_.pivot_var.push_back(basic_index[iCol]);
-        this->refactor_info_.pivot_type.push_back(kPivotRowSingleton);
       } else if (count == 1) {
         if (report_singletons)
           printf("Stage %d: Col singleton \n", (int)(l_start.size() - 1));
@@ -789,9 +757,6 @@ void HFactor::buildSimple() {
         u_pivot_value.push_back(b_value[pivot_k]);
         u_start.push_back(u_index.size());
         assert(b_var[iCol] == basic_index[iCol]);
-        this->refactor_info_.pivot_row.push_back(iRow);
-        this->refactor_info_.pivot_var.push_back(basic_index[iCol]);
-        this->refactor_info_.pivot_type.push_back(kPivotColSingleton);
       } else {
         iwork[nwork++] = iCol;
       }
@@ -861,7 +826,6 @@ void HFactor::buildSimple() {
   build_synthetic_tick += (num_row + nwork + MCcountX) * 40 + mr_countX * 20;
   // Record the kernel dimension
   kernel_dim = nwork;
-  assert((HighsInt)this->refactor_info_.pivot_row.size() == num_basic - nwork);
 }
 
 HighsInt HFactor::buildKernel() {
@@ -916,7 +880,6 @@ HighsInt HFactor::buildKernel() {
      */
     HighsInt jColPivot = -1;
     HighsInt iRowPivot = -1;
-    //    int8_t pivot_type = kPivotIllegal;
     // 1.1. Setup search merits
     HighsInt searchLimit = min(nwork, HighsInt{8});
     HighsInt searchCount = 0;
@@ -1109,10 +1072,6 @@ HighsInt HFactor::buildKernel() {
     }
     permute[jColPivot] = iRowPivot;
     assert(mc_var[jColPivot] == basic_index[jColPivot]);
-
-    this->refactor_info_.pivot_row.push_back(iRowPivot);
-    this->refactor_info_.pivot_var.push_back(basic_index[jColPivot]);
-    this->refactor_info_.pivot_type.push_back(kPivotMarkowitz);
 
     // 2.2. Store active pivot column to L
     HighsInt start_A = mc_start[jColPivot];

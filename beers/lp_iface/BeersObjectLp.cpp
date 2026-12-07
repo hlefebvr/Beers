@@ -37,10 +37,9 @@ LpSolutionStatus solutionStatusOf(const HighsInt status) {
 }
 // Whether a solve with this method and these options runs the simplex,
 // which goes through the object's per-solve entry (Highs::resolve);
-// interior point, centring and iCrash solves keep the
-// skeleton's entries.  iCrash overrides any method.
+// interior point and centring solves keep the skeleton's entries.
 bool solvesBySimplex(const LpMethod method, const HighsOptions& options) {
-  if (options.run_centring || options.icrash) return false;
+  if (options.run_centring) return false;
   if (method == LpMethod::kDualSimplex || method == LpMethod::kPrimalSimplex)
     return true;
   if (method != LpMethod::kDefault) return false;
@@ -162,10 +161,7 @@ LpMethod BeersObjectLp::effectiveMethodOf(const HighsOptions& options,
                                           const LpMethod method) {
   // Options that override any method choice, explicit ones included (a
   // request's method only sets `solver`):
-  //  icrash        calledOptimizeModel runs ICrash first, which polls no
-  //                callback and counts no ticks: honours nothing
   //  run_centring  solveLp runs IPX (HighsSolve.cpp, use_only_ipm)
-  if (options.icrash) return LpMethod::kDefault;
   if (options.run_centring) return LpMethod::kBarrier;
   if (method != LpMethod::kDefault) return method;
   const std::string& solver = options.solver;

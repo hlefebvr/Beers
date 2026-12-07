@@ -28,14 +28,9 @@ static void myLogCallback(HighsLogType type, const char* message,
 }
 
 TEST_CASE("run-callback", "[highs_io]") {
-  // Uses userLogCallback to start logging lines with
-  // "userLogCallback(kLogUserCallbackNoData): " since
-  // Highs::setLogCallback has no second argument so
-  // user_log_callback_data will be nullptr
   std::string filename = std::string(HIGHS_DIR) + "/check/instances/avgas.mps";
   Highs highs;
   highs.setOptionValue("output_flag", dev_run);
-  // highs.setLogCallback(userLogCallback);
   highs.readModel(filename);
   highs.run();
 

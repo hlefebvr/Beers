@@ -307,6 +307,8 @@ bool skippedNativeOption(const std::string& name) {
       "write_model_to_file", "write_model_file", "read_solution_file",
       "read_basis_file", "write_basis_file", "write_presolved_model_to_file",
       "write_presolved_model_file", "write_iis_model_file", "ranging",
+      // recorded by the committed dumps; the solver no longer has it
+      "icrash_strategy",
   };
   for (const char* s : kSkip)
     if (name == s) return true;

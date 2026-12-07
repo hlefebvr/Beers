@@ -299,28 +299,6 @@ enum PresolveRuleType : int {
   kPresolveRuleCount
 };
 
-enum IisStrategy : int {
-  kIisStrategyMin = 0,
-  kIisStrategyLight = kIisStrategyMin,  // 0
-  kIisStrategyFromRay = 1,
-  kIisStrategyFromLp = 2,
-  kIisStrategyIrreducible = 4,
-  kIisStrategyColPriority = 8,
-  kIisStrategyRelaxation = 16,
-  kIisStrategyDefault = kIisStrategyLight,
-  kIisStrategyMax = kIisStrategyFromRay + kIisStrategyFromLp +
-                    kIisStrategyIrreducible + kIisStrategyColPriority +
-                    kIisStrategyRelaxation
-};
-
-enum IisStatus : int {
-  kIisStatusMin = -1,
-  kIisStatusNotInConflict = kIisStatusMin,  // -1
-  kIisStatusMaybeInConflict,                // 0
-  kIisStatusInConflict,                     // 1
-  kIisStatusMax = kIisStatusInConflict
-};
-
 enum MipChooseSubMipRecord : int {
   kMipRecord = -1,
   kChooseRecord,
@@ -404,12 +382,5 @@ const double kGlpsolSolutionValueToStringTolerance = 1e-12;
 
 // Termination link in linked lists
 const HighsInt kNoLink = -1;
-
-const int8_t kPivotIllegal = -1;
-const int8_t kPivotLogical = 0;
-const int8_t kPivotUnit = 1;
-const int8_t kPivotRowSingleton = 2;
-const int8_t kPivotColSingleton = 3;
-const int8_t kPivotMarkowitz = 4;
 
 #endif /* LP_DATA_HCONST_H_ */

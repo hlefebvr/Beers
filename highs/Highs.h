@@ -15,14 +15,12 @@
 #include <sstream>
 
 #include "lp_data/HighsCallback.h"
-#include "lp_data/HighsIis.h"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
 #include "lp_data/BeersSimplexSolver.h"
 #include "lp_data/HighsSolutionDebug.h"
 #include "model/HighsModel.h"
-#include "presolve/ICrash.h"
 #include "presolve/PresolveComponent.h"
 
 /**
@@ -94,11 +92,6 @@ class Highs {
   HighsStatus clearSolver();
 
   /**
-   * @brief Clear all dual data associated with the model
-   */
-  HighsStatus clearSolverDualData();
-
-  /**
    * @brief Release all retained memory back to the allocator
    *
    * Clears all solver state and shrinks internal vectors to free
@@ -165,40 +158,6 @@ class Highs {
   HighsStatus passHessian(const HighsInt dim, const HighsInt num_nz,
                           const HighsInt format, const HighsInt* start,
                           const HighsInt* index, const double* value);
-  /**
-   * @brief Pass multiple linear objectives for the incumbent model
-   */
-  HighsStatus passLinearObjectives(
-      const HighsInt num_linear_objective,
-      const HighsLinearObjective* linear_objective);
-
-  /**
-   * @brief Add a linear objective for the incumbent model
-   */
-  HighsStatus addLinearObjective(const HighsLinearObjective& linear_objective,
-                                 const HighsInt iObj = -1);
-
-  /**
-   * @brief Get number of linear objectives from the incumbent model
-   */
-  HighsInt getNumLinearObjectives() const {
-    return multi_linear_objective_.size();
-  }
-
-  /**
-   * @brief Get a linear objective from the incumbent model
-   */
-  const HighsLinearObjective& getLinearObjective(const HighsInt idx) const {
-    assert(idx >= 0 &&
-           idx < static_cast<HighsInt>(multi_linear_objective_.size()));
-    return multi_linear_objective_[idx];
-  }
-
-  /**
-   * @brief Clear the multiple linear objective data
-   */
-  HighsStatus clearLinearObjectives();
-
   /**
    * @brief Pass a column name to the incumbent model
    */
@@ -639,11 +598,6 @@ class Highs {
   HighsStatus writeInfo(const std::string& filename = "") const;
 
   /**
-   * @brief Get the value of infinity used by HiGHS
-   */
-  double getInfinity() const { return kHighsInf; }
-
-  /**
    * @brief Get the size of HighsInt
    */
   HighsInt getSizeofHighsInt() const {
@@ -658,17 +612,6 @@ class Highs {
   /**
    * Methods for model output
    */
-
-  /**
-   * @brief Identify the standard form of the HighsLp instance in
-   * HiGHS
-   */
-  HighsStatus getStandardFormLp(HighsInt& num_col, HighsInt& num_row,
-                                HighsInt& num_nz, double& offset,
-                                double* cost = nullptr, double* rhs = nullptr,
-                                HighsInt* start = nullptr,
-                                HighsInt* index = nullptr,
-                                double* value = nullptr);
 
   /**
    * @brief Return a const reference to the internal presolved HighsLp
@@ -730,27 +673,12 @@ class Highs {
   }
 
   /**
-   * @brief Return a const reference to the internal IIS LP instance
-   */
-  const HighsLp& getIisLp() const { return iis_.model_.lp_; }
-
-  /**
-   * @brief Zero all clocks in the internal HighsTimer instance
-   */
-  void zeroAllClocks() { timer_.zeroAllClocks(); };
-
-  /**
    * @brief Return a const reference to the internal HighsSolution
    * instance
    */
   const std::vector<HighsObjectiveSolution>& getSavedMipSolutions() const {
     return saved_objective_and_solution_;
   }
-
-  /**
-   * @brief Return a const reference to the internal ICrash info instance
-   */
-  const ICrashInfo& getICrashInfo() const { return icrash_info_; };
 
   /**
    * @brief Return a const reference to the internal HighsBasis instance
@@ -808,16 +736,6 @@ class Highs {
   HighsStatus getRanging(HighsRanging& ranging);
 
   /**
-   * @brief Solve the feasibility relaxation problem
-   */
-  HighsStatus feasibilityRelaxation(const double global_lower_penalty,
-                                    const double global_upper_penalty,
-                                    const double global_rhs_penalty,
-                                    const double* local_lower_penalty = nullptr,
-                                    const double* local_upper_penalty = nullptr,
-                                    const double* local_rhs_penalty = nullptr);
-
-  /**
    * @brief Get the ill-conditioning information for the current basis
    */
   HighsStatus getIllConditioning(HighsIllConditioning& ill_conditioning,
@@ -831,12 +749,6 @@ class Highs {
    */
   HighsStatus getObjectiveBoundScaling(HighsInt& suggested_objective_scale,
                                        HighsInt& suggested_bound_scale);
-
-  /**
-   * @brief Get (any) irreducible infeasible subsystem (IIS)
-   * information for the incumbent model
-   */
-  HighsStatus getIis(HighsIis& iis);
 
   /**
    * @brief Get the current model objective function value
@@ -947,19 +859,9 @@ class Highs {
   HighsInt getNumNz() const { return model_.lp_.a_matrix_.numNz(); }
 
   /**
-   * @brief Get the number of Hessian matrix nonzeros in the incumbent model
-   */
-  HighsInt getHessianNumNz() const { return model_.hessian_.numNz(); }
-
-  /**
    * @brief Get the objective sense of the incumbent model
    */
   HighsStatus getObjectiveSense(ObjSense& sense) const;
-
-  /**
-   * @brief Get the objective offset of the incumbent model
-   */
-  HighsStatus getObjectiveOffset(double& offset) const;
 
   /**
    * @brief Get multiple columns from the model given by an interval [from_col,
@@ -1113,11 +1015,6 @@ class Highs {
    * @brief Write out the incumbent presolved model to a file
    */
   HighsStatus writePresolvedModel(const std::string& filename = "");
-
-  /**
-   * @brief Write out the internal IIS LP instance to a file
-   */
-  HighsStatus writeIisModel(const std::string& filename = "");
 
   /**
    * @brief Write out the given model to a file
@@ -1595,7 +1492,6 @@ class Highs {
   std::string solutionStatusToString(const HighsInt solution_status) const;
   std::string basisStatusToString(const HighsBasisStatus basis_status) const;
   std::string basisValidityToString(const HighsInt basis_validity) const;
-  std::string presolveRuleTypeToString(const HighsInt presolve_rule) const;
 
   /**
    * @brief Ensures that the global scheduler is initialized,
@@ -1740,128 +1636,11 @@ class Highs {
                                        HVector& row_ep_buffer);
 
   /**
-   * @brief Get the primal simplex phase 1 dual values. Advanced
-   * method: for HiGHS IIS calculation
-   */
-  const std::vector<double>& getPrimalPhase1Dual() const {
-    return simplex_->primalPhase1Dual();
-  }
-
-  /**
    * @brief Generalisation of getColName and getRowName. Advanced
    * method: for HiGHS C++ and C API
    */
   HighsStatus getColOrRowName(const HighsLp& lp, const bool is_col,
                               const HighsInt index, std::string& name) const;
-
-  /**
-   * @brief Development methods
-   */
-  HighsInt defineClock(const char* name) {
-    return this->timer_.clock_def(name);
-  }
-  void writeAllClocks() { this->timer_.writeAllClocks(); }
-  HighsStatus clearModelNames() {
-    this->model_.lp_.col_names_.clear();
-    this->model_.lp_.row_names_.clear();
-    return HighsStatus::kOk;
-  }
-
-  // Start of deprecated methods
-
-  std::string compilationDate() const { return "deprecated"; }
-
-  HighsStatus setLogCallback(void (*user_log_callback)(HighsLogType,
-                                                       const char*, void*),
-                             void* user_log_callback_data = nullptr);
-
-  HighsInt getNumCols() const {
-    deprecationMessage("getNumCols", "getNumCol");
-    return getNumCol();
-  }
-  HighsInt getNumRows() const {
-    deprecationMessage("getNumRows", "getNumRow");
-    return getNumRow();
-  }
-  HighsInt getNumEntries() {
-    deprecationMessage("getNumEntries", "getNumNz");
-    return getNumNz();
-  }
-
-  HighsStatus setHighsOptionValue(const std::string& option, const bool value);
-
-  HighsStatus setHighsOptionValue(const std::string& option,
-                                  const HighsInt value);
-
-#ifdef HIGHSINT64
-  HighsStatus setHighsOptionValue(const std::string& option,
-                                  const int value  //!< The option value
-  ) {
-    deprecationMessage("setHighsOptionValue", "setOptionValue");
-    return setOptionValue(option, HighsInt{value});
-  }
-#endif
-
-  HighsStatus setHighsOptionValue(const std::string& option,
-                                  const double value);
-
-  HighsStatus setHighsOptionValue(
-      const std::string& option,
-      const std::string& value  //!< The option value
-  );
-
-  HighsStatus setHighsOptionValue(const std::string& option, const char* value);
-
-  HighsStatus readHighsOptions(const std::string& filename  //!< The filename
-  );
-
-  HighsStatus passHighsOptions(const HighsOptions& options  //!< The options
-  );
-
-  HighsStatus getHighsOptionValue(const std::string& option, bool& value);
-
-  HighsStatus getHighsOptionValue(const std::string& option, HighsInt& value);
-
-  HighsStatus getHighsOptionValue(const std::string& option, double& value);
-
-  HighsStatus getHighsOptionValue(const std::string& option,
-                                  std::string& value);
-
-  HighsStatus getHighsOptionType(const std::string& option,
-                                 HighsOptionType& type  //!< The option type
-  );
-
-  const HighsOptions& getHighsOptions() const;
-
-  HighsStatus resetHighsOptions();
-
-  HighsStatus writeHighsOptions(const std::string& filename,  //!< The filename
-                                const bool report_only_deviations = true);
-
-  HighsInt getSimplexIterationCount() {
-    deprecationMessage("getSimplexIterationCount", "None");
-    return info_.simplex_iteration_count;
-  }
-
-  HighsStatus setHighsLogfile(FILE* logfile = nullptr);
-
-  HighsStatus setHighsOutput(FILE* output = nullptr);
-
-  const HighsInfo& getHighsInfo() const;
-
-  HighsStatus getHighsInfoValue(const std::string& info, HighsInt& value);
-
-  HighsStatus getHighsInfoValue(const std::string& info,
-                                double& value) const;  //!< The info value
-
-  HighsStatus writeHighsInfo(const std::string& filename  //!< The filename
-  );
-
-  double getHighsInfinity();
-
-  double getHighsRunTime();
-
-  const HighsModelStatus& getModelStatus(const bool scaled_model) const;
 
   void logHeader();
 
@@ -1879,62 +1658,11 @@ class Highs {
    * calls visible.
    */
   void suppressLogHeader() { written_log_header_ = true; }
-
-  void deprecationMessage(const std::string& method_name,
-                          const std::string& alt_method_name) const;
-
-  /**
-   * @brief Get the hot start basis data from the most recent simplex
-   * solve. Advanced method: for HiGHS MIP solver
-   */
-  const HotStart& getHotStart() const { return simplex_->hotStart(); }
-
-  /**
-   * @brief Set up for simplex using the supplied hot start
-   * data. Advanced method: for HiGHS MIP solver
-   */
-  HighsStatus setHotStart(const HotStart& hot_start) {
-    this->deprecationMessage("setHotStart", "None");
-    return HighsStatus::kError;
-  }
-
-  /**
-   * @brief Freeze the current internal HighsBasis instance and
-   * standard NLA, returning a value to be used to recover this basis
-   * and standard NLA at minimal cost. Advanced method: for HiGHS MIP
-   * solver
-   */
-  HighsStatus freezeBasis(HighsInt& frozen_basis_id) {
-    this->deprecationMessage("freezeBasis", "None");
-    return HighsStatus::kError;
-  }
-
-  /**
-   * @brief Unfreeze a frozen HighsBasis instance and standard NLA (if
-   * possible). Advanced method: for HiGHS MIP solver
-   */
-  HighsStatus unfreezeBasis(const HighsInt frozen_basis_id) {
-    this->deprecationMessage("unfreezeBasis", "None");
-    return HighsStatus::kError;
-  }
-
-  /**
-   * @brief Check that all frozen basis data has been
-   * cleared. Advanced method: for HiGHS MIP solver
-   */
-  HighsStatus frozenBasisAllDataClear() {
-    this->deprecationMessage("frozenBasisAllDataClear", "None");
-    return HighsStatus::kError;
-  }
-
-  // End of deprecated methods
  private:
   HighsSolution solution_;
   HighsBasis basis_;
-  ICrashInfo icrash_info_;
 
   HighsModel model_;
-  std::vector<HighsLinearObjective> multi_linear_objective_;
 
   HighsModel presolved_model_;
   HighsTimer timer_;
@@ -1944,18 +1672,12 @@ class Highs {
   HighsInfo info_;
   HighsRunData run_data_;
   HighsRanging ranging_;
-  HighsIis iis_;
   std::vector<HighsObjectiveSolution> saved_objective_and_solution_;
 
   HighsPresolveStatus model_presolve_status_ =
       HighsPresolveStatus::kNotPresolved;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
 
-  bool standard_form_valid_ = false;
-  double standard_form_offset_;
-  std::vector<double> standard_form_cost_;
-  std::vector<double> standard_form_rhs_;
-  HighsSparseMatrix standard_form_matrix_;
 
   HEkk ekk_instance_;
   // The simplex solver; declared after ekk_instance_, which the
@@ -2092,16 +1814,12 @@ class Highs {
   void setHighsModelStatusAndClearSolutionAndBasis(
       const HighsModelStatus model_status);
 
-  // Clears derived model properties (like any presolved model,
-  // standard form LP, and ray information) that (unlike solution and
-  // basis) cannot be updated
+  // Clears derived model properties (like any presolved model and ray
+  // information) that (unlike solution and basis) cannot be updated
   void clearDerivedModelProperties();
 
   // Clears the presolved model and its status
   void clearPresolve();
-
-  // Clears the standard form LP
-  void clearStandardFormLp();
 
   // Clears the ray records
   void clearRayRecords() { simplex_->clearRayRecords(); }
@@ -2113,7 +1831,7 @@ class Highs {
   // Invalidates all solver data in Highs class members by calling
   // invalidateModelStatus(), invalidateSolution(), invalidateBasis(),
   // invalidateRanging(), invalidateInfo(), invalidateRunData(),
-  // invalidateEkk() and clearIis()
+  // and invalidateEkk()
   void invalidateSolverData();
 
   // Invalidates all solver dual data in Highs class members by calling
@@ -2149,9 +1867,6 @@ class Highs {
   // Invalidates the simplex solver's retained data
   void invalidateEkk();
 
-  // Clears iis_
-  void clearIis();
-
   HighsStatus returnFromWriteSolution(FILE* file,
                                       const HighsStatus return_status);
   HighsStatus returnFromOptimizeModel(const HighsStatus return_status,
@@ -2160,7 +1875,6 @@ class Highs {
   void reportSolvedLpQpStats();
 
   // Interface methods
-  HighsStatus formStandardFormLp();
   HighsStatus basisForSolution();
   HighsStatus addColsInterface(
       HighsInt ext_num_new_col, const double* ext_col_cost,
@@ -2237,34 +1951,6 @@ class Highs {
                                     double* primal_ray_value);
   HighsStatus getRangingInterface();
 
-  HighsStatus getIisInterface();
-  HighsStatus getIisInterfaceReturn(
-      const HighsStatus return_status, const HighsOptions& original_options,
-      const std::vector<bool>& original_callbacks);
-
-  HighsStatus elasticityFilterReturn(
-      const HighsStatus return_status, const std::string& original_model_name,
-      const HighsModelStatus original_model_status,
-      const HighsInt original_num_col, const HighsInt original_num_row,
-      const std::vector<double>& original_col_cost,
-      const std::vector<double>& original_col_lower,
-      const std::vector<double>& original_col_upper,
-      const std::vector<HighsVarType>& original_integrality);
-  HighsStatus elasticityFilter(const double global_lower_penalty,
-                               const double global_upper_penalty,
-                               const double global_rhs_penalty,
-                               const double* local_lower_penalty,
-                               const double* local_upper_penalty,
-                               const double* local_rhs_penalty,
-                               const bool get_iis = false);
-  HighsStatus extractIis(HighsInt& num_iis_col, HighsInt& num_iis_row,
-                         HighsInt* iis_col_index, HighsInt* iis_row_index,
-                         HighsInt* iis_col_bound, HighsInt* iis_row_bound);
-
-  HighsStatus returnFromLexicographicOptimization(
-      const HighsStatus return_status, HighsInt original_lp_num_row);
-  HighsStatus multiobjectiveSolve();
-
   bool aFormatOk(const HighsInt num_nz, const HighsInt format);
   bool qFormatOk(const HighsInt num_nz, const HighsInt format);
   void clearZeroHessian();
@@ -2294,14 +1980,6 @@ class Highs {
                               const bool constraint,
                               const double ill_conditioning_bound);
   bool infeasibleBoundsOk();
-  bool validLinearObjective(const HighsLinearObjective& linear_objective,
-                            const HighsInt iObj) const;
-  bool hasRepeatedLinearObjectivePriorities(
-      const HighsLinearObjective* linear_objective = nullptr) const;
 };
-
-// Start of deprecated methods not in the Highs class
-
-const char* highsCompilationDate();
 
 #endif

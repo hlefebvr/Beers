@@ -746,10 +746,6 @@ class LazyBuiltin : public BeersSimplexSolver {
     return inner_.getIterate(lp, b);
   }
   const double* dualEdgeWeights() const override { return inner_.dualEdgeWeights(); }
-  const std::vector<double>& primalPhase1Dual() const override {
-    return inner_.primalPhase1Dual();
-  }
-  const HotStart& hotStart() const override { return inner_.hotStart(); }
   HighsStatus ranging(HighsLpSolverObject& o, HighsRanging& r) override {
     HighsLpSolverObject own = rebind(o);
     return inner_.ranging(own, r);

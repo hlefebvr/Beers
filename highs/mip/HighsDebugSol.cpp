@@ -67,7 +67,7 @@ void HighsDebugSol::activate() {
 
       // The name table is the ONLY way this loader can line a file up with
       // the model, and a model built through the API carries no names at all
-      // (`passModel` does not invent them; `clearModelNames()` removes them).
+      // (`passModel` does not invent them).
       // Indexing col_names_ by column then reads past the end -- measured
       // reachable: a 3-column API-built MIP reports col_names_ = 0 here.
       // Neither shipped binary hits it (the MPS reader names every column,

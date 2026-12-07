@@ -16,7 +16,6 @@
 #include "Highs.h"
 #include "beers/check/BeersTestLp.h"
 #include "beers/lp_iface/BeersSimplex.h"
-#include "lp_data/HighsIis.h"
 #include "catch.hpp"
 
 void testRanging(Highs& highs);
@@ -564,36 +563,5 @@ TEST_CASE("beers-simplex-dual-edge-weights", "[beers_simplex_services]") {
     REQUIRE(weights != nullptr);
     for (HighsInt r = 0; r < lp->highs().getNumRow(); ++r)
       REQUIRE(weights[r] > 0);
-  }
-}
-
-// The two services the engine leaves unavailable, as documented: the
-// primal phase-1 duals (an empty vector: their one reader in the IIS sits
-// behind a constant-false switch and an assertion, and the IIS of an
-// infeasible LP is found without them) and the hot start record (invalid;
-// its consumer setHotStart is deprecated and refuses under either
-// simplex solver).
-TEST_CASE("beers-simplex-unavailable-services", "[beers_simplex_services]") {
-  Highs h;
-  select(h, "beers-lp");
-  load(h, "galenet", false);
-  REQUIRE(h.setOptionValue("presolve", "off") == HighsStatus::kOk);
-  REQUIRE(h.setOptionValue("simplex_strategy", kSimplexStrategyPrimal) ==
-          HighsStatus::kOk);
-  h.run();
-  REQUIRE(h.getModelStatus() == HighsModelStatus::kInfeasible);
-  REQUIRE(h.getPrimalPhase1Dual().empty());
-  REQUIRE(h.setOptionValue("iis_strategy", kIisStrategyIrreducible) ==
-          HighsStatus::kOk);
-  HighsIis iis;
-  REQUIRE(h.getIis(iis) == HighsStatus::kOk);
-  REQUIRE(iis.valid_);
-  REQUIRE(iis.status_ == kIisModelStatusIrreducible);
-  REQUIRE(iis.col_index_.size() + iis.row_index_.size() > 0);
-  REQUIRE(!h.getHotStart().valid);
-  for (const char* selector : {"highs", "beers-lp"}) {
-    Highs other;
-    select(other, selector);
-    REQUIRE(other.setHotStart(h.getHotStart()) == HighsStatus::kError);
   }
 }

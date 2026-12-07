@@ -46,7 +46,6 @@ HighsInt highsVersionMajor() { return HIGHS_VERSION_MAJOR; }
 HighsInt highsVersionMinor() { return HIGHS_VERSION_MINOR; }
 HighsInt highsVersionPatch() { return HIGHS_VERSION_PATCH; }
 const char* highsGithash() { return HIGHS_GITHASH; }
-const char* highsCompilationDate() { return "deprecated"; }
 
 Highs::Highs() : callback_(this) { selectSimplexSolver(); }
 
@@ -264,7 +263,6 @@ HighsStatus Highs::clearModel() {
   dropSimplexAnswer(kBeersSimplexPartAll);
   simplexScansStale();
   model_.clear();
-  multi_linear_objective_.clear();
   saved_objective_and_solution_.clear();
   return clearSolver();
 }
@@ -281,13 +279,6 @@ HighsStatus Highs::clearSolver() {
   materialiseSimplexAnswer(kBeersSimplexPartAll);
   simplex_->clear();
   simplexScansStale();
-  return returnFromHighs(return_status);
-}
-
-HighsStatus Highs::clearSolverDualData() {
-  HighsStatus return_status = HighsStatus::kOk;
-  clearDerivedModelProperties();
-  invalidateSolverDualData();
   return returnFromHighs(return_status);
 }
 
@@ -334,13 +325,8 @@ HighsStatus Highs::releaseMemory() {
   ranging_.row_bound_dn.objective_.shrink_to_fit();
   ranging_.row_bound_dn.in_var_.shrink_to_fit();
   ranging_.row_bound_dn.ou_var_.shrink_to_fit();
-  iis_.clear();
 
-  // 3. Shrink standard form LP vectors.
-  standard_form_cost_.shrink_to_fit();
-  standard_form_rhs_.shrink_to_fit();
-
-  // 4. Reset timer clocks (accumulated timing data).
+  // 3. Reset timer clocks (accumulated timing data).
   timer_.zeroAllClocks();
 
   return returnFromHighs(return_status);
@@ -919,36 +905,6 @@ HighsStatus Highs::passHessian(const HighsInt dim, const HighsInt num_nz,
   return passHessian(hessian);
 }
 
-HighsStatus Highs::passLinearObjectives(
-    const HighsInt num_linear_objective,
-    const HighsLinearObjective* linear_objective) {
-  if (num_linear_objective < 0) return HighsStatus::kOk;
-  this->multi_linear_objective_.clear();
-  for (HighsInt iObj = 0; iObj < num_linear_objective; iObj++)
-    if (this->addLinearObjective(linear_objective[iObj], iObj) !=
-        HighsStatus::kOk)
-      return HighsStatus::kError;
-  return HighsStatus::kOk;
-}
-
-HighsStatus Highs::addLinearObjective(
-    const HighsLinearObjective& linear_objective, const HighsInt iObj) {
-  if (model_.isQp()) {
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "Cannot define additional linear objective for QP\n");
-    return HighsStatus::kError;
-  }
-  if (!this->validLinearObjective(linear_objective, iObj))
-    return HighsStatus::kError;
-  this->multi_linear_objective_.push_back(linear_objective);
-  return HighsStatus::kOk;
-}
-
-HighsStatus Highs::clearLinearObjectives() {
-  this->multi_linear_objective_.clear();
-  return HighsStatus::kOk;
-}
-
 HighsStatus Highs::passColName(const HighsInt col, const std::string& name) {
   const HighsInt num_col = this->model_.lp_.num_col_;
   if (col < 0 || col >= num_col) {
@@ -1085,12 +1041,6 @@ HighsStatus Highs::writeModel(const std::string& filename) {
 
 HighsStatus Highs::writePresolvedModel(const std::string& filename) {
   return writeLocalModel(presolved_model_, filename);
-}
-
-HighsStatus Highs::writeIisModel(const std::string& filename) {
-  HighsStatus return_status = this->getIisInterface();
-  if (return_status == HighsStatus::kError) return return_status;
-  return writeLocalModel(iis_.model_, filename);
 }
 
 HighsStatus Highs::writeLocalModel(HighsModel& model,
@@ -1346,8 +1296,6 @@ HighsStatus Highs::run() {
   if (this->userUnscale(user_scale_data) == HighsStatus::kError)
     return HighsStatus::kError;
 
-  if (this->options_.write_iis_model_file != "")
-    status = this->writeIisModel(this->options_.write_iis_model_file);
   if (this->options_.solution_file != "")
     status = this->writeSolution(this->options_.solution_file,
                                  this->options_.write_solution_style);
@@ -1469,15 +1417,12 @@ bool Highs::ownSimplexPathAdmissible(const BeersSimplexEntry entry) const {
   // Log lines: model statistics, solve reports and every skeleton
   // message are written only with output on
   if (options_.output_flag) return false;
-  // run() alone: file actions, user objective and bound scaling, and
-  // multi-objective solves
+  // run() alone: file actions and user objective and bound scaling
   if (entry == BeersSimplexEntry::kRun &&
       (!options_.read_solution_file.empty() ||
        !options_.read_basis_file.empty() || !options_.write_model_file.empty() ||
-       !options_.write_iis_model_file.empty() ||
        !options_.solution_file.empty() || !options_.write_basis_file.empty() ||
-       options_.user_objective_scale || options_.user_bound_scale ||
-       multi_linear_objective_.size()))
+       options_.user_objective_scale || options_.user_bound_scale))
     return false;
   // run() alone: a thread count the scheduler this thread is attached to
   // cannot serve is the skeleton's error (initializeMultiThreading)
@@ -1505,11 +1450,11 @@ bool Highs::ownSimplexPathAdmissible(const BeersSimplexEntry entry) const {
 bool Highs::directSimplexPathAdmissible(const BeersSimplexEntry entry) {
   if (!ownSimplexPathAdmissible(entry)) return false;
   const HighsLp& lp = model_.lp_;
-  // Another method: interior point, first order, centring, iCrash
+  // Another method: interior point, centring
   if (options_.solver != kSimplexString &&
       options_.solver != kHighsChooseString)
     return false;
-  if (options_.run_centring || options_.icrash) return false;
+  if (options_.run_centring) return false;
   // An empty model is answered without a solve
   if (lp.num_col_ == 0) return false;
   // Orientation is ensured by the skeleton
@@ -1550,15 +1495,13 @@ HighsStatus Highs::optimizeHighs() {
   // Level 1 of Highs::run()
   //
   // Move the "mods" to here
-  return this->multi_linear_objective_.size() ? this->multiobjectiveSolve()
-                                              : this->optimizeModel();
+  return this->optimizeModel();
 }
 
 HighsStatus Highs::optimizeLp() {
   // Solve what's in the HighsLp instance Highs::model_.lp_
   assert(!this->model_.isQp());
   assert(!this->model_.lp_.hasSemiVariables());
-  assert(!this->multi_linear_objective_.size());
   return this->calledOptimizeModel();
 }
 
@@ -1803,59 +1746,6 @@ HighsStatus Highs::calledOptimizeModel() {
   const bool ipm_no_crossover =
       useIpm(options_.solver) && options_.run_crossover == kHighsOffString;
   const bool lp_no_solution_basis = ipm_no_crossover;
-  if (options_.icrash) {
-    ICrashStrategy strategy = ICrashStrategy::kICA;
-    bool strategy_ok = parseICrashStrategy(options_.icrash_strategy, strategy);
-    if (!strategy_ok) {
-      // std::cout << "ICrash error: unknown strategy." << std::endl;
-      highsLogUser(options_.log_options, HighsLogType::kError,
-                   "ICrash error: unknown strategy.\n");
-      return HighsStatus::kError;
-    }
-    ICrashOptions icrash_options{
-        options_.icrash_dualize,         strategy,
-        options_.icrash_starting_weight, options_.icrash_iterations,
-        options_.icrash_approx_iter,     options_.icrash_exact,
-        options_.icrash_breakpoints,     options_.log_options};
-
-    HighsStatus icrash_status =
-        callICrash(model_.lp_, icrash_options, icrash_info_);
-
-    if (icrash_status != HighsStatus::kOk)
-      return returnFromOptimizeModel(icrash_status, undo_mods);
-
-    // for now set the solution_.col_value
-    solution_.col_value = icrash_info_.x_values;
-    // Better not to use Highs::crossover
-    const bool use_highs_crossover = false;
-    if (use_highs_crossover) {
-      crossover(solution_);
-      // loops:
-      called_return_from_optimize_model = true;
-
-      options_.icrash = false;  // to avoid loop
-    } else {
-      HighsStatus crossover_status =
-          callCrossover(options_, model_.lp_, basis_, solution_, model_status_,
-                        info_, callback_);
-      // callCrossover can return HighsStatus::kWarning due to
-      // imprecise dual values. Ignore this since primal simplex will
-      // be called to clean up duals
-      highsLogUser(log_options, HighsLogType::kInfo,
-                   "Crossover following iCrash has return status of %s, and "
-                   "problem status is %s\n",
-                   highsStatusToString(crossover_status).c_str(),
-                   modelStatusToString(model_status_).c_str());
-      if (crossover_status == HighsStatus::kError)
-        return returnFromOptimizeModel(crossover_status, undo_mods);
-      assert(options_.simplex_strategy == kSimplexStrategyPrimal);
-    }
-    // timer_.stop();
-    // run();
-
-    // todo: add "dual" values
-    // return HighsStatus::kOk;
-  }
 
   // Even if options_.solver == kHighsChooseString in isolation will,
   // ultimately lead to a choice between simplex and IPM, if a basis
@@ -2422,39 +2312,6 @@ HighsStatus Highs::calledOptimizeModel() {
   return returnFromOptimizeModel(return_status, undo_mods);
 }
 
-HighsStatus Highs::getStandardFormLp(HighsInt& num_col, HighsInt& num_row,
-                                     HighsInt& num_nz, double& offset,
-                                     double* cost, double* rhs, HighsInt* start,
-                                     HighsInt* index, double* value) {
-  this->logHeader();
-  if (!this->standard_form_valid_) {
-    HighsStatus status = formStandardFormLp();
-    assert(status == HighsStatus::kOk);
-    if (status != HighsStatus::kOk) return status;
-  }
-  num_col = this->standard_form_cost_.size();
-  num_row = this->standard_form_rhs_.size();
-  num_nz = this->standard_form_matrix_.start_[num_col];
-  offset = this->standard_form_offset_;
-  for (HighsInt iCol = 0; iCol < num_col; iCol++) {
-    if (cost) cost[iCol] = this->standard_form_cost_[iCol];
-    if (start) start[iCol] = this->standard_form_matrix_.start_[iCol];
-    if (index || value) {
-      for (HighsInt iEl = this->standard_form_matrix_.start_[iCol];
-           iEl < this->standard_form_matrix_.start_[iCol + 1]; iEl++) {
-        if (index) index[iEl] = this->standard_form_matrix_.index_[iEl];
-        if (value) value[iEl] = this->standard_form_matrix_.value_[iEl];
-      }
-    }
-  }
-  if (start) start[num_col] = this->standard_form_matrix_.start_[num_col];
-  if (rhs) {
-    for (HighsInt iRow = 0; iRow < num_row; iRow++)
-      rhs[iRow] = this->standard_form_rhs_[iRow];
-  }
-  return HighsStatus::kOk;
-}
-
 HighsStatus Highs::getFixedLp(HighsLp& lp) const {
   materialiseSimplexAnswer(kBeersSimplexPartPrimal);
   if (!this->model_.lp_.isMip()) {
@@ -2552,19 +2409,6 @@ HighsStatus Highs::getRanging(HighsRanging& ranging) {
   return return_status;
 }
 
-HighsStatus Highs::feasibilityRelaxation(const double global_lower_penalty,
-                                         const double global_upper_penalty,
-                                         const double global_rhs_penalty,
-                                         const double* local_lower_penalty,
-                                         const double* local_upper_penalty,
-                                         const double* local_rhs_penalty) {
-  materialiseSimplexAnswer(kBeersSimplexPartAll);
-  std::vector<HighsInt> infeasible_row_subset;
-  return elasticityFilter(global_lower_penalty, global_upper_penalty,
-                          global_rhs_penalty, local_lower_penalty,
-                          local_upper_penalty, local_rhs_penalty);
-}
-
 HighsStatus Highs::getIllConditioning(HighsIllConditioning& ill_conditioning,
                                       const bool constraint,
                                       const HighsInt method,
@@ -2589,12 +2433,6 @@ HighsStatus Highs::getObjectiveBoundScaling(HighsInt& suggested_objective_scale,
   suggested_objective_scale = data.suggested_user_objective_scale;
   suggested_bound_scale = data.suggested_user_bound_scale;
   return HighsStatus::kOk;
-}
-
-HighsStatus Highs::getIis(HighsIis& iis) {
-  HighsStatus return_status = this->getIisInterface();
-  iis = this->iis_;
-  return return_status;
 }
 
 HighsStatus Highs::getDualObjectiveValue(
@@ -3848,11 +3686,6 @@ HighsStatus Highs::getObjectiveSense(ObjSense& sense) const {
   return HighsStatus::kOk;
 }
 
-HighsStatus Highs::getObjectiveOffset(double& offset) const {
-  offset = model_.lp_.offset_;
-  return HighsStatus::kOk;
-}
-
 HighsStatus Highs::getCols(const HighsInt from_col, const HighsInt to_col,
                            HighsInt& num_col, double* costs, double* lower,
                            double* upper, HighsInt& num_nz, HighsInt* start,
@@ -4287,25 +4120,7 @@ std::string Highs::basisValidityToString(const HighsInt basis_validity) const {
   return utilBasisValidityToString(basis_validity);
 }
 
-std::string Highs::presolveRuleTypeToString(
-    const HighsInt presolve_rule) const {
-  return utilPresolveRuleTypeToString(presolve_rule);
-}
-
 // Private methods
-void Highs::deprecationMessage(const std::string& method_name,
-                               const std::string& alt_method_name) const {
-  if (alt_method_name.compare("None") == 0) {
-    highsLogUser(options_.log_options, HighsLogType::kWarning,
-                 "Method %s is deprecated: no alternative method\n",
-                 method_name.c_str());
-  } else {
-    highsLogUser(options_.log_options, HighsLogType::kWarning,
-                 "Method %s is deprecated: alternative method is %s\n",
-                 method_name.c_str(), alt_method_name.c_str());
-  }
-}
-
 HighsPresolveStatus Highs::runPresolve(const bool force_lp_presolve,
                                        const bool force_presolve) {
   presolve_.clear();
@@ -4481,7 +4296,6 @@ HighsPostsolveStatus Highs::runPostsolve() {
 
 void Highs::clearDerivedModelProperties() {
   this->clearPresolve();
-  this->clearStandardFormLp();
   this->clearRayRecords();
 }
 
@@ -4491,20 +4305,11 @@ void Highs::clearPresolve() {
   presolve_.clear();
 }
 
-void Highs::clearStandardFormLp() {
-  standard_form_valid_ = false;
-  standard_form_offset_ = 0;
-  standard_form_cost_.clear();
-  standard_form_rhs_.clear();
-  standard_form_matrix_.clear();
-}
-
 void Highs::invalidateSolverData() {
   invalidateSolverDualData();
   invalidateSolution();
   invalidateBasis();
   invalidateEkk();
-  clearIis();
 }
 
 void Highs::invalidateSolverDualData() {
@@ -4524,7 +4329,6 @@ void Highs::invalidateModelStatusAndInfo() {
   invalidateRanging();
   invalidateInfo();
   invalidateRunData();
-  clearIis();
 }
 
 void Highs::invalidateModelStatus() {
@@ -4555,8 +4359,6 @@ void Highs::invalidateRunData() { run_data_.invalidate(); }
 void Highs::invalidateRanging() { ranging_.invalidate(); }
 
 void Highs::invalidateEkk() { simplex_->invalidate(); }
-
-void Highs::clearIis() { iis_.clear(); }
 
 HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
   // Determine whether the current solution of a MIP is feasible and,

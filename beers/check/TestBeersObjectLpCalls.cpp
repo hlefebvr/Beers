@@ -1985,7 +1985,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(be.solve(request, result) == LpReturn::kError);
     REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kNotset);
   }
-  // run_centring and icrash override even an explicit method.
+  // run_centring overrides even an explicit method.
   {
     BeersTestLp be;
     REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
@@ -2000,11 +2000,6 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(be.solve(request, result) == LpReturn::kError);
     REQUIRE(result.native_status == -1);
     REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kNotset);
-    REQUIRE(be.highs().setOptionValue("run_centring", false) ==
-            HighsStatus::kOk);
-    REQUIRE(be.highs().setOptionValue("icrash", true) == HighsStatus::kOk);
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kDualSimplex));
-    REQUIRE(!be.honoursInterrupt(LpMethod::kDualSimplex));
   }
   // Barrier honours a preset interrupt flag.
   {

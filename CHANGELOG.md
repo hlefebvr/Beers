@@ -143,6 +143,16 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - On the upstream ports branch, the check for quadratic constraints of the
   models Beers builds (`hgs_is_qcp`, `constraints_all_linear`), which always
   passed; trees are unchanged (#304).
+- On the upstream ports branch, `Highs` API features Beers never calls: the
+  IIS and the feasibility relaxation, iCrash, multi-objective solves, the
+  standard form LP, the deprecated methods with the hot start record and
+  the INVERT pivot recording behind it, and uncalled accessors, with the
+  options of the removed features (`iis_strategy`, `iis_time_limit`,
+  `write_iis_model_file`, the `icrash*` options, `blend_multi_objectives`)
+  and the options no code reads (`simplex_crash_strategy`, `mip_ipm_solver`,
+  `write_model_to_file`, `write_presolved_model_to_file`,
+  `write_solution_to_file`, `write_presolved_model_file`); trees are
+  unchanged (#305).
 
 ### Fixed
 

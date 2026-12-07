@@ -327,7 +327,7 @@ class BeersObjectLp {
   // row bounds and kWorkLimit by the work stop: mapResult).
   static LpStatus statusFromHighs(HighsModelStatus status);
   // The method a solve with these options and the request's method runs:
-  // iCrash and the analytic centre override any method.
+  // the analytic centre overrides any method.
   static LpMethod effectiveMethodOf(const HighsOptions& options,
                                     LpMethod method);
   // The option values a request leaves in force.

@@ -37,7 +37,6 @@ struct HighsRanging;
 struct HighsRayRecord;
 struct HighsSimplexStats;
 class HighsSparseMatrix;
-struct HotStart;
 
 // What a simplex solve is for, as the object knows it at the call
 // site. An implementation may use it to choose its start and method;
@@ -382,7 +381,7 @@ class BeersSimplexSolver {
   // Everything else stays the object's, for every implementation: the
   // options, the model and its edits (with the hooks and the
   // invalidations of model status, info and solution they cause),
-  // ranging, IIS and presolve data, and the materialisation rules
+  // ranging and presolve data, and the materialisation rules
   // below.
   virtual HighsStatus resolve(BeersSimplexResolveState& state,
                               const BeersSimplexRequest& request) = 0;
@@ -522,8 +521,8 @@ class BeersSimplexSolver {
   // differ from what the implementation saw (user objective and bound
   // scaling and unscaling, infinite-cost handling and its restore,
   // semi-variable modifications, the fixed
-  // discrete columns of a solution's completion and their restore, a
-  // multi-objective blend, the dual-ray re-solve's costs restored, a sense
+  // discrete columns of a solution's completion and their restore, the
+  // dual-ray re-solve's costs restored, a sense
   // or offset change). An implementation keeping a copy of the LP treats
   // it as stale; the built-in reads the LP at every solve.
   virtual void onLpRewritten() = 0;
@@ -592,11 +591,8 @@ class BeersSimplexSolver {
   virtual void putIterate() = 0;
   virtual HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) = 0;
   // Warm data of the last solve: dual edge weights in the order of the
-  // basic variables (nullptr when there are none), the primal phase 1
-  // duals, the hot start record (HotStart is the built-in's structure)
+  // basic variables (nullptr when there are none)
   virtual const double* dualEdgeWeights() const = 0;
-  virtual const std::vector<double>& primalPhase1Dual() const = 0;
-  virtual const HotStart& hotStart() const = 0;
 
   // Ranging of the optimal solution of the last solve of
   // solver_object.lp_

@@ -110,22 +110,6 @@ bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
   }
 }
 
-bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
-                          const string& value) {
-  if (value == kHighsChooseString || value == kIpmString ||
-      value == kIpxString)
-    return true;
-  else {
-    highsLogUser(
-        report_log_options, HighsLogType::kError,
-        "Value \"%s\" for MIP IPM solver (\"%s\") option is not one of "
-        "\"%s\", \"%s\" or \"%s\"\n",
-        value.c_str(), kMipIpmSolverString.c_str(),
-        kHighsChooseString.c_str(), kIpmString.c_str(), kIpxString.c_str());
-    return false;
-  }
-}
-
 bool boolFromString(std::string value, bool& bool_value) {
   std::transform(value.begin(), value.end(), value.begin(),
                  [](unsigned char c) { return std::tolower(c); });
@@ -392,9 +376,6 @@ OptionStatus checkOptionValue(const HighsLogOptions& report_log_options,
   } else if (option.name == kMipLpSolverString) {
     if (!optionMipLpSolverOk(report_log_options, value))
       return OptionStatus::kIllegalValue;
-  } else if (option.name == kMipIpmSolverString) {
-    if (!optionMipIpmSolverOk(report_log_options, value))
-      return OptionStatus::kIllegalValue;
   } else if (option.name == kParallelString) {
     if (!optionOffChooseOnOk(report_log_options, option.name, value))
       return OptionStatus::kIllegalValue;
@@ -643,8 +624,7 @@ void possibleLowerCaseOptionValue(const std::string& name, std::string& value) {
   if (name == kModelFileString || name == kReadBasisFileString ||
       name == kWriteBasisFileString || name == kOptionsFileString ||
       name == kWriteSolutionFileString || name == kWriteModelFileString ||
-      name == kWritePresolvedModelFileString ||
-      name == kWriteIisModelFileString || name == kReadSolutionFileString ||
+      name == kReadSolutionFileString ||
       name == kLogFileString ||
 #ifdef HIGHS_DEBUGSOL
       name == kMipDebugSolutionFileString ||

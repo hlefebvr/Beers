@@ -328,10 +328,6 @@ class HFactor {
     this->debug_report_ = debug_report;
   }
 
-  // The pivot sequence of the current INVERT, recorded for the hot
-  // start record
-  RefactorInfo refactor_info_;
-
   // Properties of data held in HFactor.h
   HighsInt basis_matrix_num_el;
   HighsInt invert_num_el;

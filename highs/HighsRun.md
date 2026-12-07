@@ -23,7 +23,6 @@ following actions are performed in `Highs::run()`
 
 - Read from a solution and/or basis file
 - Write out the model
-- Write out the IIS model
 - Write out the solution and/or basis file. 
 
 Writing out the presolved model is not one of them.
@@ -99,8 +98,7 @@ This "outer" layer contains the "HiGHS files" actions and user scaling
 ### `Highs::optimizeHighs()`
 
 The next layer applies any "mods" to the `HighsModel` class, and calls
-`Highs::optimizeModel()` or `Highs::multiobjectiveSolve()` if there
-are multiple objectives.
+`Highs::optimizeModel()`.
 
 ### `Highs::optimizeModel()`
 
@@ -123,17 +121,3 @@ The next layer should just optimize what's in the `HighsModel` (without semi-var
 - Write out the presolved model in `Highs::run()`
 
 - Move the "mods" to `Highs::optimizeHighs()`
-
-- For problems with multiple objectives
-
-  - Apply user scaling to the multiple objectives 
-
-  - Assess the multiple objectives for extreme values
-
-  - Accumulate subsystem solve times
-
-- In IIS calculations, accumulate subsystem solve times
-
-
-
-

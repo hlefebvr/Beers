@@ -40,22 +40,6 @@ struct HighsObjectiveSolution {
   void clear();
 };
 
-struct RefactorInfo {
-  std::vector<HighsInt> pivot_row;
-  std::vector<HighsInt> pivot_var;
-  std::vector<int8_t> pivot_type;
-  double build_synthetic_tick;
-  void clear();
-};
-
-// Unused, but retained since there is a const reference to this in a
-// deprecated method
-struct HotStart {
-  bool valid = false;
-  RefactorInfo refactor_info;
-  std::vector<int8_t> nonbasicMove;
-};
-
 struct HighsBasis {
   // Logical flags for a HiGHS basis:
   //
@@ -152,16 +136,6 @@ struct HighsIllConditioningRecord {
 
 struct HighsIllConditioning {
   std::vector<HighsIllConditioningRecord> record;
-  void clear();
-};
-
-struct HighsLinearObjective {
-  double weight = 0;
-  double offset = 0;
-  std::vector<double> coefficients;
-  double abs_tolerance = -1;
-  double rel_tolerance = -1;
-  HighsInt priority = 0;
   void clear();
 };
 

@@ -1617,9 +1617,8 @@ class BeersSimplex::Host final : public BeersLpRouteHost {
   }
   LpMethod resolvedMethod(LpMethod method) const override {
     const HighsOptions& options = *s_.options_;
-    // Options that override any method choice (iCrash, centring), then
-    // the request's, then the one solver / simplex_strategy select.
-    if (options.icrash) return LpMethod::kDefault;
+    // The option that overrides any method choice (centring), then the
+    // request's, then the one solver / simplex_strategy select.
     if (options.run_centring) return LpMethod::kBarrier;
     if (method != LpMethod::kDefault) return method;
     const std::string& solver = options.solver;

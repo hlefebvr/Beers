@@ -13,7 +13,6 @@ TEST_CASE("HighsVersion", "[highs_version]") {
   const HighsInt major = highsVersionMajor();
   const HighsInt minor = highsVersionMinor();
   const HighsInt patch = highsVersionPatch();
-  const std::string compilation = highsCompilationDate();
   const std::string githash = std::string(highsGithash());
   std::stringstream ss;
   ss << major << "." << minor << "." << patch;
@@ -24,9 +23,6 @@ TEST_CASE("HighsVersion", "[highs_version]") {
     printf("HiGHS minor version %d\n", int(minor));
     printf("HiGHS patch version %d\n", int(patch));
     printf("HiGHS githash: %s\n", githash.c_str());
-    // Compilation date is deprecated, but make sure that the
-    // deprecated method is still tested.
-    printf("HiGHS compilation date: %s\n", compilation.c_str());
     printf("HiGHS local version: %s\n", local_version.c_str());
   }
   REQUIRE(major == HIGHS_VERSION_MAJOR);
@@ -46,8 +42,6 @@ TEST_CASE("HighsVersion", "[highs_version]") {
   REQUIRE(patch0 == patch);
   const std::string githash0 = highs.githash();
   REQUIRE(githash0 == githash);
-  const std::string compilation0 = highs.compilationDate();
-  REQUIRE(compilation == compilation);
 }
 
 TEST_CASE("sizeof-highs-int", "[highs_version]") {

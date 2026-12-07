@@ -210,10 +210,6 @@ class HEkk {
   HighsSparseMatrix scaled_a_matrix_;
   HSimplexNla simplex_nla_;
 
-  // Unused, but retained since there is a const reference to this in
-  // a deprecated method
-  HotStart hot_start_;
-
   double cost_scale_;
   double cost_perturbation_base_;
   double cost_perturbation_max_abs_cost_;
@@ -283,7 +279,6 @@ class HEkk {
   double debug_max_relative_dual_steepest_edge_weight_error;
 
   std::vector<HighsSimplexBadBasisChangeRecord> bad_basis_change_;
-  std::vector<double> primal_phase1_dual_;
 
   HighsSimplexStats simplex_stats_;
 

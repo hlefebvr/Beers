@@ -51,22 +51,6 @@ enum SimplexSolvePhase {
   kSolvePhaseMax = kSolvePhaseTabooBasis
 };
 
-enum SimplexCrashStrategy {
-  kSimplexCrashStrategyMin = 0,
-  kSimplexCrashStrategyOff = kSimplexCrashStrategyMin,
-  kSimplexCrashStrategyLtssfK,
-  kSimplexCrashStrategyLtssf = kSimplexCrashStrategyLtssfK,
-  kSimplexCrashStrategyBixby,
-  kSimplexCrashStrategyLtssfPri,
-  kSimplexCrashStrategyLtsfK,
-  kSimplexCrashStrategyLtsfPri,
-  kSimplexCrashStrategyLtsf,
-  kSimplexCrashStrategyBixbyNoNonzeroColCosts,
-  kSimplexCrashStrategyBasic,
-  kSimplexCrashStrategyTestSing,
-  kSimplexCrashStrategyMax = kSimplexCrashStrategyTestSing
-};
-
 enum SimplexEdgeWeightStrategy {
   kSimplexEdgeWeightStrategyMin = -1,
   kSimplexEdgeWeightStrategyChoose = kSimplexEdgeWeightStrategyMin,

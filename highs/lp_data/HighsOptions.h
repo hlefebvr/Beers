@@ -137,8 +137,6 @@ bool optionSolverOk(const HighsLogOptions& report_log_options,
                     const string& value);
 bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
                          const string& value);
-bool optionMipIpmSolverOk(const HighsLogOptions& report_log_options,
-                          const string& value);
 
 bool boolFromString(std::string value, bool& bool_value);
 
@@ -290,8 +288,6 @@ const string kWriteSolutionFileString = "solution_file";
 const string kRangingString = "ranging";
 const string kVersionString = "version";
 const string kWriteModelFileString = "write_model_file";
-const string kWritePresolvedModelFileString = "write_presolved_model_file";
-const string kWriteIisModelFileString = "write_iis_model_file";
 const string kReadSolutionFileString = "read_solution_file";
 
 // String for HiGHS log file option
@@ -305,7 +301,6 @@ const string kMipImprovingSolutionFileString = "mip_improving_solution_file";
 
 // Strings for MIP LP/IPM options
 const string kMipLpSolverString = "mip_lp_solver";
-const string kMipIpmSolverString = "mip_ipm_solver";
 
 struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   // Run-time options read from the command line
@@ -342,7 +337,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   HighsInt highs_analysis_level;
   HighsInt simplex_strategy;
   HighsInt simplex_scale_strategy;
-  HighsInt simplex_crash_strategy;
   HighsInt simplex_dual_edge_weight_strategy;
   HighsInt simplex_primal_edge_weight_strategy;
   HighsInt simplex_iteration_limit;
@@ -351,15 +345,9 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   HighsInt simplex_max_concurrency;
 
   std::string log_file;
-  // Three bools are deprecated: remove in V2.0
-  bool write_model_to_file;
-  bool write_presolved_model_to_file;
-  bool write_solution_to_file;
 
   HighsInt write_solution_style;
   HighsInt glpsol_cost_row_location;
-  std::string write_presolved_model_file;
-  std::string write_iis_model_file;
 
   // Control of HiGHS log
   bool output_flag;
@@ -370,13 +358,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   double ipm_optimality_tolerance;
   HighsInt ipm_iteration_limit;
 
-
-  // Options for IIS calculation
-  HighsInt iis_strategy;
-  double iis_time_limit;
-
-  // Option for multi-objective optimization
-  bool blend_multi_objectives;
 
   // Advanced options
   HighsInt log_dev_level;
@@ -425,15 +406,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   HighsInt max_centring_steps;
   double centring_ratio_tolerance;
 
-  // Options for iCrash
-  bool icrash;
-  bool icrash_dualize;
-  std::string icrash_strategy;
-  double icrash_starting_weight;
-  HighsInt icrash_iterations;
-  HighsInt icrash_approx_iter;
-  bool icrash_exact;
-  bool icrash_breakpoints;
 
   // Options for MIP solver
   bool mip_detect_symmetry;
@@ -466,7 +438,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   bool mip_heuristic_run_shifting;
   double mip_min_logging_interval;
   std::string mip_lp_solver;
-  std::string mip_ipm_solver;
 #ifdef HIGHS_DEBUGSOL
   std::string mip_debug_solution_file;
 #endif
@@ -516,7 +487,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         highs_analysis_level(0),
         simplex_strategy(0),
         simplex_scale_strategy(0),
-        simplex_crash_strategy(0),
         simplex_dual_edge_weight_strategy(0),
         simplex_primal_edge_weight_strategy(0),
         simplex_iteration_limit(0),
@@ -524,21 +494,13 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         simplex_min_concurrency(0),
         simplex_max_concurrency(0),
         log_file(""),
-        write_model_to_file(false),
-        write_presolved_model_to_file(false),
-        write_solution_to_file(false),
         write_solution_style(0),
         glpsol_cost_row_location(0),
-        write_presolved_model_file(""),
-        write_iis_model_file(""),
         output_flag(false),
         log_to_console(false),
         timeless_log(false),
         ipm_optimality_tolerance(0.0),
         ipm_iteration_limit(0),
-        iis_strategy(0),
-        iis_time_limit(0.0),
-        blend_multi_objectives(false),
         log_dev_level(0),
         log_githash(false),
         solve_relaxation(false),
@@ -584,14 +546,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         run_centring(false),
         max_centring_steps(0),
         centring_ratio_tolerance(0.0),
-        icrash(false),
-        icrash_dualize(false),
-        icrash_strategy(""),
-        icrash_starting_weight(0.0),
-        icrash_iterations(0),
-        icrash_approx_iter(0),
-        icrash_exact(false),
-        icrash_breakpoints(false),
         mip_detect_symmetry(false),
         mip_allow_restart(false),
         mip_max_nodes(0),
@@ -622,7 +576,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         mip_heuristic_run_shifting(false),
         mip_min_logging_interval(0.0),
         mip_lp_solver(""),
-        mip_ipm_solver(""),
 #ifdef HIGHS_DEBUGSOL
         mip_debug_solution_file(""),
 #endif
@@ -858,13 +811,6 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_int);
 
     record_int = new OptionRecordInt(
-        "simplex_crash_strategy",
-        "Strategy for simplex crash: off / LTSSF / Bixby (0/1/2)", now_advanced,
-        &simplex_crash_strategy, kSimplexCrashStrategyMin,
-        kSimplexCrashStrategyOff, kSimplexCrashStrategyMax);
-    records.push_back(record_int);
-
-    record_int = new OptionRecordInt(
         "simplex_dual_edge_weight_strategy",
         "Strategy for simplex dual edge weights: Choose / "
         "Dantzig / Devex / Steepest "
@@ -929,22 +875,6 @@ class HighsOptions : public HighsOptionsStruct {
                                            &log_file, "");
     records.push_back(record_string);
 
-    record_bool =
-        new OptionRecordBool("write_model_to_file", "Write the model to a file",
-                             advanced, &write_model_to_file, false);
-    records.push_back(record_bool);
-
-    record_bool = new OptionRecordBool(
-        "write_presolved_model_to_file", "Write the presolved model to a file",
-        advanced, &write_presolved_model_to_file, false);
-    records.push_back(record_bool);
-
-    record_bool =
-        new OptionRecordBool("write_solution_to_file",
-                             "Write the primal and dual solution to a file",
-                             advanced, &write_solution_to_file, false);
-    records.push_back(record_bool);
-
     record_int = new OptionRecordInt(
         "write_solution_style",
         "Style of solution file (raw = computer-readable, "
@@ -965,45 +895,6 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &glpsol_cost_row_location, kGlpsolCostRowLocationMin, 0,
         kHighsIInf);
     records.push_back(record_int);
-
-    record_bool = new OptionRecordBool("icrash", "Run iCrash", now_advanced,
-                                       &icrash, false);
-    records.push_back(record_bool);
-
-    record_bool =
-        new OptionRecordBool("icrash_dualize", "Dualize strategy for iCrash",
-                             now_advanced, &icrash_dualize, false);
-    records.push_back(record_bool);
-
-    record_string =
-        new OptionRecordString("icrash_strategy", "Strategy for iCrash",
-                               now_advanced, &icrash_strategy, "ICA");
-    records.push_back(record_string);
-
-    record_double = new OptionRecordDouble(
-        "icrash_starting_weight", "iCrash starting weight", now_advanced,
-        &icrash_starting_weight, 1e-10, 1e-3, 1e50);
-    records.push_back(record_double);
-
-    record_int =
-        new OptionRecordInt("icrash_iterations", "iCrash iterations",
-                            now_advanced, &icrash_iterations, 0, 30, 200);
-    records.push_back(record_int);
-
-    record_int = new OptionRecordInt(
-        "icrash_approx_iter", "iCrash approximate minimization iterations",
-        now_advanced, &icrash_approx_iter, 0, 50, 100);
-    records.push_back(record_int);
-
-    record_bool = new OptionRecordBool("icrash_exact",
-                                       "Exact subproblem solution for iCrash",
-                                       now_advanced, &icrash_exact, false);
-    records.push_back(record_bool);
-
-    record_bool = new OptionRecordBool(
-        "icrash_breakpoints", "Exact subproblem solution for iCrash",
-        now_advanced, &icrash_breakpoints, false);
-    records.push_back(record_bool);
 
     record_string = new OptionRecordString(
         kReadSolutionFileString, "Read solution file", advanced,
@@ -1028,16 +919,6 @@ class HighsOptions : public HighsOptionsStruct {
     record_string = new OptionRecordString(
         kWriteBasisFileString, "Write basis file", advanced, &write_basis_file,
         kHighsFilenameDefault);
-    records.push_back(record_string);
-
-    record_string = new OptionRecordString(
-        kWritePresolvedModelFileString, "Write presolved model file", advanced,
-        &write_presolved_model_file, kHighsFilenameDefault);
-    records.push_back(record_string);
-
-    record_string = new OptionRecordString(
-        kWriteIisModelFileString, "Write IIS model file", advanced,
-        &write_iis_model_file, kHighsFilenameDefault);
     records.push_back(record_string);
 
     record_bool = new OptionRecordBool(
@@ -1298,11 +1179,6 @@ class HighsOptions : public HighsOptionsStruct {
                                advanced, &mip_lp_solver, kHighsChooseString);
     records.push_back(record_string);
 
-    record_string = new OptionRecordString(
-        kMipIpmSolverString, "MIP IPM solver: \"choose\" or \"ipx\"",
-        advanced, &mip_ipm_solver, kHighsChooseString);
-    records.push_back(record_string);
-
     record_double = new OptionRecordDouble(
         "ipm_optimality_tolerance", "IPM optimality tolerance", advanced,
         &ipm_optimality_tolerance, kMinimumIpmTolerance, kDefaultIpmTolerance,
@@ -1319,27 +1195,6 @@ class HighsOptions : public HighsOptionsStruct {
         "ipm_iteration_limit", "Iteration limit for IPM solver", advanced,
         &ipm_iteration_limit, 0, kHighsIInf, kHighsIInf);
     records.push_back(record_int);
-
-    record_int = new OptionRecordInt(
-        "iis_strategy",
-        "Strategy for IIS calculation: "
-        "0 => Light test; 1 => Try dual ray; "
-        "2 => Try elastic LP; 4 => Prioritise columns; "
-        "8 => Find true IIS; 16 => Find relaxation IIS for MIP",
-        advanced, &iis_strategy, kIisStrategyMin, kIisStrategyDefault,
-        kIisStrategyMax);
-    records.push_back(record_int);
-
-    record_double = new OptionRecordDouble(
-        "iis_time_limit", "Time limit for computing IIS (seconds)", advanced,
-        &iis_time_limit, 0, kHighsInf, kHighsInf);
-    records.push_back(record_double);
-
-    record_bool = new OptionRecordBool(
-        "blend_multi_objectives",
-        "Blend multiple objectives or apply lexicographically", advanced,
-        &blend_multi_objectives, true);
-    records.push_back(record_bool);
 
     beers::core::register_feature_control_records(records, *this);
 
