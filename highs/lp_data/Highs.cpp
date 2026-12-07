@@ -1829,8 +1829,7 @@ HighsStatus Highs::calledOptimizeModel() {
   HighsInt postsolve_iteration_count = -1;
   const bool ipm_no_crossover =
       useIpm(options_.solver) && options_.run_crossover == kHighsOffString;
-  const bool lp_no_solution_basis =
-      ipm_no_crossover || options_.solver == kPdlpString;
+  const bool lp_no_solution_basis = ipm_no_crossover;
   if (options_.icrash) {
     ICrashStrategy strategy = ICrashStrategy::kICA;
     bool strategy_ok = parseICrashStrategy(options_.icrash_strategy, strategy);
@@ -2011,10 +2010,6 @@ HighsStatus Highs::calledOptimizeModel() {
     bool have_optimal_solution = false;
     // ToDo Put solution of presolved problem in a separate method
 
-    // Record the number of iterations when PDLP is used to solve the
-    // presolved problem, since the iteration count is reset to zero
-    // if PDLP is used to clean up after postsolve
-    HighsInt presolved_lp_pdlp_iteration_count = 0;
     // Log the presolve reductions
     reportPresolveReductions(log_options, model_presolve_status_, incumbent_lp,
                              presolve_.getReducedProblem());
@@ -2099,7 +2094,6 @@ HighsStatus Highs::calledOptimizeModel() {
                                             return_status, "callSolveLp");
         if (return_status == HighsStatus::kError)
           return returnFromOptimizeModel(return_status, undo_mods);
-        presolved_lp_pdlp_iteration_count = info_.pdlp_iteration_count;
         have_optimal_solution = model_status_ == HighsModelStatus::kOptimal;
         no_incumbent_lp_solution_or_basis =
             model_status_ == HighsModelStatus::kInfeasible ||
@@ -2229,10 +2223,7 @@ HighsStatus Highs::calledOptimizeModel() {
     const bool have_unknown_reduced_solution =
         model_presolve_status_ == HighsPresolveStatus::kReduced &&
         model_status_ == HighsModelStatus::kUnknown;
-    // Take a copy of the HighsInfo and HighsModelStatus for the
-    // presolved LP to determine whether a PDLP clean-up should be
-    // carried out
-    const HighsInfo presolved_lp_info = this->info_;
+    // Take a copy of the HighsModelStatus for the presolved LP
     const HighsModelStatus presolved_lp_model_status = this->model_status_;
     if (have_optimal_reduced_solution || have_unknown_reduced_solution) {
       // ToDo Put this in a separate method
@@ -2253,8 +2244,7 @@ HighsStatus Highs::calledOptimizeModel() {
       // If there is a basis, optimality is confirmed or corrected by
       // hot-starting the simplex solver
       //
-      // If there is no basis, then a KKT check is carried out, and
-      // used to determine whether a PDLP clean-up should be done
+      // If there is no basis, then a KKT check is carried out
       presolve_.data_.recovered_solution_ = solution_;
       presolve_.data_.recovered_basis_ = basis_;
 
@@ -2280,9 +2270,8 @@ HighsStatus Highs::calledOptimizeModel() {
         solution_ = presolve_.data_.recovered_solution_;
         solution_.value_valid = true;
         if (!basis_.valid) {
-          // Have a primal-dual solution, but no basis, since PDLP or
-          // IPX without crossover were used. In the case of IPX, this
-          // was because either run_crossover was "off" or "choose"
+          // Have a primal-dual solution, but no basis, since IPX
+          // without crossover was used. This was because either run_crossover was "off" or "choose"
           // and IPX determined optimality
           solution_.dual_valid = true;
           this->invalidateBasis();
@@ -2379,54 +2368,6 @@ HighsStatus Highs::calledOptimizeModel() {
       }
     } else {
       this->run_data_.postsolve_time = 0;
-    }
-    // Final chance to resolve model_status_ ==
-    // HighsModelStatus::kUnknown after solver that doesn't yield a
-    // basis
-    //
-    // Possibly clean up using PDLP
-    const bool consider_pdlp_cleanup = false;
-    /*
-      !basis_.valid && model_status_ == HighsModelStatus::kUnknown &&
-      options_.allow_pdlp_cleanup && !options_.run_centring;
-    */
-    if (consider_pdlp_cleanup) {
-      HighsInt pdlp_cleanup_iteration_limit = 0;
-      if (tryPdlpCleanup(pdlp_cleanup_iteration_limit, presolved_lp_info)) {
-        // Primal/dual infeasibilities/residuals can be magnified in
-        // postsolve after PDLP, and IPX without crossover can fail,
-        // both leading to model_status_ == HighsModelStatus::kUnknown,
-        // so run PDLP on the original problem, starting from the
-        // incumbent solution
-        const std::string solver = options_.solver;
-        const HighsInt pdlp_iteration_limit = options_.pdlp_iteration_limit;
-        assert(useIpm(solver) || solver == kPdlpString);
-        highsLogUser(
-            log_options, HighsLogType::kInfo,
-            "Unknown model status and no basis after initial solve "
-            "so use PDLP with KKT tolerance = %g and iteration limit = %d to "
-            "solve "
-            "the original LP from the incumbent solution after postsolve\n",
-            options_.kkt_tolerance, int(pdlp_cleanup_iteration_limit));
-        options_.solver = kPdlpString;
-        options_.pdlp_iteration_limit = pdlp_cleanup_iteration_limit;
-        solveLp(incumbent_lp,
-                "Using PDLP to solve the original LP from the solution after "
-                "postsolve",
-                this_solve_original_lp_time);
-        // Recover solver and time limit option values
-        options_.solver = solver;
-        options_.pdlp_iteration_limit = pdlp_iteration_limit;
-        return_status = HighsStatus::kOk;
-        return_status = interpretCallStatus(options_.log_options, call_status,
-                                            return_status, "callSolveLp");
-        if (return_status == HighsStatus::kError)
-          return returnFromOptimizeModel(HighsStatus::kError, undo_mods);
-        // Update the number of PDLP, iterations, since the
-        // iteration count is reset to zero if PDLP is used to
-        // clean up after postsolve
-        info_.pdlp_iteration_count += presolved_lp_pdlp_iteration_count;
-      }
     }
   }
   // Cycling can yield model_status_ == HighsModelStatus::kNotset,
@@ -5609,11 +5550,11 @@ HighsStatus Highs::returnFromOptimizeModel(const HighsStatus run_return_status,
       if (options_.allow_unbounded_or_infeasible ||
           (useIpm(options_.solver) &&
            options_.run_crossover == kHighsOnString) ||
-          (options_.solver == kPdlpString) || model_.isMip()) {
+          model_.isMip()) {
         assert(return_status == HighsStatus::kOk);
       } else {
         // This model status is not permitted unless IPM is run without
-        // crossover, or if PDLP is used
+        // crossover
         highsLogUser(
             options_.log_options, HighsLogType::kError,
             "returnFromHighs: HighsModelStatus::kUnboundedOrInfeasible is not "

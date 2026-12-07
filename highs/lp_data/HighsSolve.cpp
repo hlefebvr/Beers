@@ -12,11 +12,9 @@
 #include "HighsExternalApi.h"
 #include "ipm/IpxWrapper.h"
 #include "lp_data/HighsSolutionDebug.h"
-#include "pdlp/CupdlpWrapper.h"
-#include "pdlp/HiPdlpWrapper.h"
 #include "simplex/HApp.h"
 
-// The method below runs the simplex, IPX, HiPO or PDLP solver on the LP
+// The method below runs the simplex, IPX or HiPO solver on the LP
 HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
@@ -66,55 +64,29 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object, const string message) {
     return_status = interpretCallStatus(options.log_options, call_status,
                                         return_status, "solveUnconstrainedLp");
     if (return_status == HighsStatus::kError) return return_status;
-  } else if (use_only_ipm || usePdlp(options.solver)) {
-    // Use IPM or PDLP
-    if (use_only_ipm) {
-      // Use IPM to solve the LP
-      if (use_hipo) {
-        // Use HIPO to solve the LP
-        try {
-          call_status = solveLpHipo(solver_object);
-        } catch (const std::exception& exception) {
-          highsLogDev(options.log_options, HighsLogType::kError,
-                      "Exception %s in solveLpHipo\n", exception.what());
-          call_status = HighsStatus::kError;
-        }
-        return_status = interpretCallStatus(options.log_options, call_status,
-                                            return_status, "solveLpHipo");
-      } else if (use_ipx) {
-        try {
-          call_status = solveLpIpx(solver_object);
-        } catch (const std::exception& exception) {
-          highsLogDev(options.log_options, HighsLogType::kError,
-                      "Exception %s in solveLpIpx\n", exception.what());
-          call_status = HighsStatus::kError;
-        }
-        return_status = interpretCallStatus(options.log_options, call_status,
-                                            return_status, "solveLpIpx");
+  } else if (use_only_ipm) {
+    // Use IPM to solve the LP
+    if (use_hipo) {
+      // Use HIPO to solve the LP
+      try {
+        call_status = solveLpHipo(solver_object);
+      } catch (const std::exception& exception) {
+        highsLogDev(options.log_options, HighsLogType::kError,
+                    "Exception %s in solveLpHipo\n", exception.what());
+        call_status = HighsStatus::kError;
       }
-    } else {
-      // Use cuPDLP-C or HiPDLP to solve the LP
-      profiling->start(kSubSolverPdlp);
-      if (options.solver == kPdlpString) {
-        try {
-          call_status = solveLpCupdlp(solver_object);
-        } catch (const std::exception& exception) {
-          highsLogDev(options.log_options, HighsLogType::kError,
-                      "Exception %s in solveLpCupdlp\n", exception.what());
-          call_status = HighsStatus::kError;
-        }
-      } else {
-        try {
-          call_status = solveLpHiPdlp(solver_object);
-        } catch (const std::exception& exception) {
-          highsLogDev(options.log_options, HighsLogType::kError,
-                      "Exception %s in solveHiPdlp\n", exception.what());
-          call_status = HighsStatus::kError;
-        }
-      }
-      profiling->stop(kSubSolverPdlp);
       return_status = interpretCallStatus(options.log_options, call_status,
-                                          return_status, "solveLp-Pdlp");
+                                          return_status, "solveLpHipo");
+    } else if (use_ipx) {
+      try {
+        call_status = solveLpIpx(solver_object);
+      } catch (const std::exception& exception) {
+        highsLogDev(options.log_options, HighsLogType::kError,
+                    "Exception %s in solveLpIpx\n", exception.what());
+        call_status = HighsStatus::kError;
+      }
+      return_status = interpretCallStatus(options.log_options, call_status,
+                                          return_status, "solveLpIpx");
     }
     // Check for error return
     if (return_status == HighsStatus::kError) return return_status;
@@ -683,10 +655,6 @@ void assessExcessiveObjectiveBoundScaling(const HighsLogOptions log_options,
 
 bool useIpm(const std::string& solver) {
   return solver == kIpmString || solver == kHipoString || solver == kIpxString;
-}
-
-bool usePdlp(const std::string& solver) {
-  return solver == kPdlpString || solver == kHiPdlpString;
 }
 
 // Decide whether to use the HiPO IPM solver

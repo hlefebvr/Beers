@@ -11,9 +11,6 @@ set(include_dirs
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/mip>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/model>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/parallel>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/pdlp>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/pdlp/cupdlp>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/pdlp/hipdlp>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/presolve>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/qpsolver>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/simplex>
@@ -102,27 +99,6 @@ set(rcm_sources
 set(rcm_headers 
   rcm/rcm.h
 )
-
-set(cupdlp_sources
-  pdlp/cupdlp/cupdlp_cs.c
-  pdlp/cupdlp/cupdlp_linalg.c
-  pdlp/cupdlp/cupdlp_proj.c
-  pdlp/cupdlp/cupdlp_restart.c
-  pdlp/cupdlp/cupdlp_scaling.c
-  pdlp/cupdlp/cupdlp_solver.c
-  pdlp/cupdlp/cupdlp_step.c
-  pdlp/cupdlp/cupdlp_utils.c)
-
-set(cupdlp_headers
-  pdlp/cupdlp/cupdlp_cs.h
-  pdlp/cupdlp/cupdlp_defs.h
-  pdlp/cupdlp/cupdlp_linalg.h
-  pdlp/cupdlp/cupdlp_proj.h
-  pdlp/cupdlp/cupdlp_restart.h
-  pdlp/cupdlp/cupdlp_scaling.h
-  pdlp/cupdlp/cupdlp_solver.h
-  pdlp/cupdlp/cupdlp_step.h
-  pdlp/cupdlp/cupdlp_utils.c)
 
 set(basiclu_sources
   ipm/basiclu/basiclu_factorize.c
@@ -462,13 +438,6 @@ set(highs_sources
     model/HighsHessianUtils.cpp
     model/HighsModel.cpp
     parallel/HighsTaskExecutor.cpp
-    pdlp/CupdlpWrapper.cpp
-    pdlp/HiPdlpWrapper.cpp
-    pdlp/hipdlp/linalg.cc
-    pdlp/hipdlp/logger.cc
-    pdlp/hipdlp/pdhg.cc
-    pdlp/hipdlp/restart.cc
-    pdlp/hipdlp/scaling.cc
     presolve/HighsPostsolveStack.cpp
     presolve/HighsSymmetry.cpp
     presolve/HPresolve.cpp
@@ -673,16 +642,6 @@ set(highs_headers
     parallel/HighsSplitDeque.h
     parallel/HighsTask.h
     parallel/HighsTaskExecutor.h
-    pdlp/CupdlpWrapper.h
-    pdlp/HiPdlpTimer.h
-    pdlp/HiPdlpWrapper.h
-    pdlp/hipdlp/defs.hpp
-    pdlp/hipdlp/linalg.hpp
-    pdlp/hipdlp/logger.hpp
-    pdlp/hipdlp/pdhg.hpp
-    pdlp/hipdlp/restart.hpp
-    pdlp/hipdlp/scaling.hpp
-    pdlp/hipdlp/solver_results.hpp
     presolve/HighsPostsolveStack.h
     presolve/HighsSymmetry.h
     presolve/HPresolve.h

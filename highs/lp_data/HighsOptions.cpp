@@ -85,8 +85,7 @@ bool optionSolverOk(const HighsLogOptions& report_log_options,
       value == kIpmString ||
       (value == kHipoString &&
        HighsExternalApi::isAvailable<HighsExtras::hipo>()) ||
-      value == kIpxString || value == kPdlpString || value == kQpAsmString ||
-      value == kHiPdlpString)
+      value == kIpxString || value == kQpAsmString)
     return true;
   else if (value == kHipoString &&
            !HighsExternalApi::isAvailable<HighsExtras::hipo>()) {
@@ -104,8 +103,8 @@ bool optionSolverOk(const HighsLogOptions& report_log_options,
                      ? (kHipoString + "\", \"").c_str()
                      : "",
                  kHighsChooseString.c_str(), kSimplexString.c_str(),
-                 kIpmString.c_str(), kIpxString.c_str(), kPdlpString.c_str(),
-                 kQpAsmString.c_str(), kHiPdlpString.c_str());
+                 kIpmString.c_str(), kIpxString.c_str(),
+                 kQpAsmString.c_str());
     return false;
   }
 }
@@ -1178,8 +1177,7 @@ void warnSolverInvalid(const HighsOptions& options,
 bool solverValidForLp(const std::string& solver) {
   return solver == kHighsChooseString || solver == kSimplexString ||
          solver == kIpmString || solver == kIpxString ||
-         solver == kHipoString || solver == kPdlpString ||
-         solver == kHiPdlpString;
+         solver == kHipoString;
 }
 bool solverValidForMip(const std::string& solver) {
   return solver == kHighsChooseString;

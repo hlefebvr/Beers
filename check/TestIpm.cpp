@@ -122,12 +122,8 @@ TEST_CASE("test-1966", "[highs_ipm]") {
 #ifdef HIPO
   // to_k = 3;
 #endif
-  for (int k = 0; k < to_k; k++) {
-    if (k == 0) {
-      highs.setOptionValue("solver", kPdlpString);
-      if (dev_run) printf("Solving with PDLP\n");
-      require_model_status = HighsModelStatus::kUnboundedOrInfeasible;
-    } else if (k == 1) {
+  for (int k = 1; k < to_k; k++) {
+    if (k == 1) {
       highs.setOptionValue("solver", kIpxString);
       if (dev_run) printf("Solving with IPX\n");
       require_model_status = HighsModelStatus::kInfeasible;
@@ -148,14 +144,6 @@ TEST_CASE("test-1966", "[highs_ipm]") {
       // * gets no primal or dual infeasibilies
       //
       // * gets primal and dual residual errors
-      //
-      // whereas PDLP
-      //
-      // * identifies only "infeasible or unbounded"
-      //
-      // * gets primal infeasibilies and no primal residual errors
-      //
-      // * gets no primal infeasibilies but primal residual errors
       //
       //    highs.writeSolution("", kSolutionStylePretty);
       printf("Primal solution status = %d\n", int(info.primal_solution_status));

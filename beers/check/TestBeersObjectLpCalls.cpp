@@ -934,7 +934,7 @@ TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
 
 TEST_CASE("LpIfaceRequestRestores", "[lp_iface]") {
   const LpMethod methods[] = {LpMethod::kDualSimplex, LpMethod::kPrimalSimplex,
-                              LpMethod::kBarrier, LpMethod::kFirstOrder};
+                              LpMethod::kBarrier};
   for (LpMethod method : methods) {
     BeersTestLp be;
     Highs& h = be.highs();
@@ -1043,7 +1043,7 @@ TEST_CASE("LpIfaceConfigureKeepsAnswer", "[lp_iface]") {
   other.parallel = LpToggle::kOff;
   other.iteration_limit = 12345;
   for (LpMethod method : {LpMethod::kPrimalSimplex, LpMethod::kDualSimplex,
-                          LpMethod::kBarrier, LpMethod::kFirstOrder}) {
+                          LpMethod::kBarrier}) {
     other.method = method;
     REQUIRE(be->configure(other) != LpReturn::kError);
     requireSameAnswer();
@@ -1921,12 +1921,9 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(be.honoursWorkLimit(LpMethod::kBarrier));
     REQUIRE(be.honoursWorkLimit(LpMethod::kBarrier, LpToggle::kOn));
     REQUIRE(!be.honoursWorkLimit(LpMethod::kBarrier, LpToggle::kOff));
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder));
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder, LpToggle::kOn));
     // Whether an honoured limit bounds the whole solve: simplex only.
     REQUIRE(be.honoursInterrupt(LpMethod::kDualSimplex));
     REQUIRE(be.honoursInterrupt(LpMethod::kBarrier));
-    REQUIRE(!be.honoursInterrupt(LpMethod::kFirstOrder));
     // kDefault follows the configured `solver`: "choose" is simplex.
     REQUIRE(be.highs().getOptions().solver == kHighsChooseString);
     REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
@@ -1942,9 +1939,6 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
             HighsStatus::kOk);
     REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
     REQUIRE(be.honoursInterrupt(LpMethod::kDefault));
-    settings.method = LpMethod::kFirstOrder;
-    REQUIRE(be.configure(settings) == LpReturn::kOk);
-    REQUIRE(!be.honoursInterrupt(LpMethod::kDefault));
     REQUIRE(be.highs().setOptionValue("solver", "qpasm") == HighsStatus::kOk);
     REQUIRE(!be.honoursWorkLimit(LpMethod::kDefault));
     REQUIRE(!be.honoursInterrupt(LpMethod::kDefault));
@@ -1957,9 +1951,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     LpToggle crossover;
   };
   const Case refused[] = {
-      {LpMethod::kBarrier, true, false, LpToggle::kOff},
-      {LpMethod::kFirstOrder, true, false, LpToggle::kDefault},
-      {LpMethod::kFirstOrder, false, true, LpToggle::kDefault}};
+      {LpMethod::kBarrier, true, false, LpToggle::kOff}};
   for (const Case& c : refused) {
     INFO("method " << static_cast<int>(c.method));
     BeersTestLp be;

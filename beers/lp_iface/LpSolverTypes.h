@@ -114,7 +114,6 @@ enum class LpMethod {
   kDualSimplex,
   kPrimalSimplex,
   kBarrier,
-  kFirstOrder,
 };
 
 // Tri-state switch.  kDefault leaves the LP's configured value alone.
@@ -254,7 +253,7 @@ enum LpCapability : uint32_t {
   kLpCapabilityPrimalSimplex = 1u << 5,
   kLpCapabilityBarrier = 1u << 6,
   kLpCapabilityCrossover = 1u << 7,
-  kLpCapabilityFirstOrder = 1u << 8,
+  // 1u << 8 is unused.
   // setPrimalStart(): column values the next solve starts from.
   kLpCapabilityPrimalStart = 1u << 9,
   // 1u << 10 is unused.
@@ -375,7 +374,7 @@ struct LpSolveRequest {
   LpStart start = LpStart::kWarm;
   LpMethod method = LpMethod::kDefault;     // overrides LpSettings::method
   LpToggle presolve = LpToggle::kDefault;   // overrides LpSettings::presolve
-  LpToggle crossover = LpToggle::kDefault;  // barrier/first-order only
+  LpToggle crossover = LpToggle::kDefault;  // barrier only
   // Barrier with crossover only.  kOff: the LP returns the crossover
   // basis of the model as it stands (after its LP presolve's postsolve)
   // and leaves the solve's finish to the caller's own simplex: status

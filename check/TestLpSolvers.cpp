@@ -532,7 +532,7 @@ TEST_CASE("solver-string", "[highs_lp_solver]") {
   REQUIRE(h.setOptionValue(kSolverString, kHipoString) == HighsStatus::kError);
 #endif
   REQUIRE(h.setOptionValue(kSolverString, kIpxString) == HighsStatus::kOk);
-  REQUIRE(h.setOptionValue(kSolverString, kPdlpString) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue(kSolverString, "pdlp") == HighsStatus::kError);
 }
 
 TEST_CASE("choose-lp-solver", "[highs_lp_solver]") {
@@ -541,10 +541,6 @@ TEST_CASE("choose-lp-solver", "[highs_lp_solver]") {
   Highs h;
   h.setOptionValue("output_flag", dev_run);
   REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
-
-  REQUIRE(h.setOptionValue(kSolverString, kPdlpString) == HighsStatus::kOk);
-  h.run();
-  REQUIRE(h.getInfo().pdlp_iteration_count > 0);
 
   REQUIRE(h.setOptionValue(kSolverString, kIpmString) == HighsStatus::kOk);
   // h.setOptionValue("output_flag", true);

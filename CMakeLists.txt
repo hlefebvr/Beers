@@ -173,8 +173,6 @@ if (HIPO AND NOT FAST_BUILD)
   message(ERROR "HIPO is only available with FAST_BUILD=ON.")
 endif()
 
-set (CUPDLP_CPU ON)
-
 if(BUILD_STATIC_EXE)
   set(BUILD_SHARED_LIBS OFF)
 
@@ -744,8 +742,6 @@ if(NOT FAST_BUILD)
     ${PROJECT_SOURCE_DIR}/extern/zstr
     ${PROJECT_SOURCE_DIR}/highs
     ${PROJECT_SOURCE_DIR}/highs/io
-    ${PROJECT_SOURCE_DIR}/highs/pdlp/cupdlp
-    ${PROJECT_SOURCE_DIR}/highs/pdlp/hipdlp
     ${PROJECT_SOURCE_DIR}/highs/ipm/ipx
     ${PROJECT_SOURCE_DIR}/highs/ipm/basiclu
     ${PROJECT_SOURCE_DIR}/highs/lp_data

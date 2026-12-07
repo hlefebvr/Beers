@@ -1629,7 +1629,6 @@ class BeersSimplex::Host final : public BeersLpRouteHost {
                  : LpMethod::kDualSimplex;
     if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
       return LpMethod::kBarrier;
-    if (solver == kPdlpString) return LpMethod::kFirstOrder;
     return LpMethod::kDefault;
   }
   // What the routes leave to the object, exactly the composite's rule:

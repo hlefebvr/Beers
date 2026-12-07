@@ -228,9 +228,6 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
   // computing the norm as we do, we capture the active bounds of all
   // these variables.
   //
-  // In PDLP, only the constraint bounds contribute to the norm, but
-  // do the variable bounds not (also) drive the algorithm
-  //
   // In simplex the values of the nonbasic variables would be used,
   // since they determine the RHS of the system solved for the values
   // of the basic variables values. That said, by computing the norm
@@ -471,10 +468,8 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
     // IPX computes objective_gap = (pobjective-dobjective) / (1.0 +
     // 0.5*std::fabs(pobjective+dobjective));
     //
-    // PDLP computes dRelObjGap = fabs(dPrimalObj - dDualObj) / (1.0 +
-    // fabs(dPrimalObj) + fabs(dDualObj));
-    //
-    // Use the PDLP relative primal-dual objective error
+    // The error used here is fabs(dPrimalObj - dDualObj) / (1.0 +
+    // fabs(dPrimalObj) + fabs(dDualObj))
     //
     // The dual objective for a QP has a -(1/2)x^TQx term, and this
     // can be computed from the gradient (g = Qx + c) as
@@ -539,8 +534,8 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
   // existence of primal and dual feasibilities
   //
   // For LP this may mean that primal/dual feasibility of the solution
-  // is claimed when there are residual errors, or denied when PDLP or
-  // IPX without crossover are used, since they are deemed feasible
+  // is claimed when there are residual errors, or denied when IPX
+  // without crossover is used, since its solutions are deemed feasible
   // according to relative tolerances. This will be cleaned up in
   // Highs::callLpKktCheck, when the existence of a basis determines
   // whether absolute or relative measures are used.

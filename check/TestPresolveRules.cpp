@@ -90,7 +90,7 @@ void presolveOffOn(const std::string& message, const HighsLp& lp, Highs& h,
   // solvers cannot be tested
   const bool reduce_to_empty = require_presolved_model_num_col == 0 &&
                                require_presolved_model_num_row == 0;
-  const HighsInt to_k = reduce_to_empty ? 2 : 5;
+  const HighsInt to_k = reduce_to_empty ? 2 : 4;
   for (int k = 0; k < to_k; k++) {
     std::string solver = kSimplexString;
     std::string run_crossover = kHighsOnString;
@@ -105,12 +105,9 @@ void presolveOffOn(const std::string& message, const HighsLp& lp, Highs& h,
         solver = kSimplexString;
       } else if (k == 2) {
         solver = kIpmString;
-      } else if (k == 3) {
+      } else {
         solver = kIpmString;
         run_crossover = kHighsOffString;
-        basis_postsolve = false;
-      } else {
-        solver = kHiPdlpString;
         basis_postsolve = false;
       }
     }

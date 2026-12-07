@@ -118,13 +118,6 @@ TEST_CASE("BeersObjectLp-refusals", "[beers_object_lp]") {
   barrier.work_limit = 10;
   REQUIRE(f.lp.solve(barrier, result) == LpReturn::kError);
   REQUIRE(result.native_status == -1);
-  // An interrupt flag for the first-order method, which polls none.
-  std::atomic<bool> flag{false};
-  LpSolveRequest pdlp;
-  pdlp.method = LpMethod::kFirstOrder;
-  pdlp.interrupt = &flag;
-  REQUIRE(f.lp.solve(pdlp, result) == LpReturn::kError);
-  REQUIRE(result.native_status == -1);
   // A cutoff when maximising.
   f.highs.changeObjectiveSense(ObjSense::kMaximize);
   LpSolveRequest cutoff;

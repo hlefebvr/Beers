@@ -241,8 +241,8 @@ an implementation polls (below); the routes read them from the request.
 read them. The object LP passes it for every routed simplex request
 instead of writing the request's limits, method and presolve choice into
 the options and arming its callback (two option-name scans per field and
-solve, restored after); a routed request with an interior point or
-first-order method or a crossover choice, which the object's request
+solve, restored after); a routed request with an interior point
+method or a crossover choice, which the object's request
 cannot carry, is set up before the call, so the routes read its method
 from the options and leave it. Every routed request carries its work
 stop and its clock; the set-up takes the wall spent since the call began
@@ -413,7 +413,7 @@ flag and, on an LP with routes, its work stop and its clock) and calls
 `resolve` wherever it solves an LP by simplex: an explicit dual or primal
 simplex method, or the default method with `solver` = `simplex` or
 `choose`, without centring or iCrash (which overrides any method);
-interior point, first-order and iCrash solves keep `run()` /
+interior point and iCrash solves keep `run()` /
 `optimizeLp()`. On an LP whose solver object takes hinted requests (a
 route class set, [Routes at the seam](#routes-at-the-seam)) every request
 goes to `resolve`, whatever its method, so the routes see it first; under
@@ -471,7 +471,7 @@ infinite cost is refused by the engine's load and solved by the skeleton
 The object's run clock (`getRunTime`) runs while the routes work only on
 a request whose options were set up before the call
 (`BeersSimplexResolveState::set_up_before_call`): by the caller (no
-`set_up` in the request: an interior point or first-order method, a
+`set_up` in the request: an interior point method, a
 crossover choice, an interior point iteration limit), or by the object,
 which makes the request's set-up itself before the call when the
 implementation does not take the request's hints. Its `time_limit` option

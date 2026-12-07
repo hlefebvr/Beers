@@ -37,7 +37,7 @@ LpSolutionStatus solutionStatusOf(const HighsInt status) {
 }
 // Whether a solve with this method and these options runs the simplex,
 // which goes through the object's per-solve entry (Highs::resolve);
-// interior point, first order, centring and iCrash solves keep the
+// interior point, centring and iCrash solves keep the
 // skeleton's entries.  iCrash overrides any method.
 bool solvesBySimplex(const LpMethod method, const HighsOptions& options) {
   if (options.run_centring || options.icrash) return false;
@@ -175,7 +175,6 @@ LpMethod BeersObjectLp::effectiveMethodOf(const HighsOptions& options,
                : LpMethod::kDualSimplex;
   if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
     return LpMethod::kBarrier;
-  if (solver == kPdlpString) return LpMethod::kFirstOrder;
   return LpMethod::kDefault;  // unknown: honours nothing
 }
 
@@ -199,7 +198,7 @@ const uint32_t BeersObjectLp::kCapabilities =
     kLpCapabilityFarkasRay | kLpCapabilityTableau |
     kLpCapabilityIterateSnapshot | kLpCapabilityDualEdgeWeights |
     kLpCapabilityPrimalSimplex | kLpCapabilityBarrier | kLpCapabilityCrossover |
-    kLpCapabilityFirstOrder | kLpCapabilityPrimalStart;
+    kLpCapabilityPrimalStart;
 
 // ---- Model and basis conversions --------------------------------------------------
 
@@ -546,9 +545,6 @@ LpReturn BeersObjectLp::configure(const LpSettings& settings) {
     case LpMethod::kBarrier:
       status = worseStatus(status, lp_.setOptionValue("solver", barrier_solver_));
       break;
-    case LpMethod::kFirstOrder:
-      status = worseStatus(status, lp_.setOptionValue("solver", kPdlpString));
-      break;
   }
   return lpReturn(status);
 }
@@ -654,9 +650,6 @@ LpReturn BeersObjectLp::applyRequest(const LpSolveRequest& request,
       }
       case LpMethod::kBarrier:
         status = worseStatus(status, lp_.setOptionValue("solver", barrier_solver_));
-        break;
-      case LpMethod::kFirstOrder:
-        status = worseStatus(status, lp_.setOptionValue("solver", kPdlpString));
         break;
     }
   }

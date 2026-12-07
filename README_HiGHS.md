@@ -2,8 +2,8 @@
 
 This is the README of upstream [HiGHS](https://github.com/ERGO-Code/HiGHS), kept here
 because this repository is a fork of it and builds upstream's `highs` binary and `libhighs`
-library, unchanged in behaviour. Everything below describes **that** solver, not the bilevel
-one.
+library, unchanged in behaviour apart from having no PDLP solver. Everything below describes
+**that** solver, not the bilevel one.
 
 For the fork — the bilevel solver, what it adds, and how to build and run it — see
 [`README.md`](README.md). For what the fork changes relative to upstream, see

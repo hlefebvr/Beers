@@ -63,8 +63,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestMultiObjective.cpp
       TestNames.cpp
       TestOptions.cpp
-      TestPdlp.cpp
-      TestPdlpHi.cpp
       TestPresolve.cpp
       TestPresolveRules.cpp
       TestQpSolver.cpp
@@ -302,63 +300,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
     set(IS_32 OFF)
   endif()
 
-  if (UNIX AND NOT APPLE AND
-        NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM"
-        AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64"
-        AND NOT IS_32)
-    set(pdlpInstances
-        "25fv47\; 5.5018469\;"
-        "adlittle\; 2.254949\;"
-        "afiro\;-4.64753150\;"
-        "avgas\;-7.7499999\;"
-        "blending\;-3.1999999\;"
-        "chip\;-8.9999999\;"
-        "e226\;-1.16389294\;"
-        "scrs8\; 9.04297094\;"
-        "sctest\; 5.75000000\;"
-        "shell\; 1.20882534\;"
-        "stair\;-2.51266942\;"
-        "standata\; 1.25769944\;"
-        "standgub\; 1.25769944\;"
-        )
-  elseif(WIN32 AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM" AND
-            NOT (CMAKE_SIZEOF_VOID_P EQUAL 4) AND
-            CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64")
-    # on windows e226 model status is unknown
-    # on windows 25fv47 model status can be unknown, with objective 5.5018458957e+03
-    set(pdlpInstances
-        "25fv47\; 5.50184\;"
-        "adlittle\; 2.25494944\;"
-        "afiro\;-4.647531504\;"
-        "avgas\;-7.7499999\;"
-        "blending\;-3.19999999\;"
-        "chip\;-8.9999999\;"
-        "scrs8\; 9.04297094\;"
-        "sctest\; 5.7500000\;"
-        "shell\; 1.20882534\;"
-        "stair\;-2.51266942\;"
-        "standata\; 1.257699393\;"
-        "standgub\; 1.25769939\;"
-        )
-  elseif(APPLE)
-    set(pdlpInstances
-        "25fv47\; 5.501846\;"
-        "adlittle\; 2.254949\;"
-        "afiro\;-4.647531\;"
-        "avgas\;-7.7499999\;"
-        "blending\;-3.19999999\;"
-        "chip\;-9.0000000\;"
-        "e226\;-1.16389\;"
-        "scrs8\; 9.04296\;"
-        "sctest\; 5.75000000\;"
-        "shell\; 1.20882535\;"
-        "stair\;-2.5126\;"
-        "standata\; 1.25769947\;"
-        "standgub\; 1.2576994\;"
-    )
-  endif()
-
-
   # define a macro to add tests
   #
   # add_instancetests takes an instance group and a status
@@ -459,28 +400,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
       endforeach(setting)
   endforeach(instance)
-
-  if(FAST_BUILD)
-    foreach(instance_pdlp ${pdlpInstances})
-        # add default tests
-        # treat the instance as a tuple (list) of two values
-        list(GET instance_pdlp 0 name_pdlp)
-        list(GET instance_pdlp 1 optval)
-
-        set(inst_pdlp "${PROJECT_SOURCE_DIR}/check/instances/${name_pdlp}.mps")
-
-        add_test(NAME ${name_pdlp}-pdlp-no-presolve COMMAND $<TARGET_FILE:highs-bin> "--solver=pdlp"
-            "--presolve=off" ${inst_pdlp})
-
-        set_tests_properties (${name_pdlp}-pdlp-no-presolve PROPERTIES
-            PASS_REGULAR_EXPRESSION
-            "Model status        : Optimal")
-
-        set_tests_properties (${name_pdlp}-pdlp-no-presolve PROPERTIES
-            PASS_REGULAR_EXPRESSION
-            "Objective value     : ${optval}")
-    endforeach(instance_pdlp)
-  endif()
 
 endif()
 

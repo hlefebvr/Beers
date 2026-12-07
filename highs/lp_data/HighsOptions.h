@@ -276,9 +276,7 @@ const string kSimplexString = "simplex";
 const string kIpmString = "ipm";
 const string kHipoString = "hipo";
 const string kIpxString = "ipx";
-const string kPdlpString = "pdlp";
 const string kQpAsmString = "qpasm";
-const string kHiPdlpString = "hipdlp";
 
 const HighsInt kKeepNRowsDeleteRows = -1;
 const HighsInt kKeepNRowsDeleteEntries = 0;
@@ -400,16 +398,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   std::string hipo_ordering;
   HighsInt hipo_block_size;
 
-  // Options for PDLP solver
-  HighsInt pdlp_features_off;
-  HighsInt pdlp_iteration_limit;
-  HighsInt pdlp_scaling_mode;
-  HighsInt pdlp_ruiz_iterations;
-  HighsInt pdlp_restart_strategy;
-  HighsInt pdlp_cupdlpc_restart_method;
-  HighsInt pdlp_step_size_strategy;
-  double pdlp_optimality_tolerance;
-
   // Options for QP solver
   bool qp_allow_hot_start;
   HighsInt qp_iteration_limit;
@@ -466,7 +454,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   bool less_infeasible_DSE_check;
   bool less_infeasible_DSE_choose_row;
   bool use_original_HFactor_logic;
-  //  bool allow_pdlp_cleanup;
   bool run_centring;
   HighsInt max_centring_steps;
   double centring_ratio_tolerance;
@@ -586,14 +573,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         hipo_parallel_type(""),
         hipo_ordering(""),
         hipo_block_size(0),
-        pdlp_features_off(0),
-        pdlp_iteration_limit(0),
-        pdlp_scaling_mode(0),
-        pdlp_ruiz_iterations(0),
-        pdlp_restart_strategy(0),
-        pdlp_cupdlpc_restart_method(0),
-        pdlp_step_size_strategy(0),
-        pdlp_optimality_tolerance(0.0),
         qp_allow_hot_start(false),
         qp_iteration_limit(0),
         qp_nullspace_limit(0),
@@ -643,7 +622,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         less_infeasible_DSE_check(false),
         less_infeasible_DSE_choose_row(false),
         use_original_HFactor_logic(false),
-        //        allow_pdlp_cleanup(false),
         run_centring(false),
         max_centring_steps(0),
         centring_ratio_tolerance(0.0),
@@ -761,7 +739,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_string = new OptionRecordString(
         kSolverString,
         "LP/QP solver: \"choose\", \"simplex\", "
-        "\"ipm\", \"ipx\", \"hipo\", \"pdlp\", \"qpasm\" or \"hipdlp\", ",
+        "\"ipm\", \"ipx\", \"hipo\" or \"qpasm\", ",
         advanced, &solver, kHighsChooseString);
     records.push_back(record_string);
 
@@ -1408,54 +1386,6 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &hipo_block_size, 0, 128, kHighsIInf);
     records.push_back(record_int);
 
-    record_int = new OptionRecordInt(
-        "pdlp_iteration_limit", "Iteration limit for PDLP solver", advanced,
-        &pdlp_iteration_limit, 0, kHighsIInf, kHighsIInf);
-    records.push_back(record_int);
-
-    record_int =
-        new OptionRecordInt("pdlp_scaling_mode",
-                            "Scaling mode for PDLP solver (default = "
-                            "5): 1 => Ruiz; 2 => L2; 4 => PC",
-                            advanced, &pdlp_scaling_mode, kPdlpScalingMin,
-                            kPdlpScalingRuiz + kPdlpScalingPC, kPdlpScalingMax);
-    records.push_back(record_int);
-
-    record_int =
-        new OptionRecordInt("pdlp_ruiz_iterations",
-                            "Number of Ruiz scaling iteraitons for PDLP solver",
-                            advanced, &pdlp_ruiz_iterations, 0, 10, kHighsIInf);
-    records.push_back(record_int);
-
-    record_int = new OptionRecordInt(
-        "pdlp_restart_strategy",
-        "Restart strategy for PDLP solver: 0 => off; "
-        "1 => fixed; 2 => adaptive; 3 => Halpern",
-        advanced, &pdlp_restart_strategy, kPdlpRestartStrategyMin,
-        kPdlpRestartStrategyAdaptive, kPdlpRestartStrategyMax);
-    records.push_back(record_int);
-
-    record_int =
-        new OptionRecordInt("pdlp_cupdlpc_restart_method",
-                            "Restart mode for cuPDLP-C solver: 0 => none; "
-                            "1 => GPU (default); 2 => CPU ",
-                            advanced, &pdlp_cupdlpc_restart_method, 0, 1, 2);
-    records.push_back(record_int);
-
-    record_int = new OptionRecordInt(
-        "pdlp_step_size_strategy",
-        "Step size strategy for PDLP solver: 0 => fixed; "
-        "1 => adaptive; 2 => Malitsky-Pock; 3 => PID",
-        advanced, &pdlp_step_size_strategy, kPdlpStepSizeStrategyMin,
-        kPdlpStepSizeStrategyAdaptive, kPdlpStepSizeStrategyMax);
-    records.push_back(record_int);
-
-    record_double = new OptionRecordDouble(
-        "pdlp_optimality_tolerance", "PDLP optimality tolerance", advanced,
-        &pdlp_optimality_tolerance, kMinimumKktTolerance, kDefaultKktTolerance,
-        kHighsInf);
-    records.push_back(record_double);
-
     record_bool = new OptionRecordBool(
         "qp_allow_hot_start", "Allow the active set QP solver to hot start",
         advanced, &qp_allow_hot_start, false);
@@ -1768,14 +1698,6 @@ class HighsOptions : public HighsOptionsStruct {
         new OptionRecordBool("run_centring", "Perform centring steps or not",
                              advanced, &run_centring, false);
     records.push_back(record_bool);
-
-    /*
-    record_bool = new OptionRecordBool("allow_pdlp_cleanup",
-                                       "Allow PDLP to be used to clean up "
-                                       "model with unknown status and no basis",
-                                       advanced, &allow_pdlp_cleanup, true);
-    records.push_back(record_bool);
-    */
 
     record_int =
         new OptionRecordInt("max_centring_steps",

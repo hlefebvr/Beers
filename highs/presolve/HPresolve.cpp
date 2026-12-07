@@ -9541,13 +9541,13 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
     HighsInt numParallelRowColCalls = 0;
     // ReductionType::kEqualityRowAddition(s) has no basis postsolve,
     // so can only be used when basis postsolve is not required - when
-    // the problem is a MIP, IPM is run without crossover, or when
-    // PDLP is used. However, if the LP is reduced to empty, the basis
-    // must not be formed in the case of IPM without crossover or PDLP
+    // the problem is a MIP or IPM is run without crossover. However,
+    // if the LP is reduced to empty, the basis must not be formed in
+    // the case of IPM without crossover
     //
     // HighsOptions::lp_presolve_requires_basis_postsolve is true by
     // default, and only switched to false if the solver is IPM
-    // without crossover or PDLP
+    // without crossover
 #if ENABLE_SPARSIFY_FOR_LP
     bool trySparsify = true;  // mipsolver != nullptr;
 #else

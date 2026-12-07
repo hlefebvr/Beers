@@ -2304,9 +2304,6 @@ class Highs {
                             const HighsInt iObj) const;
   bool hasRepeatedLinearObjectivePriorities(
       const HighsLinearObjective* linear_objective = nullptr) const;
-
-  bool tryPdlpCleanup(HighsInt& pdlp_cleanup_iteration_limit,
-                      const HighsInfo& presolved_lp_info) const;
 };
 
 // Start of deprecated methods not in the Highs class

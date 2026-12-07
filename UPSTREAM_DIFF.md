@@ -2,8 +2,9 @@
 
 A fork of [HiGHS](https://github.com/ERGO-Code/HiGHS) extended into a solver for **linear
 bilevel optimization**: the KKT reformulation's complementarity conditions are enforced by
-native branch-and-bound rather than by big-M binaries. The solver is **Beers**. Upstream's LP,
-QP and MIP solvers are unchanged in behaviour and still build.
+native branch-and-bound rather than by big-M binaries. The solver is **Beers**. Upstream's
+simplex, interior point, QP and MIP solvers are unchanged in behaviour; the repository has no
+PDLP solver.
 
 Almost every file the fork adds lives under `beers/` or `website/`. The others are the
 repository's own `README.md`, `AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`,
