@@ -127,6 +127,10 @@ class HighsMipWorker {
 
   bool addIncumbent(const std::vector<double>& sol, double solobj,
                     int solution_source, bool* rejected = nullptr);
+  // Lowers this worker's limits to a point that improves on them and passes
+  // the original-space check; sets *rejected when the check fails.
+  void lowerLimits(const std::vector<double>& sol, double solobj,
+                   bool* rejected);
 
   std::pair<bool, double> transformNewIntegerFeasibleSolution(
       const std::vector<double>& sol) const;

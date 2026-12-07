@@ -87,7 +87,16 @@ bool HighsPrimalHeuristics::solveSubMip(
     HighsMipWorker& worker, HighsLp lp, const HighsBasis& basis,
     double fixingRate, std::vector<double> colLower,
     std::vector<double> colUpper, HighsInt maxleaves, HighsInt maxnodes,
-    HighsInt stallnodes) {
+    HighsInt stallnodes, double guessed_objective_bound,
+    int64_t lp_iteration_limit, const std::atomic<bool>* tree_stop) {
+  // A finite guessed_objective_bound searches below a guess instead of below
+  // the incumbent (runGuessedCutoffSubMip).  The guess is not a valid
+  // cutoff of the model, so nothing the sub-MIP concludes leaves it: its
+  // feasible point is offered through trySolution like any sub-MIP point,
+  // its infeasibility only records the guess as refuted for the next guess
+  // (guessed_cutoff_refuted_), and neither enters the fixing-rate
+  // observations the other sub-MIP heuristics adapt to.
+  const bool guessed = guessed_objective_bound < kHighsInf;
   HighsOptions submipoptions = *mipsolver.options_mip_;
   HighsLp submip = std::move(lp);
 
@@ -115,10 +124,15 @@ bool HighsPrimalHeuristics::solveSubMip(
   submipoptions.mip_max_stall_nodes = stallnodes;
   submipoptions.mip_pscost_minreliable = 0;
   submipoptions.time_limit -= mipsolver.timer_.read();
-  submipoptions.objective_bound = worker.upper_limit;
+  submipoptions.objective_bound =
+      std::min(worker.upper_limit, guessed_objective_bound);
+  // A restart inside the guessed sub-MIP repeats its presolve on a model
+  // that is already presolved under the guess.
+  if (guessed) submipoptions.mip_allow_restart = false;
 
   if (!mipsolver.submip) {
-    double curr_abs_gap = worker.upper_limit - mipsolver.mipdata_->lower_bound;
+    double curr_abs_gap =
+        submipoptions.objective_bound - mipsolver.mipdata_->lower_bound;
 
     if (curr_abs_gap == kHighsInf) {
       curr_abs_gap = fabs(mipsolver.mipdata_->lower_bound);
@@ -155,6 +169,17 @@ bool HighsPrimalHeuristics::solveSubMip(
   // the sub-MIP
   submipsolver.initialiseTerminator(mipsolver);
   submipsolver.rootbasis = &basis;
+  // A sub-MIP inside a budgeted sub-MIP gets what its parent has left.
+  if (mipsolver.submip &&
+      mipsolver.submip_lp_iteration_limit !=
+          std::numeric_limits<int64_t>::max())
+    lp_iteration_limit = std::min(
+        lp_iteration_limit,
+        std::max(int64_t{0}, mipsolver.submip_lp_iteration_limit -
+                                 int64_t(mipsolver.mipdata_->total_lp_iterations)));
+  submipsolver.submip_lp_iteration_limit = lp_iteration_limit;
+  // A stop flag handed in, or the one this MIP watches itself.
+  submipsolver.tree_stop = tree_stop ? tree_stop : mipsolver.tree_stop;
   HighsPseudocostInitialization pscostinit(worker.getPseudocost(), 1);
   submipsolver.pscostinit = &pscostinit;
   submipsolver.clqtableinit = &mipsolver.mipdata_->cliquetable;
@@ -227,6 +252,16 @@ bool HighsPrimalHeuristics::solveSubMip(
     // (double)mipsolver.orig_model_->a_matrix_.value_.size();
     int64_t adjusted_lp_iterations =
         (size_t)(adjustmentfactor * submipsolver.mipdata_->total_lp_iterations);
+    // The guessed sub-MIP's iterations go to their own counter, outside the
+    // solve's LP and heuristic counts (guessed_cutoff_lp_iterations_).
+    if (guessed) {
+      mipsolver.mipdata_->guessed_cutoff_lp_iterations_ +=
+          int64_t(submipsolver.mipdata_->total_lp_iterations);
+      adjusted_lp_iterations = 0;
+      if (submipsolver.modelstatus_ == HighsModelStatus::kInfeasible)
+        mipsolver.mipdata_->guessed_cutoff_refuted_ =
+            guessed_objective_bound + mipsolver.model_->offset_;
+    }
     worker.updateHeurStatsLpIters(
         adjusted_lp_iterations, submipsolver.mipdata_->total_repair_lp,
         submipsolver.mipdata_->total_repair_lp_feasible,
@@ -237,7 +272,8 @@ bool HighsPrimalHeuristics::solveSubMip(
           int64_t{1}, int64_t(adjustmentfactor * submipsolver.node_count_));
   }
 
-  if (submipsolver.modelstatus_ == HighsModelStatus::kInfeasible) {
+  if (!guessed &&
+      submipsolver.modelstatus_ == HighsModelStatus::kInfeasible) {
     worker.updateHeurStatsInfeasObservations(fixingRate);
   }
   if (submipsolver.node_count_ <= 1 &&
@@ -249,7 +285,7 @@ bool HighsPrimalHeuristics::solveSubMip(
     trySolution(submipsolver.solution_, kSolutionSourceSubMip, worker);
   }
 
-  if (worker.upper_limit < oldUpperLimit) {
+  if (!guessed && worker.upper_limit < oldUpperLimit) {
     // remember fixing rate as good
     worker.updateHeurStatsSuccessObservations(fixingRate);
   }

@@ -549,7 +549,8 @@ exact throughout; HiGHS's tolerances are not modelled.
 
 `M` is the exact-SD KKT model as the bilevel layer builds it (after the
 bilevel presolve, with every dual restriction of the previous sections, the
-static McCormick rows, the SD row and the strategy-value cuts). A point of
+static McCormick rows, the SD row and, with `bilevel_strategy_value_cuts`
+on, the strategy-value cuts). A point of
 `M` is a tuple `t = (x, z, d)`: the leader columns `x` (with the linking `y`
 binary), the follower primal columns `z`, and the dual block `d` (every
 `lambda` and `mu` column and the McCormick columns `u_v`, `u_sd_v` in
@@ -912,7 +913,8 @@ parallel-row item).
 Instances: 9 gated networks (the vendored `tree-25_1-3-3_001` and
 `rndgraph-25_1-3-3_002`, and the seven curated-espresso instances where the
 capacity path publishes links). Runs: `-r lp-lp` and `-r mip-lp`
-(`BEERS_ALLOW_MIP_LP=1`), `-o random_seed=` 0-5, `-t 300 -j 1 -V`,
+(`BEERS_ALLOW_MIP_LP=1`), `-o random_seed=` 0-5, `-t 300 -j 1 -V`, the
+strategy-value cuts on (their default in those binaries),
 `BEERS_SD_CAPBOUND_DEBUG=1`, each under `timeout 400`; 216 runs, logs in
 `~/run/issue182b-scratch/panel2/` on metalgearray. Six runs at a time, each
 pinned with `taskset` to one of the CPUs 0, 3, 6, 9, 12, 18, with the off
@@ -965,7 +967,8 @@ logs (there is no cheap per-rule counter for the MIP presolve:
 finds generators on 7 of the 9 instances in the off arm (1 to 8; none on
 the two `rndgraph-80` instances); the presolved model of the on arm is
 larger on 6 of the 9 instances, by 2 to 6 rows and 4 to 12 columns (for
-example `tree-25_1-3-3_001`, 149 rows / 213 cols off, 152 / 219 on), and
+example `tree-25_1-3-3_001`, 149 rows / 213 cols off, 152 / 219 on; with
+the strategy-value cuts off, the default, 128 / 213 and 131 / 219), and
 identical on `rndgraph-80_1-3-3_007`, `rndgraph-80_3-3-3_002` and
 `tree-50_1-5-5_007`. So the switched-off reductions fire on these
 instances; the panel does not show whether any of them would have removed
