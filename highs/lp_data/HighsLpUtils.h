@@ -220,7 +220,6 @@ void getLpRowBounds(const HighsLp& lp, const HighsInt from_row,
 void getLpMatrixCoefficient(const HighsLp& lp, const HighsInt row,
                             const HighsInt col, double* val);
 // Analyse the data in an LP problem
-void analyseLp(const HighsLogOptions& log_options, const HighsLp& lp);
 
 HighsStatus readSolutionFile(const std::string& filename,
                              const HighsOptions& options, HighsLp& lp,

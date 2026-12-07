@@ -348,8 +348,7 @@ class HEkk {
 
   void updatePivots(const HighsInt variable_in, const HighsInt row_out,
                     const HighsInt move_out);
-  bool isBadBasisChange(const SimplexAlgorithm algorithm,
-                        const HighsInt variable_in, const HighsInt row_out,
+  bool isBadBasisChange(const HighsInt variable_in, const HighsInt row_out,
                         const HighsInt rebuild_reason);
   void updateMatrix(const HighsInt variable_in, const HighsInt variable_out);
 

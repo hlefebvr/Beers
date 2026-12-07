@@ -104,21 +104,6 @@ enum RebuildReason {
   kRebuildReasonCount
 };
 
-enum SimplexNlaOperation {
-  kSimplexNlaNull = -1,
-  kSimplexNlaBtranFull = 0,
-  kSimplexNlaPriceFull,
-  kSimplexNlaBtranBasicFeasibilityChange,
-  kSimplexNlaPriceBasicFeasibilityChange,
-  kSimplexNlaBtranEp,
-  kSimplexNlaPriceAp,
-  kSimplexNlaFtran,
-  kSimplexNlaFtranBfrt,
-  kSimplexNlaFtranDse,
-  kSimplexNlaBtranPse,
-  kNumSimplexNlaOperation
-};
-
 enum class EdgeWeightMode { kDantzig = 0, kDevex, kSteepestEdge, kCount };
 
 const HighsInt kDualTasksMinConcurrency = 3;

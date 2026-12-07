@@ -24,10 +24,6 @@ const std::string kLegalLpFileColRowNameFirstChar =
 // models like rgn have row names that are integers, so allow it
 const std::string kLegalLpFileColRowNameChar = kLegalLpFileColRowNameFirstChar;
 
-// Analyse lower and upper bounds of a model
-void analyseModelBounds(const HighsLogOptions& log_options, const char* message,
-                        HighsInt numBd, const std::vector<double>& lower,
-                        const std::vector<double>& upper);
 bool hasNamesWithSpaces(const HighsLogOptions& log_options, const HighsLp& lp);
 bool hasNamesWithSpaces(const HighsLogOptions& log_options, const bool col,
                         const std::vector<std::string>& names);

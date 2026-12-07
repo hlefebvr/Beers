@@ -1394,7 +1394,6 @@ void HEkkDual::iterationAnalysis() {
       initialiseDevexFramework();
     }
   }
-  if (analysis->analyse_simplex_summary_data) analysis->iterationRecord();
 }
 
 void HEkkDual::reportRebuild(const HighsInt reason_for_rebuild) {
@@ -1442,14 +1441,9 @@ void HEkkDual::chooseRow() {
     row_ep.index[0] = row_out;
     row_ep.array[row_out] = 1;
     row_ep.packFlag = true;
-    if (analysis->analyse_simplex_summary_data)
-      analysis->operationRecordBefore(kSimplexNlaBtranEp, row_ep,
-                                      ekk_instance_.info_.row_ep_density);
     // Perform BTRAN
     simplex_nla->btran(row_ep, ekk_instance_.info_.row_ep_density,
                        analysis->pointer_serial_factor_clocks);
-    if (analysis->analyse_simplex_summary_data)
-      analysis->operationRecordAfter(kSimplexNlaBtranEp, row_ep);
     analysis->simplexTimerStop(BtranClock);
     // Verify DSE weight
     if (edge_weight_mode == EdgeWeightMode::kSteepestEdge) {
@@ -1511,7 +1505,6 @@ bool HEkkDual::acceptDualSteepestEdgeWeight(const double updated_edge_weight) {
   // computed weight. Excessively large updated weights don't matter!
   const bool accept_weight =
       updated_edge_weight >= kAcceptDseWeightThreshold * computed_edge_weight;
-  //  if (analysis->analyse_simplex_summary_data)
   ekk_instance_.assessDSEWeightError(computed_edge_weight, updated_edge_weight);
   analysis->dualSteepestEdgeWeightError(computed_edge_weight,
                                         updated_edge_weight);
@@ -1667,11 +1660,9 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
         // On the first pass, try to make the pivotal row more accurate
         if (chuzc_pass == 0) {
           if (debug_small_pivot_issue_report) printf(": improve row\n");
-          ekk_instance_.analysis_.num_improve_choose_column_row_call++;
           improveChooseColumnRow(row_ep);
         } else {
           // Remove the pivot
-          ekk_instance_.analysis_.num_remove_pivot_from_pack++;
           for (HighsInt i = 0; i < dualRow.packCount; i++) {
             if (dualRow.packIndex[i] == dualRow.workPivot) {
               dualRow.packIndex[i] = dualRow.packIndex[dualRow.packCount - 1];
@@ -1835,21 +1826,6 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
   ekk_instance_.choosePriceTechnique(info.price_strategy, local_density,
                                      use_col_price, use_row_price_w_switch);
 
-  if (analysis->analyse_simplex_summary_data) {
-    const HighsInt row_ep_count = row_ep->count;
-    if (use_col_price) {
-      analysis->operationRecordBefore(kSimplexNlaPriceAp, row_ep_count, 0.0);
-      analysis->num_col_price++;
-    } else if (use_row_price_w_switch) {
-      analysis->operationRecordBefore(kSimplexNlaPriceAp, row_ep_count,
-                                      ekk_instance_.info_.row_ep_density);
-      analysis->num_row_price_with_switch++;
-    } else {
-      analysis->operationRecordBefore(kSimplexNlaPriceAp, row_ep_count,
-                                      ekk_instance_.info_.row_ep_density);
-      analysis->num_row_price++;
-    }
-  }
   analysis->simplexTimerStart(PriceChuzc1Clock);
   // Row_ep:         PACK + CC1
 
@@ -1898,13 +1874,6 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
         2.0 * double(slice_row_ap[i].count));
   ekk_instance_.addScanWork(2.0 * double(row_ep->count));
 
-  if (analysis->analyse_simplex_summary_data) {
-    // Determine the nonzero count of the whole row
-    HighsInt row_ap_count = 0;
-    for (HighsInt i = 0; i < slice_num; i++)
-      row_ap_count += slice_row_ap[i].count;
-    analysis->operationRecordAfter(kSimplexNlaPriceAp, row_ap_count);
-  }
 
   // Join CC1 results here
   for (HighsInt i = 0; i < slice_num; i++) {
@@ -1994,14 +1963,9 @@ void HEkkDual::updateFtran() {
   // Get the constraint matrix column by combining just one column
   // with unit multiplier
   a_matrix->collectAj(col_aq, variable_in, 1);
-  if (analysis->analyse_simplex_summary_data)
-    analysis->operationRecordBefore(kSimplexNlaFtran, col_aq,
-                                    ekk_instance_.info_.col_aq_density);
   // Perform FTRAN
   simplex_nla->ftran(col_aq, ekk_instance_.info_.col_aq_density,
                      analysis->pointer_serial_factor_clocks);
-  if (analysis->analyse_simplex_summary_data)
-    analysis->operationRecordAfter(kSimplexNlaFtran, col_aq);
   const double local_col_aq_density = (double)col_aq.count * inv_solver_num_row;
   ekk_instance_.updateOperationResultDensity(
       local_col_aq_density, ekk_instance_.info_.col_aq_density);
@@ -2032,13 +1996,8 @@ void HEkkDual::updateFtranBFRT() {
   //  update_flip");
 
   if (col_BFRT.count) {
-    if (analysis->analyse_simplex_summary_data)
-      analysis->operationRecordBefore(kSimplexNlaFtranBfrt, col_BFRT,
-                                      ekk_instance_.info_.col_BFRT_density);
     simplex_nla->ftran(col_BFRT, ekk_instance_.info_.col_BFRT_density,
                        analysis->pointer_serial_factor_clocks);
-    if (analysis->analyse_simplex_summary_data)
-      analysis->operationRecordAfter(kSimplexNlaFtranBfrt, col_BFRT);
   }
   if (time_updateFtranBFRT) {
     analysis->simplexTimerStop(FtranBfrtClock);
@@ -2071,9 +2030,6 @@ void HEkkDual::updateFtranDSE(HVector* DSE_Vector) {
   // If reinversion is needed then skip this method
   if (rebuild_reason) return;
   analysis->simplexTimerStart(FtranDseClock);
-  if (analysis->analyse_simplex_summary_data)
-    analysis->operationRecordBefore(kSimplexNlaFtranDse, *DSE_Vector,
-                                    ekk_instance_.info_.row_DSE_density);
   // Apply R{-1}
   simplex_nla->unapplyBasisMatrixRowScale(*DSE_Vector);
 
@@ -2081,8 +2037,6 @@ void HEkkDual::updateFtranDSE(HVector* DSE_Vector) {
   simplex_nla->ftranInScaledSpace(*DSE_Vector,
                                   ekk_instance_.info_.row_DSE_density,
                                   analysis->pointer_serial_factor_clocks);
-  if (analysis->analyse_simplex_summary_data)
-    analysis->operationRecordAfter(kSimplexNlaFtranDse, *DSE_Vector);
   analysis->simplexTimerStop(FtranDseClock);
   const double local_row_DSE_density =
       (double)DSE_Vector->count * inv_solver_num_row;
@@ -2254,12 +2208,6 @@ void HEkkDual::shiftCost(const HighsInt iCol, const double amount) {
   if (!amount) return;
   double use_amount = amount;
   info.workShift_[iCol] = use_amount;
-  // Analysis
-  const double shift = fabs(use_amount);
-  analysis->net_num_single_cost_shift++;
-  analysis->num_single_cost_shift++;
-  analysis->sum_single_cost_shift += shift;
-  analysis->max_single_cost_shift = max(shift, analysis->max_single_cost_shift);
 }
 
 // Undo the shift in the cost of a particular column
@@ -2268,8 +2216,6 @@ void HEkkDual::shiftBack(const HighsInt iCol) {
   if (!info.workShift_[iCol]) return;
   info.workDual_[iCol] -= info.workShift_[iCol];
   info.workShift_[iCol] = 0;
-  // Analysis
-  analysis->net_num_single_cost_shift--;
 }
 
 void HEkkDual::updatePivots() {
@@ -2444,7 +2390,6 @@ void HEkkDual::correctDualInfeasibilities(HighsInt& free_infeasibility_count) {
   HighsLp& lp = ekk_instance_.lp_;
   SimplexBasis& basis = ekk_instance_.basis_;
   HighsSimplexInfo& info = ekk_instance_.info_;
-  HighsSimplexAnalysis& analysis = ekk_instance_.analysis_;
   HighsRandom& random = ekk_instance_.random_;
   HighsOptions* options = ekk_instance_.options_;
 
@@ -2554,12 +2499,6 @@ void HEkkDual::correctDualInfeasibilities(HighsInt& free_infeasibility_count) {
                 "Move %s: cost shift = %g; objective change = %g\n",
                 direction.c_str(), shift, local_dual_objective_change);
   }
-  analysis.num_correct_dual_primal_flip += num_flip;
-  analysis.max_correct_dual_primal_flip =
-      max(max_flip, analysis.max_correct_dual_primal_flip);
-  analysis.min_correct_dual_primal_flip_dual_infeasibility =
-      std::min(min_dual_infeasibility_for_flip,
-               analysis.min_correct_dual_primal_flip_dual_infeasibility);
   if (num_flip && force_phase2) {
     highsLogDev(
         options->log_options, HighsLogType::kDetailed,
@@ -2570,12 +2509,6 @@ void HEkkDual::correctDualInfeasibilities(HighsInt& free_infeasibility_count) {
         min_dual_infeasibility_for_flip, max_dual_infeasibility_for_flip,
         sum_dual_infeasibilities_for_flip, flip_dual_objective_value_change);
   }
-  analysis.num_correct_dual_cost_shift += num_shift;
-  analysis.max_correct_dual_cost_shift =
-      max(max_shift, analysis.max_correct_dual_cost_shift);
-  analysis.max_correct_dual_cost_shift_dual_infeasibility =
-      max(max_dual_infeasibility_for_shift,
-          analysis.max_correct_dual_cost_shift_dual_infeasibility);
   if (num_shift) {
     highsLogDev(
         options->log_options, HighsLogType::kDetailed,
@@ -3023,8 +2956,8 @@ HighsDebugStatus HEkkDual::debugDualSimplex(const std::string message,
 }
 
 bool HEkkDual::isBadBasisChange() {
-  return ekk_instance_.isBadBasisChange(SimplexAlgorithm::kDual, variable_in,
-                                        row_out, rebuild_reason);
+  return ekk_instance_.isBadBasisChange(variable_in, row_out,
+                                        rebuild_reason);
 }
 
 void HEkkDual::assessPossiblyDualUnbounded() {

@@ -44,47 +44,6 @@ struct HighsIndexCollection {
   std::vector<HighsInt> mask_;
 };
 
-struct HighsValueDistribution {
-  std::string distribution_name_;
-  std::string value_name_;
-  HighsInt num_count_;
-  HighsInt num_zero_;
-  HighsInt num_one_;
-  double min_value_;
-  double max_value_;
-  std::vector<double> limit_;
-  std::vector<HighsInt> count_;
-  HighsInt sum_count_;
-};
-
-struct HighsScatterData {
-  HighsInt max_num_point_;
-  HighsInt num_point_;
-  HighsInt last_point_;
-  std::vector<double> value0_;
-  std::vector<double> value1_;
-  bool have_regression_coeff_;
-  double linear_coeff0_;
-  double linear_coeff1_;
-  double linear_regression_error_;
-  double log_coeff0_;
-  double log_coeff1_;
-  double log_regression_error_;
-  HighsInt num_error_comparison_;
-  HighsInt num_awful_linear_;
-  HighsInt num_awful_log_;
-  HighsInt num_bad_linear_;
-  HighsInt num_bad_log_;
-  HighsInt num_fair_linear_;
-  HighsInt num_fair_log_;
-  HighsInt num_better_linear_;
-  HighsInt num_better_log_;
-};
-
-const double awful_regression_error = 2.0;
-const double bad_regression_error = 0.2;
-const double fair_regression_error = 0.02;
-
 HighsInt create(HighsIndexCollection& index_collection, const HighsInt from_col,
                 const HighsInt to_col, const HighsInt dimension);
 
@@ -155,46 +114,6 @@ void analyseVectorValues(
         "Unknown"  //!< Model name to report if analysing distribution of
                    //!< different values in the vector
 );
-
-void analyseMatrixSparsity(
-    const HighsLogOptions& log_options,
-    const char* message,                  //!< Message to be printed
-    HighsInt numCol,                      //!< Number of columns
-    HighsInt numRow,                      //!< Number of rows
-    const std::vector<HighsInt>& Astart,  //!< Matrix column starts
-    const std::vector<HighsInt>& Aindex   //!< Matrix row indices
-);
-
-bool initialiseValueDistribution(const std::string& distribution_name,
-                                 const std::string& value_name,
-                                 const double min_value_limit,
-                                 const double max_value_limit,
-                                 const double base_value_limit,
-                                 HighsValueDistribution& value_distribution);
-
-bool updateValueDistribution(const double value,
-                             HighsValueDistribution& value_distribution);
-
-HighsInt integerPercentage(const HighsInt of, const HighsInt in);
-double doublePercentage(const HighsInt of, const HighsInt in);
-
-bool logValueDistribution(const HighsLogOptions& log_options,
-                          const HighsValueDistribution& value_distribution,
-                          const HighsInt mu = 0);
-bool initialiseScatterData(const HighsInt max_num_point,
-                           HighsScatterData& scatter_data);
-bool updateScatterData(const double value0, const double value1,
-                       HighsScatterData& scatter_data);
-bool regressScatterData(HighsScatterData& scatter_data);
-bool predictFromScatterData(const HighsScatterData& scatter_data,
-                            const double value0, double& predicted_value1,
-                            const bool log_regression = false);
-bool printScatterData(const std::string& name,
-                      const HighsScatterData& scatter_data);
-void printScatterDataRegressionComparison(const std::string& name,
-                                          const HighsScatterData& scatter_data);
-bool computeScatterDataRegressionError(HighsScatterData& scatter_data,
-                                       const bool print = false);
 
 double nearestPowerOfTwoScale(const double value);
 

@@ -153,6 +153,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `write_model_to_file`, `write_presolved_model_to_file`,
   `write_solution_to_file`, `write_presolved_model_file`); trees are
   unchanged (#305).
+- On the upstream ports branch, diagnostics no Beers path or test switches
+  on: the unused `MipTimer` class, and the built-in simplex's
+  transformation-stage density regression, summary-data analysis and
+  INVERT form analysis, and the model-data analysis of `highs_analysis_level`,
+  with the statistics only their reports read; the debug-level checks stay;
+  trees are unchanged (#306).
 
 ### Fixed
 

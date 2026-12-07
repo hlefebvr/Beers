@@ -951,13 +951,9 @@ bool considerScaling(const HighsOptions& options, HighsLp& lp) {
   if (try_scaling) {
     // Scaling will be tried, so ensure that any previous scaling is not applied
     lp.unapplyScale();
-    const bool analyse_lp_data =
-        kHighsAnalysisLevelModelData & options.highs_analysis_level;
-    if (analyse_lp_data) analyseLp(options.log_options, lp);
     scaleLp(options, lp);
     // If the LP is now scaled, then the scaling is new
     new_scaling = lp.is_scaled_;
-    if (analyse_lp_data && lp.is_scaled_) analyseLp(options.log_options, lp);
   } else if (lp.scale_.has_scaling) {
     // Scaling factors are known, so ensure that they are applied
     lp.applyScale();
@@ -2113,71 +2109,6 @@ void reportMatrix(const HighsLogOptions& log_options,
   }
   highsLogUser(log_options, HighsLogType::kInfo,
                "             Start   %10" HIGHSINT_FORMAT "\n", num_nz);
-}
-
-void analyseLp(const HighsLogOptions& log_options, const HighsLp& lp) {
-  /*
-  vector<double> min_colBound;
-  vector<double> min_rowBound;
-  vector<double> colRange;
-  vector<double> rowRange;
-  min_colBound.resize(lp.num_col_);
-  min_rowBound.resize(lp.num_row_);
-  colRange.resize(lp.num_col_);
-  rowRange.resize(lp.num_row_);
-  for (HighsInt col = 0; col < lp.num_col_; col++)
-    min_colBound[col] = min(fabs(lp.col_lower_[col]), fabs(lp.col_upper_[col]));
-  for (HighsInt row = 0; row < lp.num_row_; row++)
-    min_rowBound[row] = min(fabs(lp.row_lower_[row]), fabs(lp.row_upper_[row]));
-  for (HighsInt col = 0; col < lp.num_col_; col++)
-    colRange[col] = lp.col_upper_[col] - lp.col_lower_[col];
-  for (HighsInt row = 0; row < lp.num_row_; row++)
-    rowRange[row] = lp.row_upper_[row] - lp.row_lower_[row];
-  */
-  std::string message;
-  if (lp.is_scaled_) {
-    message = "Scaled";
-  } else {
-    message = "Unscaled";
-  }
-  highsLogDev(log_options, HighsLogType::kInfo, "\n%s model data: Analysis\n",
-              message.c_str());
-  if (lp.is_scaled_) {
-    const HighsScale& scale = lp.scale_;
-    analyseVectorValues(&log_options, "Column scaling factors", lp.num_col_,
-                        scale.col, true, lp.model_name_);
-    analyseVectorValues(&log_options, "Row    scaling factors", lp.num_row_,
-                        scale.row, true, lp.model_name_);
-  }
-  analyseVectorValues(&log_options, "Column costs", lp.num_col_, lp.col_cost_,
-                      true, lp.model_name_);
-  analyseVectorValues(&log_options, "Column lower bounds", lp.num_col_,
-                      lp.col_lower_, true, lp.model_name_);
-  analyseVectorValues(&log_options, "Column upper bounds", lp.num_col_,
-                      lp.col_upper_, true, lp.model_name_);
-  //  analyseVectorValues(&log_options, "Column min abs bound", lp.num_col_,
-  //                      min_colBound, true, lp.model_name_);
-  //  analyseVectorValues(&log_options, "Column range", lp.num_col_, colRange,
-  //  true,
-  //                      lp.model_name_);
-  analyseVectorValues(&log_options, "Row lower bounds", lp.num_row_,
-                      lp.row_lower_, true, lp.model_name_);
-  analyseVectorValues(&log_options, "Row upper bounds", lp.num_row_,
-                      lp.row_upper_, true, lp.model_name_);
-  //  analyseVectorValues(&log_options, "Row min abs bound", lp.num_row_,
-  //                      min_rowBound, true, lp.model_name_);
-  //  analyseVectorValues(&log_options, "Row range", lp.num_row_, rowRange,
-  //  true,
-  //                      lp.model_name_);
-  analyseVectorValues(&log_options, "Matrix sparsity",
-                      lp.a_matrix_.start_[lp.num_col_], lp.a_matrix_.value_,
-                      true, lp.model_name_);
-  analyseMatrixSparsity(log_options, "Constraint matrix", lp.num_col_,
-                        lp.num_row_, lp.a_matrix_.start_, lp.a_matrix_.index_);
-  analyseModelBounds(log_options, "Column", lp.num_col_, lp.col_lower_,
-                     lp.col_upper_);
-  analyseModelBounds(log_options, "Row", lp.num_row_, lp.row_lower_,
-                     lp.row_upper_);
 }
 
 HighsStatus readSolutionFile(const std::string& filename,

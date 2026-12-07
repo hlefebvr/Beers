@@ -81,7 +81,6 @@ enum class HighsDebugStatus {
 
 enum HighsAnalysisLevel {
   kHighsAnalysisLevelNone = 0,
-  kHighsAnalysisLevelModelData = 1,
   kHighsAnalysisLevelSolverSummaryData = 2,
   kHighsAnalysisLevelSolverRuntimeData = 4,
   kHighsAnalysisLevelSolverTime = 8,
@@ -92,7 +91,7 @@ enum HighsAnalysisLevel {
   kHighsAnalysisLevelPresolveTime = 256,
   kHighsAnalysisLevelMin = kHighsAnalysisLevelNone,
   kHighsAnalysisLevelMax =
-      kHighsAnalysisLevelModelData + kHighsAnalysisLevelSolverSummaryData +
+      kHighsAnalysisLevelSolverSummaryData +
       kHighsAnalysisLevelSolverRuntimeData + kHighsAnalysisLevelSolverTime +
       kHighsAnalysisLevelNlaData + kHighsAnalysisLevelNlaTime +
       kHighsAnalysisLevelMipData + kHighsAnalysisLevelMipTime +
