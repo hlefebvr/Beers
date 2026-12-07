@@ -493,19 +493,22 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=16
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
   # The same check at a pause of the asynchronous tree (four threads): on
-  # interdiction45-3 the stock rebuilds come back unchanged early, and the
-  # incumbents the fanned-out tree finds resolve 0-3 of the 64-67 open
-  # pairs, so the tree is kept (issue #271; on 12 of 15 seeds at -j 4).
-  # Whether the first such incumbent arrives at a pause or in the
-  # single-worker pre-phase depends on thread timing, so the run is
-  # repeated, at most six times, until one shows a check at a pause.  An
-  # Optimal claim must match 558.691176471, the -r mip-lp optimum; the node
-  # limit ends a run well after the checks (they come at 22 000-86 000
-  # nodes).
+  # interdiction45-3 at seed 2 a stock rebuild comes back unchanged early,
+  # and the incumbents the fanned-out tree finds resolve 1-2 of the 66 open
+  # pairs, so the tree is kept (issue #271).  Whether the first such
+  # incumbent arrives at a pause or in the single-worker pre-phase, and
+  # whether it closes a quarter of the tree-start gap while under a tenth
+  # of the tree weight is pruned, depends on thread timing, so the run is
+  # repeated, at most six times, until one shows a check at a pause (10 of
+  # 12 runs at seed 2 do; at seed 0 the tree often starts from an incumbent
+  # of 603-629, whose quarter of the gap later incumbents reach only past a
+  # tenth of the tree weight, and 2 of 18 runs do).  An Optimal claim must
+  # match 558.691176471, the -r mip-lp optimum; the node limit ends a run
+  # well after the checks.
   _beers_test(beers_interdiction45-3 "benchmark-interdiction/interdiction45-3" 60
             "_miplp_j4_incumbent_check"
             --relaxation mip-lp --threads 4 --reference-optimum 558.691176471
-            --solver-arg=--parallel-tree
+            --solver-arg=--parallel-tree --solver-arg=--seed --solver-arg=2
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=200000
             --require "^.pair-restart. incumbent check at node [0-9]+ at a pause: (?-s:.*) no restart$"
             --forbid "^ *Status +Infeasible"
