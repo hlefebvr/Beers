@@ -26,7 +26,7 @@ export const phases = [
       },
       {
         name: "Build the KKT model",
-        gist: "Primal rows with integrality relaxed, the dual block created at its derived bounds, then the pairs; a pair that is already satisfied is never created. On gated-network instances, value-function cuts are separated in a loop on the high-point relaxation and added as rows. The strong-duality recipe and the heuristic hook are installed, and the model goes to the MIP solver.",
+        gist: "Primal rows with integrality relaxed, the dual block created at its derived bounds, then the pairs; a pair that is already satisfied is never created. Switched on (off by default), value-function cuts are separated in a loop on the high-point relaxation of gated-network instances and added as rows. The strong-duality recipe and the heuristic hook are installed, and the model goes to the MIP solver.",
       },
     ],
     docs: [doc("Solver flow, section 1", "solver_flow.md", "#1-front-end-before-the-mip-solver"), doc("Follower presolve rules", "ll_presolve_spec.md")],

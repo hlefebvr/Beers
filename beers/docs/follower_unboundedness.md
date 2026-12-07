@@ -85,7 +85,7 @@ setting, including the last `--highs-option threads=...` override, so it does
 not initialize the global scheduler with a conflicting count. Overrides are
 validated even when the check exits before building the main model.
 Continuation also uses that effective setting for strategy-value root LPs
-and PADM setup.
+(with `bilevel_strategy_value_cuts` on) and PADM setup.
 With the node-LP engine (the default) the engine answers this LP: the cold route behind the LP presolve
 ([Model-build LPs](beers_lp.md#model-build-lps)); the certificate below
 checks its direction exactly as it checks the solver object's.

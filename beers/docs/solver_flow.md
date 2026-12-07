@@ -68,9 +68,9 @@ Installs the recipe for the strong-duality root rows: each product's factors get
 
 The template is model content but is evaluated only after the MIP presolve, on presolved boxes that are never looser ([2.8](#28-strong-duality-root-rows-bilevel_sd_root_block)).
 
-### 1.8 Strategy-value root cuts (`bilevel_strategy_value_cuts`, gated-network instances)
+### 1.8 Strategy-value root cuts (`bilevel_strategy_value_cuts`, off by default, gated-network instances)
 
-Value-function minorants of the follower, added as rows of the KKT model before it goes to the MIP solver. The step runs only where the gated-network structure is detected on the instance.
+Value-function minorants of the follower, added as rows of the KKT model before it goes to the MIP solver. The step runs only when `bilevel_strategy_value_cuts` is on and the gated-network structure is detected on the instance. It is off by default: on the network-interdiction instances it fires on (`tree-*`, `rndgraph-*`), the exact strong-duality formulation reaches about the same root bound after cut separation without these rows, and the runs are faster without them ([solver_options.md](solver_options.md), the option's row).
 
 1. **Relaxation.** A separate LP: the high-point relaxation with integrality relaxed, that is, the leader's and the follower's primal columns and rows, without the dual block, the strong-duality rows or the pairs.
 2. **Separation.** The family is separated exactly at the LP optimum: a dynamic program per tree component with a knapsack over the components for the gate budget, and an enumeration of the admissible regions of cyclic components. No LP is solved to separate.

@@ -915,8 +915,7 @@ KktReformulation::Count
 KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
                                                  Real wall_cap)
       {
-        // DEFAULT ON; bilevel_strategy_value_cuts=off disables
-        // (literature-only arms).
+        // DEFAULT OFF; bilevel_strategy_value_cuts=on enables.
         if (!features_.bilevel_strategy_value_cuts)
           return 0;
         // The HPR, integrality relaxed: a model only (no solve here); the
