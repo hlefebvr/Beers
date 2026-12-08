@@ -82,7 +82,18 @@ solver state recounted at the last pause with the limit, a worker that sees
 it reached latches the stop and leaves at its next limit check, and
 `memoryStop` on the main thread then sets `Memory limit reached` and prints
 the one-thread warning, also when the stacks the workers dropped at the stop
-brought the estimate back below the limit.  At a limit stop the frontier
+brought the estimate back below the limit.  The free-memory floor
+(`mip_min_free_memory`) is tested by every worker at each pass of its loop,
+after each plunge and at each idle poll
+(`HighsMipSolverData::freeMemoryFloorReached`): worker 0 runs the pauses,
+where `memoryStop` tests it, but does not pause while it runs a
+guessed-cutoff sub-MIP call, and sub-MIPs do not test it.  A worker that
+sees available memory below the floor latches the reading and stops the
+tree, which ends a running call through the tree's stop flag; `memoryStop`
+then sets the status and prints the warning.  One reading per 0.25 s of
+solve time over all callers (a compare-exchange on the next reading time
+picks the reader); between readings a test is one clock read.  At a limit
+stop the frontier
 stays in the public queues; the solving report's `Open nodes` line adds their
 footprint (and the dropped stacks as nodes without storage) to the main
 queue's, and its peak is the largest tally seen.  The handed-over nodes are
@@ -337,7 +348,8 @@ schedule, the miss state that sizes each call and the refuted guess
 that sets the lower end of the next guess.  The sub-MIP watches
 the tree's stop flag (`tree_stop`, inherited by its own sub-MIPs): when
 the other workers end the tree (an infeasible global domain, or a node,
-leaf, time, memory or objective-target limit), no call starts and a
+leaf, time, memory or objective-target limit, the free-memory floor
+included), no call starts and a
 running call ends at the sub-MIP's next limit check.  The restart
 request was checked to be set and served at `-j 4` (K5050W15.KNP and
 weish11.dat-50), and a `-j 4` seed panel measures the option on against

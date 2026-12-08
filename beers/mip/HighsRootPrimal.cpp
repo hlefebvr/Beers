@@ -240,6 +240,14 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // sub-MIP's build, presolve and root (tree_stop is null at -j 1).
   if (tree_stop && tree_stop->load(std::memory_order_relaxed)) return;
   const double guess = lo + kGuessFraction * (limit - lo);
+  // The line is flushed, so a reader of the log sees the call while it runs.
+  if (::beers::core::root_primal_config().log) {
+    printf("[guessed-cutoff] start at work %lld node %lld: allowance %lld "
+           "setup %lld guess %.10g\n",
+           (long long)work, (long long)num_nodes, (long long)allowance,
+           (long long)setup, guess);
+    fflush(stdout);
+  }
   const double t0 = mipsolver.timer_.read();
   const int64_t iters0 = guessed_cutoff_lp_iterations_;
   HighsDomain& dom = worker.getGlobalDomain();

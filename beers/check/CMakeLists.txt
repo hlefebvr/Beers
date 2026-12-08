@@ -1122,6 +1122,23 @@ if(BUILD_BEERS)
                    "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   set_tests_properties(beers_async_tree_memory PROPERTIES TIMEOUT 600 PROCESSORS 2)
 
+  # The free-memory floor ends a running guessed-cutoff sub-MIP call in the
+  # asynchronous tree (issue #288): the workers test the floor at each pass
+  # of their loop, and their stop ends the call through the tree's stop
+  # flag.  rss_ballast (LD_PRELOAD) raises the solver's resident
+  # set past the floor's 1 GB gate when the script sees the call start.
+  # PROCESSORS 4: the -j 4 run keeps four threads busy, so ctest runs it
+  # alone on a smaller machine.  The memory probe reads /proc: Linux only.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_library(beers_rss_ballast MODULE rss_ballast.cpp)
+    target_link_libraries(beers_rss_ballast PRIVATE Threads::Threads)
+    add_test(NAME beers_floor_during_submip
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_floor_during_submip.py"
+                     "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
+                     "$<TARGET_FILE:beers_rss_ballast>")
+    set_tests_properties(beers_floor_during_submip PROPERTIES TIMEOUT 600 PROCESSORS 4)
+  endif()
+
   # The heuristic hook's node call point under the parallel tree (issue
   # #102; parallel_tree_search.md, "The node-heuristic hook"): with more
   # than one worker the workers defer their cadence points and the main
