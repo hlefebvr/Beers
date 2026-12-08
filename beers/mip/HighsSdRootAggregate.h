@@ -62,13 +62,18 @@ bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl);
 ///     base'w - sum_p G_p'w >= -base_const - sum_p up_p.
 /// facet_index / facet_value hold G_p over the base columns only.  Entries
 /// that cancel exactly are dropped; nothing else is (the caller applies the
-/// permanent-row tiny-coefficient rule).
-void sdSingleFacetProjection(
+/// permanent-row tiny-coefficient rule).  The coefficient sums are exact in
+/// double-double; each is rounded with its residual paid on the side over the
+/// box [box_lower, box_upper] (highsRoundCoefficientOverBox) and the side is
+/// rounded down once.  Returns false, with no row, when a coefficient on a
+/// column free on both sides is not a double.
+bool sdSingleFacetProjection(
     const std::vector<HighsInt>& base_index,
     const std::vector<double>& base_value, double base_const,
     const std::vector<std::vector<HighsInt>>& facet_index,
     const std::vector<std::vector<double>>& facet_value,
-    const std::vector<double>& facet_up, std::vector<HighsInt>& inds,
+    const std::vector<double>& facet_up, const std::vector<double>& box_lower,
+    const std::vector<double>& box_upper, std::vector<HighsInt>& inds,
     std::vector<double>& vals, double& rhs);
 
 /// One of the strong-duality block's LPs (the first LP, the extended

@@ -470,17 +470,17 @@ if(BUILD_BEERS)
       "!incumbent trigger")
   # A check that keeps the tree on pairs its probe pass resolves, then the
   # stale stall flag (issue #271): weish11.dat-50 (vendored from BOBILib) at
-  # seed 6.  After an unchanged rebuild the incumbent at node 13 665
-  # resolves 3 of the 79 open pairs, all of them only by the check's probe
+  # seed 30.  After an unchanged rebuild the incumbent at node 47 659
+  # resolves 5 of the 79 open pairs, all of them only by the check's probe
   # pass, under a tenth: the tree is kept and takes the pass's column
-  # decisions.  With them 23 of the 201 column bounds are tighter than the
+  # decisions.  With them 24 of the 201 column bounds are tighter than the
   # model's, so the next incumbent restarts without a check, and the run
   # ends Optimal at 595.905882353, the -r mip-lp optimum (seeds 0 to 31).
   _beers_test(beers_weish11.dat-50 "benchmark-interdiction/weish11.dat-50" 60
             "_miplp_incumbent_check_probe"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 595.905882353
-            --solver-arg=--seed --solver-arg=6
+            --solver-arg=--seed --solver-arg=30
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
   # The same check at a pause of the asynchronous tree (four threads), on
   # interdiction45-3 at seed 5 (TestAsyncTreeIncumbentPause.cpp): the three
@@ -1909,6 +1909,10 @@ if(BUILD_BEERS)
   # aggregation and the single-facet projection) are rounded once, down for
   # a >= row: at or below the exact sum, and the largest such double
   # (TestCutRhsRounding.cpp, hand-made rows on sides of 1e10 to 1e16).
+  # Coefficients that are not doubles are paid for on the side over the
+  # column box, rounded the other way where the paying bound is infinite,
+  # and leave no row on a free column; the closed-form dual bound is at or
+  # above its exact quotient.
   add_executable(beers-test-cut-rhs-rounding TestCutRhsRounding.cpp)
   target_link_libraries(beers-test-cut-rhs-rounding PRIVATE
     ${PROJECT_NAMESPACE}::highs)

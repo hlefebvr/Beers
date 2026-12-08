@@ -223,6 +223,8 @@ struct CutDiag {
   double sum_mint = 0.0, sum_minmarg = 0.0, sum_score = 0.0;
   // build failures
   long f_needzero = 0, f_minstep = 0, f_dyn = 0, f_viol = 0, f_empty = 0;
+  // Abandoned because a coefficient on a free column is not a double.
+  long f_unpayable = 0;
   // Abandoned because an entity's rate could not be certified negligible
   // over its full reachable range (see rayStep).
   long f_widerisk = 0;
@@ -256,10 +258,10 @@ struct CutDiag {
                  argmin_is_lambda);
     std::fprintf(stderr,
                  "[cutdiag] build failures: needs-zero %ld min-step %ld "
-                 "dynamism %ld viol %ld empty %ld wide-risk %ld | "
-                 "eps-rescued rays %ld\n",
+                 "dynamism %ld viol %ld empty %ld wide-risk %ld unpayable "
+                 "%ld | eps-rescued rays %ld\n",
                  f_needzero, f_minstep, f_dyn, f_viol, f_empty, f_widerisk,
-                 g_eps_rescued);
+                 f_unpayable, g_eps_rescued);
   }
 };
 static CutDiag cdiag;
@@ -402,7 +404,8 @@ struct GlobalizeStats {
       bpc_no_sub{0},                      // s side residual ub is infinite
       bpc_not_viol{0},                    // finite both sides, but not cut off
       bpc_throttled{0},                   // same bound level as last emission
-      bpc_dynamism{0};                    // rejected by the dynamism screen
+      bpc_dynamism{0},                    // rejected by the dynamism screen
+      bpc_unpayable{0};  // a coefficient on a free column is not a double
   const bool enabled = std::getenv("BEERS_COMPL_GLOBAL_STATS") != nullptr;
   ~GlobalizeStats() {
     if (enabled && (attempts.load() || bpc.load() || bpc_seen.load()))
@@ -411,13 +414,13 @@ struct GlobalizeStats {
                    "build-dead %ld score-dead %ld bpc %ld\n"
                    "[compl-bpc] pass run %ld blocked(pool-full) %ld | pairs "
                    "seen %ld -> no-lambda-ub %ld no-s-ub %ld not-violated %ld "
-                   "throttled %ld dynamism %ld emitted %ld\n",
+                   "throttled %ld dynamism %ld unpayable %ld emitted %ld\n",
                    attempts.load(), pooled.load(), margin_dead.load(),
                    build_dead.load(), score_dead.load(), bpc.load(),
                    bpc_pass_run.load(), bpc_pass_blocked.load(),
                    bpc_seen.load(), bpc_no_lub.load(), bpc_no_sub.load(),
                    bpc_not_viol.load(), bpc_throttled.load(),
-                   bpc_dynamism.load(), bpc.load());
+                   bpc_dynamism.load(), bpc_unpayable.load(), bpc.load());
   }
 };
 static GlobalizeStats gstats;
@@ -818,10 +821,15 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         //   upper (s_sign -1): r = bv - x  -> -x/s_ub + l/l_ub <= 1 - bv/s_ub
         // (bv == 0, lower side reproduces the historic cut exactly.)
         // The rhs is 1 + coef * bv with the coefficient the cut carries,
-        // exact and rounded up once (the cut reads a'x <= rhs).
-        const double s_coef = vp.s_sign / s_ub;
+        // exact and rounded up once (the cut reads a'x <= rhs).  The
+        // reciprocals 1/s_ub and 1/l_ub are rounded down: r/s_ub + l/l_ub
+        // <= 1 holds with any smaller nonnegative factors wherever r * l ==
+        // 0, r <= s_ub and l <= l_ub, whatever the sign of the other one.
+        const double s_coef =
+            vp.s_sign * highsRoundQuotient(1.0, s_ub, HighsCutSense::kGe);
         bpc_inds = {vp.id_s, vp.col_l};
-        bpc_vals = {s_coef, 1.0 / l_ub};
+        bpc_vals = {s_coef,
+                    highsRoundQuotient(1.0, l_ub, HighsCutSense::kGe)};
         bpc_rhs = highsRoundCutRhs(
             HighsCDouble(1.0) + HighsCDouble(s_coef) * vp.s_bound_val,
             HighsCutSense::kLe);
@@ -834,21 +842,46 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         // s_sign +1: res = bv - a'x; s_sign -1: res = a'x - bv, with bv the
         // pair's stored reference bound (== the globally valid model bound
         // on its side; pins only move the opposite side).
-        const double asign = -vp.s_sign / s_ub;
-        bpc_rhs = highsRoundCutRhs(
-            HighsCDouble(1.0) + HighsCDouble(asign) * vp.s_bound_val,
-            HighsCutSense::kLe);
-        double lam_coef = 1.0 / l_ub;
+        // The reciprocals are rounded down (see the column form).  Each
+        // coefficient asign * a_k (plus 1/l_ub on col_l) is exact in
+        // double-double and rounded with its residual paid on the side over
+        // the global box; a cut with such a coefficient on a free column
+        // that is not a double is not built.
+        const double asign =
+            -vp.s_sign * highsRoundQuotient(1.0, s_ub, HighsCutSense::kGe);
+        HighsCDouble side =
+            HighsCDouble(1.0) + HighsCDouble(asign) * vp.s_bound_val;
+        HighsCDouble lam_coef =
+            highsRoundQuotient(1.0, l_ub, HighsCutSense::kGe);
+        bool payable = true;
         for (HighsInt k = ARstart[vp.id_s]; k < ARstart[vp.id_s + 1]; ++k) {
           if (ARindex[k] == vp.col_l) {
-            lam_coef += asign * ARvalue[k];
+            lam_coef += HighsCDouble(asign) * ARvalue[k];
             continue;
           }
+          double a = 0.0;
+          if (!highsRoundCoefficientOverBox(
+                  HighsCDouble(asign) * ARvalue[k], gdom.col_lower_[ARindex[k]],
+                  gdom.col_upper_[ARindex[k]], HighsCutSense::kLe, a, side)) {
+            payable = false;
+            break;
+          }
           bpc_inds.push_back(ARindex[k]);
-          bpc_vals.push_back(asign * ARvalue[k]);
+          bpc_vals.push_back(a);
+        }
+        double l_coef = 0.0;
+        if (payable &&
+            !highsRoundCoefficientOverBox(lam_coef, gdom.col_lower_[vp.col_l],
+                                          gdom.col_upper_[vp.col_l],
+                                          HighsCutSense::kLe, l_coef, side))
+          payable = false;
+        if (!payable) {
+          if (gstats.enabled) ++gstats.bpc_unpayable;
+          continue;
         }
         bpc_inds.push_back(vp.col_l);
-        bpc_vals.push_back(lam_coef);
+        bpc_vals.push_back(l_coef);
+        bpc_rhs = highsRoundCutRhs(side, HighsCutSense::kLe);
       }
       // Same dynamism screen as the intersection cuts.
       double maxc = 0.0, minc = kHighsInf;
@@ -1364,8 +1397,23 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   }
   if (!has_finite) return false;
 
+  // Box source matches the cut's validity scope, exactly as the ray
+  // `range` derivation above does: the globalized build (global==true) is
+  // pooled for the whole tree, so it uses the GLOBAL domain; the local
+  // build (global==false) is valid only against the LP's own bounds,
+  // which at the root ARE the global bounds and at an interior node are
+  // the node's (that build's only sink is the root pool; below the root it
+  // is scored and selected, and only its globalized companion is kept).
+  const double* box_lo =
+      global ? gdom.col_lower_.data() : model_lp.col_lower;
+  const double* box_up =
+      global ? gdom.col_upper_.data() : model_lp.col_upper;
+
   // Expand row displacement terms (a_k'x - bound)/t into column
-  // coefficients via A.
+  // coefficients via A.  A column's coefficient is summed exactly in
+  // double-double and rounded once, its residual paid on the side over the
+  // box (highsRoundCoefficientOverBox); a coefficient on a free column that
+  // is not a double abandons the cut.
   bool any_row_slack = false;
   for (HighsInt k = 0; k < numRow; ++k)
     if (row_inv_t_[k] != 0.0) { any_row_slack = true; break; }
@@ -1373,10 +1421,21 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   if (any_row_slack) {
     // A is column-wise (the LP interface's matrix view).
     for (HighsInt j = 0; j < numCol; ++j) {
+      HighsCDouble coef = cut_coeff_[j];
+      bool touched = false;
       for (HighsInt el = A.start[j]; el < A.start[j + 1]; ++el) {
         const HighsInt k = A.index[el];
-        if (row_inv_t_[k] != 0.0)
-          cut_coeff_[j] += row_inv_t_[k] * A.value[el];
+        if (row_inv_t_[k] != 0.0) {
+          coef += HighsCDouble(row_inv_t_[k]) * A.value[el];
+          touched = true;
+        }
+      }
+      if (!touched) continue;
+      if (!highsRoundCoefficientOverBox(coef, box_lo[j], box_up[j],
+                                        HighsCutSense::kGe, cut_coeff_[j],
+                                        cut_rhs)) {
+        if (cdiag.enabled) ++cdiag.f_unpayable;
+        return false;
       }
     }
   }
@@ -1401,21 +1460,11 @@ bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // the dynamism screen and discards the WHOLE cut.
   // (rationale + measurements: docs/intersection_cuts.md)
   //
-  // Box source matches the cut's validity scope, exactly as the ray
-  // `range` derivation above does: the globalized build (global==true) is
-  // pooled for the whole tree, so it uses the GLOBAL domain; the local
-  // build (global==false) is valid only against the LP's own bounds,
-  // which at the root ARE the global bounds and at an interior node are
-  // the node's (that build's only sink is the root pool; below the root it
-  // is scored and selected, and only its globalized companion is kept).
+  // The box is the one the row expansion above paid over.
   // No finite maximum in the needed direction -> KEEP the coefficient
   // rather than dropping it uncompensated.
   // (All of the above is the shared helper's policy, parameterized here as
   // kGe / max_shift = feastol / this build's box.)
-  const double* box_lo =
-      global ? gdom.col_lower_.data() : model_lp.col_lower;
-  const double* box_up =
-      global ? gdom.col_upper_.data() : model_lp.col_upper;
   out.inds.clear();
   out.vals.clear();
   for (HighsInt j = 0; j < numCol; ++j) {
