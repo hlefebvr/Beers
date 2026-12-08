@@ -15,7 +15,11 @@
  * (default 1200) and holds them until the process exits.  The free-memory
  * floor (mip_min_free_memory) stops a solve only while the process holds at
  * least 1 GB, so check_floor_during_submip.py uses this to make the floor
- * trip at a moment of its choice.  Linux only.
+ * trip at a moment of its choice.  With RSS_BALLAST_DONE=<path>, the thread
+ * then writes the CLOCK_MONOTONIC time, in seconds, at which the block was
+ * touched to <path> (the clock Python's time.monotonic reads on Linux), so
+ * the script can time the stop from the moment the floor could trip.
+ * Linux only.
  */
 #include <pthread.h>
 #include <sys/mman.h>
@@ -24,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 
 namespace {
 
@@ -55,6 +60,19 @@ void* watch(void* arg) {
   madvise(p, bytes, MADV_HUGEPAGE);
   std::memset(p, 1, bytes);
   ballast = p;
+  const char* done = std::getenv("RSS_BALLAST_DONE");
+  if (done && *done) {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    // Written to a temporary name and renamed, so a reader sees all of it.
+    char tmp[4096];
+    std::snprintf(tmp, sizeof(tmp), "%s.tmp", done);
+    if (FILE* f = std::fopen(tmp, "w")) {
+      std::fprintf(f, "%.6f\n", double(ts.tv_sec) + 1e-9 * double(ts.tv_nsec));
+      std::fclose(f);
+      std::rename(tmp, done);
+    }
+  }
   return nullptr;
 }
 

@@ -294,7 +294,8 @@ interval plus half the gap to the cutoff:
   the tree (an infeasible global domain, or a node, leaf, time, memory or objective-target
   limit, the free-memory floor included, which the workers test at each pass of their loop):
   no call starts once it is set, and a running call ends at the sub-MIP's next limit
-  check and offers the point it has like any other. Its point waits in worker 0's bound until
+  check, or inside its presolve or complementarity root probe, which poll the flag too (#325),
+  and offers the point it has like any other. Its point waits in worker 0's bound until
   the pause right after the plunge syncs it, and the asynchronous tree's restart is served
   there. A `-j 4` seed panel (9 instances, seeds 0-7, develop at 2f7c12a2b5,
   `guessed-cutoff-threads-20261207.md`) has the option on against off at 0.76 of the time in

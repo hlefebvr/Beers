@@ -30,7 +30,19 @@ holds about 450 MB at the call's start (node 3 200) and grows past 1 GB
 only during the call, both counted in nodes, not seconds.  The ctest entry
 reserves four processors, so on a smaller machine it runs alone.
 
+With a fourth argument, a bound in seconds, the script also bounds the stop
+delay: the time from the moment the ballast has raised the resident set
+(rss_ballast writes it to RSS_BALLAST_DONE) to the end of the call, which
+the call's start line and its logged duration give.  The floor stops the
+solve at the next reading (at most 0.25 s of solve time later) by a worker
+at the top of its loop; the call then has to see the stop.  On mod010 the
+stop comes while the sub-MIP is in its complementarity root probe, which
+takes about 1.8 s of the call and polls the tree's stop flag (issue #325):
+the delay is about 0.1 s, against 1.6 to 1.7 s for a probe that runs to its
+end.
+
 usage: check_floor_during_submip.py <beers> <instance-root> <rss_ballast.so>
+                                    [max-stop-delay-seconds]
 """
 import os
 import re
@@ -41,6 +53,7 @@ import time
 from pathlib import Path
 
 solver, root, ballast = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+max_delay = float(sys.argv[4]) if len(sys.argv) > 4 else None
 INSTANCE = root / "benchmark-pure-integer/mod010-0.500000"
 START = re.compile(r"^\[guessed-cutoff\] start at work ([0-9]+) node "
                    r"([0-9]+): allowance ([0-9]+) setup ([0-9]+) ")
@@ -53,9 +66,11 @@ FLOOR = re.compile(r"Available memory [0-9]+ MB is below the floor of "
 
 with tempfile.TemporaryDirectory() as tmp:
     trigger = os.path.join(tmp, "trigger")
+    done = os.path.join(tmp, "done")
     env = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
     env["BEERS_ALLOW_MIP_LP"] = "1"
     env["RSS_BALLAST_TRIGGER"] = trigger
+    env["RSS_BALLAST_DONE"] = done
     env["LD_PRELOAD"] = ":".join(
         p for p in (env.get("LD_PRELOAD", ""), ballast) if p)
     args = [solver, "-i", str(INSTANCE), "-r", "mip-lp", "-j", "4",
@@ -75,6 +90,11 @@ with tempfile.TemporaryDirectory() as tmp:
             start = m
     code = p.wait(timeout=60)
     t_end = time.monotonic()
+    # When the ballast was in place (absent if the process already held the
+    # target before the trigger: then the floor could trip at once).
+    t_done = None
+    if os.path.exists(done):
+        t_done = float(Path(done).read_text())
 
 out = "\n".join(lines)
 assert start, ("no guessed-cutoff call started", out)
@@ -104,7 +124,20 @@ assert iters < allowance - setup, (
     iters, allowance - setup, out)
 assert not any(START.match(l) for l in lines[first + 1:]), (
     "a call started after the floor tripped", out)
+# The call ends its logged duration after its start line, which the script
+# read at t_trigger (the line is flushed, so at most a pipe's latency late).
+t_call_end = t_trigger + float(end.group(8))
+t_floor = max(t_trigger, t_done) if t_done is not None else t_trigger
+delay = t_call_end - t_floor
 print("call at work", start.group(1), "node", start.group(2), "stopped after",
       iters, "of", allowance - setup, "sub-MIP LP iterations in",
-      end.group(8), "s (node %s at its end); the run ended %.2f s after the "
-      "trigger" % (end.group(2), t_end - t_trigger))
+      end.group(8), "s (node %s at its end); the ballast was in place %.2f s "
+      "after the trigger, the call ended %.3f s after that; the run ended "
+      "%.2f s after the trigger" % (
+          end.group(2),
+          (t_done - t_trigger) if t_done is not None else float("nan"),
+          delay, t_end - t_trigger))
+if max_delay is not None:
+    assert delay <= max_delay, (
+        "the call ended %.3f s after the floor could trip, more than %.3f s"
+        % (delay, max_delay), out)

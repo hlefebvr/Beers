@@ -1662,9 +1662,15 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             mipsolver.model_->bilevel_.row_pairs.size(),
             share ? " (parallel worker)" : "");
   // Wall-clock stop for the pass (see the header comment): checked at the
-  // same granularity as `cancel`, i.e. between forced-LP evaluations.
+  // same granularity as `cancel`, i.e. between forced-LP evaluations.  In a
+  // sub-MIP that the asynchronous tree runs inline (a guessed-cutoff call),
+  // the tree's stop flag ends the pass as well: the pass is where such a
+  // call spends its root (on mod010 about 1.8 s of a call), and no limit
+  // check of the sub-MIP runs inside it.  The main MIP has no stop flag.
   auto pastDeadline = [&]() {
-    return deadline < kHighsInf && mipsolver.timer_.read() >= deadline;
+    return (deadline < kHighsInf && mipsolver.timer_.read() >= deadline) ||
+           (mipsolver.tree_stop &&
+            mipsolver.tree_stop->load(std::memory_order_relaxed));
   };
   // Cap on harvested dual proofs per pass (memory bound for the bg queue;
   // each proof is one FBBT row on the main thread, so the cap is generous).
