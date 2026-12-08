@@ -7945,30 +7945,27 @@ bool formsProportional(const std::vector<HighsInt>& i1,
   return true;
 }
 
-// Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe).
+// Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe),
+// rounded outward.
 void divBounds(double lb, double ub, double s, double& olb, double& oub) {
-  if (s > 0) {
-    olb = lb <= -kHighsInf ? -kHighsInf : lb / s;
-    oub = ub >= kHighsInf ? kHighsInf : ub / s;
-  } else {
-    olb = ub >= kHighsInf ? -kHighsInf : ub / s;
-    oub = lb <= -kHighsInf ? kHighsInf : lb / s;
-  }
+  const double at_lo = s > 0 ? lb : ub;
+  const double at_hi = s > 0 ? ub : lb;
+  olb = std::abs(at_lo) >= kHighsInf
+            ? -kHighsInf
+            : highsRoundQuotient(at_lo, s, HighsCutSense::kGe);
+  oub = std::abs(at_hi) >= kHighsInf
+            ? kHighsInf
+            : highsRoundQuotient(at_hi, s, HighsCutSense::kLe);
 }
 
-// Bounds on a + s*b from boxes of a and b (inf-safe).
+// Bounds on a + s*b from boxes of a and b (inf-safe), rounded outward.
 void sumScaledBounds(double alb, double aub, double blb, double bub, double s,
                      double& olb, double& oub) {
-  double sblb, sbub;
-  if (s > 0) {
-    sblb = blb <= -kHighsInf ? -kHighsInf : s * blb;
-    sbub = bub >= kHighsInf ? kHighsInf : s * bub;
-  } else {
-    sblb = bub >= kHighsInf ? -kHighsInf : s * bub;
-    sbub = blb <= -kHighsInf ? kHighsInf : s * blb;
-  }
-  olb = (alb <= -kHighsInf || sblb <= -kHighsInf) ? -kHighsInf : alb + sblb;
-  oub = (aub >= kHighsInf || sbub >= kHighsInf) ? kHighsInf : aub + sbub;
+  HighsBoxInterval box;
+  box.add(1.0, alb, aub);
+  box.add(s, blb, bub);
+  olb = box.lower();
+  oub = box.upper();
 }
 
 // Intersect two valid intervals for the same quantity; on a numerically

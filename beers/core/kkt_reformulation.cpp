@@ -18,6 +18,7 @@
 #include <beers/data/env_flag.hpp>
 #include <beers/data/log_layout.hpp>
 
+#include "beers/mip/HighsCutSafety.h"
 #include "beers/mip/HighsSdRootAggregate.h"
 #include "parallel/HighsParallel.h"
 
@@ -1289,21 +1290,19 @@ KktReformulation::ensure_c_rows()
 void
 KktReformulation::cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) const
       {
-        const Real inf = ::beers::util::hgs_infinity();
-        lo = Real(0.0);
-        hi = Real(0.0);
+        // Rounded outward (HighsBoxInterval): the box encloses the exact
+        // range of C_i x, so a point box means C_i x is that double at every
+        // point of the box, and the root's intersection with it stays an
+        // enclosure.
+        HighsBoxInterval box;
         for (Count e = 0; e < C_i.num_nonzeros(); ++e)
           {
-            const Real a = C_i.value(e);
-            if (a == Real(0.0)) continue;   // 0 * inf would be NaN
-            const Index c  = C_i.index(e);
-            const Real  cl = ::beers::util::hgs_lb(model_, c);
-            const Real  cu = ::beers::util::hgs_ub(model_, c);
-            const Real lo_t = a > Real(0.0) ? a * cl : a * cu;
-            const Real hi_t = a > Real(0.0) ? a * cu : a * cl;
-            lo = (lo <= -inf || lo_t <= -inf) ? -inf : lo + lo_t;
-            hi = (hi >=  inf || hi_t >=  inf) ?  inf : hi + hi_t;
+            const Index c = C_i.index(e);
+            box.add(C_i.value(e), ::beers::util::hgs_lb(model_, c),
+                    ::beers::util::hgs_ub(model_, c));
           }
+        lo = box.lower();
+        hi = box.upper();
       }
 
 void
