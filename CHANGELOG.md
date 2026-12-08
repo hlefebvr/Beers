@@ -115,12 +115,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   other scheduler threads, so worker 0 processes every node of the
   four-worker asynchronous tree, and the check at a pause no longer depends
   on thread timing; the run is no longer repeated (#299).
-- The four-thread incumbent restart test repeats its run, at most six
-  times, until the trigger restarts the asynchronous tree at a pause, instead
-  of failing when thread timing lets the pre-phase fire it first (#277).
 - `unit_tests_all` and the LP conformance suite, and the two cut validity
   tests, each run in their own working directory, so `ctest -j` cannot let
   one delete or overwrite the other's files (#321).
+- The four-thread incumbent restart test on interKP-400-100-5-5 holds the
+  three other scheduler threads like the incumbent check test, so the trigger
+  fires at a pause of the four-worker asynchronous tree in every run, without
+  depending on thread timing; it runs once (#277, #299).
 
 ## beers-v0.4.0 - 2026-12-04
 

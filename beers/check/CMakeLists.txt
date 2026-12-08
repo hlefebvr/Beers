@@ -467,21 +467,21 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=6
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
   # The same check at a pause of the asynchronous tree (four threads), on
-  # interdiction45-3 at seed 5 (TestAsyncTreeIncumbentCheck.cpp): the three
+  # interdiction45-3 at seed 5 (TestAsyncTreeIncumbentPause.cpp): the three
   # other scheduler threads are held by the test, so worker 0 processes
   # every node of the four-worker tree, and the run does not depend on
   # thread timing.  A stock rebuild comes back unchanged, and the incumbent
-  # at node 15 457 resolves none of the 65 open pairs, so the tree is kept
-  # at the pause that checks it.  An
+  # at node 34 735 resolves 2 of the 66 open pairs, under a tenth, so the
+  # tree is kept at the pause that checks it.  An
   # Optimal claim must match 558.691176471, the -r mip-lp optimum; the node
   # limit ends the run after the first checks (about 11 s in a release
   # build).
-  add_executable(beers-test-async-tree-incumbent-check TestAsyncTreeIncumbentCheck.cpp)
-  target_link_libraries(beers-test-async-tree-incumbent-check PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(beers-test-async-tree-incumbent-check PRIVATE cxx_std_17)
-  set_target_properties(beers-test-async-tree-incumbent-check PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-async-tree-incumbent-pause TestAsyncTreeIncumbentPause.cpp)
+  target_link_libraries(beers-test-async-tree-incumbent-pause PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-async-tree-incumbent-pause PRIVATE cxx_std_17)
+  set_target_properties(beers-test-async-tree-incumbent-pause PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
-    COMMAND beers-test-async-tree-incumbent-check
+    COMMAND beers-test-async-tree-incumbent-pause check
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction45-3"
       5 40000 558.691176471)
   # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
@@ -580,26 +580,23 @@ if(BUILD_BEERS)
             --forbid "one-opt")
 
   # The same trigger restarts the asynchronous tree at four threads (issue
-  # #192): checked at each pause on the synced incumbent.  On
-  # interKP-400-100-5-5 with seed 1 the first trees' incumbents are poor
-  # (about 10,000), and a dive of the fanned-out tree soon brings one within
-  # the trigger's 25 % of the tree-start gap.  The first [async-tree] report
-  # (-V) after a trigger line must mark a restart, so the trigger fired at a
-  # pause and ended the asynchronous tree; a trigger in the single-worker
-  # pre-phase restarts before the tree fans out and has no such report.
-  # Whether the first trigger comes before or after the fan-out depends on
-  # thread timing (on a loaded machine the pre-phase finds the incumbent in
-  # about one run in ten), so the run is repeated, at most six times,
-  # until one shows the restart at a pause.  Every run must still not claim
-  # Infeasible, and an Optimal claim must match 5593, the -r mip-lp optimum.
-  _beers_test(beers_interKP-400-100-5-5 "benchmark-interdiction/interKP-400-100-5-5" 60
-            "_miplp_j4_incumbent_restart"
-            --relaxation mip-lp --threads 4 --reference-optimum 5593
-            --solver-arg=--parallel-tree --solver-arg=-V
-            --solver-arg=--seed --solver-arg=1
-            --require "^.pair-restart. incumbent trigger at node (?s:(?:(?!Restarting search|.async-tree. ).)*).async-tree. workers=.* restart$"
-            --forbid "^ *Status +Infeasible"
-            --attempts 6)
+  # #192): decided at each pause on the synced incumbent.  On
+  # interKP-400-100-5-5 at seed 3 (TestAsyncTreeIncumbentPause.cpp, the
+  # setting of the check above: four threads, the three other scheduler
+  # threads held, worker 0 processes every node of the four-worker tree, so
+  # the run does not depend on thread timing) the first tree starts with the
+  # incumbent 10 934.1, its pre-phase ends at node 1 522 without one that
+  # closes a quarter of the gap, and worker 0's first dive after the fan-out
+  # finds 8 080, 53 % of the tree-start gap.  The
+  # pause that syncs it fires the trigger at node 1 622 and ends the
+  # asynchronous tree in a restart (-V: [async-tree] ... restart); a
+  # trigger in the single-worker pre-phase restarts before the fan-out and
+  # has no such report (seed 0 fires there, a live control).  The run ends
+  # Optimal at 5593, the -r mip-lp optimum, in about 2 s.
+  add_test(NAME beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
+    COMMAND beers-test-async-tree-incumbent-pause trigger
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-5-5"
+      3 100000 5593)
 
   # A stock restart at the root of a model rebuilt by a pair restart
   # (issue #279).  On 2AP05-23 at seed 205 the root of the model rebuilt by
