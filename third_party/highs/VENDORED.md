@@ -65,7 +65,7 @@ path.  The exceptions, kept by the check:
 |---|---:|---:|---|
 | `README.md` | 15 | 212 | retitled with a note that it describes upstream HiGHS, not Beers; badges, Meson and Nix builds, the `highs` executable and the Python, C, C# and Fortran interface sections removed |
 | `THIRD_PARTY_NOTICES.md` | 0 | 50 | removed the notices of AMD, CLI11, METIS and RCM, which the tree does not contain |
-| `check/CMakeLists.txt` | 70 | 398 | the Beers LP conformance run of unit_tests, its pthread link under LTO, the LP agreement tests and beers/check; removed the instance tests, the Fortran and C API tests and the GPU PDLP branch |
+| `check/CMakeLists.txt` | 80 | 398 | the Beers LP conformance run of unit_tests, a working directory of its own for it and for unit_tests_all, its pthread link under LTO, the LP agreement tests and beers/check; removed the instance tests, the Fortran and C API tests and the GPU PDLP branch |
 | `check/TestCallbacks.cpp` | 0 | 11 | removed the HiPO case of the interrupt callback test |
 | `check/TestHighsHash.cpp` | 39 | 0 | test case for hash tree common-element search with 16-bit hash collisions |
 | `check/TestHighsModel.cpp` | 3 | 1 | test expects an error for quadratic objectives since the QP solver is removed |

@@ -1,18 +1,23 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  The incumbent check of a pair model with integer columns at a
-///         pause of the asynchronous tree (issues #271, #299).
+/// @brief  The incumbent check and the incumbent trigger of a pair model
+///         with integer columns at a pause of the asynchronous tree (issues
+///         #192, #271, #299).
 ///
-///         beers-test-async-tree-incumbent-check <instance> <seed>
-///                                               <node limit> <optimum>
+///         beers-test-async-tree-incumbent-pause <check|trigger> <instance>
+///                                               <seed> <node limit>
+///                                               <optimum>
 ///
-///         After a rebuild has come back unchanged (the stall flag), an
-///         incumbent that closes a quarter of the tree-start gap is checked
-///         before it restarts the tree: when its cutoff resolves under a
-///         tenth of the open pairs, the tree is kept, and the check logs
-///         `[pair-restart] incumbent check at node N at a pause: ...; no
-///         restart`.  In the asynchronous tree the check runs at the pause
-///         that syncs the incumbent.
+///         An incumbent that closes a quarter of the tree-start gap restarts
+///         the tree (the incumbent trigger, bilevel_mixed_pair_restarts).
+///         After a rebuild has come back unchanged (the stall flag) it is
+///         checked first: when its cutoff resolves under a tenth of the open
+///         pairs, the tree is kept, and the check logs `[pair-restart]
+///         incumbent check at node N at a pause: ...; no restart`.  In the
+///         asynchronous tree both are decided at the pause that syncs the
+///         incumbent, and a trigger there ends the tree in a restart (`-V`:
+///         `[async-tree] workers=... restart`); a trigger in the tree's
+///         single-worker pre-phase restarts before the tree fans out.
 ///
 ///         The solve runs at four threads, the asynchronous tree with four
 ///         workers, while the three other scheduler threads are held by
@@ -20,14 +25,17 @@
 ///         stay queued, and worker 0 (the main thread) processes every
 ///         node: the restarts, the rebuild that comes back unchanged and
 ///         the incumbents follow the node order, not the threads' timing,
-///         and each incumbent worker 0 finds asks for the pause that checks
-///         it.  The same solve with the workers running fans the tree out,
-///         and whether a check happens at a pause then depends on which
-///         worker finds which incumbent when.
+///         and each incumbent worker 0 finds asks for the pause that
+///         decides on it.  The same solve with the workers running fans the
+///         tree out, and whether an incumbent reaches a pause or the
+///         pre-phase first then depends on which worker finds which
+///         incumbent when.
 ///
-///         The test requires the asynchronous tree with four workers and no
-///         node taken by workers 1-3, a rebuild that came back unchanged,
-///         and after it a check at a pause that keeps the tree.  An Optimal
+///         Both modes require the asynchronous tree with four workers and
+///         no node taken by workers 1-3.  `check` requires a rebuild that
+///         came back unchanged and after it a check at a pause that keeps
+///         the tree; `trigger` requires an incumbent trigger whose tree
+///         ends in a restart, that is, a trigger at a pause.  An Optimal
 ///         claim must match the optimum, and no incumbent may beat it.
 // -----------------------------------------------------------------------------
 
@@ -85,16 +93,18 @@ void attachScheduler() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 5) {
+  const std::string mode = argc == 6 ? argv[1] : "";
+  if (mode != "check" && mode != "trigger") {
     std::fprintf(stderr,
-                 "usage: %s <instance> <seed> <node limit> <optimum>\n",
+                 "usage: %s <check|trigger> <instance> <seed> <node limit> "
+                 "<optimum>\n",
                  argv[0]);
     return 2;
   }
-  const std::string instance = argv[1];
-  const int seed = std::atoi(argv[2]);
-  const std::string node_limit = argv[3];
-  const double optimum = std::strtod(argv[4], nullptr);
+  const std::string instance = argv[2];
+  const int seed = std::atoi(argv[3]);
+  const std::string node_limit = argv[4];
+  const double optimum = std::strtod(argv[5], nullptr);
 
   attachScheduler();
   check(highs::parallel::attached_num_threads() == kThreads,
@@ -136,7 +146,7 @@ int main(int argc, char** argv) {
   }
 
   // The solve, its stdout (the -V lines) captured in a file.
-  char path[] = "/tmp/beers-async-incumbent-check-XXXXXX";
+  char path[] = "/tmp/beers-async-incumbent-pause-XXXXXX";
   const int fd = mkstemp(path);
   check(fd >= 0, "a temporary file for the solve's output");
   if (fd < 0) {
@@ -193,19 +203,46 @@ int main(int argc, char** argv) {
             std::to_string(other_trees) + " of " + std::to_string(trees) +
             " trees otherwise)");
 
-  // A rebuild that came back unchanged, then a check at a pause that keeps
-  // the tree.
-  const std::size_t stalled = out.find(" (unchanged)\n");
-  check(stalled != std::string::npos, "a rebuild came back unchanged");
-  const std::regex check_re(
-      "\\[pair-restart\\] incumbent check at node [0-9]+ at a pause: "
-      "[^\\n]*; no restart\\n");
-  std::smatch m;
-  const std::string after =
-      stalled == std::string::npos ? std::string() : out.substr(stalled);
-  const bool checked = std::regex_search(after, m, check_re);
-  check(checked, "an incumbent check at a pause kept the tree after it");
-  if (checked) std::printf("      %s", m.str().c_str());
+  if (mode == "check") {
+    // A rebuild that came back unchanged, then a check at a pause that keeps
+    // the tree.
+    const std::size_t stalled = out.find(" (unchanged)\n");
+    check(stalled != std::string::npos, "a rebuild came back unchanged");
+    const std::regex check_re(
+        "\\[pair-restart\\] incumbent check at node [0-9]+ at a pause: "
+        "[^\\n]*; no restart\\n");
+    std::smatch m;
+    const std::string after =
+        stalled == std::string::npos ? std::string() : out.substr(stalled);
+    const bool checked = std::regex_search(after, m, check_re);
+    check(checked, "an incumbent check at a pause kept the tree after it");
+    if (checked) std::printf("      %s", m.str().c_str());
+  } else {
+    // An incumbent trigger whose tree ends in a restart: the next tree
+    // event after the trigger line is the [async-tree] report of a
+    // restart.  A trigger in the pre-phase is followed by the restart
+    // itself, before the tree has fanned out and without such a report.
+    const std::string trigger = "[pair-restart] incumbent trigger at node ";
+    const std::string report = "[async-tree] workers=";
+    bool at_pause = false;
+    for (std::size_t at = out.find(trigger);
+         at != std::string::npos && !at_pause;
+         at = out.find(trigger, at + 1)) {
+      const std::size_t eol = out.find('\n', at);
+      const std::size_t rep = out.find(report, at);
+      const std::size_t restart = out.find("Restarting search", at);
+      if (rep == std::string::npos || rep > restart) continue;
+      const std::size_t rep_eol = out.find('\n', rep);
+      const std::string rep_line = out.substr(rep, rep_eol - rep);
+      if (rep_line.size() < 8 ||
+          rep_line.compare(rep_line.size() - 8, 8, " restart") != 0)
+        continue;
+      at_pause = true;
+      std::printf("      %s\n      %s\n", out.substr(at, eol - at).c_str(),
+                  rep_line.c_str());
+    }
+    check(at_pause, "an incumbent trigger at a pause restarted the tree");
+  }
 
   check(solver.status() != StatusCode::INFEASIBLE, "no Infeasible claim");
   check(solver.incumbent() >= optimum - 1e-6 * std::max(1.0, std::fabs(optimum)),

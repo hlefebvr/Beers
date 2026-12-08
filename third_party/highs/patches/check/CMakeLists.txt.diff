@@ -152,10 +152,17 @@
      add_test(NAME unit-test-build
              COMMAND ${CMAKE_COMMAND}
                      --build ${HIGHS_BINARY_DIR}
-@@ -189,6 +142,27 @@
+@@ -188,6 +141,37 @@
+     add_test(NAME unit_tests_all COMMAND unit_tests --success)
      set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
    endif()
- 
++  # unit_tests_all and beers_lp_conformance_highs_suite run the same cases,
++  # and many cases write and delete fixed file names in the working
++  # directory, so each entry runs in its own directory for ctest -j.
++  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/unit_tests_all")
++  set_tests_properties(unit_tests_all PROPERTIES
++                       WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/unit_tests_all")
++
 +  # The same unit tests against the Beers LP engine (the solver objects'
 +  # simplex solver under bilevel_simplex_solver=beers-lp, TestMain.cpp),
 +  # without the cases that check what only the built-in simplex does
@@ -172,15 +179,18 @@
 +    string(APPEND _beers_lp_spec " ~\"${_case}\"")
 +  endforeach()
 +  string(STRIP "${_beers_lp_spec}" _beers_lp_spec)
++  file(MAKE_DIRECTORY
++       "${CMAKE_CURRENT_BINARY_DIR}/beers_lp_conformance_highs_suite")
 +  add_test(NAME beers_lp_conformance_highs_suite
 +           COMMAND unit_tests --simplex-solver beers-lp "${_beers_lp_spec}")
 +  set_tests_properties(beers_lp_conformance_highs_suite PROPERTIES
-+                       TIMEOUT 10000 LABELS beers_lp_conformance)
-+
++                       TIMEOUT 10000 LABELS beers_lp_conformance
++                       WORKING_DIRECTORY
++                       "${CMAKE_CURRENT_BINARY_DIR}/beers_lp_conformance_highs_suite")
+ 
    # An individual test can be added with the command below but the approach
    # above with a single add_test for all the unit tests automatically detects all
-   # TEST_CASEs in the source files specified in TEST_SOURCES. Do not define any
-@@ -200,329 +174,11 @@
+@@ -200,329 +184,11 @@
    # Catch2 installation. So add tests manually if there is no build issues.
    # catch_discover_tests(unit_test)
  
@@ -511,7 +521,7 @@
      add_library(Catch INTERFACE)
      target_include_directories(Catch INTERFACE ${CATCH_INCLUDE_DIR})
  
-@@ -538,7 +194,7 @@
+@@ -538,7 +204,7 @@
      target_link_libraries(unit_tests_extra Catch)
  
      if (BUILD_CXX)
@@ -520,7 +530,7 @@
          target_link_libraries(unit_tests_extra highs)
      endif()
  
-@@ -561,17 +217,33 @@
+@@ -561,17 +227,33 @@
                          DEPENDS unit-test-extra-build)
      set_tests_properties(unit_tests_extra PROPERTIES TIMEOUT 10000) 
  

@@ -116,6 +116,50 @@ inline double highsRoundCutRhs(const HighsCDouble& rhs, HighsCutSense sense) {
   return r;
 }
 
+/// The double coefficient for the exact (double-double) coefficient of a
+/// column x in [lower, upper] of a row read as  sum_j a_j x_j >= side  (kGe)
+/// or  <= side  (kLe), with the rounding residual d = exact - coef paid on the
+/// double-double side over the box: side -= d * x at the box point where d * x
+/// is largest (kGe) or smallest (kLe).  The row with the returned coefficient
+/// and the changed side then holds wherever the exact row holds inside the
+/// box.  The nearest double is taken when the bound that pays for its
+/// residual is finite, else the neighbouring double on the other side of the
+/// exact value, whose residual has the other sign and is paid by the other
+/// bound.  Returns false, with `coef` and `side` unchanged, when the exact
+/// value is not a double and both bounds are infinite: no finite side makes
+/// that row valid with a double coefficient.
+inline bool highsRoundCoefficientOverBox(HighsCDouble exact, double lower,
+                                         double upper, HighsCutSense sense,
+                                         double& coef, HighsCDouble& side) {
+  exact.renormalize();
+  double a = double(exact);
+  // Renormalized, the residual's low word is below half an ulp of its high
+  // word, so resid * bound below is exact in double-double.
+  HighsCDouble resid = exact - a;
+  resid.renormalize();
+  double d = double(resid);
+  if (d == 0.0) {
+    coef = a;
+    return true;
+  }
+  // kGe pays the maximum of d * x: the upper bound for d > 0; kLe pays the
+  // minimum: the lower bound for d > 0.
+  auto payingBound = [&](double dr) {
+    return (dr > 0) == (sense == HighsCutSense::kGe) ? upper : lower;
+  };
+  double bound = payingBound(d);
+  if (std::abs(bound) >= kHighsInf) {
+    a = std::nextafter(a, d > 0 ? kHighsInf : -kHighsInf);
+    resid = exact - a;
+    resid.renormalize();
+    bound = payingBound(double(resid));
+    if (std::abs(bound) >= kHighsInf) return false;
+  }
+  side -= resid * bound;
+  coef = a;
+  return true;
+}
+
 /// The quotient num / den on the given side of the exact quotient: at or
 /// below it for kGe, at or above it for kLe (den != 0, both finite).
 inline double highsRoundQuotient(double num, double den, HighsCutSense sense) {
