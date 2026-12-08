@@ -86,8 +86,8 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-
 
-      # ALL_TESTS=ON builds the Catch suite (unit_tests: upstream's unit tests
-      # and the Beers LP interface tests) alongside the bilevel tests.
+      # ALL_TESTS=ON builds upstream's Catch suite (unit_tests) alongside the
+      # bilevel tests and the Beers Catch cases (beers-unit-tests).
       # The fork edits upstream files (HPresolve, HighsSearch, HighsDomain,
       # ...) constantly, and without this flag upstream's unit tests for
       # exactly those files never run anywhere.  The extra test TUs are

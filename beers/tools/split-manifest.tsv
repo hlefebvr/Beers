@@ -31,7 +31,7 @@ check/TestHSet.cpp	third_party/highs/check/TestHSet.cpp	vendored	V	check/TestHSe
 check/TestHighsCDouble.cpp	third_party/highs/check/TestHighsCDouble.cpp	vendored	V	check/TestHighsCDouble.cpp	mv
 check/TestHighsGFkSolve.cpp	third_party/highs/check/TestHighsGFkSolve.cpp	vendored	V	check/TestHighsGFkSolve.cpp	mv
 check/TestHighsHash.cpp	third_party/highs/check/TestHighsHash.cpp	vendored	P	check/TestHighsHash.cpp	mv
-check/TestHighsHessian.cpp	third_party/highs/check/TestHighsHessian.cpp	vendored	P	check/TestHighsHessian.cpp	mv
+check/TestHighsHessian.cpp	third_party/highs/check/TestHighsHessian.cpp	vendored	V	check/TestHighsHessian.cpp	mv
 check/TestHighsIntegers.cpp	third_party/highs/check/TestHighsIntegers.cpp	vendored	V	check/TestHighsIntegers.cpp	mv
 check/TestHighsModel.cpp	third_party/highs/check/TestHighsModel.cpp	vendored	P	check/TestHighsModel.cpp	mv
 check/TestHighsParallel.cpp	third_party/highs/check/TestHighsParallel.cpp	vendored	V	check/TestHighsParallel.cpp	mv
@@ -53,9 +53,9 @@ check/TestMipSolver.cpp	third_party/highs/check/TestMipSolver.cpp	vendored	P	che
 check/TestModelProperties.cpp	third_party/highs/check/TestModelProperties.cpp	vendored	V	check/TestModelProperties.cpp	mv
 check/TestNames.cpp	third_party/highs/check/TestNames.cpp	vendored	V	check/TestNames.cpp	mv
 check/TestOptions.cpp	third_party/highs/check/TestOptions.cpp	vendored	P	check/TestOptions.cpp	mv
-check/TestPresolve.cpp	third_party/highs/check/TestPresolve.cpp	vendored	P	check/TestPresolve.cpp	mv
+check/TestPresolve.cpp	third_party/highs/check/TestPresolve.cpp	vendored	V	check/TestPresolve.cpp	mv
 check/TestPresolveRules.cpp	third_party/highs/check/TestPresolveRules.cpp	vendored	P	check/TestPresolveRules.cpp	mv
-check/TestRanging.cpp	third_party/highs/check/TestRanging.cpp	vendored	P	check/TestRanging.cpp	mv
+check/TestRanging.cpp	third_party/highs/check/TestRanging.cpp	vendored	V	check/TestRanging.cpp	mv
 check/TestRays.cpp	third_party/highs/check/TestRays.cpp	vendored	P	check/TestRays.cpp	mv
 check/TestRunData.cpp	third_party/highs/check/TestRunData.cpp	vendored	V	check/TestRunData.cpp	mv
 check/TestSemiVariables.cpp	third_party/highs/check/TestSemiVariables.cpp	vendored	V	check/TestSemiVariables.cpp	mv
@@ -107,7 +107,6 @@ check/instances/garbage.ems	third_party/highs/check/instances/garbage.ems	vendor
 check/instances/garbage.lp	third_party/highs/check/instances/garbage.lp	vendored	V	check/instances/garbage.lp	mv
 check/instances/garbage.mps	third_party/highs/check/instances/garbage.mps	vendored	V	check/instances/garbage.mps	mv
 check/instances/gas11.mps	third_party/highs/check/instances/gas11.mps	vendored	V	check/instances/gas11.mps	mv
-check/instances/general20-20-20-20-20-2.kkt.mps	third_party/highs/check/instances/general20-20-20-20-20-2.kkt.mps	vendored	W	-	mv
 check/instances/gesa2.mps	third_party/highs/check/instances/gesa2.mps	vendored	V	check/instances/gesa2.mps	mv
 check/instances/greenbea.mps	third_party/highs/check/instances/greenbea.mps	vendored	V	check/instances/greenbea.mps	mv
 check/instances/gt2.mps	third_party/highs/check/instances/gt2.mps	vendored	V	check/instances/gt2.mps	mv

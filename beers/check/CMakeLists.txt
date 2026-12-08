@@ -2615,6 +2615,54 @@ if(BUILD_BEERS)
     set_tests_properties(beers_lp_simplex_highs_matched_${_name} PROPERTIES TIMEOUT 300)
   endforeach()
 
+  # The Beers Catch cases: the LP interface of the solver objects, the
+  # Beers LP engine behind the simplex interface and its services, the warm
+  # re-solve entry of the built-in simplex, auxiliary solves on threads,
+  # presolve with complementarity pairs, a solution file with ranging and
+  # the refusal of a quadratic model.  The runner pins the simplex solver
+  # to the built-in (BeersTestMain.cpp); the second test runs the cases
+  # against the Beers LP engine, without the two that check the built-in's
+  # own re-solve ([highs_simplex_resolve]).  Each test has a working
+  # directory of its own, since cases write files there by fixed names.
+  add_executable(beers-unit-tests
+    BeersTestMain.cpp
+    TestAuxiliarySolve.cpp
+    TestBeersObjectLp.cpp
+    TestBeersObjectLpCalls.cpp
+    TestBeersSimplex.cpp
+    TestBeersSimplexNeutral.cpp
+    TestBeersSimplexServices.cpp
+    TestComplementarityPresolve.cpp
+    TestRangingSolutionFile.cpp
+    TestSimplexResolve.cpp
+    TestSquareHessian.cpp
+    UpstreamTestHelpers.cpp
+    ${PROJECT_SOURCE_DIR}/third_party/highs/check/Avgas.cpp)
+  # TestAuxiliarySolve.cpp and TestBeersObjectLpCalls.cpp construct
+  # std::thread themselves (see beers-test-lp-node-lp for the link rule).
+  target_link_libraries(beers-unit-tests PRIVATE ${PROJECT_NAMESPACE}::highs
+    Threads::Threads)
+  # The cases include upstream's test helpers as check/<file>.
+  target_include_directories(beers-unit-tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/third_party/highs"
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
+  target_compile_features(beers-unit-tests PRIVATE cxx_std_17)
+  set_target_properties(beers-unit-tests PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-unit-tests PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances"
+    BEERS_INSTANCE_ROOT="${BEERS_INSTANCE_ROOT}")
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-highs"
+    "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-beers-lp")
+  add_test(NAME beers_unit_tests COMMAND beers-unit-tests
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-highs")
+  add_test(NAME beers_unit_tests_beers_lp
+    COMMAND beers-unit-tests --simplex-solver beers-lp "~[highs_simplex_resolve]"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-beers-lp")
+  set_tests_properties(beers_unit_tests beers_unit_tests_beers_lp PROPERTIES
+    TIMEOUT 3000)
+  set_tests_properties(beers_unit_tests_beers_lp PROPERTIES
+    LABELS beers_lp_conformance)
+
   add_executable(beers-test-compl-branching TestComplementarityBranching.cpp)
   target_link_libraries(beers-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_include_directories(beers-test-compl-branching PRIVATE

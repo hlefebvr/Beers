@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <vector>
 
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "check/SpecialLps.h"
 #include "catch.hpp"
@@ -25,7 +24,7 @@ namespace {
 const char* const kSelectors[] = {"highs", "beers-lp"};
 
 std::string instance(const std::string& model) {
-  return std::string(HIGHS_DIR) + "/check/instances/" + model + ".mps";
+  return std::string(BEERS_CHECK_LP_DIR) + "/" + model + ".mps";
 }
 
 void select(Highs& h, const std::string& solver) {

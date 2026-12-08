@@ -17,7 +17,6 @@
 #include <string>
 #include <thread>
 
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
 #include "beers/check/BeersTestLp.h"

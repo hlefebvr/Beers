@@ -187,9 +187,6 @@ BEERS_IN_VENDOR = {
         "a generic utility beside upstream's parallel code (a "
         "condition-variable wait ThreadSanitizer can follow); included by "
         "forked and Beers files"),
-    "check/instances/general20-20-20-20-20-2.kkt.mps": (
-        VENDOR + "/check/instances/general20-20-20-20-20-2.kkt.mps",
-        "read by the Beers cases in `check/TestPresolve.cpp`"),
 }
 # The include lines that follow them (the only source edits of a move).
 INCLUDE_EDITS = {
@@ -207,8 +204,6 @@ INCLUDE_EDITS = {
 INCLUDE_ALLOWLIST = (
     # The switch that runs the upstream suite against the Beers LP engine.
     ("check/TestMain.cpp", "beers/core/feature_controls.h", None),
-    # A Beers test case inside an upstream test file.
-    ("check/TestPresolveRules.cpp", "beers/lp_iface/LpSolverTypes.h", None),
     # The cut-safety headers, until they join the vendored block.
     ("highs/mip/HighsCutGeneration.cpp", "beers/mip/HighsCutSafety.h",
      "beers"),

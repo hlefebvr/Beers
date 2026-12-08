@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "check/Avgas.h"
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
 #include "beers/lp_iface/LpRouteTally.h"
@@ -143,7 +142,7 @@ HighsLp ifaceMpsLp(const std::string& name) {
   Highs reader;
   reader.setOptionValue("output_flag", false);
   const std::string file =
-      std::string(HIGHS_DIR) + "/check/instances/" + name + ".mps";
+      std::string(BEERS_CHECK_LP_DIR) + "/" + name + ".mps";
   REQUIRE(reader.readModel(file) == HighsStatus::kOk);
   HighsLp lp = reader.getLp();
   lp.integrality_.clear();
@@ -599,7 +598,7 @@ TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   REQUIRE(highs.setOptionValue("bilevel_simplex_solver", "none") ==
           HighsStatus::kError);
   // The documented default is the Beers LP engine. This test process pins
-  // the option sets it creates to "highs" (check/TestMain.cpp), unless it
+  // the option sets it creates to "highs" (BeersTestMain.cpp), unless it
   // runs against the engine, so the engine is selected explicitly here.
   const beers::core::FeatureControl* solver_control =
       beers::core::find_feature_control("bilevel_simplex_solver");
@@ -794,6 +793,10 @@ TEST_CASE("LpIfaceRoutedAnswerSurvivesDrop", "[lp_iface]") {
 // LP at more than one thread) still has its hinted re-solves answered by
 // the engine's routes.
 TEST_CASE("LpIfaceRoutesAnswerWithoutTheDirectPath", "[lp_iface]") {
+  // The third variant needs a scheduler of more than one thread, the
+  // default size; a case before may have left a one-thread scheduler
+  // behind, which ensureScheduler() would keep.
+  Highs::resetGlobalScheduler(true);
   ensureScheduler();
   const int attached = highs::parallel::attached_num_threads();
   for (int variant = 0; variant < 3; ++variant) {
@@ -2026,8 +2029,8 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
       // gas11 reads with a warning (ifaceMpsLp requires kOk)
       Highs reader;
       reader.setOptionValue("output_flag", false);
-      REQUIRE(reader.readModel(std::string(HIGHS_DIR) +
-                               "/check/instances/gas11.mps") !=
+      REQUIRE(reader.readModel(std::string(BEERS_CHECK_LP_DIR) +
+                               "/gas11.mps") !=
               HighsStatus::kError);
       ipm_lp = reader.getLp();
       ipm_lp.integrality_.clear();

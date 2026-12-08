@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "util/HighsUtils.h"
 #include "beers/lp_iface/BeersSimplex.h"
@@ -33,7 +32,7 @@
 namespace {
 
 std::string instance(const std::string& model) {
-  return std::string(HIGHS_DIR) + "/check/instances/" + model + ".mps";
+  return std::string(BEERS_CHECK_LP_DIR) + "/" + model + ".mps";
 }
 
 const BeersSimplex& engineOf(const Highs& h) {
@@ -43,7 +42,11 @@ const BeersSimplex& engineOf(const Highs& h) {
   return *engine;
 }
 
+// One thread: run() refuses threads = 1 on a task scheduler of another
+// width (Highs::initializeMultiThreading), and the scheduler is the
+// process's, so one a case before left behind is shut down first.
 void select(Highs& h, const std::string& solver) {
+  Highs::resetGlobalScheduler(true);
   REQUIRE(h.setOptionValue("bilevel_simplex_solver", solver) ==
           HighsStatus::kOk);
   REQUIRE(h.setOptionValue("output_flag", false) == HighsStatus::kOk);

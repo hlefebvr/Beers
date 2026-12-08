@@ -21,7 +21,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   # Make test executable
   set(TEST_SOURCES
       TestAlienBasis.cpp
-      ../../../beers/check/TestAuxiliarySolve.cpp
       TestBasis.cpp
       TestBasisSolves.cpp
       TestCallbacks.cpp
@@ -50,7 +49,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestLPFileFormat.cpp
       TestLpModification.cpp
       TestLpOrientation.cpp
-      ../../../beers/check/TestBeersObjectLpCalls.cpp
       TestLpSolvers.cpp
       TestLpValidation.cpp
       TestMain.cpp
@@ -65,11 +63,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestRunData.cpp
       TestSemiVariables.cpp
       TestSetup.cpp
-      ../../../beers/check/TestSimplexResolve.cpp
-      ../../../beers/check/TestBeersSimplex.cpp
-      ../../../beers/check/TestBeersSimplexServices.cpp
-      ../../../beers/check/TestBeersSimplexNeutral.cpp
-      ../../../beers/check/TestBeersObjectLp.cpp
       TestSort.cpp
       TestSpecialLps.cpp
       TestThrow.cpp
@@ -88,17 +81,14 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   endif()
 
   add_executable(unit_tests ${TEST_SOURCES})
-  # The Beers cases include upstream test helpers as check/<file>.
-  target_include_directories(unit_tests PRIVATE
-    ${PROJECT_SOURCE_DIR}/third_party/highs)
 
   set_target_properties(unit_tests PROPERTIES UNITY_BUILD OFF)
 
-  # TestAuxiliarySolve.cpp and TestBeersObjectLpCalls.cpp construct
-  # std::thread themselves, so unit_tests references pthread_create directly.
-  # highs links Threads::Threads PRIVATE; before glibc 2.34 pthread_create
-  # lives in libpthread, and GNU ld will not resolve it through libhighs's
-  # DT_NEEDED entry ("DSO missing from command line").
+  # After LTO inlining, unit_tests references pthread_create directly (the
+  # task scheduler's worker threads).  highs links Threads::Threads PRIVATE;
+  # before glibc 2.34 pthread_create lives in libpthread, and GNU ld will
+  # not resolve it through libhighs's DT_NEEDED entry ("DSO missing from
+  # command line").
   find_package(Threads REQUIRED)
   target_link_libraries(unit_tests Threads::Threads)
 
@@ -157,15 +147,12 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   # without the cases that check what only the built-in simplex does
   # (beers/docs/simplex_interface.md, "The HiGHS third_party/highs/check/ suite"): the
   # densities of the simplex statistics, which the engine does not
-  # measure, the built-in's own iteration counts and vertex, its ray
-  # construction, and the built-in itself
-  # (simplex-resolve-*). Their implementation-neutral forms run under
-  # both simplex solvers (beers/check/TestBeersSimplexNeutral.cpp).
+  # measure, the built-in's own iteration counts and vertex, and its ray
+  # construction. Their implementation-neutral forms run under both
+  # simplex solvers (beers/check/TestBeersSimplexNeutral.cpp).
   set(_beers_lp_spec "")
   foreach(_case
-      user-small-cost-scale simplex-resolve-matches-run
-      simplex-resolve-matches-optimizelp Rays Rays-galenet
-      Rays-464a get-fixed-lp
+      user-small-cost-scale Rays Rays-galenet Rays-464a get-fixed-lp
       simplex-stats
       filereader-edge-cases check-set-lp-solution)
     string(APPEND _beers_lp_spec " ~\"${_case}\"")

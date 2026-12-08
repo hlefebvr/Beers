@@ -1,6 +1,6 @@
 --- a/check/CMakeLists.txt
 +++ b/check/CMakeLists.txt
-@@ -1,34 +1,27 @@
+@@ -1,30 +1,22 @@
  include(CTest)
  
 -if (FORTRAN AND NOT BUILD_EXTRA_UNIT_ONLY)
@@ -41,12 +41,7 @@
  
    # Make test executable
    set(TEST_SOURCES
-       TestAlienBasis.cpp
-+      ../../../beers/check/TestAuxiliarySolve.cpp
-       TestBasis.cpp
-       TestBasisSolves.cpp
-       TestCallbacks.cpp
-@@ -39,7 +32,6 @@
+@@ -39,7 +31,6 @@
        TestFactor.cpp
        TestFilereader.cpp
        TestHighsCDouble.cpp
@@ -54,7 +49,7 @@
        TestHighsGFkSolve.cpp
        TestHighsHash.cpp
        TestHighsHessian.cpp
-@@ -50,8 +42,6 @@
+@@ -50,8 +41,6 @@
        TestHighsSparseMatrix.cpp
        TestHighsVersion.cpp
        TestHSet.cpp
@@ -63,13 +58,7 @@
        TestInfo.cpp
        TestIO.cpp
        TestIpm.cpp
-@@ -60,24 +50,26 @@
-       TestLPFileFormat.cpp
-       TestLpModification.cpp
-       TestLpOrientation.cpp
-+      ../../../beers/check/TestBeersObjectLpCalls.cpp
-       TestLpSolvers.cpp
-       TestLpValidation.cpp
+@@ -65,14 +54,10 @@
        TestMain.cpp
        TestMipSolver.cpp
        TestModelProperties.cpp
@@ -84,17 +73,7 @@
        TestRanging.cpp
        TestRays.cpp
        TestRunData.cpp
-       TestSemiVariables.cpp
-       TestSetup.cpp
-+      ../../../beers/check/TestSimplexResolve.cpp
-+      ../../../beers/check/TestBeersSimplex.cpp
-+      ../../../beers/check/TestBeersSimplexServices.cpp
-+      ../../../beers/check/TestBeersSimplexNeutral.cpp
-+      ../../../beers/check/TestBeersObjectLp.cpp
-       TestSort.cpp
-       TestSpecialLps.cpp
-       TestThrow.cpp
-@@ -86,17 +78,6 @@
+@@ -86,17 +71,6 @@
        Avgas.cpp)
  
  
@@ -112,27 +91,22 @@
    if (BUILD_EXTRA_UNIT_TESTS)
        list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
        message(STATUS "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
-@@ -107,8 +88,19 @@
-   endif()
- 
-   add_executable(unit_tests ${TEST_SOURCES})
-+  # The Beers cases include upstream test helpers as check/<file>.
-+  target_include_directories(unit_tests PRIVATE
-+    ${PROJECT_SOURCE_DIR}/third_party/highs)
+@@ -110,6 +84,14 @@
  
    set_target_properties(unit_tests PROPERTIES UNITY_BUILD OFF)
-+
-+  # TestAuxiliarySolve.cpp and TestBeersObjectLpCalls.cpp construct
-+  # std::thread themselves, so unit_tests references pthread_create directly.
-+  # highs links Threads::Threads PRIVATE; before glibc 2.34 pthread_create
-+  # lives in libpthread, and GNU ld will not resolve it through libhighs's
-+  # DT_NEEDED entry ("DSO missing from command line").
+ 
++  # After LTO inlining, unit_tests references pthread_create directly (the
++  # task scheduler's worker threads).  highs links Threads::Threads PRIVATE;
++  # before glibc 2.34 pthread_create lives in libpthread, and GNU ld will
++  # not resolve it through libhighs's DT_NEEDED entry ("DSO missing from
++  # command line").
 +  find_package(Threads REQUIRED)
 +  target_link_libraries(unit_tests Threads::Threads)
- 
++
  
    if (UNIX)
-@@ -118,22 +110,6 @@
+       target_compile_options(unit_tests PRIVATE "-Wno-unused-variable")
+@@ -118,22 +100,6 @@
  
    if (FAST_BUILD)
      target_link_libraries(unit_tests highs Catch)
@@ -155,7 +129,7 @@
    else()
      target_link_libraries(unit_tests libhighs Catch)
    endif()
-@@ -151,21 +127,8 @@
+@@ -151,21 +117,8 @@
    endif()
  
  
@@ -178,7 +152,7 @@
      add_test(NAME unit-test-build
              COMMAND ${CMAKE_COMMAND}
                      --build ${HIGHS_BINARY_DIR}
-@@ -189,6 +152,30 @@
+@@ -189,6 +142,27 @@
      set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
    endif()
  
@@ -187,15 +161,12 @@
 +  # without the cases that check what only the built-in simplex does
 +  # (beers/docs/simplex_interface.md, "The HiGHS third_party/highs/check/ suite"): the
 +  # densities of the simplex statistics, which the engine does not
-+  # measure, the built-in's own iteration counts and vertex, its ray
-+  # construction, and the built-in itself
-+  # (simplex-resolve-*). Their implementation-neutral forms run under
-+  # both simplex solvers (beers/check/TestBeersSimplexNeutral.cpp).
++  # measure, the built-in's own iteration counts and vertex, and its ray
++  # construction. Their implementation-neutral forms run under both
++  # simplex solvers (beers/check/TestBeersSimplexNeutral.cpp).
 +  set(_beers_lp_spec "")
 +  foreach(_case
-+      user-small-cost-scale simplex-resolve-matches-run
-+      simplex-resolve-matches-optimizelp Rays Rays-galenet
-+      Rays-464a get-fixed-lp
++      user-small-cost-scale Rays Rays-galenet Rays-464a get-fixed-lp
 +      simplex-stats
 +      filereader-edge-cases check-set-lp-solution)
 +    string(APPEND _beers_lp_spec " ~\"${_case}\"")
@@ -209,7 +180,7 @@
    # An individual test can be added with the command below but the approach
    # above with a single add_test for all the unit tests automatically detects all
    # TEST_CASEs in the source files specified in TEST_SOURCES. Do not define any
-@@ -200,329 +187,11 @@
+@@ -200,329 +174,11 @@
    # Catch2 installation. So add tests manually if there is no build issues.
    # catch_discover_tests(unit_test)
  
@@ -540,7 +511,7 @@
      add_library(Catch INTERFACE)
      target_include_directories(Catch INTERFACE ${CATCH_INCLUDE_DIR})
  
-@@ -538,7 +207,7 @@
+@@ -538,7 +194,7 @@
      target_link_libraries(unit_tests_extra Catch)
  
      if (BUILD_CXX)
@@ -549,7 +520,7 @@
          target_link_libraries(unit_tests_extra highs)
      endif()
  
-@@ -561,17 +230,33 @@
+@@ -561,17 +217,33 @@
                          DEPENDS unit-test-extra-build)
      set_tests_properties(unit_tests_extra PROPERTIES TIMEOUT 10000) 
  

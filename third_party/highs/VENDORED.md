@@ -58,7 +58,6 @@ A vendored file includes vendored headers and the forked headers of
 path.  The exceptions, kept by the check:
 
 - `check/TestMain.cpp` includes `beers/core/feature_controls.h`
-- `check/TestPresolveRules.cpp` includes `beers/lp_iface/LpSolverTypes.h`
 
 ## Patched files
 
@@ -66,10 +65,9 @@ path.  The exceptions, kept by the check:
 |---|---:|---:|---|
 | `README.md` | 15 | 212 | retitled with a note that it describes upstream HiGHS, not Beers; badges, Meson and Nix builds, the `highs` executable and the Python, C, C# and Fortran interface sections removed |
 | `THIRD_PARTY_NOTICES.md` | 0 | 50 | removed the notices of AMD, CLI11, METIS and RCM, which the tree does not contain |
-| `check/CMakeLists.txt` | 83 | 398 | unit_tests with the Beers test sources, the Beers LP conformance run, the LP agreement tests and beers/check; removed the instance tests, the Fortran and C API tests and the GPU PDLP branch |
+| `check/CMakeLists.txt` | 70 | 398 | the Beers LP conformance run of unit_tests, its pthread link under LTO, the LP agreement tests and beers/check; removed the instance tests, the Fortran and C API tests and the GPU PDLP branch |
 | `check/TestCallbacks.cpp` | 0 | 11 | removed the HiPO case of the interrupt callback test |
 | `check/TestHighsHash.cpp` | 39 | 0 | test case for hash tree common-element search with 16-bit hash collisions |
-| `check/TestHighsHessian.cpp` | 37 | 0 | test case for square Hessian input; the model is refused, there is no QP solver |
 | `check/TestHighsModel.cpp` | 3 | 1 | test expects an error for quadratic objectives since the QP solver is removed |
 | `check/TestHighsVersion.cpp` | 0 | 9 | removed the checks of the compilation date and of the third-party notice |
 | `check/TestIO.cpp` | 0 | 5 | removed a commented-out log callback line |
@@ -79,9 +77,7 @@ path.  The exceptions, kept by the check:
 | `check/TestMain.cpp` | 30 | 5 | test runner pins the simplex solver and can select the Beers LP engine |
 | `check/TestMipSolver.cpp` | 7 | 47 | removed the PDLP and HiPO cases and the mip_ipm_solver option checks |
 | `check/TestOptions.cpp` | 2 | 8 | removed the PDLP and HiPO option tests |
-| `check/TestPresolve.cpp` | 187 | 0 | Beers test cases for complementarity presolve (scratch bound tightening on a KKT model) |
-| `check/TestPresolveRules.cpp` | 51 | 5 | Beers test case keeping integers in complementarity doubletons; removed the HiPDLP solve of the presolve-rules loop |
-| `check/TestRanging.cpp` | 41 | 0 | Beers test case for writing a solution with ranging information |
+| `check/TestPresolveRules.cpp` | 2 | 5 | removed the HiPDLP solve of the presolve-rules loop |
 | `check/TestRays.cpp` | 0 | 50 | removed the infeasible-QP ray test |
 | `check/TestSpecialLps.cpp` | 2 | 21 | removed HiPO and PDLP cases from special LP tests |
 | `check/TestUserScale.cpp` | 0 | 59 | removed the QP user-scale tests |
@@ -203,7 +199,6 @@ path.  The exceptions, kept by the check:
 
 Beers files that live in this block, because vendored files include or read them or because they are generic utilities.
 
-- `check/instances/general20-20-20-20-20-2.kkt.mps`: read by the Beers cases in `check/TestPresolve.cpp`
 - `highs/mip/HighsCutSafety.cpp`: the cut-safety checks declared in `HighsCutSafety.h`
 - `highs/mip/HighsCutSafety.h`: included by `highs/mip/HighsCutGeneration.cpp` and by forked and Beers files
 - `highs/mip/HighsCutSense.h`: included by `highs/mip/HighsCutPool.h`

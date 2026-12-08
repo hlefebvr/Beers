@@ -265,6 +265,12 @@ Tests live in [`check`](check), every case named `beers_*`:
   `TestSdRootAggDelivery`, and `TestComplementarityBranching` (the branching-policy
   registry, the built-in rules, the engine's candidate contract and the branching-point
   strategies).
+- **Catch cases** — `beers-unit-tests` (`BeersTestMain.cpp`): the LP interface of the solver
+  objects (`TestBeersObjectLp`, `TestBeersObjectLpCalls`), the engine behind the simplex
+  interface (`TestBeersSimplex*`), the built-in's warm re-solve (`TestSimplexResolve`),
+  auxiliary solves on threads, presolve with complementarity pairs, ranging output and the
+  refusal of a quadratic model; under both simplex solvers (`beers_unit_tests`,
+  `beers_unit_tests_beers_lp`), alone and in any order.
 - **Beers LP tests** — `TestBeersLpNodeLp` (routes at the seam, neutral route surface, fallback
   accounting), `TestBeersLpDualSimplex`, `TestBeersLpFactor`, `TestBeersLpThreads`; the fixture cases
   read a pre-captured fixture directory (CMake `BEERS_LP_FIXTURE_SOURCE`; not registered
