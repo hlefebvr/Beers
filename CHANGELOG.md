@@ -90,8 +90,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   keeps a column's minimum pivot at the absolute pivot tolerance (upstream
   HiGHS #3353, #3352, #3354); two solve errors of upstream's regression
   models are gone, `beers-lp` trees are unchanged (#220).
-
-||||||| 60fbb6d964
 - `bilevel_strategy_value_cuts` is off by default (the literature preset keeps
   it off): on the 72 instances of network-interdiction/inter-fire (`tree-*`,
   `rndgraph-*`), the family the cuts fire on, the exact strong-duality
