@@ -693,6 +693,15 @@ struct HighsMipSolverData {
   mutable std::atomic<bool> memory_stop_{false};
   mutable std::atomic<double> memory_next_check_{0.0};
   bool memoryStop() const;
+  // The free-memory floor (mip_min_free_memory), read by memoryStop and by
+  // every worker of the asynchronous tree at each pass of its loop.  Lock-
+  // free: a reading below the floor latches floor_reached_ with the values
+  // the warning prints; the status and the warning are memoryStop's.
+  mutable std::atomic<bool> floor_reached_{false};
+  mutable std::atomic<double> floor_available_mb_{0.0};
+  mutable std::atomic<double> floor_mb_{0.0};
+  mutable std::atomic<double> floor_rss_mb_{0.0};
+  bool freeMemoryFloorReached() const;
   // The asynchronous tree's worker queues (live and public), which hold its
   // open nodes instead of `nodequeue`: the tree driver attaches them to
   // this tally for the loop's duration, so the tree memory limit sees them
