@@ -14,10 +14,10 @@ upstream's `README.md`, `AUTHORS`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and
 
 Every file here is verbatim v1.15.1, carries a patch recorded below, is a file
 of v1.16.0, or is one of the few files written for Beers that live here because
-vendored files include or read them or because they are generic utilities
-(listed below).  [`patches/`](patches) holds one unified diff
-per patched file, against the v1.15.1 file of the same upstream path.  The
-manifest [`beers/tools/split-manifest.tsv`](../../beers/tools/split-manifest.tsv)
+they are generic utilities (listed below); the Beers-written headers vendored
+files include live in `beers/forked/`.  [`patches/`](patches) holds one
+unified diff per patched file, against the v1.15.1 file of the same upstream
+path.  The manifest [`beers/tools/split-manifest.tsv`](../../beers/tools/split-manifest.tsv)
 lists every file with its class.
 
 Regenerate this file and the patches after changing a vendored file:
@@ -197,11 +197,8 @@ path.  The exceptions, kept by the check:
 
 ## Files written for Beers
 
-Beers files that live in this block, because vendored files include or read them or because they are generic utilities.
+Beers files that live in this block, because they are generic utilities.
 
-- `highs/mip/HighsCutSafety.cpp`: the cut-safety checks declared in `HighsCutSafety.h`
-- `highs/mip/HighsCutSafety.h`: included by `highs/mip/HighsCutGeneration.cpp` and by forked and Beers files
-- `highs/mip/HighsCutSense.h`: included by `highs/mip/HighsCutPool.h`
 - `highs/util/HighsCondVarWait.h`: a generic utility beside upstream's parallel code (a condition-variable wait ThreadSanitizer can follow); included by forked and Beers files
 
 ## Files from v1.16.0

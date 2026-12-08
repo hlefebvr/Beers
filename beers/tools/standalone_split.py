@@ -5,10 +5,11 @@
                        upstream's own layout: files that are verbatim or
                        carry a recorded patch, files from v1.16.0, upstream's
                        unit tests and instances, and the few files written
-                       for Beers that live with them (vendored files include
-                       or read them, or they are generic utilities).
+                       for Beers that live with them (generic utilities
+                       beside upstream's own).
   beers/forked/        upstream files Beers owns, with their HiGHS class
-                       names, and the simplex interface beside them.
+                       names, and the simplex interface and the cut helpers
+                       beside them.
 
 Everything else Beers owns lives in beers/.  The split is one library: both
 blocks compile into libhighs together with beers/.
@@ -31,11 +32,11 @@ move that carries it there and its class:
   V  verbatim: identical to the file of the same path in v1.15.1
   P  patched: differs from v1.15.1; the patch is recorded
   A  from v1.16.0: no v1.15.1 file, identical to the v1.16.0 file
-  W  written for Beers, kept in the vendored block: vendored files include
-     or read it, or it is a generic utility beside upstream's own
+  W  written for Beers, kept in the vendored block: a generic utility
+     beside upstream's own
   F  forked: an upstream file Beers owns, under beers/forked/
   N  written for Beers, kept beside the forked files (the simplex interface
-     of the Highs object)
+     of the Highs object, the cut helpers)
   B  a Beers build file
 
 Two moves carry the tree from upstream's layout to the split layout:
@@ -43,13 +44,12 @@ Two moves carry the tree from upstream's layout to the split layout:
   vendored   git mv of the V, P and A files and of the W files already in
              upstream's directories to third_party/highs/, a copy of
              upstream's LICENSE.txt beside them;
-  beers      git mv of the F and N files to beers/forked/, of the B files
-             to beers/, and of the W files in beers/mip/ into the vendored
-             block.
+  beers      git mv of the F and N files to beers/forked/ and of the B
+             files to beers/.
 
 A move rewrites build files (CMake lists, include roots, the CI workflow,
 test scripts) and, with --docs, Markdown paths; it changes no C or C++
-source apart from the include lines that name the W files leaving
+source apart from the include lines that name the N files leaving
 beers/mip/ (INCLUDE_EDITS).
 
 Commands
@@ -150,10 +150,15 @@ FORKED_FILES = (
     "highs/presolve/HighsPostsolveStack.h",
 )
 
-# Files written for Beers that sit in upstream's layout beside the forked
-# files: the simplex interface of the Highs object and its adapter of the
-# built-in simplex.  They move with the forked files.
+# Files written for Beers that sit beside the forked files: the simplex
+# interface of the Highs object and its adapter of the built-in simplex (in
+# upstream's layout, the path below highs/ kept) and the cut helpers that
+# vendored, forked and Beers files include (in beers/mip/, the path below
+# beers/ kept).  They move with the forked files.
 NEW_FORKED = (
+    "beers/mip/HighsCutSafety.cpp",
+    "beers/mip/HighsCutSafety.h",
+    "beers/mip/HighsCutSense.h",
     "highs/lp_data/BeersSimplexSolver.cpp",
     "highs/lp_data/BeersSimplexSolver.h",
     "highs/lp_data/HighsSimplex.cpp",
@@ -166,22 +171,11 @@ BUILD_FILES = {
     "app/CMakeLists.txt": "beers/app/CMakeLists.txt",
 }
 
-# Files written for Beers that live in the vendored block, because vendored
-# files include or read them or because they are generic utilities beside
-# upstream's own: source path -> (destination, why).  Those in
-# beers/mip/ join the block with the beers move; the others are already in
-# upstream's directories and move with the vendored move.
+# Files written for Beers that live in the vendored block, because they are
+# generic utilities beside upstream's own: source path -> (destination,
+# why).  A source under beers/ joins the block with the beers move, one in
+# upstream's directories with the vendored move.
 BEERS_IN_VENDOR = {
-    "beers/mip/HighsCutSafety.cpp": (
-        VENDOR + "/highs/mip/HighsCutSafety.cpp",
-        "the cut-safety checks declared in `HighsCutSafety.h`"),
-    "beers/mip/HighsCutSafety.h": (
-        VENDOR + "/highs/mip/HighsCutSafety.h",
-        "included by `highs/mip/HighsCutGeneration.cpp` and by forked and "
-        "Beers files"),
-    "beers/mip/HighsCutSense.h": (
-        VENDOR + "/highs/mip/HighsCutSense.h",
-        "included by `highs/mip/HighsCutPool.h`"),
     "highs/util/HighsCondVarWait.h": (
         VENDOR + "/highs/util/HighsCondVarWait.h",
         "a generic utility beside upstream's parallel code (a "
@@ -204,7 +198,7 @@ INCLUDE_EDITS = {
 INCLUDE_ALLOWLIST = (
     # The switch that runs the upstream suite against the Beers LP engine.
     ("check/TestMain.cpp", "beers/core/feature_controls.h", None),
-    # The cut-safety headers, until they join the vendored block.
+    # The cut helpers, until they join the forked files.
     ("highs/mip/HighsCutGeneration.cpp", "beers/mip/HighsCutSafety.h",
      "beers"),
     ("highs/mip/HighsCutPool.h", "beers/mip/HighsCutSense.h", "beers"),
@@ -385,7 +379,8 @@ def rule(src):
     if src in FORKED_FILES:
         return FORKED + src[len("highs"):], "beers", "F"
     if src in NEW_FORKED:
-        return FORKED + src[len("highs"):], "beers", "N"
+        top = "beers" if src.startswith("beers/") else "highs"
+        return FORKED + src[len(top):], "beers", "N"
     if src in BUILD_FILES:
         return BUILD_FILES[src], "beers", "B"
     if src in BEERS_IN_VENDOR:
@@ -444,8 +439,8 @@ MANIFEST_HEADER = (
     "# Generated by beers/tools/standalone_split.py manifest; do not edit.\n"
     "# class: V verbatim v1.15.1, P patched (record in third_party/highs/"
     "patches), A from v1.16.0,\n"
-    "#        W written for Beers and kept in the vendored block (vendored "
-    "files include or read it, or a generic utility),\n"
+    "#        W written for Beers and kept in the vendored block (a generic "
+    "utility),\n"
     "#        F upstream file Beers owns (beers/forked), N written for Beers "
     "beside the forked files, B build file\n"
     "# source\tdestination\tmove\tclass\tupstream\top\n")
@@ -723,10 +718,10 @@ upstream's `README.md`, `AUTHORS`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and
 
 Every file here is verbatim v1.15.1, carries a patch recorded below, is a file
 of v1.16.0, or is one of the few files written for Beers that live here because
-vendored files include or read them or because they are generic utilities
-(listed below).  [`patches/`](patches) holds one unified diff
-per patched file, against the v1.15.1 file of the same upstream path.  The
-manifest [`beers/tools/split-manifest.tsv`](../../beers/tools/split-manifest.tsv)
+they are generic utilities (listed below); the Beers-written headers vendored
+files include live in `beers/forked/`.  [`patches/`](patches) holds one
+unified diff per patched file, against the v1.15.1 file of the same upstream
+path.  The manifest [`beers/tools/split-manifest.tsv`](../../beers/tools/split-manifest.tsv)
 lists every file with its class.
 
 Regenerate this file and the patches after changing a vendored file:
@@ -853,8 +848,8 @@ def render_records(root, rows, base, old_md):
     md += "\n".join(allowlist_lines(done)) + "\n"
     md += VENDORED_TABLE_HEAD + "\n".join(table) + "\n"
     md += ("\n## Files written for Beers\n\n"
-           "Beers files that live in this block, because vendored files "
-           "include or read them or because they are generic utilities.\n\n")
+           "Beers files that live in this block, because they are generic "
+           "utilities.\n\n")
     md += "\n".join(sorted(
         "- `%s`: %s" % (r.destination[len(VENDOR) + 1:],
                         BEERS_IN_VENDOR[r.source][1])

@@ -17,7 +17,9 @@ Upstream's files live in `third_party/highs/`, in upstream's layout; `VENDORED.m
 patched file with its reason and keeps one diff per patched file against the baseline. The
 upstream files the fork changed most are Beers code under `beers/forked/`, with their HiGHS
 names, next to the simplex interface of the solver object
-(`beers/forked/lp_data/HighsSimplex.{h,cpp}` and `BeersSimplexSolver.{h,cpp}`).
+(`beers/forked/lp_data/HighsSimplex.{h,cpp}` and `BeersSimplexSolver.{h,cpp}`) and the cut
+helpers that vendored, forked and Beers files include (`beers/forked/mip/HighsCutSafety.{h,cpp}`
+and `HighsCutSense.h`).
 
 | | |
 |---|---|
