@@ -4365,6 +4365,12 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
   // (partial) assignment of discrete variables
   assert(model_.isMip() && solution_.value_valid);
   HighsLp& lp = model_.lp_;
+  // A model with complementarity pairs (the bilevel reformulation builds it
+  // row-wise) is assessed on its column-wise matrix, from which the
+  // assessment computes the row activities.
+  const bool has_pairs =
+      !lp.bilevel_.pairs.empty() || !lp.bilevel_.row_pairs.empty();
+  if (has_pairs) lp.ensureColwise();
   // Determine whether the solution contains undefined values, in
   // order to decide whether to check its feasibility
   const bool contains_undefined_values = solution_.hasUndefined();
@@ -4378,6 +4384,19 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
     // If the current solution is integer feasible, then it can be
     // used by MIP solver to get a primal bound
     if (feasible) return HighsStatus::kOk;
+  }
+  // A model with complementarity pairs takes a start point only as it is:
+  // the MIP solver judges the bounds, rows, integrality and the pairs.
+  // Completing it would fix the discrete columns and solve the rest, which
+  // here is again a model with pairs, not an LP, so the point is dropped.
+  if (has_pairs) {
+    highsLogUser(options_.log_options, HighsLogType::kWarning,
+                 "User-supplied solution is %s and is not used: a model "
+                 "with complementarity pairs takes only a complete point "
+                 "that satisfies the bounds, rows and integrality\n",
+                 contains_undefined_values ? "incomplete" : "infeasible");
+    solution_.clear();
+    return HighsStatus::kOk;
   }
   // Save the column bounds and integrality in preparation for fixing
   // the discrete variables when user-supplied values are

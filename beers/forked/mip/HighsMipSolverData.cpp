@@ -7494,31 +7494,49 @@ bool HighsMipSolverData::memoryStop() const {
     }
   }
 
-  // (2) Live check: stop before the system runs out, but only when this
-  // process holds a sizeable share, so the process that grew is the one that
-  // stops and not a small neighbour that happened to poll first.  The stop
-  // depends on what else runs on the machine (not deterministic).
-  if (options.mip_min_free_memory == 0.0) return false;
-  constexpr double kCheckIntervalSeconds = 0.25;
-  constexpr double kMinOwnRssMb = 1024.0;
-  const double now = mipsolver.timer_.read();
-  if (now < memory_next_check_.load(std::memory_order_relaxed)) return false;
-  memory_next_check_.store(now + kCheckIntervalSeconds,
-                           std::memory_order_relaxed);
-  const highs_memory_probe::Reading r = highs_memory_probe::read();
-  if (!r.valid) return false;
-  const double floor_mb = options.mip_min_free_memory >= 0.0
-                              ? options.mip_min_free_memory
-                              : std::max(2048.0, 0.03 * r.total_mb);
-  if (r.available_mb >= floor_mb || r.rss_mb < kMinOwnRssMb) return false;
+  // (2) Live check of the free-memory floor.
+  if (!freeMemoryFloorReached()) return false;
   if (!memory_stop_.exchange(true) &&
       mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
     highsLogUser(options.log_options, HighsLogType::kWarning,
                  "Available memory %.0f MB is below the floor of %.0f MB "
                  "(this process holds %.0f MB): stopping\n",
-                 r.available_mb, floor_mb, r.rss_mb);
+                 floor_available_mb_.load(std::memory_order_relaxed),
+                 floor_mb_.load(std::memory_order_relaxed),
+                 floor_rss_mb_.load(std::memory_order_relaxed));
     mipsolver.modelstatus_ = HighsModelStatus::kMemoryStop;
   }
+  return true;
+}
+
+// Stop before the system runs out, but only when this process holds a
+// sizeable share, so the process that grew is the one that stops and not a
+// small neighbour that happened to poll first.  The stop depends on what else
+// runs on the machine (not deterministic).  One reading per
+// kCheckIntervalSeconds of solve time over all callers (the compare-exchange
+// picks the one that reads); a call between readings costs a clock read.
+bool HighsMipSolverData::freeMemoryFloorReached() const {
+  if (floor_reached_.load(std::memory_order_acquire)) return true;
+  const double min_free_mb = mipsolver.options_mip_->mip_min_free_memory;
+  if (min_free_mb == 0.0) return false;
+  constexpr double kCheckIntervalSeconds = 0.25;
+  constexpr double kMinOwnRssMb = 1024.0;
+  const double now = mipsolver.timer_.read();
+  double next = memory_next_check_.load(std::memory_order_relaxed);
+  if (now < next ||
+      !memory_next_check_.compare_exchange_strong(
+          next, now + kCheckIntervalSeconds, std::memory_order_relaxed))
+    return false;
+  const highs_memory_probe::Reading r = highs_memory_probe::read();
+  if (!r.valid) return false;
+  const double floor_mb = min_free_mb >= 0.0
+                              ? min_free_mb
+                              : std::max(2048.0, 0.03 * r.total_mb);
+  if (r.available_mb >= floor_mb || r.rss_mb < kMinOwnRssMb) return false;
+  floor_available_mb_.store(r.available_mb, std::memory_order_relaxed);
+  floor_mb_.store(floor_mb, std::memory_order_relaxed);
+  floor_rss_mb_.store(r.rss_mb, std::memory_order_relaxed);
+  floor_reached_.store(true, std::memory_order_release);
   return true;
 }
 
@@ -7981,30 +7999,27 @@ bool formsProportional(const std::vector<HighsInt>& i1,
   return true;
 }
 
-// Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe).
+// Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe),
+// rounded outward.
 void divBounds(double lb, double ub, double s, double& olb, double& oub) {
-  if (s > 0) {
-    olb = lb <= -kHighsInf ? -kHighsInf : lb / s;
-    oub = ub >= kHighsInf ? kHighsInf : ub / s;
-  } else {
-    olb = ub >= kHighsInf ? -kHighsInf : ub / s;
-    oub = lb <= -kHighsInf ? kHighsInf : lb / s;
-  }
+  const double at_lo = s > 0 ? lb : ub;
+  const double at_hi = s > 0 ? ub : lb;
+  olb = std::abs(at_lo) >= kHighsInf
+            ? -kHighsInf
+            : highsRoundQuotient(at_lo, s, HighsCutSense::kGe);
+  oub = std::abs(at_hi) >= kHighsInf
+            ? kHighsInf
+            : highsRoundQuotient(at_hi, s, HighsCutSense::kLe);
 }
 
-// Bounds on a + s*b from boxes of a and b (inf-safe).
+// Bounds on a + s*b from boxes of a and b (inf-safe), rounded outward.
 void sumScaledBounds(double alb, double aub, double blb, double bub, double s,
                      double& olb, double& oub) {
-  double sblb, sbub;
-  if (s > 0) {
-    sblb = blb <= -kHighsInf ? -kHighsInf : s * blb;
-    sbub = bub >= kHighsInf ? kHighsInf : s * bub;
-  } else {
-    sblb = bub >= kHighsInf ? -kHighsInf : s * bub;
-    sbub = blb <= -kHighsInf ? kHighsInf : s * blb;
-  }
-  olb = (alb <= -kHighsInf || sblb <= -kHighsInf) ? -kHighsInf : alb + sblb;
-  oub = (aub >= kHighsInf || sbub >= kHighsInf) ? kHighsInf : aub + sbub;
+  HighsBoxInterval box;
+  box.add(1.0, alb, aub);
+  box.add(s, blb, bub);
+  olb = box.lower();
+  oub = box.upper();
 }
 
 // Intersect two valid intervals for the same quantity; on a numerically
