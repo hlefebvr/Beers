@@ -209,6 +209,12 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
     add_test(NAME unit_tests_all COMMAND unit_tests --success)
     set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
   endif()
+  # unit_tests_all and beers_lp_conformance_highs_suite run the same cases,
+  # and many cases write and delete fixed file names in the working
+  # directory, so each entry runs in its own directory for ctest -j.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/unit_tests_all")
+  set_tests_properties(unit_tests_all PROPERTIES
+                       WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/unit_tests_all")
 
   # The same unit tests against the Beers LP engine (the solver objects'
   # simplex solver under bilevel_simplex_solver=beers-lp, TestMain.cpp),
@@ -229,10 +235,14 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
     string(APPEND _beers_lp_spec " ~\"${_case}\"")
   endforeach()
   string(STRIP "${_beers_lp_spec}" _beers_lp_spec)
+  file(MAKE_DIRECTORY
+       "${CMAKE_CURRENT_BINARY_DIR}/beers_lp_conformance_highs_suite")
   add_test(NAME beers_lp_conformance_highs_suite
            COMMAND unit_tests --simplex-solver beers-lp "${_beers_lp_spec}")
   set_tests_properties(beers_lp_conformance_highs_suite PROPERTIES
-                       TIMEOUT 10000 LABELS beers_lp_conformance)
+                       TIMEOUT 10000 LABELS beers_lp_conformance
+                       WORKING_DIRECTORY
+                       "${CMAKE_CURRENT_BINARY_DIR}/beers_lp_conformance_highs_suite")
 
   # An individual test can be added with the command below but the approach
   # above with a single add_test for all the unit tests automatically detects all

@@ -1753,8 +1753,14 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-cut-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-cut-validity PRIVATE cxx_std_17)
   set_target_properties(beers-test-cut-validity PROPERTIES UNITY_BUILD OFF)
+  # Each arm writes cutcheck_opt.txt and cutcheck_point_<k>.txt into its
+  # working directory and hands them to the solver, so each arm has its own.
+  foreach(_arm beers_unit_cut_validity beers_unit_cut_validity_rowpair)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${_arm}")
+  endforeach()
   add_test(
     NAME beers_unit_cut_validity
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers_unit_cut_validity"
     COMMAND beers-test-cut-validity
             "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5"
             "$<TARGET_FILE:beers>"
@@ -1765,6 +1771,7 @@ if(BUILD_BEERS)
   # column-pair-dominated shape).
   add_test(
     NAME beers_unit_cut_validity_rowpair
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers_unit_cut_validity_rowpair"
     COMMAND beers-test-cut-validity
             "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
             "$<TARGET_FILE:beers>"
