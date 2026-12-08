@@ -90,7 +90,7 @@ if(NOT FAST_BUILD)
     get_filename_component(dir ${file} DIRECTORY)
 
     if(NOT dir STREQUAL "")
-      string(REPLACE ../extern/ "" dir ${dir})
+      string(REGEX REPLACE "^\\.\\./(third_party/highs/highs|third_party/highs/extern|beers/forked)(/|$)" "" dir ${dir})
     endif()
 
     install(FILES ${file} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/highs/${dir})
@@ -314,7 +314,7 @@ else()
 
   if(ZLIB AND ZLIB_FOUND)
     target_include_directories(highs PRIVATE
-      $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/extern/zstr>
+      $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/extern/zstr>
     )
     target_link_libraries(highs PRIVATE ZLIB::ZLIB)
   endif()
@@ -322,7 +322,7 @@ else()
   # allow consumers of highs to be aware of potential external dependencies
   # without forcing them to explicitly call target_include_directories
   target_include_directories(highs PUBLIC
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/extern>
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/extern>
   )
 
   # install the header files of highs
@@ -330,7 +330,7 @@ else()
     get_filename_component(dir ${file} DIRECTORY)
 
     if(NOT dir STREQUAL "")
-      string(REPLACE ../extern/ "" dir ${dir})
+      string(REGEX REPLACE "^\\.\\./(third_party/highs/highs|third_party/highs/extern|beers/forked)(/|$)" "" dir ${dir})
     endif()
 
     install(FILES ${file} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/highs/${dir})

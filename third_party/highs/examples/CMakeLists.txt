@@ -13,7 +13,7 @@ endif()
 # (beers/core/bilevel_heuristic.h).  Run by the ctest case
 # beers_user_heur_example (beers/check/CMakeLists.txt).
 if(BUILD_CXX_EXAMPLE AND BUILD_BEERS)
-  add_executable(bilevel_user_heuristic ../beers/examples/bilevel_user_heuristic.cpp)
+  add_executable(bilevel_user_heuristic ../../../beers/examples/bilevel_user_heuristic.cpp)
   target_compile_features(bilevel_user_heuristic PRIVATE cxx_std_17)
   target_link_libraries(bilevel_user_heuristic PRIVATE ${PROJECT_NAMESPACE}::highs)
   set_target_properties(bilevel_user_heuristic PROPERTIES UNITY_BUILD OFF)

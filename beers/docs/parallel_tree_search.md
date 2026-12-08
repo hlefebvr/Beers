@@ -501,7 +501,7 @@ stand-in commands with canned logs (exit 66, SIGABRT, SIGSEGV, a report
 on either stream, a missing status line).
 
 Timed condition-variable waits go through `highs::condVarWaitFor`
-(`highs/util/HighsCondVarWait.h`), never `wait_for` directly: libstdc++
+(`third_party/highs/highs/util/HighsCondVarWait.h`), never `wait_for` directly: libstdc++
 waits on `steady_clock` with `pthread_cond_clockwait`, which gcc 11's
 libtsan does not intercept, so every such wait shows up as a "double lock"
 of its mutex and a race on its predicate.  The helper waits on

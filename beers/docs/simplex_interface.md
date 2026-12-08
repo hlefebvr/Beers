@@ -30,7 +30,7 @@ the files sit in `highs/lp_data/` because they speak the object's types
 and `Highs.h` includes the interface. The built-in HiGHS simplex
 behind it is `HighsSimplex`; the engine's implementation is `BeersSimplex`.
 
-`highs/simplex/` itself is unchanged: the built-in implementation calls
+`third_party/highs/highs/simplex/` itself is unchanged: the built-in implementation calls
 `solveLpSimplex` exactly as `solveLp` did before.
 
 ## Methods
@@ -708,8 +708,8 @@ block shows no engine solve in a solver object (ctests
 `beers_lp_builtin_simplex_*_highs_bnb`, which forbid the block), under
 `beers-lp` no built-in solve (`beers_simplex_never_builtin_*`).
 
-**The HiGHS `check/` suite** tests the built-in simplex (iteration counts,
-edge weights): its unit-test main (`check/TestMain.cpp`) pins every
+**The HiGHS `third_party/highs/check/` suite** tests the built-in simplex (iteration counts,
+edge weights): its unit-test main (`third_party/highs/check/TestMain.cpp`) pins every
 option set of its process to `highs` through
 `beers::core::set_simplex_solver_process_default`. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
@@ -763,7 +763,7 @@ the built-in's work clocks) pin their process the same way.
 | `formBasisAndFactor` | installs the object's basis in the engine; an alien basis (any statuses of the LP's dimensions, also one without a basic variable or a singular one) is completed and repaired by the engine's factor and written back; an exact basis must factor as it is |
 | `hasInvert`, `basicIndex`, `isNonbasic` | from the engine's live state |
 | `basisSolve`, `basisInverseRow` | the engine's solves in original units, mapped to the object's basis matrix (logical column `+e_i` against the engine's `-e_i`: the entries of basic logicals change sign) |
-| `ranging` | the object's own computation (`computeRangingData`) on the object's optimal basis and solution: nonbasic values placed exactly at the bound their status names, basic values and all duals from the solution, `B^-1` from the engine's factor (its own state when that has the basis's basic set, else the basis installed as a start the factor completes; a basic set the factor changes is an error). On the same basis the ranges equal the built-in's within rounding (relative 3e-10 at most on 20 LPs of `check/instances`, both senses, `beers-simplex-ranging-agrees-with-builtin`); where a ratio test of the ranging ties, the entering or leaving variable, and in a dual-degenerate tie the range itself, follows the last bits of the factor solves (avgas, israel, stair: the engine's ranges pass the HiGHS re-solve check, `beers-simplex-ranging-check`). Errors as the built-in's: no optimal solution and a basis that cannot be factored. Ranging of a routed LP (the routes hold the live state) installs the object's basis in the engine's own state; the LP goes on solving through the routes (`beers-simplex-ranging-routed`) |
+| `ranging` | the object's own computation (`computeRangingData`) on the object's optimal basis and solution: nonbasic values placed exactly at the bound their status names, basic values and all duals from the solution, `B^-1` from the engine's factor (its own state when that has the basis's basic set, else the basis installed as a start the factor completes; a basic set the factor changes is an error). On the same basis the ranges equal the built-in's within rounding (relative 3e-10 at most on 20 LPs of `third_party/highs/check/instances`, both senses, `beers-simplex-ranging-agrees-with-builtin`); where a ratio test of the ranging ties, the entering or leaving variable, and in a dual-degenerate tie the range itself, follows the last bits of the factor solves (avgas, israel, stair: the engine's ranges pass the HiGHS re-solve check, `beers-simplex-ranging-check`). Errors as the built-in's: no optimal solution and a basis that cannot be factored. Ranging of a routed LP (the routes hold the live state) installs the object's basis in the engine's own state; the LP goes on solving through the routes (`beers-simplex-ranging-routed`) |
 | `basisCondition` | Hager's estimate of `||B^-1||_1` times `||B||_1` (exact: one solve per column), as the built-in computes it, on the unscaled basis matrix; on the same basis the exact value equals the built-in's (afiro, avgas, israel, shell: equal to 10 digits, the estimates too; `beers-simplex-basis-condition`). While the routes hold the live factor (a routed LP after a hinted solve), both are the exact value from every row of `B^-1`, which is what the routes serve |
 | rays | both records are cleared at the start of every `solve` and `resolve`; an Infeasible answer records the engine's verified Farkas ray as the dual ray's values (the object's convention: the engine's multipliers negated), an Unbounded answer the engine's certified primal ray. The object reads the dual ray through `dualRaySparse` (never through `basisInverseRow`, which always gives a row of `B^-1`) and the values. The rays are not a row of `B^-1` of the final basis |
 | `putIterate` / `getIterate` | an engine checkpoint of the live state; restored as the live state when the LP is unchanged in structure, else its basis is the start of the next solve |
@@ -789,11 +789,11 @@ Unavailable, answered as such:
 | model edits and the simplex basis | every edit in `HighsInterface.cpp` (adds, deletes, costs, bounds, coefficient, scaling), `clearSolver`, `invalidateEkk`, `newHighsBasis` |
 | factor, rays, iterate, ranging, clocks, checks | every remaining use, see the services table |
 
-Outside `highs/simplex/`, `ekk_instance_` is now named only where the
+Outside `third_party/highs/highs/simplex/`, `ekk_instance_` is now named only where the
 built-in needs it: the member of `Highs`, the built-in's construction and
 the built-in itself (`HighsSimplex.{h,cpp}`), and the
 `HighsLpSolverObject` field with the object's four constructions of the
-solver object, because `solveLpSimplex` (`highs/simplex/HApp.h`) and
+solver object, because `solveLpSimplex` (`third_party/highs/highs/simplex/HApp.h`) and
 `formSimplexLpBasisAndFactor` read the instance from it. The ctest
 `beers_simplex_interface_access` (`beers/check/check_simplex_access.py`)
 fails on any other use. The field can go once the built-in owns its

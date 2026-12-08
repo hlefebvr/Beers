@@ -14,7 +14,7 @@ by bilevel-specific presolve, cutting planes, and primal heuristics.
 
 The upstream library builds and works: `libhighs` behaves as it does upstream, without the
 PDLP and QP solvers. Beers is the executable, `beers`. Upstream's own README — installation and LP/MIP
-usage — is kept at [`README_HiGHS.md`](README_HiGHS.md), without upstream's CI badges, its
+usage — is kept at [`third_party/highs/README.md`](third_party/highs/README.md), without upstream's CI badges, its
 Meson build instructions and its sections on language interfaces.
 
 ## What it does
@@ -99,15 +99,17 @@ no optimum rather than merely not to crash.
 | **Module map and documentation index** | [`beers/README.md`](beers/README.md) — one line per module, plus the index of the ~35 design and specification documents |
 | **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the fork's relationship to upstream, what is bilevel-gated and what is not |
 | **Changes below the MIP layer** | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |
-| **Upstream HiGHS itself** | [`README_HiGHS.md`](README_HiGHS.md) — LP/MIP usage, installation |
+| **Upstream HiGHS itself** | [`third_party/highs/README.md`](third_party/highs/README.md) — LP/MIP usage, installation |
 
 ## Repository layout
 
-Every file the fork adds is under `beers/`, apart from the repository's meta files and one
-test fixture, `check/instances/general20-20-20-20-20-2.kkt.mps`, next to the upstream test
-that reads it. The other files under `highs/`, `app/`, `check/` and `cmake/` are HiGHS's own;
-about eighty of them carry the fork's patches, because complementarity has to be understood
-by the MIP layer itself ([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)).
+Every file the fork adds is under `beers/`, apart from the repository's meta files and the few
+files written for Beers that live in the vendored block, listed in
+[`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md). Upstream HiGHS lives in
+`third_party/highs/`, in upstream's own layout: verbatim files, files with a recorded patch, and
+upstream's tests and instances. The upstream files the fork changed most are under `highs/`,
+because complementarity has to be understood by the MIP layer itself
+([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)); `app/` and `cmake/` hold the build.
 
 | Path | Contents |
 |---|---|
@@ -121,7 +123,7 @@ by the MIP layer itself ([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)).
 | `highs/mip/` | Patched HiGHS MIP files: complementarity propagation and branching hooks, pair remapping |
 | `highs/presolve/HPresolve.cpp` | The complementarity-aware presolve routines |
 | `highs/lp_data/HighsLp.h` | `HighsBilevelAnnotations` — how bilevel structure reaches the solver |
-| everything else | Upstream HiGHS |
+| `third_party/highs/` | Upstream HiGHS 1.15.1, verbatim or with the patches recorded in `VENDORED.md` |
 
 ## Conventions that will bite you
 
@@ -149,10 +151,12 @@ anything that should not be public, write to cheers@beers-solver.com.
 
 MIT, as upstream HiGHS. Beers is by Thomas Kleinert, Henri Lefebvre and Martin Schmidt.
 Upstream HiGHS is by Julian Hall, Ivet Galabova, Qi Huangfu, Leona
-Gottwald, Michael Feldmeier and contributors — see [`AUTHORS`](AUTHORS) and
-[`README_HiGHS.md`](README_HiGHS.md). Parts of the bilevel solver, notably the PADM heuristic
+Gottwald, Michael Feldmeier and contributors — see [`third_party/highs/AUTHORS`](third_party/highs/AUTHORS) and
+[`third_party/highs/README.md`](third_party/highs/README.md). Parts of the bilevel solver, notably the PADM heuristic
 and several instance and container types, carry Martin Schmidt as co-author in their file
-headers.
+headers. Upstream's licence and third-party notices are in
+[`third_party/highs/LICENSE.txt`](third_party/highs/LICENSE.txt) and
+[`third_party/highs/THIRD_PARTY_NOTICES.md`](third_party/highs/THIRD_PARTY_NOTICES.md).
 
 If you use upstream HiGHS in an academic context, cite:
 

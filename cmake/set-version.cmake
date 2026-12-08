@@ -3,7 +3,7 @@ function(set_version VERSION BASE_DIR)
     set(MAJOR $ENV{HIGHS_MAJOR})
     set(MINOR $ENV{HIGHS_MINOR})
   else()
-    # Get Major and Minor and maybe Patch from Version.txt
+    # Get Major and Minor and maybe Patch from third_party/highs/Version.txt
     file(STRINGS "${BASE_DIR}/Version.txt" VERSION_STR)
     foreach(STR ${VERSION_STR})
       if(${STR} MATCHES "HIGHS_MAJOR=(.*)")

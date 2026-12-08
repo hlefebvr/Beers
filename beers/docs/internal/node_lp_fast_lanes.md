@@ -45,7 +45,7 @@ returnFromOptimizeModel (with undo_mods=false) is all debug checks + optional
 reporting + returnFromHighs's flag/clock bookkeeping; skipping it is what the
 unscaled lean path already does, bit-identically.
 
-## Debug-level guard before the HighsInfo copy (from highs/lp_data/HighsSolutionDebug.cpp, debugHighsSolution)
+## Debug-level guard before the HighsInfo copy (from third_party/highs/highs/lp_data/HighsSolutionDebug.cpp, debugHighsSolution)
 
 The overload is called from Highs::returnFromOptimizeModel(), i.e. once per
 node LP re-solve on the B&B hot path, and HighsInfo's copy constructor runs
@@ -53,7 +53,7 @@ initRecords(), which heap-allocates one InfoRecord (each owning two
 std::strings) per info field -- tens of mallocs per node for a function that,
 at the default highs_debug_level of 0, does nothing but return kNotChecked.
 
-## Carried DSE weights: derivation and measurement (from highs/lp_data/HStruct.h, HighsBasis)
+## Carried DSE weights: derivation and measurement (from third_party/highs/highs/lp_data/HStruct.h, HighsBasis)
 
 The MIP re-installs a stored basis on ~44% of nodes when it backtracks;
 without carried weights each re-install forces HEkkDual to recompute them from
@@ -73,7 +73,7 @@ carried vector is exactly a prefix of the current one.  dse_num_col pins the
 column count, since adding columns would renumber every row variable and
 invalidate that reasoning.
 
-## Frozen random vectors: pathology measurement (from highs/simplex/HEkk.cpp, HEkk::initialiseSimplexLpRandomVectors)
+## Frozen random vectors: pathology measurement (from third_party/highs/highs/simplex/HEkk.cpp, HEkk::initialiseSimplexLpRandomVectors)
 
 Regenerating the three random vectors costs two Fisher-Yates shuffles +
 num_tot fraction() draws per call -- pure fixed per-call overhead on
@@ -90,7 +90,7 @@ regenerate-every-call baseline while the common case keeps the per-call
 saving.  (The guard-off switch, which reproduced the pathological behaviour
 for A/B, was DELETED 2026-09-11 -- the guard is now unconditional.)
 
-## Frozen-randvec backstop guard (from highs/simplex/HEkk.cpp, HEkk::returnFromSolve)
+## Frozen-randvec backstop guard (from third_party/highs/highs/simplex/HEkk.cpp, HEkk::returnFromSolve)
 
 The primary guard lives at the node-LP layer (HighsLpRelaxation::run) and
 covers the resident node relaxation solver, whose warm-fast lane does not

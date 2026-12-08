@@ -23,8 +23,8 @@
 -[![NuGet version](https://img.shields.io/nuget/v/Highs.Native.svg)](https://www.nuget.org/packages/Highs.Native)
 -[![NuGet download](https://img.shields.io/nuget/dt/Highs.Native.svg)](https://www.nuget.org/packages/Highs.Native)
 +For the fork — the bilevel solver, what it adds, and how to build and run it — see
-+[`README.md`](README.md). For what the fork changes relative to upstream, see
-+[`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md).
++[`README.md`](../../README.md). For what the fork changes relative to upstream, see
++[`UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md).
  
 -[fast_build_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-fast.yml/badge.svg
 -[fast_build_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-fast.yml

@@ -16,8 +16,17 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Includes
 target_include_directories(highs INTERFACE
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs>
   $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}>
+  # lp_data, mip and presolve are split between the vendored block and
+  # the forked files, whose headers include each other by bare name.
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/lp_data>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/mip>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/presolve>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/lp_data>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/mip>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/presolve>
   $<INSTALL_INTERFACE:include>
   $<INSTALL_INTERFACE:include/highs>
   )

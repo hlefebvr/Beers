@@ -31,7 +31,7 @@ if(BUILD_BEERS)
   set_target_properties(beers-test-lp-node-lp PROPERTIES UNITY_BUILD OFF)
   # The check LPs of the agreement test (first solves without a basis).
   target_compile_definitions(beers-test-lp-node-lp PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_node_lp COMMAND beers-test-lp-node-lp)
   # The cold route: first solves without a basis, behind the LP presolve.
   add_executable(beers-test-lp-cold-route TestBeersLpColdRoute.cpp)
@@ -40,7 +40,7 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-lp-cold-route PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-cold-route PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-cold-route PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_cold_route COMMAND beers-test-lp-cold-route)
   # The auxiliary LPs of the primal heuristics on the engine composite.
   add_executable(beers-test-lp-heuristic-lps TestBeersLpHeuristicLps.cpp)
@@ -49,7 +49,7 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-lp-heuristic-lps PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-heuristic-lps PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-heuristic-lps PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_heuristic_lps COMMAND beers-test-lp-heuristic-lps)
   # The auxiliary LPs of the model build on the engine composite.
   add_executable(beers-test-lp-aux-lps TestBeersLpAuxLps.cpp)
@@ -58,7 +58,7 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-lp-aux-lps PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-aux-lps PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-aux-lps PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_aux_lps COMMAND beers-test-lp-aux-lps)
   add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
   target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
@@ -76,7 +76,7 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-lp-primal PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-lp-primal PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-lp-primal PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_primal COMMAND beers-test-lp-primal)
   set_tests_properties(beers_unit_lp_primal PROPERTIES TIMEOUT 600)
   # Real-trace fixtures (audit item 8d).  The node-LP trace that captured
@@ -139,7 +139,7 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-recovery-budget PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-recovery-budget PRIVATE
-    BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
+    BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/e226.mps")
   add_test(NAME beers_unit_recovery_budget COMMAND beers-test-recovery-budget)
   # The complementarity probe's cap-out miss run on a hand-built model
   # (probePass called directly): capped forced sides pause the LP, a
@@ -853,7 +853,7 @@ if(BUILD_BEERS)
                    "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
                    "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
 
-  # Outside highs/simplex/ the Highs object reaches its simplex only
+  # Outside third_party/highs/highs/simplex/ the Highs object reaches its simplex only
   # through the simplex interface (beers/docs/simplex_interface.md).
   add_test(
     NAME beers_simplex_interface_access
@@ -2241,7 +2241,7 @@ if(BUILD_BEERS)
   # with policies registered BY NAME through the public API -- an example
   # rule, a recording rule asserting the engine's candidate contract (row
   # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
-  # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
+  # rules the engine's safety net must absorb.  Catch2, like third_party/highs/check/'s suite.
   # Built-in simplex and HFactor fixes (upstream HiGHS #3353, #3352 + #3354)
   # under bilevel_simplex_solver=highs: dual phase 1 does not use phase 2's
   # free-variable list, and a column's minimum pivot respects the absolute
@@ -2250,7 +2250,7 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-builtin-simplex-fixes PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-builtin-simplex-fixes PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-builtin-simplex-fixes PRIVATE
-    BEERS_ISSUE2300_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-2300.mps")
+    BEERS_ISSUE2300_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-2300.mps")
   set_target_properties(beers-test-builtin-simplex-fixes PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_builtin_simplex_fixes COMMAND beers-test-builtin-simplex-fixes)
   # Presolve robustness fixes (upstream HiGHS #3261, #3270, #3367,
@@ -2260,8 +2260,8 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-presolve-robustness PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-presolve-robustness PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-presolve-robustness PRIVATE
-    BEERS_ISSUE3359_MPS="${PROJECT_SOURCE_DIR}/check/instances/3359.mps"
-    BEERS_DOMINATED_COLS_MPS="${PROJECT_SOURCE_DIR}/check/instances/dominated-cols-container-overflow.mps")
+    BEERS_ISSUE3359_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/3359.mps"
+    BEERS_DOMINATED_COLS_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/dominated-cols-container-overflow.mps")
   set_target_properties(beers-test-presolve-robustness PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_presolve_robustness COMMAND beers-test-presolve-robustness)
   # The lambda-probe gates' work unit (HighsDomain::getScanWork)
@@ -2280,7 +2280,7 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-search-start-ipx PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-search-start-ipx PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-search-start-ipx PRIVATE
-    BEERS_ISSUE3451_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3451.mps")
+    BEERS_ISSUE3451_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3451.mps")
   set_target_properties(beers-test-search-start-ipx PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_search_start_ipx COMMAND beers-test-search-start-ipx)
   # Tiny coefficients on big domains (upstream HiGHS #3507 with #3223): the
@@ -2290,7 +2290,7 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-tiny-coefficients PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-tiny-coefficients PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-tiny-coefficients PRIVATE
-    BEERS_ISSUE3478_LP="${PROJECT_SOURCE_DIR}/check/instances/issue-3478.lp")
+    BEERS_ISSUE3478_LP="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3478.lp")
   set_target_properties(beers-test-tiny-coefficients PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_tiny_coefficients COMMAND beers-test-tiny-coefficients)
   # Presolve and postsolve fixes for wrong results (upstream HiGHS #3234,
@@ -2301,8 +2301,8 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-presolve-wrong-results PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-presolve-wrong-results PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-presolve-wrong-results PRIVATE
-    BEERS_ISSUE2900_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-2900.mps"
-    BEERS_ISSUE3461_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3461.mps")
+    BEERS_ISSUE2900_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-2900.mps"
+    BEERS_ISSUE3461_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3461.mps")
   set_target_properties(beers-test-presolve-wrong-results PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_presolve_wrong_results COMMAND beers-test-presolve-wrong-results)
   # Conflict propagation through the watched literals (upstream HiGHS
@@ -2322,7 +2322,7 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-conflict-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-conflict-validity PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-conflict-validity PRIVATE
-    BEERS_ISSUE3433_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3433.mps")
+    BEERS_ISSUE3433_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3433.mps")
   set_target_properties(beers-test-conflict-validity PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_conflict_validity COMMAND beers-test-conflict-validity)
   # The objective clique partition: a greedy partition by objective weight
@@ -2349,8 +2349,8 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-cut-domain-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-cut-domain-validity PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-cut-domain-validity PRIVATE
-    BEERS_ISSUE3170_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3170.mps"
-    BEERS_ISSUE3171_MPS="${PROJECT_SOURCE_DIR}/check/instances/issue-3171.mps")
+    BEERS_ISSUE3170_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3170.mps"
+    BEERS_ISSUE3171_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3171.mps")
   set_target_properties(beers-test-cut-domain-validity PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_cut_domain_validity COMMAND beers-test-cut-domain-validity)
   # Upstream's large-int-bounds model (minimum 9, integer bounds up to
@@ -2362,7 +2362,7 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-large-int-bounds PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-large-int-bounds PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-large-int-bounds PRIVATE
-    BEERS_LARGE_INT_BOUNDS_LP="${PROJECT_SOURCE_DIR}/check/instances/large-int-bounds.lp")
+    BEERS_LARGE_INT_BOUNDS_LP="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/large-int-bounds.lp")
   set_target_properties(beers-test-large-int-bounds PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_large_int_bounds COMMAND beers-test-large-int-bounds)
   set_tests_properties(beers_unit_large_int_bounds PROPERTIES TIMEOUT 600)
@@ -2581,7 +2581,7 @@ if(BUILD_BEERS)
   add_executable(beers-test-compl-branching TestComplementarityBranching.cpp)
   target_link_libraries(beers-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_include_directories(beers-test-compl-branching PRIVATE
-    "${PROJECT_SOURCE_DIR}/extern/catch")
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
   target_compile_features(beers-test-compl-branching PRIVATE cxx_std_17)
   set_target_properties(beers-test-compl-branching PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_compl_branching COMMAND beers-test-compl-branching)

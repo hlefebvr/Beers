@@ -8,18 +8,17 @@ PDLP and no QP solver, and `Highs::run` refuses a model with a quadratic objecti
 
 Almost every file the fork adds lives under `beers/` or `website/`. The others are the
 repository's own `README.md`, `AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`,
-`UPSTREAM_PORTS.md`, `README_HiGHS.md`, `CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`,
-`.github/workflows/ci.yml`, and six files inside upstream directories:
+`UPSTREAM_PORTS.md`, `CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`,
+`.github/workflows/ci.yml`, and in upstream's layout:
 
 - `highs/lp_data/HighsSimplex.{h,cpp}` and `highs/lp_data/BeersSimplexSolver.{h,cpp}`, the
   simplex interface of the solver object and its Beers LP implementation,
-- `highs/util/HighsCondVarWait.h`,
-- one test fixture, `check/instances/general20-20-20-20-20-2.kkt.mps`, next to the upstream
-  test that reads it.
+- the few files written for Beers that live in the vendored block
+  `third_party/highs/` and are listed in [`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md).
 
-Every other path is upstream's, and the ones that differ from the baseline are the fork's
-patches; `git diff --diff-filter=M 04024d701 HEAD -- highs app check cmake examples` lists
-exactly those (without `--diff-filter=M` the list also shows the added files).
+Upstream's files live in `third_party/highs/`, in upstream's layout; `VENDORED.md` lists every
+patched file with its reason and keeps one diff per patched file against the baseline. The
+upstream files the fork changed most are under `highs/`.
 
 | | |
 |---|---|
@@ -39,7 +38,7 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 
 | | |
 |---|---|
-| What the fork is, and how to build and run it | [`README.md`](README.md) — the repository's own README; upstream's is preserved at [`README_HiGHS.md`](README_HiGHS.md) |
+| What the fork is, and how to build and run it | [`README.md`](README.md) — the repository's own README; upstream's is preserved at [`third_party/highs/README.md`](third_party/highs/README.md) |
 | The flow through the solver, step by step | [`beers/docs/solver_flow.md`](beers/docs/solver_flow.md) |
 | Module map, conventions, and the documentation index | [`beers/README.md`](beers/README.md) |
 | The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](beers/docs/untuned_lp_side.md) |
@@ -114,7 +113,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    `docs/presolve_raw_index_contract.md` is required reading before `HPresolve.cpp`, that
    `docs/measured_negatives.md` and the documented negatives in `solver_options.md` must be
    read first, and that a performance claim needs a measurement.
-   (`README.md` has been rewritten for the fork; upstream's text moved to `README_HiGHS.md`,
+   (`README.md` has been rewritten for the fork; upstream's text is `third_party/highs/README.md`,
    with upstream CI badges and the unsupported Meson build instructions removed.)
 
 **Important**

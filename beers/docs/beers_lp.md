@@ -493,7 +493,7 @@ this section gives the choice behind each and the number that decided it.
     LP as given, as at an exact claim. It is not a proof for the LP as
     given: a bounded LP whose recession cone opens only under a change of
     its coefficients of that size would be claimed.
-  - *Measured* (2026-11-26): gas11 (`check/instances`, costs up to 2e10).
+  - *Measured* (2026-11-26): gas11 (`third_party/highs/check/instances`, costs up to 2e10).
     The dual path declines (`dual_infeasible_after_shift`); the primal
     retry's phase 2 meets an unblocked ray whose residues on 33 equality
     rows are 1e-18 to 1.4e-15 of their rows' magnitudes (a row
@@ -2402,7 +2402,7 @@ root LP and unshaped ones. LPs a MIP block
 solves on worker threads (wall-clock mode with several threads) are in the
 class rows only. `built-in simplex`: every solve of the built-in simplex
 in the process during the solve, counted where that solver is entered
-(`solveLp` in `highs/lp_data/HighsSolve.cpp`), on any solver object: the
+(`solveLp` in `third_party/highs/highs/lp_data/HighsSolve.cpp`), on any solver object: the
 solver object's own solve's solves on a route-carrying LP (requests no route takes;
 with `bilevel_simplex_solver=beers-lp` a declined request no longer reaches
 it, so the row reads 0 wherever every simplex request is routed), the LPs created without

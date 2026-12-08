@@ -4,7 +4,7 @@ Changes this fork makes **below** the MIP layer — in `Highs`, `HEkk`, the simp
 build, the MPS reader and the LP relaxation's cut handling. Most are active on **every**
 model this fork solves, including plain LPs and MIPs.
 
-The in-tree LP solver (`highs/simplex`, `highs/lp_data`, `highs/util`, `highs/Highs.h`) is
+The in-tree LP solver (`third_party/highs/highs/simplex`, `highs/lp_data`, `third_party/highs/highs/util`, `highs/Highs.h`) is
 pristine HiGHS 1.15.1 plus work counters, three correctness fixes, a debug-level gate and the
 bilevel/MIP functionality. [untuned_lp_side.md](untuned_lp_side.md) lists every one of those
 changes and the agreement check against pristine 1.15.1; it is the file to read when auditing
@@ -69,7 +69,7 @@ without `-march`, so results are **bit-identical** — unlike `-march=native`. M
 at default settings and 2.5 % under the literature preset, and every instance solved in both
 builds has the same node and LP iteration counts. Clang accepts it as a no-op.
 
-## 5. MPS reading — `highs/io/HMpsFF.cpp`, `highs/util/stringutil.cpp`
+## 5. MPS reading — `third_party/highs/highs/io/HMpsFF.cpp`, `third_party/highs/highs/util/stringutil.cpp`
 
 Free-format MPS parsing, unrelated to bilevel except that large instances made it visible:
 

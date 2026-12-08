@@ -1,178 +1,182 @@
 set(include_dirs
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/extern>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/extern>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/io>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/io>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/io/filereader>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/ipm>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/ipm/ipx>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/ipm/basiclu>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/ipx>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/basiclu>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/lp_data>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/lp_data>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/mip>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/mip>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/model>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/parallel>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/model>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/parallel>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/presolve>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/presolve>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/simplex>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/util>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/simplex>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/util>
   $<BUILD_INTERFACE:${HIGHS_BINARY_DIR}>)
 
 set(basiclu_sources
-  ipm/basiclu/basiclu_factorize.c
-  ipm/basiclu/basiclu_get_factors.c
-  ipm/basiclu/basiclu_initialize.c
-  ipm/basiclu/basiclu_object.c
-  ipm/basiclu/basiclu_solve_dense.c
-  ipm/basiclu/basiclu_solve_for_update.c
-  ipm/basiclu/basiclu_solve_sparse.c
-  ipm/basiclu/basiclu_update.c
-  ipm/basiclu/lu_build_factors.c
-  ipm/basiclu/lu_condest.c
-  ipm/basiclu/lu_dfs.c
-  ipm/basiclu/lu_factorize_bump.c
-  ipm/basiclu/lu_file.c
-  ipm/basiclu/lu_garbage_perm.c
-  ipm/basiclu/lu_initialize.c
-  ipm/basiclu/lu_internal.c
-  ipm/basiclu/lu_markowitz.c
-  ipm/basiclu/lu_matrix_norm.c
-  ipm/basiclu/lu_pivot.c
-  ipm/basiclu/lu_residual_test.c
-  ipm/basiclu/lu_setup_bump.c
-  ipm/basiclu/lu_singletons.c
-  ipm/basiclu/lu_solve_dense.c
-  ipm/basiclu/lu_solve_for_update.c
-  ipm/basiclu/lu_solve_sparse.c
-  ipm/basiclu/lu_solve_symbolic.c
-  ipm/basiclu/lu_solve_triangular.c
-  ipm/basiclu/lu_update.c)
+  ../third_party/highs/highs/ipm/basiclu/basiclu_factorize.c
+  ../third_party/highs/highs/ipm/basiclu/basiclu_get_factors.c
+  ../third_party/highs/highs/ipm/basiclu/basiclu_initialize.c
+  ../third_party/highs/highs/ipm/basiclu/basiclu_object.c
+  ../third_party/highs/highs/ipm/basiclu/basiclu_solve_dense.c
+  ../third_party/highs/highs/ipm/basiclu/basiclu_solve_for_update.c
+  ../third_party/highs/highs/ipm/basiclu/basiclu_solve_sparse.c
+  ../third_party/highs/highs/ipm/basiclu/basiclu_update.c
+  ../third_party/highs/highs/ipm/basiclu/lu_build_factors.c
+  ../third_party/highs/highs/ipm/basiclu/lu_condest.c
+  ../third_party/highs/highs/ipm/basiclu/lu_dfs.c
+  ../third_party/highs/highs/ipm/basiclu/lu_factorize_bump.c
+  ../third_party/highs/highs/ipm/basiclu/lu_file.c
+  ../third_party/highs/highs/ipm/basiclu/lu_garbage_perm.c
+  ../third_party/highs/highs/ipm/basiclu/lu_initialize.c
+  ../third_party/highs/highs/ipm/basiclu/lu_internal.c
+  ../third_party/highs/highs/ipm/basiclu/lu_markowitz.c
+  ../third_party/highs/highs/ipm/basiclu/lu_matrix_norm.c
+  ../third_party/highs/highs/ipm/basiclu/lu_pivot.c
+  ../third_party/highs/highs/ipm/basiclu/lu_residual_test.c
+  ../third_party/highs/highs/ipm/basiclu/lu_setup_bump.c
+  ../third_party/highs/highs/ipm/basiclu/lu_singletons.c
+  ../third_party/highs/highs/ipm/basiclu/lu_solve_dense.c
+  ../third_party/highs/highs/ipm/basiclu/lu_solve_for_update.c
+  ../third_party/highs/highs/ipm/basiclu/lu_solve_sparse.c
+  ../third_party/highs/highs/ipm/basiclu/lu_solve_symbolic.c
+  ../third_party/highs/highs/ipm/basiclu/lu_solve_triangular.c
+  ../third_party/highs/highs/ipm/basiclu/lu_update.c)
 
 set(basiclu_headers
-  ipm/basiclu/basiclu_factorize.h
-  ipm/basiclu/basiclu_get_factors.h
-  ipm/basiclu/basiclu_initialize.h
-  ipm/basiclu/basiclu_obj_factorize.h
-  ipm/basiclu/basiclu_obj_free.h
-  ipm/basiclu/basiclu_obj_get_factors.h
-  ipm/basiclu/basiclu_obj_initialize.h
-  ipm/basiclu/basiclu_obj_solve_dense.h
-  ipm/basiclu/basiclu_obj_solve_for_update.h
-  ipm/basiclu/basiclu_obj_solve_sparse.h
-  ipm/basiclu/basiclu_obj_update.h
-  ipm/basiclu/basiclu_object.h
-  ipm/basiclu/basiclu_solve_dense.h
-  ipm/basiclu/basiclu_solve_for_update.h
-  ipm/basiclu/basiclu_solve_sparse.h
-  ipm/basiclu/basiclu_update.h
-  ipm/basiclu/basiclu.h
-  ipm/basiclu/lu_def.h
-  ipm/basiclu/lu_file.h
-  ipm/basiclu/lu_internal.h
-  ipm/basiclu/lu_list.h)
+  ../third_party/highs/highs/ipm/basiclu/basiclu_factorize.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_get_factors.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_initialize.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_obj_factorize.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_obj_free.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_obj_get_factors.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_obj_initialize.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_obj_solve_dense.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_obj_solve_for_update.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_obj_solve_sparse.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_obj_update.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_object.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_solve_dense.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_solve_for_update.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_solve_sparse.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu_update.h
+  ../third_party/highs/highs/ipm/basiclu/basiclu.h
+  ../third_party/highs/highs/ipm/basiclu/lu_def.h
+  ../third_party/highs/highs/ipm/basiclu/lu_file.h
+  ../third_party/highs/highs/ipm/basiclu/lu_internal.h
+  ../third_party/highs/highs/ipm/basiclu/lu_list.h)
 
 set(ipx_sources
-  ipm/ipx/basiclu_kernel.cc
-  ipm/ipx/basiclu_wrapper.cc
-  ipm/ipx/basis.cc
-  ipm/ipx/conjugate_residuals.cc
-  ipm/ipx/control.cc
-  ipm/ipx/crossover.cc
-  ipm/ipx/diagonal_precond.cc
-  ipm/ipx/forrest_tomlin.cc
-  ipm/ipx/guess_basis.cc
-  ipm/ipx/indexed_vector.cc
-  ipm/ipx/info.cc
-  ipm/ipx/ipm.cc
-  ipm/ipx/ipx_c.cc
-  ipm/ipx/iterate.cc
-  ipm/ipx/kkt_solver_basis.cc
-  ipm/ipx/kkt_solver_diag.cc
-  ipm/ipx/kkt_solver.cc
-  ipm/ipx/linear_operator.cc
-  ipm/ipx/lp_solver.cc
-  ipm/ipx/lu_factorization.cc
-  ipm/ipx/lu_update.cc
-  ipm/ipx/maxvolume.cc
-  ipm/ipx/model.cc
-  ipm/ipx/normal_matrix.cc
-  ipm/ipx/sparse_matrix.cc
-  ipm/ipx/sparse_utils.cc
-  ipm/ipx/splitted_normal_matrix.cc
-  ipm/ipx/starting_basis.cc
-  ipm/ipx/symbolic_invert.cc
-  ipm/ipx/timer.cc
-  ipm/ipx/utils.cc)
+  ../third_party/highs/highs/ipm/ipx/basiclu_kernel.cc
+  ../third_party/highs/highs/ipm/ipx/basiclu_wrapper.cc
+  ../third_party/highs/highs/ipm/ipx/basis.cc
+  ../third_party/highs/highs/ipm/ipx/conjugate_residuals.cc
+  ../third_party/highs/highs/ipm/ipx/control.cc
+  ../third_party/highs/highs/ipm/ipx/crossover.cc
+  ../third_party/highs/highs/ipm/ipx/diagonal_precond.cc
+  ../third_party/highs/highs/ipm/ipx/forrest_tomlin.cc
+  ../third_party/highs/highs/ipm/ipx/guess_basis.cc
+  ../third_party/highs/highs/ipm/ipx/indexed_vector.cc
+  ../third_party/highs/highs/ipm/ipx/info.cc
+  ../third_party/highs/highs/ipm/ipx/ipm.cc
+  ../third_party/highs/highs/ipm/ipx/ipx_c.cc
+  ../third_party/highs/highs/ipm/ipx/iterate.cc
+  ../third_party/highs/highs/ipm/ipx/kkt_solver_basis.cc
+  ../third_party/highs/highs/ipm/ipx/kkt_solver_diag.cc
+  ../third_party/highs/highs/ipm/ipx/kkt_solver.cc
+  ../third_party/highs/highs/ipm/ipx/linear_operator.cc
+  ../third_party/highs/highs/ipm/ipx/lp_solver.cc
+  ../third_party/highs/highs/ipm/ipx/lu_factorization.cc
+  ../third_party/highs/highs/ipm/ipx/lu_update.cc
+  ../third_party/highs/highs/ipm/ipx/maxvolume.cc
+  ../third_party/highs/highs/ipm/ipx/model.cc
+  ../third_party/highs/highs/ipm/ipx/normal_matrix.cc
+  ../third_party/highs/highs/ipm/ipx/sparse_matrix.cc
+  ../third_party/highs/highs/ipm/ipx/sparse_utils.cc
+  ../third_party/highs/highs/ipm/ipx/splitted_normal_matrix.cc
+  ../third_party/highs/highs/ipm/ipx/starting_basis.cc
+  ../third_party/highs/highs/ipm/ipx/symbolic_invert.cc
+  ../third_party/highs/highs/ipm/ipx/timer.cc
+  ../third_party/highs/highs/ipm/ipx/utils.cc)
 
 set(ipx_headers
-  ipm/ipx/basiclu_kernel.h
-  ipm/ipx/basiclu_wrapper.h
-  ipm/ipx/basis.h
-  ipm/ipx/conjugate_residuals.h
-  ipm/ipx/control.h
-  ipm/ipx/crossover.h
-  ipm/ipx/diagonal_precond.h
-  ipm/ipx/forrest_tomlin.h
-  ipm/ipx/guess_basis.h
-  ipm/ipx/indexed_vector.h
-  ipm/ipx/info.h
-  ipm/ipx/ipm.h
-  ipm/ipx/ipx_c.h
-  ipm/ipx/ipx_config.h
-  ipm/ipx/ipx_info.h
-  ipm/ipx/ipx_internal.h
-  ipm/ipx/ipx_parameters.h
-  ipm/ipx/ipx_status.h
-  ipm/ipx/iterate.h
-  ipm/ipx/kkt_solver_basis.h
-  ipm/ipx/kkt_solver_diag.h
-  ipm/ipx/kkt_solver.h
-  ipm/ipx/linear_operator.h
-  ipm/ipx/lp_solver.h
-  ipm/ipx/lu_factorization.h
-  ipm/ipx/lu_update.h
-  ipm/ipx/maxvolume.h
-  ipm/ipx/model.h
-  ipm/ipx/multistream.h
-  ipm/ipx/normal_matrix.h
-  ipm/ipx/power_method.h
-  ipm/ipx/sparse_matrix.h
-  ipm/ipx/sparse_utils.h
-  ipm/ipx/splitted_normal_matrix.h
-  ipm/ipx/starting_basis.h
-  ipm/ipx/symbolic_invert.h
-  ipm/ipx/timer.h
-  ipm/ipx/utils.h)
+  ../third_party/highs/highs/ipm/ipx/basiclu_kernel.h
+  ../third_party/highs/highs/ipm/ipx/basiclu_wrapper.h
+  ../third_party/highs/highs/ipm/ipx/basis.h
+  ../third_party/highs/highs/ipm/ipx/conjugate_residuals.h
+  ../third_party/highs/highs/ipm/ipx/control.h
+  ../third_party/highs/highs/ipm/ipx/crossover.h
+  ../third_party/highs/highs/ipm/ipx/diagonal_precond.h
+  ../third_party/highs/highs/ipm/ipx/forrest_tomlin.h
+  ../third_party/highs/highs/ipm/ipx/guess_basis.h
+  ../third_party/highs/highs/ipm/ipx/indexed_vector.h
+  ../third_party/highs/highs/ipm/ipx/info.h
+  ../third_party/highs/highs/ipm/ipx/ipm.h
+  ../third_party/highs/highs/ipm/ipx/ipx_c.h
+  ../third_party/highs/highs/ipm/ipx/ipx_config.h
+  ../third_party/highs/highs/ipm/ipx/ipx_info.h
+  ../third_party/highs/highs/ipm/ipx/ipx_internal.h
+  ../third_party/highs/highs/ipm/ipx/ipx_parameters.h
+  ../third_party/highs/highs/ipm/ipx/ipx_status.h
+  ../third_party/highs/highs/ipm/ipx/iterate.h
+  ../third_party/highs/highs/ipm/ipx/kkt_solver_basis.h
+  ../third_party/highs/highs/ipm/ipx/kkt_solver_diag.h
+  ../third_party/highs/highs/ipm/ipx/kkt_solver.h
+  ../third_party/highs/highs/ipm/ipx/linear_operator.h
+  ../third_party/highs/highs/ipm/ipx/lp_solver.h
+  ../third_party/highs/highs/ipm/ipx/lu_factorization.h
+  ../third_party/highs/highs/ipm/ipx/lu_update.h
+  ../third_party/highs/highs/ipm/ipx/maxvolume.h
+  ../third_party/highs/highs/ipm/ipx/model.h
+  ../third_party/highs/highs/ipm/ipx/multistream.h
+  ../third_party/highs/highs/ipm/ipx/normal_matrix.h
+  ../third_party/highs/highs/ipm/ipx/power_method.h
+  ../third_party/highs/highs/ipm/ipx/sparse_matrix.h
+  ../third_party/highs/highs/ipm/ipx/sparse_utils.h
+  ../third_party/highs/highs/ipm/ipx/splitted_normal_matrix.h
+  ../third_party/highs/highs/ipm/ipx/starting_basis.h
+  ../third_party/highs/highs/ipm/ipx/symbolic_invert.h
+  ../third_party/highs/highs/ipm/ipx/timer.h
+  ../third_party/highs/highs/ipm/ipx/utils.h)
 
 # redefinition of 'kHighsInf'
 set_source_files_properties (io/filereaderlp/reader.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 set(highs_sources
-    io/Filereader.cpp
-    io/FilereaderLp.cpp
-    io/FilereaderMps.cpp
-    io/HighsIO.cpp
-    io/HMpsFF.cpp
-    io/HMPSIO.cpp
-    io/LoadOptions.cpp
-    io/filereaderlp/reader.cpp
-    ipm/IpxWrapper.cpp
+    ../third_party/highs/highs/io/Filereader.cpp
+    ../third_party/highs/highs/io/FilereaderLp.cpp
+    ../third_party/highs/highs/io/FilereaderMps.cpp
+    ../third_party/highs/highs/io/HighsIO.cpp
+    ../third_party/highs/highs/io/HMpsFF.cpp
+    ../third_party/highs/highs/io/HMPSIO.cpp
+    ../third_party/highs/highs/io/LoadOptions.cpp
+    ../third_party/highs/highs/io/filereaderlp/reader.cpp
+    ../third_party/highs/highs/ipm/IpxWrapper.cpp
     lp_data/BeersSimplexSolver.cpp
     lp_data/Highs.cpp
-    lp_data/HighsCallback.cpp
-    lp_data/HighsDebug.cpp
-    lp_data/HighsInfo.cpp
-    lp_data/HighsInfoDebug.cpp
+    ../third_party/highs/highs/lp_data/HighsCallback.cpp
+    ../third_party/highs/highs/lp_data/HighsDebug.cpp
+    ../third_party/highs/highs/lp_data/HighsInfo.cpp
+    ../third_party/highs/highs/lp_data/HighsInfoDebug.cpp
     lp_data/HighsInterface.cpp
-    lp_data/HighsLp.cpp
-    lp_data/HighsLpUtils.cpp
-    lp_data/HighsModelUtils.cpp
+    ../third_party/highs/highs/lp_data/HighsLp.cpp
+    ../third_party/highs/highs/lp_data/HighsLpUtils.cpp
+    ../third_party/highs/highs/lp_data/HighsModelUtils.cpp
     lp_data/HighsOptions.cpp
-    lp_data/HighsRanging.cpp
-    lp_data/HighsRunData.cpp
+    ../third_party/highs/highs/lp_data/HighsRanging.cpp
+    ../third_party/highs/highs/lp_data/HighsRunData.cpp
     lp_data/HighsSimplex.cpp
-    lp_data/HighsSolution.cpp
-    lp_data/HighsSolutionDebug.cpp
-    lp_data/HighsSolve.cpp
-    lp_data/HighsStatus.cpp
+    ../third_party/highs/highs/lp_data/HighsSolution.cpp
+    ../third_party/highs/highs/lp_data/HighsSolutionDebug.cpp
+    ../third_party/highs/highs/lp_data/HighsSolve.cpp
+    ../third_party/highs/highs/lp_data/HighsStatus.cpp
     ../beers/lp/BasisFactor.cpp
     ../beers/lp/BasisFactorCompact.cpp
     ../beers/lp/BasisFactorFt.cpp
@@ -200,35 +204,35 @@ set(highs_sources
     ../beers/lp_iface/LpRequestDump.cpp
     ../beers/lp_iface/LpSolverTypes.cpp
     ../beers/lp_iface/LpRouteTally.cpp
-    mip/HighsCliqueTable.cpp
-    mip/HighsConflictPool.cpp
-    mip/HighsCutGeneration.cpp
-    mip/HighsCutPool.cpp
+    ../third_party/highs/highs/mip/HighsCliqueTable.cpp
+    ../third_party/highs/highs/mip/HighsConflictPool.cpp
+    ../third_party/highs/highs/mip/HighsCutGeneration.cpp
+    ../third_party/highs/highs/mip/HighsCutPool.cpp
     ../beers/mip/HighsCutSafety.cpp
     mip/HighsDebugSol.cpp
     mip/HighsDomain.cpp
-    mip/HighsDynamicRowMatrix.cpp
-    mip/HighsFeasibilityJump.cpp
-    mip/HighsGFkSolve.cpp
-    mip/HighsImplications.cpp
-    mip/HighsLpAggregator.cpp
+    ../third_party/highs/highs/mip/HighsDynamicRowMatrix.cpp
+    ../third_party/highs/highs/mip/HighsFeasibilityJump.cpp
+    ../third_party/highs/highs/mip/HighsGFkSolve.cpp
+    ../third_party/highs/highs/mip/HighsImplications.cpp
+    ../third_party/highs/highs/mip/HighsLpAggregator.cpp
     mip/HighsLpRelaxation.cpp
     mip/HighsMipSolver.cpp
     mip/HighsMipSolverData.cpp
     mip/HighsMipWorker.cpp
     ../beers/mip/HighsTreeSearchDriver.cpp
-    mip/HighsModkSeparator.cpp
+    ../third_party/highs/highs/mip/HighsModkSeparator.cpp
     mip/HighsNodeQueue.cpp
-    mip/HighsObjectiveFunction.cpp
-    mip/HighsPathSeparator.cpp
-    mip/HighsPrimalHeuristics.cpp
+    ../third_party/highs/highs/mip/HighsObjectiveFunction.cpp
+    ../third_party/highs/highs/mip/HighsPathSeparator.cpp
+    ../third_party/highs/highs/mip/HighsPrimalHeuristics.cpp
     ../beers/mip/HighsRootPrimal.cpp
-    mip/HighsPseudocost.cpp
-    mip/HighsRedcostFixing.cpp
+    ../third_party/highs/highs/mip/HighsPseudocost.cpp
+    ../third_party/highs/highs/mip/HighsRedcostFixing.cpp
     mip/HighsSearch.cpp
     mip/HighsSeparation.cpp
-    mip/HighsSeparator.cpp
-    mip/HighsTableauSeparator.cpp
+    ../third_party/highs/highs/mip/HighsSeparator.cpp
+    ../third_party/highs/highs/mip/HighsTableauSeparator.cpp
     ../beers/mip/HighsComplementarityBranching.cpp
     ../beers/mip/HighsComplementarityCuts.cpp
     ../beers/mip/HighsLambdaCleanup.cpp
@@ -239,7 +243,7 @@ set(highs_sources
     ../beers/node/cut_handover.cpp
     ../beers/node/default_node_relaxation.cpp
     ../beers/node/node_relaxation_registry.cpp
-    mip/HighsTransformedLp.cpp
+    ../third_party/highs/highs/mip/HighsTransformedLp.cpp
     ../beers/core/bilevel_greedy.cpp
     ../beers/core/bilevel_heuristic.cpp
     ../beers/core/bilevel_rounding.cpp
@@ -269,88 +273,88 @@ set(highs_sources
     ../beers/padm/padm_heuristic.cpp
     ../beers/padm/padm_block.cpp
     ../beers/padm/padm_reformulation.cpp
-    model/HighsHessian.cpp
-    model/HighsHessianUtils.cpp
-    model/HighsModel.cpp
-    parallel/HighsTaskExecutor.cpp
+    ../third_party/highs/highs/model/HighsHessian.cpp
+    ../third_party/highs/highs/model/HighsHessianUtils.cpp
+    ../third_party/highs/highs/model/HighsModel.cpp
+    ../third_party/highs/highs/parallel/HighsTaskExecutor.cpp
     presolve/HighsPostsolveStack.cpp
-    presolve/HighsSymmetry.cpp
+    ../third_party/highs/highs/presolve/HighsSymmetry.cpp
     presolve/HPresolve.cpp
-    presolve/HPresolveAnalysis.cpp
-    presolve/HPresolveTest.cpp
-    presolve/ICrashX.cpp
-    presolve/PresolveComponent.cpp
-    simplex/HEkk.cpp
-    simplex/HEkkControl.cpp
-    simplex/HEkkDebug.cpp
-    simplex/HEkkDual.cpp
-    simplex/HEkkDualMulti.cpp
-    simplex/HEkkDualRHS.cpp
-    simplex/HEkkDualRow.cpp
-    simplex/HEkkInterface.cpp
-    simplex/HEkkPrimal.cpp
-    simplex/HighsSimplexAnalysis.cpp
-    simplex/HSimplex.cpp
-    simplex/HSimplexDebug.cpp
-    simplex/HSimplexNla.cpp
-    simplex/HSimplexNlaDebug.cpp
-    simplex/HSimplexNlaFreeze.cpp
-    simplex/HSimplexNlaProductForm.cpp
-    simplex/HSimplexReport.cpp
-    util/HFactor.cpp
-    util/HFactorDebug.cpp
-    util/HFactorUtils.cpp
-    util/HighsDynamicLibrary.cpp
-    util/HighsHash.cpp
-    util/HighsLinearSumBounds.cpp
-    util/HighsMatrixPic.cpp
-    util/HighsMatrixUtils.cpp
-    util/HighsSort.cpp
-    util/HighsSparseMatrix.cpp
-    util/HighsUtils.cpp
-    util/HSet.cpp
-    util/HVectorBase.cpp
-    util/stringutil.cpp)
+    ../third_party/highs/highs/presolve/HPresolveAnalysis.cpp
+    ../third_party/highs/highs/presolve/HPresolveTest.cpp
+    ../third_party/highs/highs/presolve/ICrashX.cpp
+    ../third_party/highs/highs/presolve/PresolveComponent.cpp
+    ../third_party/highs/highs/simplex/HEkk.cpp
+    ../third_party/highs/highs/simplex/HEkkControl.cpp
+    ../third_party/highs/highs/simplex/HEkkDebug.cpp
+    ../third_party/highs/highs/simplex/HEkkDual.cpp
+    ../third_party/highs/highs/simplex/HEkkDualMulti.cpp
+    ../third_party/highs/highs/simplex/HEkkDualRHS.cpp
+    ../third_party/highs/highs/simplex/HEkkDualRow.cpp
+    ../third_party/highs/highs/simplex/HEkkInterface.cpp
+    ../third_party/highs/highs/simplex/HEkkPrimal.cpp
+    ../third_party/highs/highs/simplex/HighsSimplexAnalysis.cpp
+    ../third_party/highs/highs/simplex/HSimplex.cpp
+    ../third_party/highs/highs/simplex/HSimplexDebug.cpp
+    ../third_party/highs/highs/simplex/HSimplexNla.cpp
+    ../third_party/highs/highs/simplex/HSimplexNlaDebug.cpp
+    ../third_party/highs/highs/simplex/HSimplexNlaFreeze.cpp
+    ../third_party/highs/highs/simplex/HSimplexNlaProductForm.cpp
+    ../third_party/highs/highs/simplex/HSimplexReport.cpp
+    ../third_party/highs/highs/util/HFactor.cpp
+    ../third_party/highs/highs/util/HFactorDebug.cpp
+    ../third_party/highs/highs/util/HFactorUtils.cpp
+    ../third_party/highs/highs/util/HighsDynamicLibrary.cpp
+    ../third_party/highs/highs/util/HighsHash.cpp
+    ../third_party/highs/highs/util/HighsLinearSumBounds.cpp
+    ../third_party/highs/highs/util/HighsMatrixPic.cpp
+    ../third_party/highs/highs/util/HighsMatrixUtils.cpp
+    ../third_party/highs/highs/util/HighsSort.cpp
+    ../third_party/highs/highs/util/HighsSparseMatrix.cpp
+    ../third_party/highs/highs/util/HighsUtils.cpp
+    ../third_party/highs/highs/util/HSet.cpp
+    ../third_party/highs/highs/util/HVectorBase.cpp
+    ../third_party/highs/highs/util/stringutil.cpp)
 
 # add catch header?
 set(highs_headers
-    ../extern/pdqsort/pdqsort.h
-    ../extern/zstr/strict_fstream.hpp
-    ../extern/zstr/zstr.hpp
-    io/Filereader.h
-    io/FilereaderLp.h
-    io/FilereaderMps.h
-    io/HighsIO.h
-    io/HMpsFF.h
-    io/HMPSIO.h
-    io/LoadOptions.h
-    io/filereaderlp/builder.hpp
-    io/filereaderlp/def.hpp
-    io/filereaderlp/model.hpp
-    io/filereaderlp/reader.hpp
-    ipm/IpxSolution.h
-    ipm/IpxWrapper.h
+    ../third_party/highs/extern/pdqsort/pdqsort.h
+    ../third_party/highs/extern/zstr/strict_fstream.hpp
+    ../third_party/highs/extern/zstr/zstr.hpp
+    ../third_party/highs/highs/io/Filereader.h
+    ../third_party/highs/highs/io/FilereaderLp.h
+    ../third_party/highs/highs/io/FilereaderMps.h
+    ../third_party/highs/highs/io/HighsIO.h
+    ../third_party/highs/highs/io/HMpsFF.h
+    ../third_party/highs/highs/io/HMPSIO.h
+    ../third_party/highs/highs/io/LoadOptions.h
+    ../third_party/highs/highs/io/filereaderlp/builder.hpp
+    ../third_party/highs/highs/io/filereaderlp/def.hpp
+    ../third_party/highs/highs/io/filereaderlp/model.hpp
+    ../third_party/highs/highs/io/filereaderlp/reader.hpp
+    ../third_party/highs/highs/ipm/IpxSolution.h
+    ../third_party/highs/highs/ipm/IpxWrapper.h
     lp_data/BeersSimplexSolver.h
-    lp_data/HConst.h
-    lp_data/HighsAnalysis.h
-    lp_data/HighsCallback.h
-    lp_data/HighsCallbackStruct.h
-    lp_data/HighsDebug.h
-    lp_data/HighsInfo.h
-    lp_data/HighsInfoDebug.h
+    ../third_party/highs/highs/lp_data/HConst.h
+    ../third_party/highs/highs/lp_data/HighsAnalysis.h
+    ../third_party/highs/highs/lp_data/HighsCallback.h
+    ../third_party/highs/highs/lp_data/HighsCallbackStruct.h
+    ../third_party/highs/highs/lp_data/HighsDebug.h
+    ../third_party/highs/highs/lp_data/HighsInfo.h
+    ../third_party/highs/highs/lp_data/HighsInfoDebug.h
     lp_data/HighsLp.h
-    lp_data/HighsLpSolverObject.h
-    lp_data/HighsLpUtils.h
-    lp_data/HighsModelUtils.h
+    ../third_party/highs/highs/lp_data/HighsLpSolverObject.h
+    ../third_party/highs/highs/lp_data/HighsLpUtils.h
+    ../third_party/highs/highs/lp_data/HighsModelUtils.h
     lp_data/HighsOptions.h
-    lp_data/HighsRanging.h
-    lp_data/HighsRunData.h
+    ../third_party/highs/highs/lp_data/HighsRanging.h
+    ../third_party/highs/highs/lp_data/HighsRunData.h
     lp_data/HighsSimplex.h
-    lp_data/HighsSolution.h
-    lp_data/HighsSolutionDebug.h
-    lp_data/HighsSolve.h
-    lp_data/HighsStatus.h
-    lp_data/HStruct.h
+    ../third_party/highs/highs/lp_data/HighsSolution.h
+    ../third_party/highs/highs/lp_data/HighsSolutionDebug.h
+    ../third_party/highs/highs/lp_data/HighsSolve.h
+    ../third_party/highs/highs/lp_data/HighsStatus.h
+    ../third_party/highs/highs/lp_data/HStruct.h
     ../beers/lp_iface/BeersLpCleanupLane.h
     ../beers/lp_iface/BeersLpEditLog.h
     ../beers/lp_iface/BeersLpNodeState.h
@@ -381,36 +385,36 @@ set(highs_headers
     ../beers/lp_iface/LpRequestDump.h
     ../beers/lp_iface/LpSolverTypes.h
     ../beers/lp_iface/LpRouteTally.h
-    mip/feasibilityjump.hh
-    mip/HighsCliqueTable.h
-    mip/HighsConflictPool.h
-    mip/HighsCutGeneration.h
-    mip/HighsCutPool.h
+    ../third_party/highs/highs/mip/feasibilityjump.hh
+    ../third_party/highs/highs/mip/HighsCliqueTable.h
+    ../third_party/highs/highs/mip/HighsConflictPool.h
+    ../third_party/highs/highs/mip/HighsCutGeneration.h
+    ../third_party/highs/highs/mip/HighsCutPool.h
     ../beers/mip/HighsCutSafety.h
     ../beers/mip/HighsCutSense.h
     mip/HighsDebugSol.h
     mip/HighsDomain.h
-    mip/HighsDomainChange.h
-    mip/HighsDynamicRowMatrix.h
-    mip/HighsGFkSolve.h
-    mip/HighsImplications.h
-    mip/HighsLpAggregator.h
+    ../third_party/highs/highs/mip/HighsDomainChange.h
+    ../third_party/highs/highs/mip/HighsDynamicRowMatrix.h
+    ../third_party/highs/highs/mip/HighsGFkSolve.h
+    ../third_party/highs/highs/mip/HighsImplications.h
+    ../third_party/highs/highs/mip/HighsLpAggregator.h
     mip/HighsLpRelaxation.h
     mip/HighsMipSolver.h
     mip/HighsMipSolverData.h
     mip/HighsMipWorker.h
     ../beers/mip/HighsTreeSearchDriver.h
-    mip/HighsModkSeparator.h
+    ../third_party/highs/highs/mip/HighsModkSeparator.h
     mip/HighsNodeQueue.h
-    mip/HighsObjectiveFunction.h
-    mip/HighsPathSeparator.h
-    mip/HighsPrimalHeuristics.h
-    mip/HighsPseudocost.h
-    mip/HighsRedcostFixing.h
+    ../third_party/highs/highs/mip/HighsObjectiveFunction.h
+    ../third_party/highs/highs/mip/HighsPathSeparator.h
+    ../third_party/highs/highs/mip/HighsPrimalHeuristics.h
+    ../third_party/highs/highs/mip/HighsPseudocost.h
+    ../third_party/highs/highs/mip/HighsRedcostFixing.h
     mip/HighsSearch.h
     mip/HighsSeparation.h
-    mip/HighsSeparator.h
-    mip/HighsTableauSeparator.h
+    ../third_party/highs/highs/mip/HighsSeparator.h
+    ../third_party/highs/highs/mip/HighsTableauSeparator.h
     ../beers/mip/HighsComplementarityBranching.h
     ../beers/mip/HighsComplementarityCuts.h
     ../beers/mip/HighsAuxiliarySolve.h
@@ -422,8 +426,8 @@ set(highs_headers
     ../beers/node/default_node_relaxation.h
     ../beers/node/node_relaxation.h
     ../beers/node/node_relaxation_registry.h
-    mip/HighsTransformedLp.h
-    mip/MipTimer.h
+    ../third_party/highs/highs/mip/HighsTransformedLp.h
+    ../third_party/highs/highs/mip/MipTimer.h
     ../beers/core/bilevel_greedy.h
     ../beers/core/bilevel_heuristic.h
     ../beers/core/bilevel_rounding.h
@@ -451,71 +455,71 @@ set(highs_headers
     ../beers/padm/padm_heuristic.h
     ../beers/padm/padm_block.h
     ../beers/padm/padm_reformulation.h
-    model/HighsHessian.h
-    model/HighsHessianUtils.h
-    model/HighsModel.h
-    parallel/HighsBinarySemaphore.h
-    parallel/HighsCacheAlign.h
-    parallel/HighsCombinable.h
-    parallel/HighsMutex.h
-    parallel/HighsParallel.h
-    parallel/HighsRaceTimer.h
-    parallel/HighsSchedulerConstants.h
-    parallel/HighsSpinMutex.h
-    parallel/HighsSplitDeque.h
-    parallel/HighsTask.h
-    parallel/HighsTaskExecutor.h
+    ../third_party/highs/highs/model/HighsHessian.h
+    ../third_party/highs/highs/model/HighsHessianUtils.h
+    ../third_party/highs/highs/model/HighsModel.h
+    ../third_party/highs/highs/parallel/HighsBinarySemaphore.h
+    ../third_party/highs/highs/parallel/HighsCacheAlign.h
+    ../third_party/highs/highs/parallel/HighsCombinable.h
+    ../third_party/highs/highs/parallel/HighsMutex.h
+    ../third_party/highs/highs/parallel/HighsParallel.h
+    ../third_party/highs/highs/parallel/HighsRaceTimer.h
+    ../third_party/highs/highs/parallel/HighsSchedulerConstants.h
+    ../third_party/highs/highs/parallel/HighsSpinMutex.h
+    ../third_party/highs/highs/parallel/HighsSplitDeque.h
+    ../third_party/highs/highs/parallel/HighsTask.h
+    ../third_party/highs/highs/parallel/HighsTaskExecutor.h
     presolve/HighsPostsolveStack.h
-    presolve/HighsSymmetry.h
+    ../third_party/highs/highs/presolve/HighsSymmetry.h
     presolve/HPresolve.h
-    presolve/HPresolveAnalysis.h
-    presolve/ICrashX.h
-    presolve/PresolveComponent.h
-    simplex/HApp.h
-    simplex/HEkk.h
-    simplex/HEkkDual.h
-    simplex/HEkkDualRHS.h
-    simplex/HEkkDualRow.h
-    simplex/HEkkPrimal.h
-    simplex/HighsSimplexAnalysis.h
-    simplex/HSimplex.h
-    simplex/HSimplexDebug.h
-    simplex/HSimplexNla.h
-    simplex/HSimplexReport.h
-    simplex/SimplexConst.h
-    simplex/SimplexStruct.h
-    simplex/SimplexTimer.h
-    util/FactorTimer.h
-    util/HFactor.h
-    util/HFactorConst.h
-    util/HFactorDebug.h
-    util/HighsCDouble.h
-    util/HighsComponent.h
-    util/HighsCondVarWait.h
-    util/HighsDataStack.h
-    util/HighsDisjointSets.h
-    util/HighsDynamicLibrary.h
-    util/HighsHash.h
-    util/HighsHashTree.h
-    util/HighsInt.h
-    util/HighsIntegers.h
-    util/HighsLinearSumBounds.h
-    util/HighsMatrixPic.h
-    util/HighsMatrixSlice.h
-    util/HighsMatrixUtils.h
-    util/HighsMemoryAllocation.h
-    util/HighsRandom.h
-    util/HighsRbTree.h
-    util/HighsSort.h
-    util/HighsSparseMatrix.h
-    util/HighsSparseVectorSum.h
-    util/HighsSplay.h
+    ../third_party/highs/highs/presolve/HPresolveAnalysis.h
+    ../third_party/highs/highs/presolve/ICrashX.h
+    ../third_party/highs/highs/presolve/PresolveComponent.h
+    ../third_party/highs/highs/simplex/HApp.h
+    ../third_party/highs/highs/simplex/HEkk.h
+    ../third_party/highs/highs/simplex/HEkkDual.h
+    ../third_party/highs/highs/simplex/HEkkDualRHS.h
+    ../third_party/highs/highs/simplex/HEkkDualRow.h
+    ../third_party/highs/highs/simplex/HEkkPrimal.h
+    ../third_party/highs/highs/simplex/HighsSimplexAnalysis.h
+    ../third_party/highs/highs/simplex/HSimplex.h
+    ../third_party/highs/highs/simplex/HSimplexDebug.h
+    ../third_party/highs/highs/simplex/HSimplexNla.h
+    ../third_party/highs/highs/simplex/HSimplexReport.h
+    ../third_party/highs/highs/simplex/SimplexConst.h
+    ../third_party/highs/highs/simplex/SimplexStruct.h
+    ../third_party/highs/highs/simplex/SimplexTimer.h
+    ../third_party/highs/highs/util/FactorTimer.h
+    ../third_party/highs/highs/util/HFactor.h
+    ../third_party/highs/highs/util/HFactorConst.h
+    ../third_party/highs/highs/util/HFactorDebug.h
+    ../third_party/highs/highs/util/HighsCDouble.h
+    ../third_party/highs/highs/util/HighsComponent.h
+    ../third_party/highs/highs/util/HighsCondVarWait.h
+    ../third_party/highs/highs/util/HighsDataStack.h
+    ../third_party/highs/highs/util/HighsDisjointSets.h
+    ../third_party/highs/highs/util/HighsDynamicLibrary.h
+    ../third_party/highs/highs/util/HighsHash.h
+    ../third_party/highs/highs/util/HighsHashTree.h
+    ../third_party/highs/highs/util/HighsInt.h
+    ../third_party/highs/highs/util/HighsIntegers.h
+    ../third_party/highs/highs/util/HighsLinearSumBounds.h
+    ../third_party/highs/highs/util/HighsMatrixPic.h
+    ../third_party/highs/highs/util/HighsMatrixSlice.h
+    ../third_party/highs/highs/util/HighsMatrixUtils.h
+    ../third_party/highs/highs/util/HighsMemoryAllocation.h
+    ../third_party/highs/highs/util/HighsRandom.h
+    ../third_party/highs/highs/util/HighsRbTree.h
+    ../third_party/highs/highs/util/HighsSort.h
+    ../third_party/highs/highs/util/HighsSparseMatrix.h
+    ../third_party/highs/highs/util/HighsSparseVectorSum.h
+    ../third_party/highs/highs/util/HighsSplay.h
     ../beers/util/HighsMemoryProbe.h
-    util/HighsTimer.h
-    util/HighsUtils.h
-    util/HSet.h
-    util/HVector.h
-    util/HVectorBase.h
-    util/stringutil.h
+    ../third_party/highs/highs/util/HighsTimer.h
+    ../third_party/highs/highs/util/HighsUtils.h
+    ../third_party/highs/highs/util/HSet.h
+    ../third_party/highs/highs/util/HVector.h
+    ../third_party/highs/highs/util/HVectorBase.h
+    ../third_party/highs/highs/util/stringutil.h
     Highs.h
   )

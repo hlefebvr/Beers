@@ -216,7 +216,7 @@ drayage's per-pivot update time, which led to the build rule.
 
 ## Tests
 
-`check/TestLpSolvers.cpp` drives the positioned and counting updates through
+`third_party/highs/check/TestLpSolvers.cpp` drives the positioned and counting updates through
 pseudo-random structural/logical pivots and basis restores, against the
 original `HighsSparseMatrix::update`, comparing layouts bitwise after every
 pivot. Tests check lazy map builds, short-row scans, ordered and unordered

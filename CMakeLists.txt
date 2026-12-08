@@ -17,7 +17,7 @@ set(CMAKE_CXX_COMPILER_NAMES clang++ g++ icpx c++ ${CMAKE_CXX_COMPILER_NAMES})
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 include(set-version)
-set_version(VERSION ${CMAKE_CURRENT_SOURCE_DIR})
+set_version(VERSION ${CMAKE_CURRENT_SOURCE_DIR}/third_party/highs)
 
 project(HIGHS VERSION ${VERSION} LANGUAGES CXX C)
 
@@ -471,12 +471,13 @@ endif()
 if (NOT CMAKE_INSTALL_DOCDIR STREQUAL "" AND BUILD_CXX)
   install(FILES
       README.md
-      README_HiGHS.md
       LICENSE.txt
-      AUTHORS
+      third_party/highs/AUTHORS
       CITATION.cff
       CODE_OF_CONDUCT.md
       DESTINATION ${CMAKE_INSTALL_DOCDIR})
+  install(FILES third_party/highs/README.md
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME README_HiGHS.md)
 endif()
 
 # Set default generator based on platform
@@ -492,7 +493,7 @@ endif()
 # string(TIMESTAMP TODAY "%Y-%m-%d")
 # message(STATUS "Compilation date: " ${TODAY})
 
-configure_file(${PROJECT_SOURCE_DIR}/highs/HConfig.h.in ${HIGHS_BINARY_DIR}/HConfig.h)
+configure_file(${PROJECT_SOURCE_DIR}/third_party/highs/highs/HConfig.h.in ${HIGHS_BINARY_DIR}/HConfig.h)
 
 if (NOT DEBUG_MEMORY STREQUAL "Off")
   if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
@@ -619,8 +620,8 @@ if(FAST_BUILD AND HIGHS_COVERAGE)
   #   COMMAND ${LCOV_PATH} -d bin -c -o cov.info --ignore-errors empty
   #   COMMAND ${LCOV_PATH} --remove "*/usr/include/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
   # COMMAND ${LCOV_PATH} --remove "*/usr/lib/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
-  # COMMAND ${LCOV_PATH} --remove "extern/pdqsort/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
-  # COMMAND ${LCOV_PATH} --remove "extern/zstr/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
+  # COMMAND ${LCOV_PATH} --remove "third_party/highs/extern/pdqsort/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
+  # COMMAND ${LCOV_PATH} --remove "third_party/highs/extern/zstr/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
   # COMMAND ${LCOV_PATH} --remove "app/cxxopts*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
   # COMMAND ${GENHTML_PATH} ${CMAKE_BINARY_DIR}/cov.info.cleaned -o ${CMAKE_BINARY_DIR}/cov_report
   #   VERBATIM
@@ -707,18 +708,22 @@ if(NOT FAST_BUILD)
   include_directories(
     ${HIGHS_BINARY_DIR}
     ${PROJECT_SOURCE_DIR}/app
-    ${PROJECT_SOURCE_DIR}/extern
-    ${PROJECT_SOURCE_DIR}/extern/zstr
+    ${PROJECT_SOURCE_DIR}/third_party/highs/extern
+    ${PROJECT_SOURCE_DIR}/third_party/highs/extern/zstr
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs
     ${PROJECT_SOURCE_DIR}/highs
-    ${PROJECT_SOURCE_DIR}/highs/io
-    ${PROJECT_SOURCE_DIR}/highs/ipm/ipx
-    ${PROJECT_SOURCE_DIR}/highs/ipm/basiclu
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/io
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/ipx
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/basiclu
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/lp_data
     ${PROJECT_SOURCE_DIR}/highs/lp_data
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/mip
     ${PROJECT_SOURCE_DIR}/highs/mip
-    ${PROJECT_SOURCE_DIR}/highs/model
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/model
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/presolve
     ${PROJECT_SOURCE_DIR}/highs/presolve
-    ${PROJECT_SOURCE_DIR}/highs/simplex
-    ${PROJECT_SOURCE_DIR}/highs/util)
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/simplex
+    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/util)
 
   # explicitly switch on colored output for ninja
   if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -736,7 +741,7 @@ if(NOT FAST_BUILD)
   add_subdirectory(app)
   if(BUILD_TESTING)
     enable_testing()
-    add_subdirectory(check)
+    add_subdirectory(third_party/highs/check check)
   endif()
 
 else(FAST_BUILD)
@@ -750,12 +755,12 @@ else(FAST_BUILD)
 
   if(BUILD_CXX)
     add_subdirectory(app)
-    add_subdirectory(examples)
+    add_subdirectory(third_party/highs/examples examples)
   endif()
 
   if(BUILD_TESTING)
     enable_testing()
-    add_subdirectory(check)
+    add_subdirectory(third_party/highs/check check)
   endif()
 
   if(EXP)

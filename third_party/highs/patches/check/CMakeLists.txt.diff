@@ -1,8 +1,8 @@
 --- a/check/CMakeLists.txt
 +++ b/check/CMakeLists.txt
-@@ -1,17 +1,4 @@
+@@ -1,34 +1,27 @@
  include(CTest)
--
+ 
 -if (FORTRAN AND NOT BUILD_EXTRA_UNIT_ONLY)
 -    set(CMAKE_Fortran_MODULE_DIRECTORY ${HIGHS_BINARY_DIR}/modules)
 -    add_executable(fortrantest TestFortranAPI.f90)
@@ -15,25 +15,38 @@
 -        ${PROJECT_SOURCE_DIR}/highs/interfaces
 -        ${PROJECT_SOURCE_DIR}/check)
 -endif()
++# HIGHS_DIR in HCheckConfig.h is the root of the vendored HiGHS tree,
++# where the upstream tests find check/instances.  HCheckConfig.h.in
++# spells it @CMAKE_SOURCE_DIR@, so the variable is set for this call.
++function(beers_configure_check_config)
++  set(CMAKE_SOURCE_DIR "${PROJECT_SOURCE_DIR}/third_party/highs")
++  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/HCheckConfig.h.in
++    ${HIGHS_BINARY_DIR}/HCheckConfig.h)
++endfunction()
  
  
  if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
-@@ -22,13 +9,10 @@
+   # prepare Catch library
+-  set(CATCH_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/extern/catch)
++  set(CATCH_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch)
+   add_library(Catch INTERFACE)
+   target_include_directories(Catch INTERFACE ${CATCH_INCLUDE_DIR})
  
-   configure_file(${PROJECT_SOURCE_DIR}/check/HCheckConfig.h.in ${HIGHS_BINARY_DIR}/HCheckConfig.h)
- 
+-  configure_file(${PROJECT_SOURCE_DIR}/check/HCheckConfig.h.in ${HIGHS_BINARY_DIR}/HCheckConfig.h)
+-
 -  FILE(WRITE ${CMAKE_BINARY_DIR}/testoptions.txt
 -  "mip_rel_gap=0.0
 -  mip_abs_gap=0.0")
--
++  beers_configure_check_config()
+ 
    # Make test executable
    set(TEST_SOURCES
        TestAlienBasis.cpp
-+      ../beers/check/TestAuxiliarySolve.cpp
++      ../../../beers/check/TestAuxiliarySolve.cpp
        TestBasis.cpp
        TestBasisSolves.cpp
        TestCallbacks.cpp
-@@ -39,7 +23,6 @@
+@@ -39,7 +32,6 @@
        TestFactor.cpp
        TestFilereader.cpp
        TestHighsCDouble.cpp
@@ -41,7 +54,7 @@
        TestHighsGFkSolve.cpp
        TestHighsHash.cpp
        TestHighsHessian.cpp
-@@ -50,8 +33,6 @@
+@@ -50,8 +42,6 @@
        TestHighsSparseMatrix.cpp
        TestHighsVersion.cpp
        TestHSet.cpp
@@ -50,11 +63,11 @@
        TestInfo.cpp
        TestIO.cpp
        TestIpm.cpp
-@@ -60,24 +41,26 @@
+@@ -60,24 +50,26 @@
        TestLPFileFormat.cpp
        TestLpModification.cpp
        TestLpOrientation.cpp
-+      ../beers/check/TestBeersObjectLpCalls.cpp
++      ../../../beers/check/TestBeersObjectLpCalls.cpp
        TestLpSolvers.cpp
        TestLpValidation.cpp
        TestMain.cpp
@@ -73,15 +86,15 @@
        TestRunData.cpp
        TestSemiVariables.cpp
        TestSetup.cpp
-+      ../beers/check/TestSimplexResolve.cpp
-+      ../beers/check/TestBeersSimplex.cpp
-+      ../beers/check/TestBeersSimplexServices.cpp
-+      ../beers/check/TestBeersSimplexNeutral.cpp
-+      ../beers/check/TestBeersObjectLp.cpp
++      ../../../beers/check/TestSimplexResolve.cpp
++      ../../../beers/check/TestBeersSimplex.cpp
++      ../../../beers/check/TestBeersSimplexServices.cpp
++      ../../../beers/check/TestBeersSimplexNeutral.cpp
++      ../../../beers/check/TestBeersObjectLp.cpp
        TestSort.cpp
        TestSpecialLps.cpp
        TestThrow.cpp
-@@ -86,17 +69,6 @@
+@@ -86,17 +78,6 @@
        Avgas.cpp)
  
  
@@ -99,10 +112,16 @@
    if (BUILD_EXTRA_UNIT_TESTS)
        list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
        message(STATUS "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
-@@ -110,6 +82,14 @@
+@@ -107,8 +88,19 @@
+   endif()
+ 
+   add_executable(unit_tests ${TEST_SOURCES})
++  # The Beers cases include upstream test helpers as check/<file>.
++  target_include_directories(unit_tests PRIVATE
++    ${PROJECT_SOURCE_DIR}/third_party/highs)
  
    set_target_properties(unit_tests PROPERTIES UNITY_BUILD OFF)
- 
++
 +  # TestAuxiliarySolve.cpp and TestBeersObjectLpCalls.cpp construct
 +  # std::thread themselves, so unit_tests references pthread_create directly.
 +  # highs links Threads::Threads PRIVATE; before glibc 2.34 pthread_create
@@ -110,11 +129,10 @@
 +  # DT_NEEDED entry ("DSO missing from command line").
 +  find_package(Threads REQUIRED)
 +  target_link_libraries(unit_tests Threads::Threads)
-+
+ 
  
    if (UNIX)
-       target_compile_options(unit_tests PRIVATE "-Wno-unused-variable")
-@@ -118,22 +98,6 @@
+@@ -118,22 +110,6 @@
  
    if (FAST_BUILD)
      target_link_libraries(unit_tests highs Catch)
@@ -137,7 +155,7 @@
    else()
      target_link_libraries(unit_tests libhighs Catch)
    endif()
-@@ -151,21 +115,8 @@
+@@ -151,21 +127,8 @@
    endif()
  
  
@@ -160,14 +178,14 @@
      add_test(NAME unit-test-build
              COMMAND ${CMAKE_COMMAND}
                      --build ${HIGHS_BINARY_DIR}
-@@ -189,6 +140,30 @@
+@@ -189,6 +152,30 @@
      set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
    endif()
  
 +  # The same unit tests against the Beers LP engine (the solver objects'
 +  # simplex solver under bilevel_simplex_solver=beers-lp, TestMain.cpp),
 +  # without the cases that check what only the built-in simplex does
-+  # (beers/docs/simplex_interface.md, "The HiGHS check/ suite"): the
++  # (beers/docs/simplex_interface.md, "The HiGHS third_party/highs/check/ suite"): the
 +  # densities of the simplex statistics, which the engine does not
 +  # measure, the built-in's own iteration counts and vertex, its ray
 +  # construction, and the built-in itself
@@ -191,7 +209,7 @@
    # An individual test can be added with the command below but the approach
    # above with a single add_test for all the unit tests automatically detects all
    # TEST_CASEs in the source files specified in TEST_SOURCES. Do not define any
-@@ -200,324 +175,6 @@
+@@ -200,329 +187,11 @@
    # Catch2 installation. So add tests manually if there is no build issues.
    # catch_discover_tests(unit_test)
  
@@ -516,7 +534,22 @@
  endif()
  
  if (BUILD_EXTRA_UNIT_TESTS AND BUILD_EXTRA_UNIT_ONLY)
-@@ -561,17 +218,33 @@
+     # prepare Catch library
+-    set(CATCH_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/extern/catch)
++    set(CATCH_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch)
+     add_library(Catch INTERFACE)
+     target_include_directories(Catch INTERFACE ${CATCH_INCLUDE_DIR})
+ 
+@@ -538,7 +207,7 @@
+     target_link_libraries(unit_tests_extra Catch)
+ 
+     if (BUILD_CXX)
+-        configure_file(${PROJECT_SOURCE_DIR}/check/HCheckConfig.h.in ${HIGHS_BINARY_DIR}/HCheckConfig.h)
++        beers_configure_check_config()
+         target_link_libraries(unit_tests_extra highs)
+     endif()
+ 
+@@ -561,17 +230,33 @@
                          DEPENDS unit-test-extra-build)
      set_tests_properties(unit_tests_extra PROPERTIES TIMEOUT 10000) 
  
@@ -542,7 +575,7 @@
 + # One LP solve sequence on a raw Highs, compiled against the in-tree HiGHS
 + # here and against pristine 1.15.1 in the reference sub-build
 + # (beers/cmake/pristine-lp-reference.cmake): the outputs must be identical.
-+ add_executable(beers-lp-sequence-driver ../beers/check/LpSequenceDriver.cpp)
++ add_executable(beers-lp-sequence-driver ../../../beers/check/LpSequenceDriver.cpp)
 + target_link_libraries(beers-lp-sequence-driver PRIVATE highs)
 + # Selects the built-in simplex, the solver the reference checks.
 + target_compile_definitions(beers-lp-sequence-driver PRIVATE

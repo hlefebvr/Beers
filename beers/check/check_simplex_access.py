@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CTest helper: outside highs/simplex/, the Highs object reaches its simplex
+CTest helper: outside third_party/highs/highs/simplex/, the Highs object reaches its simplex
 only through the simplex interface (BeersSimplexSolver,
 beers/docs/simplex_interface.md). The built-in simplex instance
 `ekk_instance_` may be named only in these constructs:
@@ -11,11 +11,11 @@ beers/docs/simplex_interface.md). The built-in simplex instance
     for an unregistered engine, `new BeersSimplexUnregistered(ekk_instance_)`
     (a subclass of the built-in in HighsSimplex.{h,cpp})
   - highs/lp_data/HighsSimplex.{h,cpp}: the built-in itself (any use)
-  - highs/lp_data/HighsLpSolverObject.h: the field `HEkk& ekk_instance_;`
+  - third_party/highs/highs/lp_data/HighsLpSolverObject.h: the field `HEkk& ekk_instance_;`
     and its binding `ekk_instance_(ekk_instance)`
   - the object's constructions `HighsLpSolverObject name(..., ekk_instance_,
     ...)` with ekk_instance_ as a whole argument: two in Highs.cpp, two in
-    HighsInterface.cpp (solveLpSimplex in highs/simplex/HApp.h reads the
+    HighsInterface.cpp (solveLpSimplex in third_party/highs/highs/simplex/HApp.h reads the
     instance from that field).
 
 Comments and string or character literals are ignored. Any other occurrence
@@ -30,7 +30,7 @@ import os
 import re
 import sys
 
-DIRS = ("highs", "beers", "app", "check", "examples", "extern")
+DIRS = ("highs", "beers", "app", "third_party/highs")
 EXT = (".h", ".hh", ".hpp", ".cpp", ".cc", ".cxx", ".c")
 NAME = "ekk_instance_"
 BUILTIN = {"highs/lp_data/HighsSimplex.h", "highs/lp_data/HighsSimplex.cpp"}
@@ -38,8 +38,8 @@ BUILTIN = {"highs/lp_data/HighsSimplex.h", "highs/lp_data/HighsSimplex.cpp"}
 EXPECTED = {
     ("highs/Highs.h", "member"): 1,
     ("highs/lp_data/Highs.cpp", "construction"): 2,
-    ("highs/lp_data/HighsLpSolverObject.h", "field"): 1,
-    ("highs/lp_data/HighsLpSolverObject.h", "binding"): 1,
+    ("third_party/highs/highs/lp_data/HighsLpSolverObject.h", "field"): 1,
+    ("third_party/highs/highs/lp_data/HighsLpSolverObject.h", "binding"): 1,
     ("highs/lp_data/Highs.cpp", "solver-object"): 2,
     ("highs/lp_data/HighsInterface.cpp", "solver-object"): 2,
 }
@@ -115,7 +115,7 @@ def classify(rel, code, offset):
         return "member"
     if rel == "highs/lp_data/Highs.cpp" and re.search(r"\bnew\s+(HighsSimplex|BeersSimplexUnregistered)\s*\(\s*ekk_instance_\s*\)", line):
         return "construction"
-    if rel == "highs/lp_data/HighsLpSolverObject.h":
+    if rel == "third_party/highs/highs/lp_data/HighsLpSolverObject.h":
         if re.fullmatch(r"\s*HEkk\s*&\s*ekk_instance_\s*;\s*", line):
             return "field"
         if re.fullmatch(r"\s*ekk_instance_\s*\(\s*ekk_instance\s*\)\s*,?\s*", line):
@@ -154,7 +154,7 @@ def load(root):
     for d in DIRS:
         for base, dirs, names in os.walk(os.path.join(root, d)):
             rel_base = os.path.relpath(base, root).replace(os.sep, "/")
-            if rel_base == "highs/simplex" or rel_base.startswith("highs/simplex/"):
+            if rel_base == "third_party/highs/highs/simplex" or rel_base.startswith("third_party/highs/highs/simplex/"):
                 dirs[:] = []
                 continue
             for f in names:

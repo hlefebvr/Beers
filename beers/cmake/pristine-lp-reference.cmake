@@ -1,7 +1,7 @@
 # Test fixture, not a solver component: pristine HiGHS 1.15.1 (04024d701f),
 # fetched by its archive hash and built as a separate CMake project, with
 # only the LP solve sequence driver linked against it.  The agreement tests
-# (check/CMakeLists.txt, beers_untuned_lp_agreement_*) require the in-tree
+# (third_party/highs/check/CMakeLists.txt, beers_untuned_lp_agreement_*) require the in-tree
 # HiGHS to print the same status, objective, iterations and basis and value
 # hashes as this reference on every LP of the sequence: the standing proof
 # that the in-tree LP side is 1.15.1 plus work counters, correctness fixes
