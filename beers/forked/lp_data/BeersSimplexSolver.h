@@ -763,8 +763,8 @@ class BeersSimplexSolver {
 
 // The factory of the engine implementation (BeersSimplex), which the
 // Beers LP layer registers when the library is loaded
-// (beers/lp_iface/BeersObjectLp.cpp), so that highs/ names no engine
-// header: highs/ depends on this hook only, and the engine layer on the
+// (beers/lp_iface/BeersObjectLp.cpp), so that the solver object names no
+// engine header: it depends on this hook only, and the engine layer on the
 // interface. A Highs object builds its simplex solver from its
 // bilevel_simplex_solver option (Highs::selectSimplexSolver): the built-in
 // HighsSimplex for "highs", the registered factory for "beers-lp". Without

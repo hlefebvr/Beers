@@ -1,7 +1,7 @@
 # In-tree LP side
 
-The in-tree HiGHS LP solver (`third_party/highs/highs/simplex`, `highs/lp_data`, `third_party/highs/highs/util`
-and `highs/Highs.h`) is pristine HiGHS 1.15.1 (`04024d701f`) plus exactly the
+The in-tree HiGHS LP solver (`simplex/`, `lp_data/` and `util/` of `third_party/highs/highs/`,
+with the forked `beers/forked/Highs.h` and `beers/forked/lp_data/`) is pristine HiGHS 1.15.1 (`04024d701f`) plus exactly the
 fork code below. It carries none of the fork's former simplex tuning. Every
 LP of the solver is a solver object of its own, solved through the
 per-solve recipe `BeersObjectLp`; the
@@ -42,8 +42,8 @@ option the two tests are not registered.
 - `BeersObjectLp` uses `optimizeLp()` for an LP with that entry and
   `setOptionValue` for options; `HighsBasis` carries no payload, so
   `fromHighsBasis` returns none and `toHighsBasis` drops any.
-- There are no simplex tuning options or environment knobs: `third_party/highs/highs/simplex`,
-  `highs/lp_data`, `third_party/highs/highs/util` and `beers/lp_iface` read no environment
+- There are no simplex tuning options or environment knobs: `simplex/`, `lp_data/` and `util/` of
+  `third_party/highs/highs/`, `beers/forked/lp_data/` and `beers/lp_iface` read no environment
   variable, and the node LP's HiGHS-only set-up writes only pristine HiGHS
   options (`HighsLpRelaxation::applyRelaxationTuning` forwards five of the
   MIP's; the feasibility pump zeroes
@@ -53,7 +53,7 @@ option the two tests are not registered.
   `BEERS_NODE_PROFILE` prints MIP-side lines only.
 - One compile flag of the fork's build is not part of pristine 1.15.1's
   build: `-fno-semantic-interposition` on the shared library
-  (`highs/CMakeLists.txt`, FAST_BUILD `highs` target, Unix, GCC or Clang).
+  (`beers/CMakeLists.txt`, FAST_BUILD `highs` target, Unix, GCC or Clang).
   It is a setting of the library build as a whole and names no HiGHS source
   file. Building without it costs 2.0 % of total time at default settings
   and 2.5 % under the literature preset (434 instances, 300 s, one thread,

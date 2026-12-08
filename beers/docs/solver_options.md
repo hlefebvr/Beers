@@ -571,7 +571,7 @@ Caveat: dual column bounds that are a model restriction ("some optimal
 dual complies") may be violated by a PADM dual, in which case the
 injection is safely rejected by the feasibility check.
 
-## `HIGHS_*` / `BEERS_*` environment variables (fork, `highs/mip/`, `highs/presolve/`, `third_party/highs/highs/simplex/`)
+## `HIGHS_*` / `BEERS_*` environment variables (fork, `beers/forked/mip/`, `beers/forked/presolve/`, `beers/forked/lp_data/Highs.cpp`)
 
 All are cached on first read (one value per process).
 

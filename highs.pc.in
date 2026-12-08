@@ -1,7 +1,7 @@
 prefix=@CMAKE_INSTALL_PREFIX@
 libdir=@CMAKE_INSTALL_FULL_LIBDIR@
 includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@/highs
-# The Beers headers sit next to highs/ and are included as beers/...
+# The Beers headers sit next to include/highs/ and are included as beers/...
 beersincludedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
 
 Name: HiGHS

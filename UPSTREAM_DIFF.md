@@ -9,16 +9,15 @@ PDLP and no QP solver, and `Highs::run` refuses a model with a quadratic objecti
 Almost every file the fork adds lives under `beers/` or `website/`. The others are the
 repository's own `README.md`, `AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`,
 `UPSTREAM_PORTS.md`, `CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`,
-`.github/workflows/ci.yml`, and in upstream's layout:
-
-- `highs/lp_data/HighsSimplex.{h,cpp}` and `highs/lp_data/BeersSimplexSolver.{h,cpp}`, the
-  simplex interface of the solver object and its Beers LP implementation,
-- the few files written for Beers that live in the vendored block
-  `third_party/highs/` and are listed in [`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md).
+`.github/workflows/ci.yml`, and the few files written for Beers that live in the vendored
+block `third_party/highs/` and are listed in
+[`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md).
 
 Upstream's files live in `third_party/highs/`, in upstream's layout; `VENDORED.md` lists every
 patched file with its reason and keeps one diff per patched file against the baseline. The
-upstream files the fork changed most are under `highs/`.
+upstream files the fork changed most are Beers code under `beers/forked/`, with their HiGHS
+names, next to the simplex interface of the solver object
+(`beers/forked/lp_data/HighsSimplex.{h,cpp}` and `BeersSimplexSolver.{h,cpp}`).
 
 | | |
 |---|---|
@@ -43,7 +42,7 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 | Module map, conventions, and the documentation index | [`beers/README.md`](beers/README.md) |
 | The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](beers/docs/untuned_lp_side.md) |
 | Other changes below the MIP layer, which affect *every* model | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) |
-| How bilevel structure reaches the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
+| How bilevel structure reaches the solver | `beers/forked/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
 
 ---
 
@@ -65,7 +64,7 @@ even though it cannot change a plain solve.
 | Change | Notes |
 |---|---|
 | Free-format MPS reader speedups | Pure win, no behaviour change |
-| `-fno-semantic-interposition` (`highs/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
+| `-fno-semantic-interposition` (`beers/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
 | LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |
 | `HighsCutPool` deferred retraction | Fixes a real cut-lifetime bug |
 | `HighsCutSense` | Fixes a class of silent wrong-answer bugs |

@@ -31,7 +31,7 @@
 #include "lp_data/HighsModelUtils.h"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/mip/HighsComplementarityBranching.h"
-#include "beers/mip/HighsCutSafety.h"
+#include "mip/HighsCutSafety.h"
 #include "beers/mip/HighsMipHeuristicHook.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"

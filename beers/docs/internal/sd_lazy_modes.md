@@ -311,7 +311,7 @@ Presolve does not remove the dominated C1 rows: the rows are not proportional, s
 The static form measured slightly negative on some sweeps: facets dominated by the classic ones at the points actually visited sit in every node LP earning nothing; the violation-only variant pays only for the ones that bite (root Kelley loop). Why a ROOT loop rather than in-tree separation: rows added to model_ before the MIP are ordinary model rows and nothing has to survive a presolve remap; in-tree separation would need per-link metadata to stay index-stable, which is exactly what kills the product-triple path (remapProductTriples admits only a pure renaming and drops 100% of links; see the lazy-SD mode 6 notes above).
 
 The time budget is load-bearing, not defensive: the loop runs BEFORE the MIP and is outside the -t accounting entirely, so without a cap it is pure additional wall clock. Measured on the curated sweep before the cap existed: 20 runs were hard-killed by the harness against 3 for plain -R box, and on 17 of those -R box finished normally -- the loop had eaten the slack on its own. It also made the arm look BETTER on timeouts (73 vs 90) purely because killed runs never got to report one.
-# SD lazy modes — narratives moved from highs/mip (staging)
+# SD lazy modes — notes on the MIP-layer code
 
 ## SD-cut dry-out measurements (from HighsMipSolverData.h, sd_dryout members)
 

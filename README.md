@@ -107,9 +107,10 @@ Every file the fork adds is under `beers/`, apart from the repository's meta fil
 files written for Beers that live in the vendored block, listed in
 [`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md). Upstream HiGHS lives in
 `third_party/highs/`, in upstream's own layout: verbatim files, files with a recorded patch, and
-upstream's tests and instances. The upstream files the fork changed most are under `highs/`,
-because complementarity has to be understood by the MIP layer itself
-([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)); `app/` and `cmake/` hold the build.
+upstream's tests and instances. The upstream files the fork changed most are Beers code under
+`beers/forked/`, with their HiGHS names, because complementarity has to be understood by the MIP
+layer itself ([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)). The build is the top-level `CMakeLists.txt`
+with `cmake/`, `beers/CMakeLists.txt` (the library) and `beers/app/CMakeLists.txt`.
 
 | Path | Contents |
 |---|---|
@@ -120,9 +121,9 @@ because complementarity has to be understood by the MIP layer itself
 | `beers/check/` | The bilevel test suite and its vendored instances |
 | `beers/docs/` | Specifications, subsystem designs, and the research record — including measured *negative* results |
 | `beers/examples/`, `beers/cmake/`, `beers/tools/` | The user-heuristic example; build helpers (version, pristine-LP reference); maintenance scripts |
-| `highs/mip/` | Patched HiGHS MIP files: complementarity propagation and branching hooks, pair remapping |
-| `highs/presolve/HPresolve.cpp` | The complementarity-aware presolve routines |
-| `highs/lp_data/HighsLp.h` | `HighsBilevelAnnotations` — how bilevel structure reaches the solver |
+| `beers/forked/mip/` | HiGHS MIP files Beers owns: complementarity propagation and branching hooks, pair remapping |
+| `beers/forked/presolve/HPresolve.cpp` | The complementarity-aware presolve routines |
+| `beers/forked/lp_data/HighsLp.h` | `HighsBilevelAnnotations` — how bilevel structure reaches the solver |
 | `third_party/highs/` | Upstream HiGHS 1.15.1, verbatim or with the patches recorded in `VENDORED.md` |
 
 ## Conventions that will bite you

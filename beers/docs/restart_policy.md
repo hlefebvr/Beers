@@ -405,7 +405,7 @@ and drops the pairs -- the core model then has integer columns and restarts
 run stock even though the relaxation was LP-LP.  That path prints
 "Detected implied-binary leader: using the exact strong-duality formulation
 (N linking vars binarized, complementarity dropped)".
-# Restart policy — narratives moved from highs/mip (staging)
+# Restart policy — notes on the MIP-layer code
 
 ## (History) Tree-restart yield gate for pure pair models (from HighsMipSolver.cpp, restart vote / huge-tree check)
 

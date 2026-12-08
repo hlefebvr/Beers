@@ -14,5 +14,5 @@ This directory contains the code of third-party dependencies, by the component t
 | zlib | `ZLIB_FOUND` | ZLIB | `ZLIB_VERSION` | Zlib | Compressed input support |
 
 A new dependency gets a row in the table of its component, its notice in
-`THIRD_PARTY_NOTICES.md`, and its build wiring in `highs/CMakeLists.txt` and
-`CMakeLists.txt`.
+`THIRD_PARTY_NOTICES.md`, and its build wiring in `beers/CMakeLists.txt` and
+the top-level `CMakeLists.txt`.

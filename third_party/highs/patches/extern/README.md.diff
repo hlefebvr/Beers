@@ -200,5 +200,5 @@
 -
 -However, for best compatibility, the default build assumes all features are available at compile-time, with run-time checks.
 +A new dependency gets a row in the table of its component, its notice in
-+`THIRD_PARTY_NOTICES.md`, and its build wiring in `highs/CMakeLists.txt` and
-+`CMakeLists.txt`.
++`THIRD_PARTY_NOTICES.md`, and its build wiring in `beers/CMakeLists.txt` and
++the top-level `CMakeLists.txt`.

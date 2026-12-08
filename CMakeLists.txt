@@ -707,21 +707,20 @@ if(NOT FAST_BUILD)
 
   include_directories(
     ${HIGHS_BINARY_DIR}
-    ${PROJECT_SOURCE_DIR}/app
     ${PROJECT_SOURCE_DIR}/third_party/highs/extern
     ${PROJECT_SOURCE_DIR}/third_party/highs/extern/zstr
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs
-    ${PROJECT_SOURCE_DIR}/highs
+    ${PROJECT_SOURCE_DIR}/beers/forked
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/io
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/ipx
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/basiclu
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/lp_data
-    ${PROJECT_SOURCE_DIR}/highs/lp_data
+    ${PROJECT_SOURCE_DIR}/beers/forked/lp_data
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/mip
-    ${PROJECT_SOURCE_DIR}/highs/mip
+    ${PROJECT_SOURCE_DIR}/beers/forked/mip
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/model
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/presolve
-    ${PROJECT_SOURCE_DIR}/highs/presolve
+    ${PROJECT_SOURCE_DIR}/beers/forked/presolve
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/simplex
     ${PROJECT_SOURCE_DIR}/third_party/highs/highs/util)
 
@@ -737,8 +736,8 @@ if(NOT FAST_BUILD)
   # endif()
 
   # Targets
-  add_subdirectory(highs)
-  add_subdirectory(app)
+  add_subdirectory(beers highs)
+  add_subdirectory(beers/app app)
   if(BUILD_TESTING)
     enable_testing()
     add_subdirectory(third_party/highs/check check)
@@ -754,7 +753,7 @@ else(FAST_BUILD)
   include(cpp-highs)
 
   if(BUILD_CXX)
-    add_subdirectory(app)
+    add_subdirectory(beers/app app)
     add_subdirectory(third_party/highs/examples examples)
   endif()
 

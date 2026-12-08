@@ -19,9 +19,9 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/mip/HighsCutSafety.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsLpRelaxation.h"
-#include "beers/mip/HighsCutSense.h"
+#include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
 
 // The EF's block rows (BlockRow::index, HighsInt) go to the LP interface's

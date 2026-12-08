@@ -5,9 +5,9 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/mip/HighsCutSafety.cpp */
+/**@file mip/HighsCutSafety.cpp */
 
-#include "beers/mip/HighsCutSafety.h"
+#include "mip/HighsCutSafety.h"
 
 #include <cmath>
 

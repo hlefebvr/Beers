@@ -56,18 +56,17 @@ deliberately whether "once" should mean once per solve or once per seed.
 
 ### Why it is outside the solver at all
 
-`highs/mip/` includes exactly two leaf headers from `beers/`
-(`det_effort.hpp`, `env_flag.hpp`) and `beers/` includes nothing from
-`highs/mip/`.  The bilevel layer is a consumer of HiGHS through its public API,
+The MIP core is `beers/forked/mip/` with the vendored
+`third_party/highs/highs/mip/`.  The bilevel layer is a consumer of HiGHS through its public API,
 and the callback is the only inversion point.  On top of that, PADM needs the
 BILEVEL decomposition -- leader/follower split and the follower LP to alternate
 against -- which the MIP core does not have; it holds only the KKT-reformulated
 MIP plus the annotations on `HighsLp::bilevel_`.
 
-So "move PADM into `highs/mip/`" is a port of the problem representation, not a
+So "move PADM into the MIP core" is a port of the problem representation, not a
 file move.  The shape worth building is: keep the implementation in
 `beers/`, but own the INVOCATION in the core -- a small abstract
-interface declared in `highs/mip/`, implemented by the bilevel layer, called at
+interface declared in the MIP core (`beers/forked/mip/`), implemented by the bilevel layer, called at
 the same timings the native heuristics use.  The callback then becomes one
 implementation detail rather than the mechanism.
 

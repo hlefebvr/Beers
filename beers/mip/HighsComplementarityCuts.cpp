@@ -105,7 +105,7 @@
 #include "lp_data/HighsLp.h"
 #include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
-#include "beers/mip/HighsCutSafety.h"
+#include "mip/HighsCutSafety.h"
 #include "util/HighsCDouble.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"

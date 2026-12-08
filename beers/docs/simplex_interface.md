@@ -1,7 +1,7 @@
 # Simplex interface inside the `Highs` object
 
 A `Highs` object reaches its simplex solver through one abstract class,
-`BeersSimplexSolver` (`highs/lp_data/BeersSimplexSolver.h`). It has two
+`BeersSimplexSolver` (`beers/forked/lp_data/BeersSimplexSolver.h`). It has two
 implementations: the built-in HiGHS simplex (`HighsSimplex`) and the Beers
 LP engine (`BeersSimplex`, `beers/lp_iface/BeersSimplex.{h,cpp}`). The
 object builds the one its `bilevel_simplex_solver` option selects
@@ -19,14 +19,14 @@ there is no LP interface above the object any more.
 
 | class | file | role |
 |---|---|---|
-| `BeersSimplexSolver` | `highs/lp_data/BeersSimplexSolver.h` | abstract interface, non-copyable |
+| `BeersSimplexSolver` | `beers/forked/lp_data/BeersSimplexSolver.h` | abstract interface, non-copyable |
 | `BeersSimplexSolveKind` | same | what a solve is for, as the object knows it at the call site |
-| `HighsSimplex` | `highs/lp_data/HighsSimplex.{h,cpp}` | the built-in simplex (`HEkk`, `solveLpSimplex`) behind the interface |
+| `HighsSimplex` | `beers/forked/lp_data/HighsSimplex.{h,cpp}` | the built-in simplex (`HEkk`, `solveLpSimplex`) behind the interface |
 | `BeersSimplex` | `beers/lp_iface/BeersSimplex.{h,cpp}` | the Beers LP engine (`beers/lp`) behind the interface: the translating adapter between the object's types and the engine's neutral ones |
-| `BeersSimplexFactory` | `highs/lp_data/BeersSimplexSolver.{h,cpp}` | the registration hook through which the object builds a `BeersSimplex` without naming an engine header |
+| `BeersSimplexFactory` | `beers/forked/lp_data/BeersSimplexSolver.{h,cpp}` | the registration hook through which the object builds a `BeersSimplex` without naming an engine header |
 
 The interface and its types carry the Beers name, while
-the files sit in `highs/lp_data/` because they speak the object's types
+the files sit in `beers/forked/lp_data/` because they speak the object's types
 and `Highs.h` includes the interface. The built-in HiGHS simplex
 behind it is `HighsSimplex`; the engine's implementation is `BeersSimplex`.
 
@@ -560,12 +560,12 @@ or owns one (every other LP: silent, `infinite_bound` = `kLpInfiniteBound`,
 
 | LP | file | set-up | entry | clock |
 |---|---|---|---|---|
-| LP relaxation | `highs/mip/HighsLpRelaxation.cpp` | `setUpRouted` (host's options), barrier solver, simplex tuning | `optimizeLp` | ticks |
+| LP relaxation | `beers/forked/mip/HighsLpRelaxation.cpp` | `setUpRouted` (host's options), barrier solver, simplex tuning | `optimizeLp` | ticks |
 | face LP | same | `setUpRouted` | `run` | ticks |
 | root race lane / its engine finish | same | host simplex solver, tuning, callback chain (end of IPM) / `setUpRouted`, tuning | `run` | ticks |
 | interior point recovery | same | host simplex solver, profiling, barrier solver | `optimizeLp` | ticks |
 | SD root probe, extended formulation | `beers/mip/HighsSdRootAggregate.cpp` | `setUpRouted` with the cold route on, the host simplex solver otherwise | `run` | ticks |
-| repair LP | `highs/mip/HighsMipSolverData.cpp` | as the SD LPs, class `repair` | `optimizeLp` | ticks |
+| repair LP | `beers/forked/mip/HighsMipSolverData.cpp` | as the SD LPs, class `repair` | `optimizeLp` | ticks |
 | λ-cleanup LP / its elastic repair LP | `beers/mip/HighsLambdaCleanup.cpp` | `setUpRouted` / `set_up_owned_lp` (class `user duals`) | `run` | ticks |
 | auxiliary LPs (DVS, completion, polish, strategy cuts, user duals) | `beers/data/aux_lp.*` (`make_aux_lp`) | engine routes when the owner's control routes it, auxiliary preset, host simplex solver, owner's class | `run` | auxiliary |
 | follower unboundedness direction LP | same (`make_owned_lp`) | as above without the preset | `run` | ticks |
@@ -671,13 +671,14 @@ compare). On a switch the current implementation first exports what it
 still holds back and is cleared; the new one starts without retained data.
 The object's own state (model, basis, solution, info) is kept.
 
-**Layering.** `highs/` names no engine header. The interface header
+**Layering.** Neither `beers/forked/` nor the vendored `third_party/highs/` names an engine
+header. The interface header
 declares the hook `setBeersSimplexFactory` / `beersSimplexFactory`
 (`BeersSimplexFactory`, a plain function pointer, constant-initialised to
-none, `highs/lp_data/BeersSimplexSolver.cpp`); the engine layer registers
+none, `beers/forked/lp_data/BeersSimplexSolver.cpp`); the engine layer registers
 `createBeersSimplex` when the library is loaded, from a static object in
 `beers/lp_iface/BeersObjectLp.cpp`. So the engine layer depends on the
-interface, `highs/` on the hook only. That translation unit is linked
+interface, the solver object (`beers/forked/`) on the hook only. That translation unit is linked
 whenever an LP of the MIP or bilevel layer is (each is a `BeersObjectLp`),
 so a static library keeps the registration as well. The engine layer is compiled into every build of the
 library: the `beers` binary links `libhighs` (shared by default);

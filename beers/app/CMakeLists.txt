@@ -17,7 +17,7 @@ if(FAST_BUILD)
     # ----------------------------------------------------------------------
     if(BUILD_BEERS)
       add_executable(beers)
-      target_sources(beers PRIVATE ../beers/app/RunBeers.cpp ../beers/app/presets.cpp)
+      target_sources(beers PRIVATE RunBeers.cpp presets.cpp)
 
       set_target_properties(beers PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

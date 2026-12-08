@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-#include "beers/mip/HighsCutSense.h"
+#include "mip/HighsCutSense.h"
 #include "mip/HighsSeparator.h"
 
 class HighsComplementarityCuts : public HighsSeparator {

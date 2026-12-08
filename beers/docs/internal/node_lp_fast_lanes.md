@@ -11,7 +11,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 # node_lp_fast_lanes narrative moved from core lp_data/simplex source comments
 
-## Warm-fast lane: warm signal and scaling rationale (from highs/lp_data/Highs.cpp, Highs::optimizeLpNodeWarmFast)
+## Warm-fast lane: warm signal and scaling rationale (from beers/forked/lp_data/Highs.cpp, Highs::optimizeLpNodeWarmFast)
 
 Between node re-solves the LP is moved back out of EKK, so the EKK status
 flags are reset; the warm signal is a valid HiGHS basis (callSolveLp
@@ -28,7 +28,7 @@ completeSolutionFromDiscreteAssignment, infeasibleBoundsOk, ensureColwise, the
 large-value scan and the presolve/basis decision all do nothing for this call
 shape.
 
-## Scaled lean lane: call-graph detail (from highs/lp_data/Highs.cpp, Highs::optimizeLpNodeLeanScaled)
+## Scaled lean lane: call-graph detail (from beers/forked/lp_data/Highs.cpp, Highs::optimizeLpNodeLeanScaled)
 
 Preconditions (can_scaled_lean) guarantee a warm, colwise, non-QP, constrained
 node LP that is unscaled *in place* (is_scaled_ == false) with a valid basis
@@ -117,7 +117,7 @@ Both remaining guards belong to the tuned `highs` LP backend: the relaxation
 feeds the warm `resolveLp` re-solves to
 `HighsLpBackend::sampleNodeResolveIterations`, and the backstop runs in
 `HEkk::returnFromSolve`. Other backends have neither guard.
-# Node-LP fast lanes — narratives moved from highs/mip (staging)
+# Node-LP fast lanes — notes on the MIP-layer code
 
 ## Adaptive frozen-randvec guard (from HighsLpRelaxation.cpp, run)
 

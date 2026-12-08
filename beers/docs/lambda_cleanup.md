@@ -50,7 +50,7 @@ under both ranks, so it is the WEIGHTING that wins it, not the rank).  Under
 product it additionally recovers biella1_0_100 (37.1s against a timeout) at
 the price of mod010-0.500000 (257s of a 300s budget, i.e. the marginal one)
 -- a 2-for-1 trade.
-# Lambda cleanup — narratives moved from highs/mip (staging)
+# Lambda cleanup — notes on the MIP-layer code
 
 ## Rank-mode measurements and the guarded dead end (from HighsComplementarityBranching.cpp, complBranchCleanupRerank; formerly HighsSearch.cpp)
 

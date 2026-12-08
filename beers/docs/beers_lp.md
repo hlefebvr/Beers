@@ -2560,7 +2560,7 @@ Platform notes:
   Linux and use `beers/check/lp_bench_platform.h` for the cycle counter.
 - The library's forced Apple unity build (batch 8) is exercised on Linux
   with `-DCMAKE_UNITY_BUILD=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=8`.
-- `highs/CMakeLists.txt` links the shared `highs` target with
+- `beers/CMakeLists.txt` links the shared `highs` target with
   `-Wl,-Bsymbolic-functions` (Linux, GNU / Clang only): the library's own
   function references bind at link time, so the engine and adapter calls
   across translation units (`IndexedVector::clear`, `BasisFactor::solveRow`,

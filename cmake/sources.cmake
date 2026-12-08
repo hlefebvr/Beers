@@ -1,21 +1,23 @@
 set(include_dirs
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/extern>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
+  # Also the root through which #include "../extern/pdqsort/pdqsort.h" in
+  # forked and Beers files resolves (third_party/highs/extern/pdqsort).
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/io>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/io/filereader>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/ipx>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/basiclu>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/lp_data>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/lp_data>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/lp_data>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/mip>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/mip>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/mip>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/model>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/parallel>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/presolve>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/presolve>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/presolve>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/simplex>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/util>
   $<BUILD_INTERFACE:${HIGHS_BINARY_DIR}>)
@@ -159,20 +161,20 @@ set(highs_sources
     ../third_party/highs/highs/io/LoadOptions.cpp
     ../third_party/highs/highs/io/filereaderlp/reader.cpp
     ../third_party/highs/highs/ipm/IpxWrapper.cpp
-    lp_data/BeersSimplexSolver.cpp
-    lp_data/Highs.cpp
+    ../beers/forked/lp_data/BeersSimplexSolver.cpp
+    ../beers/forked/lp_data/Highs.cpp
     ../third_party/highs/highs/lp_data/HighsCallback.cpp
     ../third_party/highs/highs/lp_data/HighsDebug.cpp
     ../third_party/highs/highs/lp_data/HighsInfo.cpp
     ../third_party/highs/highs/lp_data/HighsInfoDebug.cpp
-    lp_data/HighsInterface.cpp
+    ../beers/forked/lp_data/HighsInterface.cpp
     ../third_party/highs/highs/lp_data/HighsLp.cpp
     ../third_party/highs/highs/lp_data/HighsLpUtils.cpp
     ../third_party/highs/highs/lp_data/HighsModelUtils.cpp
-    lp_data/HighsOptions.cpp
+    ../beers/forked/lp_data/HighsOptions.cpp
     ../third_party/highs/highs/lp_data/HighsRanging.cpp
     ../third_party/highs/highs/lp_data/HighsRunData.cpp
-    lp_data/HighsSimplex.cpp
+    ../beers/forked/lp_data/HighsSimplex.cpp
     ../third_party/highs/highs/lp_data/HighsSolution.cpp
     ../third_party/highs/highs/lp_data/HighsSolutionDebug.cpp
     ../third_party/highs/highs/lp_data/HighsSolve.cpp
@@ -208,29 +210,29 @@ set(highs_sources
     ../third_party/highs/highs/mip/HighsConflictPool.cpp
     ../third_party/highs/highs/mip/HighsCutGeneration.cpp
     ../third_party/highs/highs/mip/HighsCutPool.cpp
-    ../beers/mip/HighsCutSafety.cpp
-    mip/HighsDebugSol.cpp
-    mip/HighsDomain.cpp
+    ../third_party/highs/highs/mip/HighsCutSafety.cpp
+    ../beers/forked/mip/HighsDebugSol.cpp
+    ../beers/forked/mip/HighsDomain.cpp
     ../third_party/highs/highs/mip/HighsDynamicRowMatrix.cpp
     ../third_party/highs/highs/mip/HighsFeasibilityJump.cpp
     ../third_party/highs/highs/mip/HighsGFkSolve.cpp
     ../third_party/highs/highs/mip/HighsImplications.cpp
     ../third_party/highs/highs/mip/HighsLpAggregator.cpp
-    mip/HighsLpRelaxation.cpp
-    mip/HighsMipSolver.cpp
-    mip/HighsMipSolverData.cpp
-    mip/HighsMipWorker.cpp
+    ../beers/forked/mip/HighsLpRelaxation.cpp
+    ../beers/forked/mip/HighsMipSolver.cpp
+    ../beers/forked/mip/HighsMipSolverData.cpp
+    ../beers/forked/mip/HighsMipWorker.cpp
     ../beers/mip/HighsTreeSearchDriver.cpp
     ../third_party/highs/highs/mip/HighsModkSeparator.cpp
-    mip/HighsNodeQueue.cpp
+    ../beers/forked/mip/HighsNodeQueue.cpp
     ../third_party/highs/highs/mip/HighsObjectiveFunction.cpp
     ../third_party/highs/highs/mip/HighsPathSeparator.cpp
     ../third_party/highs/highs/mip/HighsPrimalHeuristics.cpp
     ../beers/mip/HighsRootPrimal.cpp
     ../third_party/highs/highs/mip/HighsPseudocost.cpp
     ../third_party/highs/highs/mip/HighsRedcostFixing.cpp
-    mip/HighsSearch.cpp
-    mip/HighsSeparation.cpp
+    ../beers/forked/mip/HighsSearch.cpp
+    ../beers/forked/mip/HighsSeparation.cpp
     ../third_party/highs/highs/mip/HighsSeparator.cpp
     ../third_party/highs/highs/mip/HighsTableauSeparator.cpp
     ../beers/mip/HighsComplementarityBranching.cpp
@@ -277,9 +279,9 @@ set(highs_sources
     ../third_party/highs/highs/model/HighsHessianUtils.cpp
     ../third_party/highs/highs/model/HighsModel.cpp
     ../third_party/highs/highs/parallel/HighsTaskExecutor.cpp
-    presolve/HighsPostsolveStack.cpp
+    ../beers/forked/presolve/HighsPostsolveStack.cpp
     ../third_party/highs/highs/presolve/HighsSymmetry.cpp
-    presolve/HPresolve.cpp
+    ../beers/forked/presolve/HPresolve.cpp
     ../third_party/highs/highs/presolve/HPresolveAnalysis.cpp
     ../third_party/highs/highs/presolve/HPresolveTest.cpp
     ../third_party/highs/highs/presolve/ICrashX.cpp
@@ -334,7 +336,7 @@ set(highs_headers
     ../third_party/highs/highs/io/filereaderlp/reader.hpp
     ../third_party/highs/highs/ipm/IpxSolution.h
     ../third_party/highs/highs/ipm/IpxWrapper.h
-    lp_data/BeersSimplexSolver.h
+    ../beers/forked/lp_data/BeersSimplexSolver.h
     ../third_party/highs/highs/lp_data/HConst.h
     ../third_party/highs/highs/lp_data/HighsAnalysis.h
     ../third_party/highs/highs/lp_data/HighsCallback.h
@@ -342,14 +344,14 @@ set(highs_headers
     ../third_party/highs/highs/lp_data/HighsDebug.h
     ../third_party/highs/highs/lp_data/HighsInfo.h
     ../third_party/highs/highs/lp_data/HighsInfoDebug.h
-    lp_data/HighsLp.h
+    ../beers/forked/lp_data/HighsLp.h
     ../third_party/highs/highs/lp_data/HighsLpSolverObject.h
     ../third_party/highs/highs/lp_data/HighsLpUtils.h
     ../third_party/highs/highs/lp_data/HighsModelUtils.h
-    lp_data/HighsOptions.h
+    ../beers/forked/lp_data/HighsOptions.h
     ../third_party/highs/highs/lp_data/HighsRanging.h
     ../third_party/highs/highs/lp_data/HighsRunData.h
-    lp_data/HighsSimplex.h
+    ../beers/forked/lp_data/HighsSimplex.h
     ../third_party/highs/highs/lp_data/HighsSolution.h
     ../third_party/highs/highs/lp_data/HighsSolutionDebug.h
     ../third_party/highs/highs/lp_data/HighsSolve.h
@@ -390,29 +392,29 @@ set(highs_headers
     ../third_party/highs/highs/mip/HighsConflictPool.h
     ../third_party/highs/highs/mip/HighsCutGeneration.h
     ../third_party/highs/highs/mip/HighsCutPool.h
-    ../beers/mip/HighsCutSafety.h
-    ../beers/mip/HighsCutSense.h
-    mip/HighsDebugSol.h
-    mip/HighsDomain.h
+    ../third_party/highs/highs/mip/HighsCutSafety.h
+    ../third_party/highs/highs/mip/HighsCutSense.h
+    ../beers/forked/mip/HighsDebugSol.h
+    ../beers/forked/mip/HighsDomain.h
     ../third_party/highs/highs/mip/HighsDomainChange.h
     ../third_party/highs/highs/mip/HighsDynamicRowMatrix.h
     ../third_party/highs/highs/mip/HighsGFkSolve.h
     ../third_party/highs/highs/mip/HighsImplications.h
     ../third_party/highs/highs/mip/HighsLpAggregator.h
-    mip/HighsLpRelaxation.h
-    mip/HighsMipSolver.h
-    mip/HighsMipSolverData.h
-    mip/HighsMipWorker.h
+    ../beers/forked/mip/HighsLpRelaxation.h
+    ../beers/forked/mip/HighsMipSolver.h
+    ../beers/forked/mip/HighsMipSolverData.h
+    ../beers/forked/mip/HighsMipWorker.h
     ../beers/mip/HighsTreeSearchDriver.h
     ../third_party/highs/highs/mip/HighsModkSeparator.h
-    mip/HighsNodeQueue.h
+    ../beers/forked/mip/HighsNodeQueue.h
     ../third_party/highs/highs/mip/HighsObjectiveFunction.h
     ../third_party/highs/highs/mip/HighsPathSeparator.h
     ../third_party/highs/highs/mip/HighsPrimalHeuristics.h
     ../third_party/highs/highs/mip/HighsPseudocost.h
     ../third_party/highs/highs/mip/HighsRedcostFixing.h
-    mip/HighsSearch.h
-    mip/HighsSeparation.h
+    ../beers/forked/mip/HighsSearch.h
+    ../beers/forked/mip/HighsSeparation.h
     ../third_party/highs/highs/mip/HighsSeparator.h
     ../third_party/highs/highs/mip/HighsTableauSeparator.h
     ../beers/mip/HighsComplementarityBranching.h
@@ -469,9 +471,9 @@ set(highs_headers
     ../third_party/highs/highs/parallel/HighsSplitDeque.h
     ../third_party/highs/highs/parallel/HighsTask.h
     ../third_party/highs/highs/parallel/HighsTaskExecutor.h
-    presolve/HighsPostsolveStack.h
+    ../beers/forked/presolve/HighsPostsolveStack.h
     ../third_party/highs/highs/presolve/HighsSymmetry.h
-    presolve/HPresolve.h
+    ../beers/forked/presolve/HPresolve.h
     ../third_party/highs/highs/presolve/HPresolveAnalysis.h
     ../third_party/highs/highs/presolve/ICrashX.h
     ../third_party/highs/highs/presolve/PresolveComponent.h
@@ -521,5 +523,5 @@ set(highs_headers
     ../third_party/highs/highs/util/HVector.h
     ../third_party/highs/highs/util/HVectorBase.h
     ../third_party/highs/highs/util/stringutil.h
-    Highs.h
+    ../beers/forked/Highs.h
   )

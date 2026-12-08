@@ -1543,7 +1543,7 @@ class Highs {
 
   // Nested methods below Highs::run()
   //
-  // See highs/HighsRun.md
+  // See third_party/highs/highs/HighsRun.md
   HighsStatus optimizeHighs();
   HighsStatus optimizeModel();
   HighsStatus calledOptimizeModel();

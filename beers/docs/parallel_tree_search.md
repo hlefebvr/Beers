@@ -540,7 +540,7 @@ builds only; release builds call `wait_for` unchanged.
   root PADM portfolio ran to the wall limit whenever greedy had not yet
   produced a point.
 
-# Parallel tree search — narratives moved from highs/mip (staging)
+# Parallel tree search — notes on the MIP-layer code
 
 ## Sticky per-worker subtree mode -- DELETED 2026-09-22
 

@@ -34,7 +34,7 @@ equalities legal.
 
 ### 1.1 The two pair structs — the row pair is already the affine special case
 
-- `HighsComplementarityPair` (`highs/lp_data/HighsLp.h:394-407`): column vs
+- `HighsComplementarityPair` (`beers/forked/lp_data/HighsLp.h:394-407`): column vs
   column, with `at_upper`/`bound_val` giving the primal side the semantics
   "residual of column `first` from a *reference bound*" — i.e. already a
   one-term affine expression `±(x_j − bound_val)`. `bound_val` is a frozen

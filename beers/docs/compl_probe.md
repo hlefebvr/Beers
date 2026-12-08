@@ -3,7 +3,7 @@
 Design rationale, experiment results, and decision records migrated from
 source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
-# Complementarity probe — narratives moved from highs/mip (staging)
+# Complementarity probe — notes on the MIP-layer code
 
 ## Probe-LP cost perturbation is load-bearing (from HighsMipSolverData.cpp, complementarityProbeSeedLp)
 

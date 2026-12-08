@@ -4,7 +4,7 @@ Changes this fork makes **below** the MIP layer — in `Highs`, `HEkk`, the simp
 build, the MPS reader and the LP relaxation's cut handling. Most are active on **every**
 model this fork solves, including plain LPs and MIPs.
 
-The in-tree LP solver (`third_party/highs/highs/simplex`, `highs/lp_data`, `third_party/highs/highs/util`, `highs/Highs.h`) is
+The in-tree LP solver (`simplex/`, `lp_data/` and `util/` of `third_party/highs/highs/`, with the forked `beers/forked/Highs.h` and `beers/forked/lp_data/`) is
 pristine HiGHS 1.15.1 plus work counters, three correctness fixes, a debug-level gate and the
 bilevel/MIP functionality. [untuned_lp_side.md](untuned_lp_side.md) lists every one of those
 changes and the agreement check against pristine 1.15.1; it is the file to read when auditing
@@ -56,7 +56,7 @@ separators do, which exposed lifetime gaps:
 
 ## 4. Build-level: `-fno-semantic-interposition`
 
-**`highs/CMakeLists.txt`**, applied to the `highs` target under GCC/Clang on Unix.
+**`beers/CMakeLists.txt`**, applied to the `highs` target under GCC/Clang on Unix.
 
 Shared `libhighs` defaults to semantic interposition on GCC, which forces calls to exported
 functions through the PLT and blocks inlining and optimizing them — LTO respects it too. The

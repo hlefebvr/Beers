@@ -5,12 +5,12 @@ only through the simplex interface (BeersSimplexSolver,
 beers/docs/simplex_interface.md). The built-in simplex instance
 `ekk_instance_` may be named only in these constructs:
 
-  - highs/Highs.h: the member declaration `HEkk ekk_instance_;`
-  - highs/lp_data/Highs.cpp: the built-in's construction
+  - beers/forked/Highs.h: the member declaration `HEkk ekk_instance_;`
+  - beers/forked/lp_data/Highs.cpp: the built-in's construction
     `new HighsSimplex(ekk_instance_)`, and that of its failing placeholder
     for an unregistered engine, `new BeersSimplexUnregistered(ekk_instance_)`
     (a subclass of the built-in in HighsSimplex.{h,cpp})
-  - highs/lp_data/HighsSimplex.{h,cpp}: the built-in itself (any use)
+  - beers/forked/lp_data/HighsSimplex.{h,cpp}: the built-in itself (any use)
   - third_party/highs/highs/lp_data/HighsLpSolverObject.h: the field `HEkk& ekk_instance_;`
     and its binding `ekk_instance_(ekk_instance)`
   - the object's constructions `HighsLpSolverObject name(..., ekk_instance_,
@@ -30,18 +30,18 @@ import os
 import re
 import sys
 
-DIRS = ("highs", "beers", "app", "third_party/highs")
+DIRS = ("beers", "third_party/highs")
 EXT = (".h", ".hh", ".hpp", ".cpp", ".cc", ".cxx", ".c")
 NAME = "ekk_instance_"
-BUILTIN = {"highs/lp_data/HighsSimplex.h", "highs/lp_data/HighsSimplex.cpp"}
+BUILTIN = {"beers/forked/lp_data/HighsSimplex.h", "beers/forked/lp_data/HighsSimplex.cpp"}
 # (file, construct) -> exact count
 EXPECTED = {
-    ("highs/Highs.h", "member"): 1,
-    ("highs/lp_data/Highs.cpp", "construction"): 2,
+    ("beers/forked/Highs.h", "member"): 1,
+    ("beers/forked/lp_data/Highs.cpp", "construction"): 2,
     ("third_party/highs/highs/lp_data/HighsLpSolverObject.h", "field"): 1,
     ("third_party/highs/highs/lp_data/HighsLpSolverObject.h", "binding"): 1,
-    ("highs/lp_data/Highs.cpp", "solver-object"): 2,
-    ("highs/lp_data/HighsInterface.cpp", "solver-object"): 2,
+    ("beers/forked/lp_data/Highs.cpp", "solver-object"): 2,
+    ("beers/forked/lp_data/HighsInterface.cpp", "solver-object"): 2,
 }
 
 
@@ -111,9 +111,9 @@ def classify(rel, code, offset):
     line_start = code.rfind("\n", 0, offset) + 1
     line_end = code.find("\n", offset)
     line = code[line_start:line_end if line_end >= 0 else len(code)]
-    if rel == "highs/Highs.h" and re.fullmatch(r"\s*HEkk\s+ekk_instance_\s*;\s*", line):
+    if rel == "beers/forked/Highs.h" and re.fullmatch(r"\s*HEkk\s+ekk_instance_\s*;\s*", line):
         return "member"
-    if rel == "highs/lp_data/Highs.cpp" and re.search(r"\bnew\s+(HighsSimplex|BeersSimplexUnregistered)\s*\(\s*ekk_instance_\s*\)", line):
+    if rel == "beers/forked/lp_data/Highs.cpp" and re.search(r"\bnew\s+(HighsSimplex|BeersSimplexUnregistered)\s*\(\s*ekk_instance_\s*\)", line):
         return "construction"
     if rel == "third_party/highs/highs/lp_data/HighsLpSolverObject.h":
         if re.fullmatch(r"\s*HEkk\s*&\s*ekk_instance_\s*;\s*", line):
@@ -166,7 +166,7 @@ def load(root):
 
 def self_test(files):
     """Each mutation of the real sources must make the check fail."""
-    cpp = "highs/lp_data/Highs.cpp"
+    cpp = "beers/forked/lp_data/Highs.cpp"
     text = files[cpp]
     m = re.search(r"(\bHighsLpSolverObject\s+\w+\s*\([^;]*?)\bekk_instance_\s*,", text)
     removed = text[:m.start(1)] + m.group(1) + text[m.end():] if m else None
@@ -178,7 +178,7 @@ def self_test(files):
         "a direct use in a .hh file":
             {"highs/lp_data/Extra.hh": "inline void h(HEkk& ekk_instance_) {}\n"},
         "a missing member declaration":
-            {"highs/Highs.h": files["highs/Highs.h"].replace("HEkk ekk_instance_;", "HEkk ekk_;")},
+            {"beers/forked/Highs.h": files["beers/forked/Highs.h"].replace("HEkk ekk_instance_;", "HEkk ekk_;")},
     }
     ok = m is not None
     if not ok:

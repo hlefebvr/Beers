@@ -20,7 +20,7 @@
 #include "../extern/pdqsort/pdqsort.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsCutPool.h"
-#include "beers/mip/HighsCutSafety.h"
+#include "mip/HighsCutSafety.h"
 #include "mip/HighsMipSolverData.h"
 #include "beers/data/env_flag.hpp"
 

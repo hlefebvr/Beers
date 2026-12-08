@@ -4,7 +4,7 @@ endif()
 # set(CMAKE_VERBOSE_MAKEFILE ON)
 
 # Main Target
-add_subdirectory(highs)
+add_subdirectory(beers highs)
 
 # ALIAS
 # add_library(${PROJECT_NAMESPACE}::highs ALIAS highs)
@@ -16,17 +16,19 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Includes
 target_include_directories(highs INTERFACE
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
+  # Also the root through which #include "../extern/pdqsort/pdqsort.h" in
+  # Beers tests resolves (third_party/highs/extern/pdqsort).
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked>
   $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}>
   # lp_data, mip and presolve are split between the vendored block and
   # the forked files, whose headers include each other by bare name.
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/lp_data>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/mip>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/presolve>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/lp_data>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/mip>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/presolve>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/lp_data>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/mip>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/presolve>
   $<INSTALL_INTERFACE:include>
   $<INSTALL_INTERFACE:include/highs>
   )

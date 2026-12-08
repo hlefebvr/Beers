@@ -11,7 +11,7 @@
  * The MIP core invokes an installed hook at the same timings its native
  * primal heuristics use, publishing an LP relaxation point (postsolved to
  * the original model space) as the warm-start seed for each call.  The
- * implementation lives OUTSIDE highs/mip/ -- the bilevel layer implements
+ * implementation lives OUTSIDE the MIP core -- the bilevel layer implements
  * this interface and installs it via Highs::setMipHeuristicHook -- so the
  * core owns the INVOCATION (when heuristics run, on which seed) while the
  * problem-specific machinery (PADM's leader/follower decomposition, the

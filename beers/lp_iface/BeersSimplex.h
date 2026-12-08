@@ -1,7 +1,7 @@
 // The Beers LP engine as the simplex solver of a Highs object
 // Available under the MIT License; see LICENSE.
 //
-// BeersSimplex implements BeersSimplexSolver (highs/lp_data/
+// BeersSimplex implements BeersSimplexSolver (beers/forked/lp_data/
 // BeersSimplexSolver.h) over the engine (beers/lp): a Highs object whose
 // bilevel_simplex_solver is beers-lp builds one (Highs::selectSimplexSolver,
 // through the factory BeersObjectLp.cpp registers), and every simplex
