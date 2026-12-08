@@ -61,6 +61,9 @@ def run(args, options):
         env["BEERS_ALLOW_MIP_LP"] = "1"  # internal relaxation (solver_options.md)
     cmd = [args.solver, "-i", args.instance, "-r", args.reformulation,
            "-t", str(args.time_limit), "-j", str(args.threads)]
+    # The pair tree's node LPs are under test, not the exact strong-duality
+    # formulation.
+    cmd += ["-o", "bilevel_sd_exact_row=off"]
     for o in options:
         cmd += ["-o", o]
     p = subprocess.run(cmd, capture_output=True, text=True, env=env,

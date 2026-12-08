@@ -285,6 +285,18 @@ namespace beers
       void
       enable_sd_exact_mode();
 
+      // The exact formulation without a structural certificate, outside
+      // lp-lp: every linking leader column is a DECLARED integer column
+      // with a box inside [0, 1], and every follower row dual that
+      // multiplies one has a finite box on the model.  Then each product
+      // lambda_p * x_j is linearized exactly with one column and two rows,
+      // the strong-duality row is exact at every integer leader point and
+      // complementarity is dropped.  No zero-sum certificate is needed:
+      // that one only supports the implied-binary argument.  Called by
+      // enable_sd_exact_mode() when the structural chain does not fire.
+      void
+      enable_sd_exact_mode_declared_binary();
+
       // Publish the per-link data the LAZY capacity-bound separator needs
       // (HighsSdCapBoundCuts). The static McCormick rows keep the globally
       // valid reachability M; the separator re-derives the sharper
@@ -795,6 +807,10 @@ namespace beers
       bool bilevel_presolve_done_ = false;
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;
+      // The product columns of enable_sd_exact_mode_declared_binary():
+      // w_col carries lambda_row * x_col.
+      struct SdExactProduct { Index w_col = -1; Index row = -1; Index x_col = -1; };
+      std::vector<SdExactProduct> sd_exact_products_;
 
       // ALL root/node heuristic state -- engines, flags, seeds, latches,
       // budgets, node backoff, results -- lives on the manager (see

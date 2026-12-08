@@ -474,21 +474,33 @@ KktReformulation::publish_follower_free_duals()
 void
 KktReformulation::enable_sd_exact_mode()
       {
-        if (!sd_exact_static_gates_pass()) return;
+        if (!sd_exact_static_gates_pass())
+          {
+            enable_sd_exact_mode_declared_binary();
+            return;
+          }
         // The STATIC McCormick rows use the reachability bound; the capacity
         // bound tightens them lazily (HighsSdCapBoundCuts, from the real
         // incumbent; docs/sd_capacity_bound.md).
         std::shared_ptr<const ::beers::core::DualBoundProvider>
           provider =
             ::beers::core::select_reachability_provider(consensus());
-        if (!provider->certified()) return;
+        if (!provider->certified())
+          {
+            enable_sd_exact_mode_declared_binary();
+            return;
+          }
         // Register the structural source with the single oracle, so the
         // column bounds add_exact_sd_row commits are the min over BOTH
         // mechanisms rather than the structural one alone.
         lambda_oracle_.add(provider);
         const sd_exact::SdRowSpec spec =
           sd_exact::build_sd_row_spec(data_, consensus());
-        if (!spec.ok) return;  // spec cannot describe the whole lower level
+        if (!spec.ok)  // spec cannot describe the whole lower level
+          {
+            enable_sd_exact_mode_declared_binary();
+            return;
+          }
         add_exact_sd_row(spec, *provider);
         publish_capbound_links(consensus());
         binarize_linking_vars();
@@ -501,6 +513,149 @@ KktReformulation::enable_sd_exact_mode()
                      "strong-duality formulation ("
                   << data_.num_linking_variables
                   << " linking vars binarized, complementarity dropped)\n\n";
+      }
+
+void
+KktReformulation::enable_sd_exact_mode_declared_binary()
+      {
+        if (!features_.bilevel_sd_exact_row) return;
+        // Declared types only mean something where the model keeps them:
+        // under lp-lp the leader is relaxed and the structural certificate
+        // above is the only sound one.
+        if (relaxation_mode_ == RelaxationMode::LP_LP) return;
+        if (data_.num_linking_variables == 0) return;
+        const Real inf = ::beers::util::hgs_infinity();
+        // Gate 1: every linking leader column is an integer column of the
+        // model with a box inside [0, 1].
+        for (Index j : data_.linking_vars_idxs)
+          {
+            if (::beers::util::hgs_vtype(model_, j) ==
+                ::beers::util::hgs_continuous())
+              return;
+            if (::beers::util::hgs_lb(model_, j) < Real(0) ||
+                ::beers::util::hgs_ub(model_, j) > Real(1))
+              return;
+          }
+        // Gate 2: every follower row dual that multiplies a leader column
+        // has a finite box.  The box is read exactly as prepare_sd_corners
+        // reads it for the root strong-duality row: the model's dual
+        // column after the bilevel presolve and every dual-bound writer of
+        // the build (sign constraints, the dual zeroing, the closed form),
+        // before the MIP presolve.  Nothing writes a dual bound between
+        // this point and prepare_sd_corners.  The complementarity model
+        // relies on the same bounds, so the exact row asks nothing new of
+        // them.
+        ensure_c_rows();
+        const Index n_ll = data_.ll_num_primal_constraints;
+        auto lambda_hi = [&](Index p) {
+          Real hi = derived_lambda_ub(p);
+          if (hi < Real(0))
+            hi = ::beers::util::hgs_ub(model_, first_dual_var_idx_ + p);
+          return hi;
+        };
+        Count products = 0;
+        for (Index p = 0; p < n_ll; ++p)
+          {
+            const SparseVector& C_p = C_rows_for_primal_var_idxs_[p];
+            if (C_p.num_nonzeros() == 0) continue;
+            const Index h_col = first_dual_var_idx_ + p;
+            const Real lo = ::beers::util::hgs_lb(model_, h_col);
+            const Real hi = lambda_hi(p);
+            if (!(lo > -inf) || !(hi < inf)) return;
+            if (lo == Real(0) && hi == Real(0)) continue;
+            products += C_p.num_nonzeros();
+          }
+
+        // The strong-duality row in the template's form (build_sd_base_form):
+        //   base(y, lambda, mu) + sum_p lambda_p * (C_p x) >= 0.
+        // Each product lambda_p * x_j gets its own column w_pj.  The row
+        // needs w_pj * C_pj bounded from ABOVE by the true product, so a
+        // positive C_pj takes the two upper McCormick facets and a negative
+        // one the two lower facets.  With x_j in {0, 1} and lambda_p inside
+        // [lo, hi] either pair is exact, hence so is the row.
+        IndexVector sd_idx;
+        RealVector sd_val;
+        build_sd_base_form(sd_idx, sd_val);
+        sd_exact_products_.clear();
+        sd_exact_products_.reserve(products);
+        for (Index p = 0; p < n_ll; ++p)
+          {
+            const SparseVector& C_p = C_rows_for_primal_var_idxs_[p];
+            if (C_p.num_nonzeros() == 0) continue;
+            const Index h_col = first_dual_var_idx_ + p;
+            const Real lo = ::beers::util::hgs_lb(model_, h_col);
+            const Real hi = lambda_hi(p);
+            if (lo == Real(0) && hi == Real(0)) continue;
+            // The facets below are stated for [lo, hi]: the column must
+            // not be wider.
+            if (::beers::util::hgs_ub(model_, h_col) > hi)
+              ::beers::util::hgs_ub(model_, h_col, hi);
+            for (Count e = 0; e < C_p.num_nonzeros(); ++e)
+              {
+                const Index x_col = C_p.index(e);
+                const Real c = C_p.value(e);
+                if (c == Real(0)) continue;
+                ::beers::util::hgs_add_var(
+                    model_, std::min(Real(0), lo), std::max(Real(0), hi), 0.0,
+                    ::beers::util::hgs_continuous(),
+                    "w_sd_" + std::to_string(p) + "_" + std::to_string(x_col));
+                const Index w_col = ::beers::util::hgs_num_vars(model_) - 1;
+                sd_exact_products_.push_back({w_col, p, x_col});
+                const std::string tag =
+                  std::to_string(p) + "_" + std::to_string(x_col);
+                if (c > Real(0))
+                  {
+                    // w <= hi * x
+                    {
+                      IndexVector idx = {w_col, x_col};
+                      RealVector val = {Real(1), -hi};
+                      ::beers::util::hgs_add_constr(
+                          model_, 2, idx, val, ::beers::util::hgs_less_equal(),
+                          Real(0), "mcc_sd_a_" + tag);
+                    }
+                    // w <= lambda - lo * (1 - x)
+                    {
+                      IndexVector idx = {w_col, h_col, x_col};
+                      RealVector val = {Real(1), Real(-1), -lo};
+                      ::beers::util::hgs_add_constr(
+                          model_, 3, idx, val, ::beers::util::hgs_less_equal(),
+                          -lo, "mcc_sd_b_" + tag);
+                    }
+                  }
+                else
+                  {
+                    // w >= lo * x
+                    {
+                      IndexVector idx = {w_col, x_col};
+                      RealVector val = {Real(1), -lo};
+                      ::beers::util::hgs_add_constr(
+                          model_, 2, idx, val,
+                          ::beers::util::hgs_greater_equal(), Real(0),
+                          "mcc_sd_a_" + tag);
+                    }
+                    // w >= lambda - hi * (1 - x)
+                    {
+                      IndexVector idx = {w_col, h_col, x_col};
+                      RealVector val = {Real(1), Real(-1), -hi};
+                      ::beers::util::hgs_add_constr(
+                          model_, 3, idx, val,
+                          ::beers::util::hgs_greater_equal(), -hi,
+                          "mcc_sd_b_" + tag);
+                    }
+                  }
+                sd_idx.push_back(w_col);
+                sd_val.push_back(c);
+              }
+          }
+        ::beers::util::hgs_add_constr(
+            model_, (int) sd_idx.size(), sd_idx, sd_val,
+            ::beers::util::hgs_greater_equal(), Real(0), "sd_exact_row");
+        sd_exact_mode_ = true;
+        std::cout << "Detected declared-binary leader with bounded follower "
+                     "duals: using the exact strong-duality formulation ("
+                  << data_.num_linking_variables << " linking vars, "
+                  << sd_exact_products_.size()
+                  << " products, complementarity dropped)\n\n";
       }
 
 void

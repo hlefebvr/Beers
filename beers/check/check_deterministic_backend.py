@@ -25,6 +25,9 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
             '--highs-option', f'threads={threads}',
             '--highs-option', 'parallel=on',
             '--highs-option', f'mip_max_nodes={25 if active_budget else 50}', '-V']
+    if mode == 'mip-lp':
+        # the pair tree is under test, not the exact strong-duality formulation
+        args += ['-o', 'bilevel_sd_exact_row=off']
     run = subprocess.run(args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=90)
     # Node-limited solves use the driver's limit exit code.
@@ -111,7 +114,8 @@ def answer(instance, mode, threads, active_budget=False, sequential_lanes=False)
     if active_budget:
         env.update(BEERS_TICKS_PER_SEC='1', BEERS_HEUR_POOL_FRAC='0.0001')
     run = subprocess.run([solver, '-i', str(root / instance), '-r', mode,
-                          '-t', '120', '-j', str(threads), '-V'], env=env, text=True,
+                          '-t', '120', '-j', str(threads), '-V',
+                          '-o', 'bilevel_sd_exact_row=off'], env=env, text=True,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     assert run.returncode == 0, run.stdout
     assert 'LP work budgets' in run.stdout, run.stdout

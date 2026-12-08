@@ -59,7 +59,7 @@ The follower results are facts about the follower LP, so they are collected per 
 2. **Dual facts.** Sign constraints, then the zero pins from the follower presolve, then closed-form λ bounds (`bilevel_derived_dual_bounds`), then dominated bounds, which must come after the sources that can pin its witness to zero.
 3. **Dual block.** Dual columns at those bounds, plus the stationarity rows.
 4. **Free duals published.** The duals of follower equality rows belong to no pair; they are handed to the MIP presolve, which can bound them.
-5. **Exact strong-duality gate.** When the structure certifies that the linking leader variables are implied binary (`bilevel_sd_exact_row`), the exact strong-duality row is added, those variables become binary, and no pairs are registered at all.
+5. **Exact strong-duality gate.** When the structure certifies that the linking leader variables are implied binary (`bilevel_sd_exact_row`), the exact strong-duality row is added, those variables become binary, and no pairs are registered at all. Under `-r mip-lp` a second gate needs no structure: every linking leader column is declared binary, and every follower row dual that multiplies one has a finite box at this point (after the bilevel presolve and the dual-bound writers of the build, before the MIP presolve: the state the strong-duality template of 1.7 reads). Then each product of a dual and a leader column gets its own column with two McCormick rows, which is exact at binary leader values, and again no pairs are registered.
 6. **Pairs registered.** A pair whose dual upper bound or primal residual range is at most 1e-8 is already satisfied and is never created.
 
 ### 1.7 Strong-duality template (skipped in exact strong-duality mode)

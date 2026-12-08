@@ -3353,6 +3353,8 @@ namespace beers
                 if (link.u_col < 0) continue;
                 sol[link.u_col] = std::max(Real(0), duals[r] - link.M * xy[link.x_col]);
               }
+            for (const auto& pr : r_.sd_exact_products_)
+              sol[pr.w_col] = duals[pr.row] * xy[pr.x_col];
           }
         // else: no slack columns exist (bound pairs sit on y directly) and
         // the model carries no z auxiliaries (the static lin_sd block is
