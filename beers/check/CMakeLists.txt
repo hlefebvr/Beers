@@ -694,6 +694,18 @@ if(BUILD_BEERS)
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
   endforeach()
 
+  # A start solution through read_solution_file (Highs::
+  # completeSolutionFromDiscreteAssignment): the solver's own optimal point,
+  # read back, is a feasible MIP start under -r lp-lp and -r mip-lp; a point
+  # outside its bounds is not completed (the rest would be a model with
+  # pairs, not an LP) and is reported as not used.
+  add_test(NAME beers_start_solution_file
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_start_solution_file.py"
+      "$<TARGET_FILE:beers>"
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
+      "${CMAKE_CURRENT_BINARY_DIR}/start_solution_file")
+
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
   # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;
   # with it the run solves (the matched control); an unknown -r value is
