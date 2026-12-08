@@ -100,6 +100,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - The tests that require the parallel tree to fan out run on instances whose
   trees always reach a second worker at two and four threads, also on a
   loaded machine (#258).
+- The four-thread incumbent check test on interdiction45-3 holds the three
+  other scheduler threads, so worker 0 processes every node of the
+  four-worker asynchronous tree, and the check at a pause no longer depends
+  on thread timing; the run is no longer repeated (#299).
 - The four-thread incumbent restart test repeats its run, at most six
   times, until the trigger restarts the asynchronous tree at a pause, instead
   of failing when thread timing lets the pre-phase fire it first (#277).

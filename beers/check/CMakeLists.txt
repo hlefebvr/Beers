@@ -467,24 +467,24 @@ if(BUILD_BEERS)
             --reference-optimum 595.905882353
             --solver-arg=--seed --solver-arg=14
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
-  # The same check at a pause of the asynchronous tree (four threads): on
-  # interdiction45-3 the stock rebuilds come back unchanged early, and the
-  # incumbents the fanned-out tree finds resolve 0-3 of the 64-67 open
-  # pairs, so the tree is kept (issue #271; on 12 of 15 seeds at -j 4).
-  # Whether the first such incumbent arrives at a pause or in the
-  # single-worker pre-phase depends on thread timing, so the run is
-  # repeated, at most six times, until one shows a check at a pause.  An
+  # The same check at a pause of the asynchronous tree (four threads), on
+  # interdiction45-3 at seed 1 (TestAsyncTreeIncumbentCheck.cpp): the three
+  # other scheduler threads are held by the test, so worker 0 processes
+  # every node of the four-worker tree, and the run does not depend on
+  # thread timing.  The fourth stock rebuild comes back unchanged (node
+  # 9 926), and the incumbents from node 20 802 on resolve 0-2 of the 66
+  # open pairs, so the tree is kept at the pauses that check them.  An
   # Optimal claim must match 558.691176471, the -r mip-lp optimum; the node
-  # limit ends a run well after the checks (they come at 22 000-86 000
-  # nodes).
-  _beers_test(beers_interdiction45-3 "benchmark-interdiction/interdiction45-3" 60
-            "_miplp_j4_incumbent_check"
-            --relaxation mip-lp --threads 4 --reference-optimum 558.691176471
-            --solver-arg=--parallel-tree
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=200000
-            --require "^.pair-restart. incumbent check at node [0-9]+ at a pause: (?-s:.*) no restart$"
-            --forbid "^ *Status +Infeasible"
-            --attempts 6)
+  # limit ends the run after the first checks (about 11 s in a release
+  # build).
+  add_executable(beers-test-async-tree-incumbent-check TestAsyncTreeIncumbentCheck.cpp)
+  target_link_libraries(beers-test-async-tree-incumbent-check PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-async-tree-incumbent-check PRIVATE cxx_std_17)
+  set_target_properties(beers-test-async-tree-incumbent-check PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
+    COMMAND beers-test-async-tree-incumbent-check
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction45-3"
+      1 40000 558.691176471)
   # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 1
   # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seed 0,
   # where it does not fire, and the option off give the same value).  The
