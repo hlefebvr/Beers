@@ -1,0 +1,34 @@
+--- a/highs/util/HighsHash.h
++++ b/highs/util/HighsHash.h
+@@ -278,6 +278,31 @@
+            (static_cast<u64>(b) + c[2 * k + 1]);
+   }
+ 
++  /// The index-dependent factor that sparse_combine() multiplies the value
++  /// with: modexp_M61(c[index & 63], (index >> 6) + 1).  It depends on nothing
++  /// but the index, so a caller that combines many values at known indices can
++  /// hoist it into a table (one entry per index) and call sparse_combine_pow()
++  /// instead, replacing one modular exponentiation per combined value by one
++  /// table lookup.  (Note that modexp_M61 is not a plain power -- its
++  /// square-and-multiply loop consumes the exponent's bits in reverse -- so the
++  /// table has to be filled by calling this function, not by any recurrence in
++  /// the index.)
++  static u64 sparse_index_pow(HighsInt index) {
++    return modexp_M61(c[index & 63] & M61(),
++                      (static_cast<u64>(index) >> 6) + 1);
++  }
++
++  /// sparse_combine() with the index factor supplied by the caller; must be
++  /// sparse_index_pow(index) for the index the value belongs to.  Bit for bit
++  /// the same hash as sparse_combine(hash, index, value).
++  static void sparse_combine_pow(u64& hash, u64 indexPow, u64 value) {
++    value = ((value << 1) & M61()) | 1;
++    hash += multiply_modM61(value, indexPow);
++    hash = (hash >> 61) + (hash & M61());
++    if (hash >= M61()) hash -= M61();
++    assert(hash < M61());
++  }
++
+   static void sparse_combine(u64& hash, HighsInt index, u64 value) {
+     // we take each value of the sparse hash as coefficient for a polynomial
+     // of the finite field modulo the mersenne prime 2^61-1 where the monomial

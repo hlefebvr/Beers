@@ -1,0 +1,45 @@
+--- a/highs/simplex/HSimplexNla.cpp
++++ b/highs/simplex/HSimplexNla.cpp
+@@ -123,7 +123,6 @@
+                          HighsInt* hint) {
+   reportPackValue("  pack: aq Bf ", aq);
+   reportPackValue("  pack: ep Bf ", ep);
+-  factor_.refactor_info_.clear();
+   if (!update_.valid_) {
+     factor_.update(aq, ep, iRow, hint);
+   } else {
+@@ -292,18 +291,6 @@
+   // resized. The HFactor matrix isn't needed until reinversion has to
+   // be performed
+   setLpAndScalePointers(updated_lp);
+-}
+-
+-void HSimplexNla::addRows(const HighsLp* updated_lp, HighsInt* basic_index,
+-                          const HighsSparseMatrix* scaled_ar_matrix) {
+-  // Adding rows is not so easy, since their slacks are basic
+-  //
+-  // Set the pointers for the LP, scaling and basic variables. The
+-  // HFactor matrix isn't needed until reinversion has to be performed
+-  setLpAndScalePointers(updated_lp);
+-  basic_index_ = basic_index;
+-  factor_.basic_index = basic_index;
+-  factor_.addRows(scaled_ar_matrix);
+ }
+ 
+ bool HSimplexNla::sparseLoopStyle(const HighsInt count, const HighsInt dim,
+@@ -428,8 +415,13 @@
+   } else {
+     scale_status = "non-NULL";
+   }
+-  //  if (options_->highs_debug_level < kHighsDebugLevelCheap) return
+-  //  HighsDebugStatus::kOk;
++  // Fork (debug-level gate): this check deep-copies the LP
++  // (O(nnz)) and compares the whole matrix against the factor's copy, so it
++  // must not run in normal operation: it is called on every HEkk::solve(),
++  // which for a MIP means every node LP re-solve.  Upstream left the debug
++  // gate commented out.
++  if (options_->highs_debug_level < kHighsDebugLevelCheap)
++    return HighsDebugStatus::kOk;
+   HighsLp check_lp = *lp_;
+   bool error0_found = false;
+   bool error1_found = false;

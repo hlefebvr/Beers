@@ -1,0 +1,32 @@
+--- a/highs/lp_data/HighsInfo.h
++++ b/highs/lp_data/HighsInfo.h
+@@ -90,7 +90,7 @@
+ // todo: when creating the new info don't forget underscores for class
+ // variables but no underscores for struct
+ struct HighsInfoStruct {
+-  bool valid;
++  bool valid = false;
+   int64_t mip_node_count;
+   HighsInt simplex_iteration_count;
+   HighsInt ipm_iteration_count;
+@@ -100,6 +100,7 @@
+   HighsInt primal_solution_status;
+   HighsInt dual_solution_status;
+   HighsInt basis_validity;
++  HighsInt centring_status;
+   double objective_function_value;
+   double mip_dual_bound;
+   double mip_gap;
+@@ -229,6 +230,12 @@
+         advanced, &basis_validity, kBasisValidityInvalid);
+     records.push_back(record_int);
+ 
++    record_int = new InfoRecordInt(
++        "centring_status",
++        "IPM centring status: 0 => None; 1 => Failed; 2 => Success", advanced,
++        &centring_status, kCentringStatusNone);
++    records.push_back(record_int);
++
+     record_double = new InfoRecordDouble("objective_function_value",
+                                          "Objective function value", advanced,
+                                          &objective_function_value, 0);

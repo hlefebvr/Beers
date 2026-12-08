@@ -1,0 +1,16 @@
+--- a/check/TestOptions.cpp
++++ b/check/TestOptions.cpp
+@@ -573,11 +573,5 @@
+   REQUIRE(highs.setOptionValue(kSolverString, " Choose") == HighsStatus::kOk);
+   REQUIRE(highs.setOptionValue(kSolverString, "Simplex") == HighsStatus::kOk);
+   REQUIRE(highs.setOptionValue(kSolverString, " IPM") == HighsStatus::kOk);
+-  REQUIRE(highs.setOptionValue(kSolverString, "PDLP ") == HighsStatus::kOk);
+-  REQUIRE(highs.setOptionValue(kHipoOrderingString, "Metis") ==
+-          HighsStatus::kOk);
+-  REQUIRE(highs.setOptionValue(kHipoParallelString, "Tree") ==
+-          HighsStatus::kOk);
+-  REQUIRE(highs.setOptionValue(kHipoSystemString, "NormalEQ") ==
+-          HighsStatus::kOk);
+-}
++  REQUIRE(highs.setOptionValue(kSolverString, "IPX ") == HighsStatus::kOk);
++}

@@ -1,0 +1,200 @@
+--- a/highs/simplex/HEkkPrimal.cpp
++++ b/highs/simplex/HEkkPrimal.cpp
+@@ -250,11 +250,6 @@
+       // LP identified as not having an optimal solution
+       assert(ekk_instance_.model_status_ == HighsModelStatus::kInfeasible ||
+              ekk_instance_.model_status_ == HighsModelStatus::kUnbounded);
+-      // If infeasible, save the primal phase 1 dual values before
+-      // they are overwritten with the duals for the original
+-      // objective
+-      if (ekk_instance_.model_status_ == HighsModelStatus::kInfeasible)
+-        ekk_instance_.primal_phase1_dual_ = ekk_instance_.info_.workDual_;
+       break;
+     }
+     if (solve_phase == kSolvePhaseOptimalCleanup) {
+@@ -989,6 +984,10 @@
+     if (initialise_hyper_chuzc) {
+       analysis->simplexTimerStart(ChuzcHyperInitialiselClock);
+       num_hyper_chuzc_candidates = 0;
++      // The heap initialisation scans the nonbasic free columns and then
++      // every variable
++      ekk_instance_.addScanWork(double(num_nonbasic_free_col) +
++                                double(num_tot));
+       if (num_nonbasic_free_col) {
+         const vector<HighsInt>& nonbasic_free_col_set_entry =
+             nonbasic_free_col_set.entry();
+@@ -1037,6 +1036,9 @@
+     }
+   } else {
+     analysis->simplexTimerStart(ChuzcPrimalClock);
++    // CHUZC scans the nonbasic free columns and then every variable
++    ekk_instance_.addScanWork(double(num_nonbasic_free_col) +
++                              double(num_tot));
+     // Choose any attractive nonbasic free column
+     if (num_nonbasic_free_col) {
+       const vector<HighsInt>& nonbasic_free_col_set_entry =
+@@ -1149,6 +1151,8 @@
+                                                     : 1e-7;
+   ph1SorterR.clear();
+   ph1SorterT.clear();
++  // CHUZR: the breakpoint collection and the passes over the pivotal column
++  ekk_instance_.addScanWork(2.0 * double(col_aq.count));
+   for (HighsInt i = 0; i < col_aq.count; i++) {
+     HighsInt iRow = col_aq.index[i];
+     double dAlpha = col_aq.array[iRow] * move_in;
+@@ -1281,6 +1285,8 @@
+ 
+   double relaxTheta = 1e100;
+   double relaxSpace;
++  // CHUZR: the two Harris passes over the pivotal column
++  ekk_instance_.addScanWork(2.0 * double(col_aq.count));
+   for (HighsInt i = 0; i < col_aq.count; i++) {
+     HighsInt iRow = col_aq.index[i];
+     double alpha = col_aq.array[iRow] * move_in;
+@@ -1469,6 +1475,9 @@
+     num_flip_since_rebuild++;
+     // Update the synthetic clock for UPDATE
+     ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
++    ekk_instance_.cumulative_synthetic_tick_ += col_aq.synthetic_tick;
++    // primal update over the pivotal column
++    ekk_instance_.addScanWork(double(col_aq.count >= 0 ? col_aq.count : num_row));
+     return;
+   }
+ 
+@@ -1543,7 +1552,16 @@
+ 
+   // Update the synthetic clock for UPDATE
+   ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
++  ekk_instance_.cumulative_synthetic_tick_ += col_aq.synthetic_tick;
+   ekk_instance_.total_synthetic_tick_ += row_ep.synthetic_tick;
++  ekk_instance_.cumulative_synthetic_tick_ += row_ep.synthetic_tick;
++  // Scan work of the update: the primal values over the pivotal column; the
++  // duals, the edge weights and the hyper-sparse CHUZC candidates over the
++  // pivotal row (row_ap and row_ep)
++  ekk_instance_.addScanWork(
++      double(col_aq.count >= 0 ? col_aq.count : num_row) +
++      3.0 * (double(std::max<HighsInt>(0, row_ap.count)) +
++             double(std::max<HighsInt>(0, row_ep.count))));
+ 
+   // Perform hyper-sparse CHUZC
+   hyperChooseColumn();
+@@ -2184,18 +2202,11 @@
+   // col_basic_feasibility_change.count) isn't known.
+   analysis->simplexTimerStart(BtranBasicFeasibilityChangeClock);
+   const HighsInt solver_num_row = ekk_instance_.lp_.num_row_;
+-  if (analysis->analyse_simplex_summary_data)
+-    analysis->operationRecordBefore(
+-        kSimplexNlaBtranBasicFeasibilityChange, col_basic_feasibility_change,
+-        ekk_instance_.info_.col_basic_feasibility_change_density);
+   ekk_instance_.simplex_nla_.btran(
+       col_basic_feasibility_change,
+       ekk_instance_.info_.col_basic_feasibility_change_density,
+       analysis->pointer_serial_factor_clocks);
+ 
+-  if (analysis->analyse_simplex_summary_data)
+-    analysis->operationRecordAfter(kSimplexNlaBtranBasicFeasibilityChange,
+-                                   col_basic_feasibility_change);
+   const double local_col_basic_feasibility_change_density =
+       (double)col_basic_feasibility_change.count / solver_num_row;
+   ekk_instance_.updateOperationResultDensity(
+@@ -2213,25 +2224,6 @@
+   bool use_row_price_w_switch;
+   ekk_instance_.choosePriceTechnique(info.price_strategy, local_density,
+                                      use_col_price, use_row_price_w_switch);
+-  if (analysis->analyse_simplex_summary_data) {
+-    if (use_col_price) {
+-      const double expected_density = 1;
+-      analysis->operationRecordBefore(kSimplexNlaPriceBasicFeasibilityChange,
+-                                      col_basic_feasibility_change,
+-                                      expected_density);
+-      analysis->num_col_price++;
+-    } else if (use_row_price_w_switch) {
+-      analysis->operationRecordBefore(
+-          kSimplexNlaPriceBasicFeasibilityChange, col_basic_feasibility_change,
+-          ekk_instance_.info_.col_basic_feasibility_change_density);
+-      analysis->num_row_price_with_switch++;
+-    } else {
+-      analysis->operationRecordBefore(
+-          kSimplexNlaPriceBasicFeasibilityChange, col_basic_feasibility_change,
+-          ekk_instance_.info_.col_basic_feasibility_change_density);
+-      analysis->num_row_price++;
+-    }
+-  }
+   row_basic_feasibility_change.clear();
+   const bool quad_precision = false;
+   if (use_col_price) {
+@@ -2254,6 +2246,10 @@
+                                         row_basic_feasibility_change,
+                                         col_basic_feasibility_change);
+   }
++  ekk_instance_.addScanWork(HEkk::priceScanWork(
++      use_col_price,
++      use_col_price ? ekk_instance_.lp_.a_matrix_ : ekk_instance_.ar_matrix_,
++      col_basic_feasibility_change, row_basic_feasibility_change));
+   if (use_col_price) {
+     // Column-wise PRICE computes components corresponding to basic
+     // variables, so zero these by exploiting the fact that, for basic
+@@ -2269,9 +2265,6 @@
+   ekk_instance_.updateOperationResultDensity(
+       local_row_basic_feasibility_change_density,
+       ekk_instance_.info_.row_basic_feasibility_change_density);
+-  if (analysis->analyse_simplex_summary_data)
+-    analysis->operationRecordAfter(kSimplexNlaPriceBasicFeasibilityChange,
+-                                   row_basic_feasibility_change);
+   analysis->simplexTimerStop(PriceBasicFeasibilityChangeClock);
+ }
+ 
+@@ -2497,9 +2490,6 @@
+ void HEkkPrimal::updateFtranDSE(HVector& col_steepest_edge) {
+   // For comments on scaling actions, see HEkkDual::updateFtranDSE
+   analysis->simplexTimerStart(FtranDseClock);
+-  if (analysis->analyse_simplex_summary_data)
+-    analysis->operationRecordBefore(kSimplexNlaFtranDse, col_steepest_edge,
+-                                    ekk_instance_.info_.row_DSE_density);
+   // Apply R{-1}
+   ekk_instance_.simplex_nla_.unapplyBasisMatrixRowScale(col_steepest_edge);
+ 
+@@ -2507,8 +2497,6 @@
+   ekk_instance_.simplex_nla_.ftranInScaledSpace(
+       col_steepest_edge, ekk_instance_.info_.row_DSE_density,
+       analysis->pointer_serial_factor_clocks);
+-  if (analysis->analyse_simplex_summary_data)
+-    analysis->operationRecordAfter(kSimplexNlaFtranDse, col_steepest_edge);
+   analysis->simplexTimerStop(FtranDseClock);
+   const double local_row_DSE_density =
+       (1.0 * col_steepest_edge.count) / num_row;
+@@ -2518,16 +2506,10 @@
+ 
+ void HEkkPrimal::updateBtranPSE(HVector& col_steepest_edge) {
+   analysis->simplexTimerStart(BtranPseClock);
+-  if (analysis->analyse_simplex_summary_data)
+-    analysis->operationRecordBefore(
+-        kSimplexNlaBtranPse, col_steepest_edge,
+-        ekk_instance_.info_.col_steepest_edge_density);
+   // Perform BTRAN PSE
+   ekk_instance_.simplex_nla_.btran(
+       col_steepest_edge, ekk_instance_.info_.col_steepest_edge_density,
+       analysis->pointer_serial_factor_clocks);
+-  if (analysis->analyse_simplex_summary_data)
+-    analysis->operationRecordAfter(kSimplexNlaBtranPse, col_steepest_edge);
+   analysis->simplexTimerStop(BtranPseClock);
+   const double local_col_steepest_edge_density =
+       (1.0 * col_steepest_edge.count) / num_row;
+@@ -2623,7 +2605,6 @@
+ void HEkkPrimal::iterationAnalysis() {
+   iterationAnalysisData();
+   analysis->iterationReport();
+-  if (analysis->analyse_simplex_summary_data) analysis->iterationRecord();
+ }
+ 
+ void HEkkPrimal::localReportIterHeader() {
+@@ -2979,6 +2960,6 @@
+ }
+ 
+ bool HEkkPrimal::isBadBasisChange() {
+-  return ekk_instance_.isBadBasisChange(SimplexAlgorithm::kPrimal, variable_in,
+-                                        row_out, rebuild_reason);
+-}
++  return ekk_instance_.isBadBasisChange(variable_in, row_out,
++                                        rebuild_reason);
++}

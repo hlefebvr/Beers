@@ -31,6 +31,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   of nodes (interKP-400-100-4-4, K5050W15.KNP). New option
   `bilevel_guessed_cutoff_submip` (default on, off in the literature
   preset) (#275).
+- On the upstream ports branch, `beers/tools/standalone_split.py` and its
+  generated manifest `beers/tools/split-manifest.tsv` say which files form
+  the vendored HiGHS block and which Beers owns; `third_party/highs/VENDORED.md`
+  and `third_party/highs/patches/` record every vendored patch against HiGHS
+  v1.15.1; the test `beers_vendored_split` and a CI step check the records
+  against the pristine v1.15.1 tree and that no vendored file includes a
+  `beers/` header outside the listed exceptions (#310).
 
 ### Changed
 

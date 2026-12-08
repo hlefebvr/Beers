@@ -1,0 +1,310 @@
+--- a/highs/simplex/HEkk.cpp
++++ b/highs/simplex/HEkk.cpp
+@@ -161,8 +161,6 @@
+   this->debug_max_relative_dual_steepest_edge_weight_error = 0;
+ 
+   clearBadBasisChange();
+-
+-  this->primal_phase1_dual_.clear();
+ }
+ 
+ void HEkk::clearEkkDataInfo() {
+@@ -335,13 +333,7 @@
+       //    this->invalidateBasisArtifacts();
+       break;
+     case LpAction::kNewRows:
+-      if (kExtendInvertWhenAddingRows) {
+-        // Just clear Ekk data
+-        this->clearEkkData();
+-      } else {
+-        // Clear everything
+-        this->clear();
+-      }
++      this->clear();
+       //    this->invalidateBasisArtifacts();
+       break;
+     case LpAction::kDelCols:
+@@ -387,11 +379,6 @@
+   assert(status_.has_basis);
+   simplex_nla_.setLpAndScalePointers(&lp);
+   simplex_nla_.basic_index_ = basis_.basicIndex_.data();
+-}
+-
+-void HEkk::setNlaRefactorInfo() {
+-  simplex_nla_.factor_.refactor_info_ = this->hot_start_.refactor_info;
+-  simplex_nla_.factor_.refactor_info_.use = true;
+ }
+ 
+ void HEkk::btran(HVector& rhs, const double expected_density) {
+@@ -1113,8 +1100,6 @@
+   // Can model_status_ = HighsModelStatus::kNotset be returned?
+   assert(model_status_ != HighsModelStatus::kNotset);
+ 
+-  if (analysis_.analyse_simplex_summary_data) analysis_.summaryReport();
+-  if (analysis_.analyse_factor_data) analysis_.reportInvertFormData();
+   if (analysis_.analyse_factor_time) analysis_.reportFactorTimer();
+   return returnFromEkkSolve(return_status);
+ }
+@@ -1217,7 +1202,14 @@
+       } else if (highs_basis.col_status[iCol] == HighsBasisStatus::kUpper) {
+         basis_.nonbasicMove_[iVar] = kNonbasicMoveDn;
+       } else {
+-        assert(highs_basis.col_status[iCol] == HighsBasisStatus::kZero);
++        // Fork (correctness fix): kNonbasic -- "side not resolved" --
++        // reaches here as well as kZero: Highs extends a basis for newly
++        // added columns by resizing col_status with kNonbasic, and the fork
++        // appends columns and rows at the root, so a warm node re-solve can
++        // be handed one.  Release treats it exactly like kZero (the assert
++        // compiles out); only debug builds died.
++        assert(highs_basis.col_status[iCol] == HighsBasisStatus::kZero ||
++               highs_basis.col_status[iCol] == HighsBasisStatus::kNonbasic);
+         basis_.nonbasicMove_[iVar] = kNonbasicMoveZe;
+       }
+     }
+@@ -1240,7 +1232,10 @@
+       } else if (highs_basis.row_status[iRow] == HighsBasisStatus::kUpper) {
+         basis_.nonbasicMove_[iVar] = kNonbasicMoveUp;
+       } else {
+-        assert(highs_basis.row_status[iRow] == HighsBasisStatus::kZero);
++        // As for columns: kNonbasic is the unresolved sentinel a basis
++        // extension leaves behind, and Release treats it as kZero.
++        assert(highs_basis.row_status[iRow] == HighsBasisStatus::kZero ||
++               highs_basis.row_status[iRow] == HighsBasisStatus::kNonbasic);
+         basis_.nonbasicMove_[iVar] = kNonbasicMoveZe;
+       }
+     }
+@@ -1277,13 +1272,6 @@
+   //  }
+   //  if (valid_simplex_lp)
+   //    assert(ekk_instance_.lp_.dimensionsOk("addRows - simplex"));
+-  if (kExtendInvertWhenAddingRows && this->status_.has_nla) {
+-    this->simplex_nla_.addRows(&lp, basis_.basicIndex_.data(),
+-                               &scaled_ar_matrix);
+-    setNlaPointersForTrans(lp);
+-    this->debugNlaCheckInvert("HEkk::addRows - on entry",
+-                              kHighsDebugLevelExpensive + 1);
+-  }
+   // Update the number of rows in the simplex LP so that it's
+   // consistent with simplex basis information
+   this->lp_.num_row_ = lp.num_row_;
+@@ -2019,15 +2007,8 @@
+   // Perform INVERT
+   analysis_.simplexTimerStart(InvertClock);
+   const HighsInt rank_deficiency = simplex_nla_.invert();
++  cumulative_build_synthetic_tick_ += simplex_nla_.build_synthetic_tick_;
+   analysis_.simplexTimerStop(InvertClock);
+-  //
+-  // Set up hot start information
+-  hot_start_.refactor_info = simplex_nla_.factor_.refactor_info_;
+-  hot_start_.nonbasicMove = basis_.nonbasicMove_;
+-  hot_start_.valid = true;
+-
+-  if (analysis_.analyse_factor_data)
+-    analysis_.updateInvertFormData(simplex_nla_.factor_);
+ 
+   HighsInt alt_debug_level = -1;
+   if (rank_deficiency) alt_debug_level = kHighsDebugLevelCostly;
+@@ -2446,7 +2427,6 @@
+   initialiseLpRowCost();
+   info_.costs_shifted = false;
+   info_.costs_perturbed = false;
+-  analysis_.net_num_single_cost_shift = 0;
+   // Primal simplex costs are either from the LP or set specially in phase 1
+   if (algorithm == SimplexAlgorithm::kPrimal) return;
+   // Dual simplex costs are either from the LP or perturbed
+@@ -2542,12 +2522,6 @@
+     } else {
+       // Fixed - no perturb
+     }
+-    //    if (report_cost_perturbation) {
+-    //      const double perturbation1 = fabs(info_.workCost_[i] -
+-    //      previous_cost); if (perturbation1)
+-    //        updateValueDistribution(perturbation1,
+-    //                                analysis_.cost_perturbation1_distribution);
+-    //    }
+   }
+   const double row_cost_perturbation_base_ =
+       info_.dual_simplex_cost_perturbation_multiplier * 1e-12;
+@@ -2559,11 +2533,6 @@
+     double perturbation2 =
+         (0.5 - info_.numTotRandomValue_[i]) * row_cost_perturbation_base_;
+     info_.workCost_[i] += perturbation2;
+-    //    if (report_cost_perturbation) {
+-    //      perturbation2 = fabs(perturbation2);
+-    //      updateValueDistribution(perturbation2,
+-    //                              analysis_.cost_perturbation2_distribution);
+-    //    }
+   }
+   info_.costs_perturbed = true;
+ }
+@@ -2776,13 +2745,8 @@
+   col_aq.clear();
+   col_aq.packFlag = true;
+   lp_.a_matrix_.collectAj(col_aq, iCol, 1);
+-  if (analysis_.analyse_simplex_summary_data)
+-    analysis_.operationRecordBefore(kSimplexNlaFtran, col_aq,
+-                                    info_.col_aq_density);
+   simplex_nla_.ftran(col_aq, info_.col_aq_density,
+                      analysis_.pointer_serial_factor_clocks);
+-  if (analysis_.analyse_simplex_summary_data)
+-    analysis_.operationRecordAfter(kSimplexNlaFtran, col_aq);
+   HighsInt num_row = lp_.num_row_;
+   const double local_col_aq_density = (double)col_aq.count / num_row;
+   updateOperationResultDensity(local_col_aq_density, info_.col_aq_density);
+@@ -2796,13 +2760,8 @@
+   row_ep.index[0] = iRow;
+   row_ep.array[iRow] = 1;
+   row_ep.packFlag = true;
+-  if (analysis_.analyse_simplex_summary_data)
+-    analysis_.operationRecordBefore(kSimplexNlaBtranEp, row_ep,
+-                                    info_.row_ep_density);
+   simplex_nla_.btran(row_ep, info_.row_ep_density,
+                      analysis_.pointer_serial_factor_clocks);
+-  if (analysis_.analyse_simplex_summary_data)
+-    analysis_.operationRecordAfter(kSimplexNlaBtranEp, row_ep);
+   HighsInt num_row = lp_.num_row_;
+   const double local_row_ep_density = (double)row_ep.count / num_row;
+   updateOperationResultDensity(local_row_ep_density, info_.row_ep_density);
+@@ -2815,13 +2774,8 @@
+   // than 0 if the indices of the RHS (and true value of buffer.count)
+   // isn't known.
+   analysis_.simplexTimerStart(BtranFullClock);
+-  if (analysis_.analyse_simplex_summary_data)
+-    analysis_.operationRecordBefore(kSimplexNlaBtranFull, buffer,
+-                                    info_.dual_col_density);
+   simplex_nla_.btran(buffer, info_.dual_col_density,
+                      analysis_.pointer_serial_factor_clocks);
+-  if (analysis_.analyse_simplex_summary_data)
+-    analysis_.operationRecordAfter(kSimplexNlaBtranFull, buffer);
+   const double local_dual_col_density = (double)buffer.count / lp_.num_row_;
+   updateOperationResultDensity(local_dual_col_density, info_.dual_col_density);
+   analysis_.simplexTimerStop(BtranFullClock);
+@@ -2852,22 +2806,6 @@
+   bool use_row_price_w_switch;
+   choosePriceTechnique(info_.price_strategy, local_density, use_col_price,
+                        use_row_price_w_switch);
+-  if (analysis_.analyse_simplex_summary_data) {
+-    if (use_col_price) {
+-      const double expected_density = 1;
+-      analysis_.operationRecordBefore(kSimplexNlaPriceAp, row_ep,
+-                                      expected_density);
+-      analysis_.num_col_price++;
+-    } else if (use_row_price_w_switch) {
+-      analysis_.operationRecordBefore(kSimplexNlaPriceAp, row_ep,
+-                                      info_.row_ep_density);
+-      analysis_.num_row_price_with_switch++;
+-    } else {
+-      analysis_.operationRecordBefore(kSimplexNlaPriceAp, row_ep,
+-                                      info_.row_ep_density);
+-      analysis_.num_row_price++;
+-    }
+-  }
+   row_ap.clear();
+   if (use_col_price) {
+     // Perform column-wise PRICE
+@@ -2891,26 +2829,46 @@
+     for (HighsInt iCol = 0; iCol < solver_num_col; iCol++)
+       row_ap.array[iCol] *= nonbasicFlag[iCol];
+   }
++  addScanWork(priceScanWork(use_col_price,
++                            use_col_price ? lp_.a_matrix_ : ar_matrix_,
++                            row_ep, row_ap));
+   // Update the record of average row_ap density
+   const double local_row_ap_density = (double)row_ap.count / solver_num_col;
+   updateOperationResultDensity(local_row_ap_density, info_.row_ap_density);
+-  if (analysis_.analyse_simplex_summary_data)
+-    analysis_.operationRecordAfter(kSimplexNlaPriceAp, row_ap);
+   analysis_.simplexTimerStop(PriceClock);
++}
++
++double HEkk::priceScanWork(const bool col_price,
++                           const HighsSparseMatrix& matrix,
++                           const HVector& column, const HVector& result) {
++  // Column-wise: the dot products over every column, then the pass that
++  // zeroes the basic components.
++  if (col_price) return double(matrix.numNz()) + 2.0 * double(matrix.num_col_);
++  // Row-wise: the support rows' entries (the nonbasic prefix of a
++  // partitioned matrix), the support itself and the result's nonzeros.  A
++  // count outside [0, num_row] means a dense column: every row.
++  const HighsInt num_row = matrix.num_row_;
++  if (column.count < 0 || column.count > num_row)
++    return double(matrix.numNz()) + double(num_row) +
++           double(std::max<HighsInt>(0, result.count));
++  const bool partitioned = matrix.format_ == MatrixFormat::kRowwisePartitioned;
++  double entries =
++      double(column.count) + double(std::max<HighsInt>(0, result.count));
++  for (HighsInt ix = 0; ix < column.count; ix++) {
++    const HighsInt iRow = column.index[ix];
++    const HighsInt to_iEl =
++        partitioned ? matrix.p_end_[iRow] : matrix.start_[iRow + 1];
++    entries += double(to_iEl - matrix.start_[iRow]);
++  }
++  return entries;
+ }
+ 
+ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
+   analysis_.simplexTimerStart(PriceFullClock);
+   full_row.clear();
+-  if (analysis_.analyse_simplex_summary_data) {
+-    const double expected_density = 1;
+-    analysis_.operationRecordBefore(kSimplexNlaPriceFull, full_col,
+-                                    expected_density);
+-  }
+   const bool quad_precision = false;
+   lp_.a_matrix_.priceByColumn(quad_precision, full_row, full_col);
+-  if (analysis_.analyse_simplex_summary_data)
+-    analysis_.operationRecordAfter(kSimplexNlaPriceFull, full_row);
++  addScanWork(priceScanWork(true, lp_.a_matrix_, full_col, full_row));
+   analysis_.simplexTimerStop(PriceFullClock);
+ }
+ 
+@@ -2927,6 +2885,7 @@
+       lp_.a_matrix_.collectAj(primal_col, i, info_.workValue_[i]);
+     }
+   }
++  addScanWork(double(num_col) + double(num_row));
+   // It's possible that the buffer has no nonzeros, so performing
+   // FTRAN is unnecessary. Not much of a saving, but the zero density
+   // looks odd in the analysis!
+@@ -3149,8 +3108,7 @@
+   analysis_.simplexTimerStop(UpdatePivotsClock);
+ }
+ 
+-bool HEkk::isBadBasisChange(const SimplexAlgorithm algorithm,
+-                            const HighsInt variable_in, const HighsInt row_out,
++bool HEkk::isBadBasisChange(const HighsInt variable_in, const HighsInt row_out,
+                             const HighsInt rebuild_reason) {
+   if (rebuild_reason) return false;
+   if (variable_in == -1 || row_out == -1) return false;
+@@ -3165,22 +3123,12 @@
+   if (posible_cycling) {
+     if (iteration_count_ == previous_iteration_cycling_detected + 1) {
+       // Cycling detected on successive iterations suggests infinite cycling
+-      //      highsLogDev(options_->log_options, HighsLogType::kWarning,
+-      //		  "Cycling detected in %s simplex:");
+-      // printf("Cycling detected in %s simplex solve %d (Iteration %d)",
+-      //        algorithm == SimplexAlgorithm::kPrimal ? "primal" : "dual",
+-      //        (int)debug_solve_call_num_, (int)iteration_count_);
+       cycling_detected = true;
+     } else {
+       previous_iteration_cycling_detected = iteration_count_;
+     }
+   }
+   if (cycling_detected) {
+-    if (algorithm == SimplexAlgorithm::kDual) {
+-      analysis_.num_dual_cycling_detections++;
+-    } else {
+-      analysis_.num_primal_cycling_detections++;
+-    }
+     highsLogDev(options_->log_options, HighsLogType::kWarning,
+                 " basis change (%d out; %d in) is bad\n", (int)variable_out,
+                 (int)variable_in);
+@@ -3774,7 +3722,7 @@
+ }
+ 
+ void HEkk::initialiseAnalysis() {
+-  analysis_.setup(lp_name_, lp_, *options_, iteration_count_);
++  analysis_.setup(lp_name_, lp_, *options_);
+ }
+ 
+ std::string HEkk::rebuildReason(const HighsInt rebuild_reason) const {

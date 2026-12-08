@@ -1,0 +1,79 @@
+--- a/highs/simplex/HEkk.h
++++ b/highs/simplex/HEkk.h
+@@ -83,7 +83,6 @@
+   void updateStatus(LpAction action);
+   void setNlaPointersForLpAndScale(const HighsLp& lp);
+   void setNlaPointersForTrans(const HighsLp& lp);
+-  void setNlaRefactorInfo();
+   void btran(HVector& rhs, const double expected_density);
+   void ftran(HVector& rhs, const double expected_density);
+ 
+@@ -153,6 +152,22 @@
+                            const vector<double>& rowUpper);
+ 
+   const HighsSimplexStats& getSimplexStats() const { return simplex_stats_; }
++  // Fork (work counters the solver reads): cumulative
++  // FTRAN/BTRAN/update ticks (pristine's total_synthetic_tick_ without its
++  // reset at every INVERT), INVERT ticks, and PRICE/CHUZC/CHUZR scan work.
++  double cumulativeSyntheticTick() const { return cumulative_synthetic_tick_; }
++  double cumulativeBuildSyntheticTick() const {
++    return cumulative_build_synthetic_tick_;
++  }
++  double cumulativeScanWork() const { return cumulative_scan_work_; }
++  // Charge PRICE/CHUZC/CHUZR work (entries visited) to cumulative_scan_work_.
++  void addScanWork(const double entries) { cumulative_scan_work_ += entries; }
++  // Entries a PRICE of column into result visits: column-wise, every entry
++  // of matrix plus the passes over its columns; row-wise, the (partition
++  // prefix of the) rows in column's support plus the result.
++  static double priceScanWork(const bool col_price,
++                              const HighsSparseMatrix& matrix,
++                              const HVector& column, const HVector& result);
+   void initialiseSimplexStats() { simplex_stats_.initialise(iteration_count_); }
+   void reportSimplexStats(FILE* file, const std::string message = "") const {
+     simplex_stats_.report(file, message);
+@@ -194,10 +209,6 @@
+   HighsSparseMatrix ar_matrix_;
+   HighsSparseMatrix scaled_a_matrix_;
+   HSimplexNla simplex_nla_;
+-
+-  // Unused, but retained since there is a const reference to this in
+-  // a deprecated method
+-  HotStart hot_start_;
+ 
+   double cost_scale_;
+   double cost_perturbation_base_;
+@@ -247,6 +258,16 @@
+ 
+   double build_synthetic_tick_;
+   double total_synthetic_tick_;
++  // Fork work counters (see cumulativeSyntheticTick): only ever added to.
++  // The unit (HFactor: count_pivot*20 + count_entry*10) is work, so ticks
++  // are a deterministic stand-in for seconds.
++  double cumulative_synthetic_tick_ = 0.0;
++  // INVERT work: HFactor::build_synthetic_tick summed over every
++  // factorization, apart from cumulative_synthetic_tick_.
++  double cumulative_build_synthetic_tick_ = 0.0;
++  // PRICE, CHUZC and CHUZR entries visited, which the ticks do not see;
++  // charged once per kernel call with a count the call knows.
++  double cumulative_scan_work_ = 0.0;
+   HighsInt debug_solve_call_num_;
+   HighsInt debug_basis_id_;
+   bool time_report_;
+@@ -258,7 +279,6 @@
+   double debug_max_relative_dual_steepest_edge_weight_error;
+ 
+   std::vector<HighsSimplexBadBasisChangeRecord> bad_basis_change_;
+-  std::vector<double> primal_phase1_dual_;
+ 
+   HighsSimplexStats simplex_stats_;
+ 
+@@ -328,8 +348,7 @@
+ 
+   void updatePivots(const HighsInt variable_in, const HighsInt row_out,
+                     const HighsInt move_out);
+-  bool isBadBasisChange(const SimplexAlgorithm algorithm,
+-                        const HighsInt variable_in, const HighsInt row_out,
++  bool isBadBasisChange(const HighsInt variable_in, const HighsInt row_out,
+                         const HighsInt rebuild_reason);
+   void updateMatrix(const HighsInt variable_in, const HighsInt variable_out);
+ 

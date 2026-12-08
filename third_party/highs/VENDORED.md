@@ -1,0 +1,256 @@
+# Vendored HiGHS
+
+This directory holds upstream [HiGHS](https://github.com/ERGO-Code/HiGHS) in
+upstream's own layout: `highs/` (the solver sources), `check/` (upstream's unit
+tests and test instances), `extern/` (pdqsort, zstr, Catch), `examples/`, and
+upstream's `README.md`, `AUTHORS`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and
+`Version.txt`.  It compiles into the one library together with `beers/`.
+
+| | |
+|---|---|
+| **Base** | HiGHS v1.15.1, `04024d701` (ERGO-Code/HiGHS, merge of PR #3127) |
+| **Ports** | single fixes ported from later releases, recorded in [`UPSTREAM_PORTS.md`](../../UPSTREAM_PORTS.md) |
+| **Forked files** | the upstream files Beers changed most live in [`beers/forked/`](../../beers/forked) and are Beers code, not patches |
+
+Every file here is verbatim v1.15.1, carries a patch recorded below, is a file
+of v1.16.0, or is one of the few files written for Beers that live here because
+vendored files include or read them or because they are generic utilities
+(listed below).  [`patches/`](patches) holds one unified diff
+per patched file, against the v1.15.1 file of the same upstream path.  The
+manifest [`beers/tools/split-manifest.tsv`](../../beers/tools/split-manifest.tsv)
+lists every file with its class.
+
+Regenerate this file and the patches after changing a vendored file:
+
+```bash
+python3 beers/tools/standalone_split.py manifest         # needs the v1.15.1 and v1.16.0 tags
+python3 beers/tools/standalone_split.py records          # needs the v1.15.1 tag
+python3 beers/tools/standalone_split.py check            # what ctest and CI run
+```
+
+The check fails when a vendored file no longer matches its recorded patch,
+when a patch file has no patched file, and when a file under `third_party/highs/`
+or `beers/forked/`, tracked or not, is missing from the manifest.  `records`
+keeps the "why" column; a new row starts with the kind of change it can tell
+from the tags and is given its reason by hand.
+
+## Merging develop into the ports branch
+
+Develop has upstream's layout's paths (`highs/...`, `check/...`); the ports
+branch has the split layout.  After each develop-to-ports merge:
+
+1. Resolve the conflicts on the moved files: git follows the exact renames,
+   so a develop change to `highs/mip/X.cpp` lands in
+   `third_party/highs/highs/mip/X.cpp` or `beers/forked/mip/X.cpp`.
+2. Place every file develop adds under `highs/`, `check/`, `extern/` or
+   `examples/` by hand: `git mv` it to the place its rule gives
+   (`third_party/highs/...`, or `beers/forked/...` for a new forked file), add
+   it to `cmake/sources.cmake` with that path, and add a rule in
+   `beers/tools/standalone_split.py` when it is written for Beers.
+3. Run `manifest`, then `records`; give each new patched file its reason and
+   update the reason of every row whose patch changed.
+4. Run `check`, build, and run the tests.
+
+## Includes of Beers headers
+
+A vendored file includes vendored headers and the forked headers of
+`beers/forked/`, never another `beers/` header, literally or through a relative
+path.  The exceptions, kept by the check:
+
+- `check/TestMain.cpp` includes `beers/core/feature_controls.h`
+- `check/TestPresolveRules.cpp` includes `beers/lp_iface/LpSolverTypes.h`
+- `highs/mip/HighsCutGeneration.cpp` includes `beers/mip/HighsCutSafety.h`
+- `highs/mip/HighsCutPool.h` includes `beers/mip/HighsCutSense.h`
+
+## Patched files
+
+| file | + | - | why |
+|---|---:|---:|---|
+| `README.md` | 15 | 212 | retitled with a note that it describes upstream HiGHS, not Beers; badges, Meson and Nix builds, the `highs` executable and the Python, C, C# and Fortran interface sections removed |
+| `THIRD_PARTY_NOTICES.md` | 0 | 50 | removed the notices of AMD, CLI11, METIS and RCM, which the tree does not contain |
+| `check/CMakeLists.txt` | 68 | 395 | unit_tests with the Beers test sources, the Beers LP conformance run, the LP agreement tests and beers/check; removed the instance tests, the Fortran and C API tests and the GPU PDLP branch |
+| `check/TestCallbacks.cpp` | 0 | 11 | removed the HiPO case of the interrupt callback test |
+| `check/TestHighsHash.cpp` | 39 | 0 | test case for hash tree common-element search with 16-bit hash collisions |
+| `check/TestHighsHessian.cpp` | 37 | 0 | test case for square Hessian input; the model is refused, there is no QP solver |
+| `check/TestHighsModel.cpp` | 3 | 1 | test expects an error for quadratic objectives since the QP solver is removed |
+| `check/TestHighsVersion.cpp` | 0 | 9 | removed the checks of the compilation date and of the third-party notice |
+| `check/TestIO.cpp` | 0 | 5 | removed a commented-out log callback line |
+| `check/TestIpm.cpp` | 4 | 26 | removed the PDLP and HiPO solves of the infeasibility test |
+| `check/TestIpx.cpp` | 1 | 0 | IPX test sets an unlimited time limit |
+| `check/TestLpSolvers.cpp` | 2 | 132 | removed the PDLP and HiPO checks (those solver names are rejected) and the standard-form LP tests |
+| `check/TestMain.cpp` | 30 | 5 | test runner pins the simplex solver and can select the Beers LP engine |
+| `check/TestMipSolver.cpp` | 7 | 47 | removed the PDLP and HiPO cases and the mip_ipm_solver option checks |
+| `check/TestOptions.cpp` | 2 | 8 | removed the PDLP and HiPO option tests |
+| `check/TestPresolve.cpp` | 187 | 0 | Beers test cases for complementarity presolve (scratch bound tightening on a KKT model) |
+| `check/TestPresolveRules.cpp` | 51 | 5 | Beers test case keeping integers in complementarity doubletons; removed the HiPDLP solve of the presolve-rules loop |
+| `check/TestRanging.cpp` | 41 | 0 | Beers test case for writing a solution with ranging information |
+| `check/TestRays.cpp` | 0 | 50 | removed the infeasible-QP ray test |
+| `check/TestSpecialLps.cpp` | 2 | 21 | removed HiPO and PDLP cases from special LP tests |
+| `check/TestUserScale.cpp` | 0 | 59 | removed the QP user-scale tests |
+| `examples/CMakeLists.txt` | 8 | 14 | builds the Beers user-heuristic example; removed the C and Python example builds |
+| `extern/README.md` | 5 | 184 | rewritten for the remaining third-party code: dropped the app, highs_extras and GPU entries, names the users of Catch |
+| `highs/HConfig.h.in` | 0 | 4 | removed the PDLP, HiPO and extras-library configuration macros |
+| `highs/HighsRun.md` | 6 | 26 | describes the run actions without the removed `highs` executable, IIS writing and multiple objectives |
+| `highs/io/HMpsFF.cpp` | 108 | 62 | speedup of the free-format MPS reader; reads the clock only every 1024th timeout check |
+| `highs/io/HMpsFF.h` | 3 | 0 | speedup of the free-format MPS reader: clock-read counter member |
+| `highs/io/HighsIO.cpp` | 3 | 8 | removed external-API and BLAS banner; plain third-party notice line |
+| `highs/ipm/IpxWrapper.cpp` | 10 | 406 | removed the HiPO wrapper; records the IPX centring status; 1.16 port: free-row index bound check and slack columns on the reduced row indices |
+| `highs/ipm/IpxWrapper.h` | 0 | 26 | removed the HiPO wrapper declarations |
+| `highs/ipm/basiclu/basiclu.h` | 10 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/basiclu/basiclu_factorize.h` | 9 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/basiclu/lu_build_factors.c` | 1 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/basiclu/lu_factorize_bump.c` | 4 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/basiclu/lu_initialize.c` | 2 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/basiclu/lu_internal.c` | 7 | 1 | equal to v1.16.0 (port) |
+| `highs/ipm/basiclu/lu_internal.h` | 4 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/basiclu/lu_setup_bump.c` | 1 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/basiclu/lu_singletons.c` | 1 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/basiclu_wrapper.cc` | 80 | 4 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/basiclu_wrapper.h` | 6 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/basis.cc` | 61 | 49 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/basis.h` | 7 | 15 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/control.h` | 1 | 0 | time limit accessor for IPX |
+| `highs/ipm/ipx/crossover.cc` | 4 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/forrest_tomlin.cc` | 8 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/forrest_tomlin.h` | 4 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/guess_basis.cc` | 16 | 7 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/guess_basis.h` | 1 | 1 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/ipm.cc` | 4 | 2 | 1.16 port: IPX claims infeasible or unbounded only with a large primal or dual residual |
+| `highs/ipm/ipx/iterate.cc` | 1 | 1 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/kkt_solver_basis.cc` | 10 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/lu_update.cc` | 8 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/lu_update.h` | 4 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/splitted_normal_matrix.cc` | 63 | 0 | equal to v1.16.0 (port) |
+| `highs/ipm/ipx/splitted_normal_matrix.h` | 8 | 2 | equal to v1.16.0 (port) |
+| `highs/lp_data/HConst.h` | 17 | 83 | kHighsInvMacheps, centring status enum, memory-stop model status; removed the PDLP, HiPO, QP, IIS, refactor-pivot and model-analysis constants |
+| `highs/lp_data/HStruct.h` | 0 | 27 | removed RefactorInfo, HotStart and HighsLinearObjective (refactor reuse, hot start, multiple objectives) |
+| `highs/lp_data/HighsCallback.cpp` | 37 | 0 | resets the Beers callback fields; trySolution through the user-solution certifier; a cloned solver keeps the host's simplex solver |
+| `highs/lp_data/HighsCallback.h` | 96 | 1 | Beers callback fields: MIP solution query origins for dives and root rounds, the heuristic hook, synthetic ticks, the alternative root point, effective bounds, node depth, user-solution certification |
+| `highs/lp_data/HighsInfo.cpp` | 2 | 0 | IPM centring status info field |
+| `highs/lp_data/HighsInfo.h` | 8 | 1 | IPM centring status info record; initialises valid flag |
+| `highs/lp_data/HighsInfoDebug.cpp` | 1 | 0 | handles the memory-stop model status |
+| `highs/lp_data/HighsLp.cpp` | 3 | 0 | bilevel pair data counted in emptiness and cleared with the LP |
+| `highs/lp_data/HighsLpSolverObject.h` | 13 | 2 | solver object carries the Beers simplex solver, the solve kind and the IPM basis clean-up flag |
+| `highs/lp_data/HighsLpUtils.cpp` | 11 | 70 | accepts all-continuous integrality with complementarity pairs; no presolve reduction summary for bilevel models; removed the LP analysis (analyseLp) |
+| `highs/lp_data/HighsLpUtils.h` | 0 | 1 | removed analyseLp |
+| `highs/lp_data/HighsModelUtils.cpp` | 5 | 67 | memory-stop model status text and return status; removed analyseModelBounds |
+| `highs/lp_data/HighsModelUtils.h` | 0 | 4 | removed analyseModelBounds |
+| `highs/lp_data/HighsRanging.cpp` | 46 | 23 | ranging computed from a basis the caller gives (computeRangingData on BeersRangingBasis), so the Beers LP engine can range; the built-in passes its simplex instance |
+| `highs/lp_data/HighsRanging.h` | 38 | 1 | BeersRangingBasis and computeRangingData: ranging of an optimal basis the caller gives |
+| `highs/lp_data/HighsSolution.cpp` | 5 | 82 | removed the PDLP wording of the solution checks; IPX may solve fewer rows than the LP (assert); formSimplexLpBasisAndFactor lives with the built-in simplex adapter (HighsSimplex.cpp) |
+| `highs/lp_data/HighsSolve.cpp` | 22 | 101 | removed the PDLP and HiPO dispatch; simplex solves go through the object's simplex solver with a solve kind; the IPM clean-up honours the object's clean-up flag |
+| `highs/lp_data/HighsSolve.h` | 0 | 4 | removed usePdlp and useHipo |
+| `highs/mip/HighsCliqueTable.cpp` | 317 | 122 | several size-two cliques per edge in linked lists; the last active member of an equality clique is fixed before the clique is removed; clique extraction in compensated arithmetic with a scaled bound tolerance; cut rows recognised through the postsolve stack; row-bound changes on the domain stack skipped; clique partition through a neighbourhood index with work accounting and a time-limit stop; no open-node pruning on a new edge (the forked node queue keeps no per-column node lists); cuts carry their sense; a probe-thread note |
+| `highs/mip/HighsCliqueTable.h` | 28 | 1 | size-two clique lists; clique partition with a clique index and a time-limit stop |
+| `highs/mip/HighsConflictPool.cpp` | 49 | 1 | conflicts with row entries are not stored or synchronised; debugCheckStoredConflict hook on every stored conflict |
+| `highs/mip/HighsCutGeneration.cpp` | 73 | 65 | exact cut right-hand side (compensated products, transformed right-hand side in HighsCDouble, huge bound products rejected); tiny coefficients dropped through highsSafeDropTinyCoefficients, optionally skipped; cuts carry their sense |
+| `highs/mip/HighsCutGeneration.h` | 21 | 3 | skipTinyDrop option for cut postprocessing and the finalized cut |
+| `highs/mip/HighsCutPool.cpp` | 67 | 3 | deferred cut retraction and slot generations; addCut takes the cut's sense (a >= cut is negated); counts of a cut family's additions and deletions |
+| `highs/mip/HighsCutPool.h` | 64 | 4 | cut retraction, slot generations and cut-family counters; addCut takes the cut's sense (HighsCutSense); agelim clamped to at least 1 in the ageDistribution resize |
+| `highs/mip/HighsDomainChange.h` | 22 | 2 | domain change can refer to a row (complementarity row branching) |
+| `highs/mip/HighsFeasibilityJump.cpp` | 5 | 0 | skips feasibility jump when complementarity pairs exist |
+| `highs/mip/HighsImplications.cpp` | 95 | 18 | debug-solution check of probing implications; row entries skipped when harvesting implications; best variable bounds from plain LP value and dual vectors; cuts carry their sense |
+| `highs/mip/HighsImplications.h` | 8 | 8 | best variable bound lookups take plain LP value/dual vectors |
+| `highs/mip/HighsLpAggregator.cpp` | 11 | 7 | LP aggregator reads the relaxation's views and drops a term only when it is negligible over the column's global bounds |
+| `highs/mip/HighsLpAggregator.h` | 5 | 1 | LP aggregator holds the global domain |
+| `highs/mip/HighsModkSeparator.cpp` | 26 | 25 | mod-k separator reads the LP through relaxation views |
+| `highs/mip/HighsObjectiveFunction.cpp` | 3 | 2 | objective function passes the MIP solver to the clique partition (its time-limit stop) |
+| `highs/mip/HighsObjectiveFunction.h` | 1 | 0 | objective function stores the MIP solver pointer |
+| `highs/mip/HighsPathSeparator.cpp` | 61 | 53 | path separator reads the LP through the relaxation's views; exact cut right-hand sides (HighsCDouble path right-hand sides, multi-row transform, a cut whose untransform fails is dropped) |
+| `highs/mip/HighsPrimalHeuristics.cpp` | 147 | 52 | the LP-based heuristics return at once on models with complementarity pairs; the sub-MIP takes its LP by value and an optional guessed cutoff with an LP iteration limit and a stop flag, and keeps pair lineage; heuristic LPs set their bounds in one range call and use the Beers LP heuristic and dive contexts; fixing-rate observations under a mutex; row entries on the domain stack skipped |
+| `highs/mip/HighsPrimalHeuristics.h` | 26 | 2 | mutex for the shared fixing-rate observations; sub-MIP signature with the guessed cutoff, LP iteration limit and stop flag; declaration of the complementarity LNS |
+| `highs/mip/HighsPseudocost.h` | 29 | 0 | pseudocost estimate for pushing a column down by a given distance |
+| `highs/mip/HighsRedcostFixing.cpp` | 37 | 31 | equal to v1.16.0 (port) |
+| `highs/mip/HighsSeparator.cpp` | 2 | 1 | separator stores its name |
+| `highs/mip/HighsSeparator.h` | 36 | 0 | separator name, node depth pointer, per-kind cut breakdown and counter reset for the solving report |
+| `highs/mip/HighsTableauSeparator.cpp` | 8 | 10 | tableau separator reads the factorization, basis and edge weights through the relaxation's interface |
+| `highs/mip/HighsTransformedLp.cpp` | 104 | 27 | exact right-hand side: transform and untransform carry it in HighsCDouble; a redundant variable bound falls back to the simple bound; same-bound option for the multi-row transform of the path separator; negligible terms by termIsZero; LP point and slack bounds read through the relaxation |
+| `highs/mip/HighsTransformedLp.h` | 21 | 1 | exact cut right-hand side (HighsCDouble overloads of transform and untransform); unused bound type and multi-row transform start for the path separator |
+| `highs/mip/MipTimer.h` | 0 | 426 | removed the HiPO clocks and the MipTimer class (MIP clock set-up and reports) |
+| `highs/mip/feasibilityjump.hh` | 21 | 9 | the v1.16.0 file apart from callbacks passed by value: valid-range bounds for negative coefficients, score-sign fixes, a UINT_MAX loop exit, integer variable index in the row check, equality rows kept |
+| `highs/parallel/HighsBinarySemaphore.h` | 8 | 4 | memory-ordering correctness fix in binary semaphore |
+| `highs/parallel/HighsParallel.h` | 22 | 7 | cached default thread count (HIGHS_NO_DEFAULT_THREADS gives one); thread count of the executor the calling thread is attached to |
+| `highs/parallel/HighsTaskExecutor.h` | 8 | 0 | query whether the calling thread has an executor |
+| `highs/presolve/HighsSymmetry.cpp` | 54 | 4 | symmetry detection counts its work and stops on a stop check (empty result, stacks unwound); orbitope branching column on raw-pointer bounds |
+| `highs/presolve/HighsSymmetry.h` | 29 | 6 | stop-check callback and raw-pointer bounds for symmetry detection |
+| `highs/presolve/ICrashX.cpp` | 1 | 0 | crash passes the options time limit |
+| `highs/presolve/PresolveComponent.cpp` | 4 | 7 | matrix edit limit and count; removed unused dual negation |
+| `highs/presolve/PresolveComponent.h` | 4 | 2 | matrix edit counters; removed unused dual negation |
+| `highs/simplex/HEkk.cpp` | 46 | 98 | work counters for the deterministic work clock (factor build ticks, price scan work); removed the row-extension option, the refactor-info hot start, the primal phase-1 dual store, the simplex analysis records and the algorithm argument of isBadBasisChange; an added row's basis status may be nonbasic (assert) |
+| `highs/simplex/HEkk.h` | 27 | 8 | work counters for the deterministic work clock; removed the refactor-info hot start, the primal phase-1 dual store and the algorithm argument of isBadBasisChange |
+| `highs/simplex/HEkkDual.cpp` | 57 | 71 | work counters for the deterministic work clock; dual phase 1 clears the free list; CHUZC stops at the time limit; removed the simplex analysis records |
+| `highs/simplex/HEkkDualMulti.cpp` | 3 | 33 | work counters for the deterministic work clock; removed the simplex analysis records |
+| `highs/simplex/HEkkDualRow.cpp` | 0 | 11 | removed the CHUZC analysis counters |
+| `highs/simplex/HEkkPrimal.cpp` | 30 | 49 | work counters for the deterministic work clock; removed the primal phase-1 dual store and the simplex analysis records |
+| `highs/simplex/HSimplexNla.cpp` | 7 | 15 | the per-solve LP check runs only at debug level cheap or higher; removed adding rows to the factorization and the refactor_info_.clear() call |
+| `highs/simplex/HSimplexNla.h` | 0 | 2 | removed addRows |
+| `highs/simplex/HighsSimplexAnalysis.cpp` | 2 | 881 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records) |
+| `highs/simplex/HighsSimplexAnalysis.h` | 2 | 209 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records) |
+| `highs/simplex/SimplexConst.h` | 0 | 31 | removed the crash-strategy and NLA-operation enums |
+| `highs/util/HFactor.cpp` | 74 | 99 | work limit and kernel work counter in the factorization build, with the time check by pivot count or work; synthetic tick of the update; basic_index permuted through a buffer; removed the refactor-info reuse |
+| `highs/util/HFactor.h` | 36 | 30 | work limit, time limit and kernel work counter in the factorization; a column's minimum pivot respects the absolute pivot tolerance; removed addCols, deleteNonbasicCols, addRows, the refactor info and rebuild |
+| `highs/util/HFactorUtils.cpp` | 0 | 1 | removed refactor-info reuse |
+| `highs/util/HVectorBase.h` | 1 | 1 | initialises packFlag |
+| `highs/util/HighsCDouble.h` | 8 | 0 | equal to v1.16.0 (port) |
+| `highs/util/HighsHash.h` | 25 | 0 | precomputable sparse hash index factor |
+| `highs/util/HighsHashTree.h` | 26 | 17 | common-element search compares every entry with the same 16-bit hash (collision fix); copying a list leaf with one node no longer reads past it |
+| `highs/util/HighsSparseVectorSum.h` | 4 | 1 | templated value accessor for exact sums |
+| `highs/util/HighsTimer.h` | 3 | 6 | removed the HiPO analytic-centre clock (the IPX one takes its number) |
+| `highs/util/HighsUtils.cpp` | 9 | 651 | termIsZero (negligible-term test over the column's bounds); the matrix nonzero count read from the column starts (correctness fix); removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis |
+| `highs/util/HighsUtils.h` | 5 | 81 | termIsZero declaration; removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis |
+| `highs/util/stringutil.cpp` | 110 | 17 | speedup of the free-format MPS reader: character-set table scanning |
+| `highs/util/stringutil.h` | 4 | 0 | first_word helper for single-pass scanning |
+
+## Files written for Beers
+
+Beers files that live in this block, because vendored files include or read them or because they are generic utilities.
+
+- `check/instances/general20-20-20-20-20-2.kkt.mps`: read by the Beers cases in `check/TestPresolve.cpp`
+- `highs/mip/HighsCutSafety.cpp`: the cut-safety checks declared in `HighsCutSafety.h`
+- `highs/mip/HighsCutSafety.h`: included by `highs/mip/HighsCutGeneration.cpp` and by forked and Beers files
+- `highs/mip/HighsCutSense.h`: included by `highs/mip/HighsCutPool.h`
+- `highs/util/HighsCondVarWait.h`: a generic utility beside upstream's parallel code (a condition-variable wait ThreadSanitizer can follow); included by forked and Beers files
+
+## Files from v1.16.0
+
+Files with no v1.15.1 counterpart, identical to v1.16.0 (ported test instances).
+
+- `check/instances/3359.mps`
+- `check/instances/dominated-cols-container-overflow.mps`
+- `check/instances/issue-2300.mps`
+- `check/instances/issue-2900.mps`
+- `check/instances/issue-3170.mps`
+- `check/instances/issue-3171.mps`
+- `check/instances/issue-3433.mps`
+- `check/instances/issue-3451.mps`
+- `check/instances/issue-3461.mps`
+- `check/instances/issue-3478.lp`
+- `check/instances/large-int-bounds.lp`
+
+## Upstream files not in the tree
+
+Files of v1.15.1 under `highs/`, `check/`, `extern/` and `examples/` that the fork removed, per directory.
+
+| directory | files |
+|---|---:|
+| `check/` | 17 |
+| `check/hipo_test_option_files/` | 1 |
+| `check/instances/` | 14 |
+| `examples/` | 20 |
+| `extern/` | 8 |
+| `extern/amd/` | 17 |
+| `extern/blas/` | 2 |
+| `extern/cli11/` | 1 |
+| `extern/metis/` | 51 |
+| `extern/rcm/` | 3 |
+| `highs/` | 7 |
+| `highs/interfaces/` | 4 |
+| `highs/ipm/hipo/` | 67 |
+| `highs/lp_data/` | 4 |
+| `highs/pdlp/` | 5 |
+| `highs/pdlp/cupdlp/` | 30 |
+| `highs/pdlp/hipdlp/` | 15 |
+| `highs/presolve/` | 4 |
+| `highs/qpsolver/` | 34 |
+| `highs/test_kkt/` | 4 |
+| `highs/util/` | 2 |

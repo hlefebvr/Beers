@@ -1,0 +1,47 @@
+--- a/highs/simplex/SimplexConst.h
++++ b/highs/simplex/SimplexConst.h
+@@ -49,22 +49,6 @@
+   kSolvePhaseOptimalCleanup,           // 4
+   kSolvePhaseTabooBasis,               // 5
+   kSolvePhaseMax = kSolvePhaseTabooBasis
+-};
+-
+-enum SimplexCrashStrategy {
+-  kSimplexCrashStrategyMin = 0,
+-  kSimplexCrashStrategyOff = kSimplexCrashStrategyMin,
+-  kSimplexCrashStrategyLtssfK,
+-  kSimplexCrashStrategyLtssf = kSimplexCrashStrategyLtssfK,
+-  kSimplexCrashStrategyBixby,
+-  kSimplexCrashStrategyLtssfPri,
+-  kSimplexCrashStrategyLtsfK,
+-  kSimplexCrashStrategyLtsfPri,
+-  kSimplexCrashStrategyLtsf,
+-  kSimplexCrashStrategyBixbyNoNonzeroColCosts,
+-  kSimplexCrashStrategyBasic,
+-  kSimplexCrashStrategyTestSing,
+-  kSimplexCrashStrategyMax = kSimplexCrashStrategyTestSing
+ };
+ 
+ enum SimplexEdgeWeightStrategy {
+@@ -120,21 +104,6 @@
+   kRebuildReasonCount
+ };
+ 
+-enum SimplexNlaOperation {
+-  kSimplexNlaNull = -1,
+-  kSimplexNlaBtranFull = 0,
+-  kSimplexNlaPriceFull,
+-  kSimplexNlaBtranBasicFeasibilityChange,
+-  kSimplexNlaPriceBasicFeasibilityChange,
+-  kSimplexNlaBtranEp,
+-  kSimplexNlaPriceAp,
+-  kSimplexNlaFtran,
+-  kSimplexNlaFtranBfrt,
+-  kSimplexNlaFtranDse,
+-  kSimplexNlaBtranPse,
+-  kNumSimplexNlaOperation
+-};
+-
+ enum class EdgeWeightMode { kDantzig = 0, kDevex, kSteepestEdge, kCount };
+ 
+ const HighsInt kDualTasksMinConcurrency = 3;

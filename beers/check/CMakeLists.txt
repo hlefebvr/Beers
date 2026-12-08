@@ -862,6 +862,25 @@ if(BUILD_BEERS)
             --root "${PROJECT_SOURCE_DIR}" --self-test
   )
 
+  # The split between the vendored HiGHS block (third_party/highs) and the
+  # Beers tree: the manifest covers the tree, no vendored file includes a
+  # beers/ header outside the documented exceptions, and every vendored file
+  # matches its patch record against HiGHS v1.15.1.  The v1.15.1 files come
+  # from the pristine tree the LP reference build fetches, else from the git
+  # tag; with neither the test is reported as skipped, never as passed.
+  set(_beers_split_upstream "")
+  if(beers_pristine_highs_SOURCE_DIR)
+    set(_beers_split_upstream --upstream "${beers_pristine_highs_SOURCE_DIR}")
+  endif()
+  add_test(
+    NAME beers_vendored_split
+    COMMAND ${Python3_EXECUTABLE}
+            "${PROJECT_SOURCE_DIR}/beers/tools/standalone_split.py" check
+            --require-base --root "${PROJECT_SOURCE_DIR}"
+            ${_beers_split_upstream}
+  )
+  set_tests_properties(beers_vendored_split PROPERTIES SKIP_RETURN_CODE 77)
+
   # Preset feature controls match the documented table; the literature
   # branching-point HiGHS option is checked separately by the same script.
   add_test(

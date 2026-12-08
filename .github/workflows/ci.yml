@@ -103,6 +103,16 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
+      # The vendored HiGHS block: the split manifest covers the tree, no
+      # vendored file includes a beers/ header outside the documented
+      # exceptions, and every patch record turns the v1.15.1 file into the
+      # vendored one.  The configure step fetched pristine v1.15.1 for the
+      # LP reference build; the check reads it from there.
+      - name: Vendored split
+        run: >
+          python3 beers/tools/standalone_split.py check --require-base
+          --upstream build/_deps/beers_pristine_highs-src
+
       # A bare --parallel is make -j without a limit.  With most of the tree
       # missing from the cache that starts every compiler at once, and a
       # runner has lost its connection in this step that way.

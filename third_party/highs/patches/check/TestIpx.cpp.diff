@@ -1,0 +1,10 @@
+--- a/check/TestIpx.cpp
++++ b/check/TestIpx.cpp
+@@ -47,6 +47,7 @@
+   if (!dev_run) parameters.display = 0;
+   parameters.highs_logging = false;
+   parameters.timeless_log = false;
++  parameters.time_limit = kHighsInf;
+   lps.SetParameters(parameters);
+ 
+   // Solve the LP.
