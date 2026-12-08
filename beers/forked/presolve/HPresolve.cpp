@@ -2545,6 +2545,7 @@ HPresolve::Result HPresolve::runProbing(HighsPostsolveStack& postsolve_stack) {
 
       // Check for timeout
       tt = this->timer->read();
+      if (treeStopped()) return Result::kStopped;
       if (tt > options->time_limit) {
         highsLogUser(options->log_options, HighsLogType::kInfo,
                      "Time limit reached in probing: "
@@ -9868,11 +9869,18 @@ HPresolve::Result HPresolve::removeSlacks(
 
 HPresolve::Result HPresolve::checkTimeLimit() {
   assert(timer);
-  if (options->time_limit < kHighsInf && timer->read() >= options->time_limit) {
+  if ((options->time_limit < kHighsInf &&
+       timer->read() >= options->time_limit) ||
+      treeStopped()) {
     time_limit_stopped_ = true;
     return Result::kStopped;
   }
   return Result::kOk;
+}
+
+bool HPresolve::treeStopped() const {
+  return mipsolver != nullptr && mipsolver->tree_stop != nullptr &&
+         mipsolver->tree_stop->load(std::memory_order_relaxed);
 }
 
 HPresolve::Result HPresolve::checkLoopTimeLimit(size_t iteration,

@@ -1190,6 +1190,16 @@ if(BUILD_BEERS)
                      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
                      "$<TARGET_FILE:beers_rss_ballast>")
     set_tests_properties(beers_floor_during_submip PROPERTIES TIMEOUT 600 PROCESSORS 4)
+    # The same run with a bound on the stop delay (issue #325): the stop
+    # comes while the call's sub-MIP is in its complementarity root probe,
+    # which polls the tree's stop flag, so the call ends within 1 s of the
+    # moment the floor can trip (measured about 0.1 s; 1.6 to 1.7 s for a
+    # probe that runs to its end).
+    add_test(NAME beers_floor_during_submip_root
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_floor_during_submip.py"
+                     "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
+                     "$<TARGET_FILE:beers_rss_ballast>" 1.0)
+    set_tests_properties(beers_floor_during_submip_root PROPERTIES TIMEOUT 600 PROCESSORS 4)
   endif()
 
   # The heuristic hook's node call point under the parallel tree (issue
