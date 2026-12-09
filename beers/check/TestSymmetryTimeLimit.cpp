@@ -32,8 +32,8 @@
 // does not depend on the machine.  Controls: no stop, and a stop that never
 // turns true, which must give the same generators.
 //
-// Sizes, measured on an i7-11700K (motherbase, 2026-11-27, with other jobs
-// on the machine, so coarse): with 160000 binaries the unchecked refinement
+// Sizes, measured on the reference machine, an i7-11700K (2026-11-27, with
+// other jobs on it, so coarse): with 160000 binaries the unchecked refinement
 // takes 337 s (222 s in a lighter-loaded run of a build of this test whose
 // chain lacked one triple), and everything before it 1.0 to 1.5 s (presolve
 // 0.5 to 0.7 s); the solve peaks at 0.43 GB.  With a 5 s limit the bound is

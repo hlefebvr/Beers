@@ -102,7 +102,7 @@ struct HighsLambdaProbeWorker {
   // (BeersLpEditLog.h) since 2026-11-15 so an engine tick costs native's wall)
   // times kWorkPerTick.  kWorkPerTick = 0.4 is the median over the deep-gate
   // study's 13 probe cells of probe work per wall second over native node-LP
-  // ticks per wall second (2026-11-15, metalgearray, seed 0,
+  // ticks per wall second (2026-11-15, a 48-core machine, seed 0,
   // node-LP engine off: 0.41; per cell 0.22-0.88, OR 0.25-0.45).  The engine
   // route reads 0.40, engine / native 0.95-1.08 on the OR and general30
   // cells; sento1 / pb6 / interKP-500-100-4-1 sit at 1.44-1.82 and lseu-0.9

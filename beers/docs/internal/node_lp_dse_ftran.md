@@ -102,7 +102,7 @@ The final code was validated as follows (2026-10-16):
 | Same kernel on PR #20, pin `debbceb1a4` | 125/125 | 359 cases / 1,817,816 assertions per gate |
 
 The separate ON/OFF DSE test processes passed in both configurations.
-[Linux CI](https://github.com/thkleinert/highs-bilevel/actions/runs/38871269501)
+Linux CI
 also passed all 282 registered tests on the independent branch.
 
 Native controls used immutable executable/private-library pins, one task-owned

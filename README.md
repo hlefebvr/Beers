@@ -148,11 +148,17 @@ The full list, with the tests that pin each one, is in
 Beer gone flat? [Report an issue](https://github.com/thkleinert/Beers/issues/new/choose). For
 anything that should not be public, write to cheers@beers-solver.com.
 
+## Contributing
+
+Contributions are welcome; [`CONTRIBUTING.md`](CONTRIBUTING.md) covers building, testing,
+branches, commits and pull requests.
+
 ## Licence and attribution
 
-MIT, as upstream HiGHS. Beers is by Thomas Kleinert, Henri Lefebvre and Martin Schmidt.
-Upstream HiGHS is by Julian Hall, Ivet Galabova, Qi Huangfu, Leona
-Gottwald, Michael Feldmeier and contributors — see [`third_party/highs/AUTHORS`](third_party/highs/AUTHORS) and
+MIT, as upstream HiGHS — see [`LICENSE.txt`](LICENSE.txt). Beers is by Thomas Kleinert,
+Henri Lefebvre and Martin Schmidt ([`AUTHORS`](AUTHORS)). Upstream HiGHS is by Julian Hall,
+Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors — see
+[`third_party/highs/AUTHORS`](third_party/highs/AUTHORS) and
 [`third_party/highs/README.md`](third_party/highs/README.md). Parts of the bilevel solver, notably the PADM heuristic
 and several instance and container types, carry Martin Schmidt as co-author in their file
 headers. Upstream's licence and third-party notices are in

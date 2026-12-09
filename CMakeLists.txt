@@ -472,7 +472,7 @@ if (NOT CMAKE_INSTALL_DOCDIR STREQUAL "" AND BUILD_CXX)
   install(FILES
       README.md
       LICENSE.txt
-      third_party/highs/AUTHORS
+      AUTHORS
       CITATION.cff
       CODE_OF_CONDUCT.md
       DESTINATION ${CMAKE_INSTALL_DOCDIR})

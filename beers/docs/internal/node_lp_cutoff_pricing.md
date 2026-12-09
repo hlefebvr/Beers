@@ -71,6 +71,6 @@ claim or an independent correctness claim.
 
 All work was local. The evaluation repository retains manifests, scripts,
 raw logs and the report in its `scratchpad/node-lp-pilot-20261014` directory;
-no motherbase benchmark or dashboard was changed. The remaining exact-check
+no reference-machine benchmark or dashboard was changed. The remaining exact-check
 cost warrants measuring dual-vector sparsity and pricing strategy before
 choosing a replacement engine.

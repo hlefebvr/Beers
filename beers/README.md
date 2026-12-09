@@ -128,7 +128,8 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 > `padm_heuristic.cpp` returns `"(c) Martin Schmidt, Thomas Kleinert"` as its citation
 > string. He is credited in 22 files in this tree in total — `padm/` and much of `data/`,
 > including `instance_loader`, `model_builder`, `solution_handler` and the container types.
-> `third_party/highs/AUTHORS` lists only upstream's five authors; see `../UPSTREAM_DIFF.md`.
+> `AUTHORS` and `LICENSE.txt` name him with Thomas Kleinert and Henri Lefebvre;
+> `third_party/highs/AUTHORS` lists upstream's five authors.
 
 ---
 

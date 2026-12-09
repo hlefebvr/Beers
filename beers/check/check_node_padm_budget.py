@@ -462,7 +462,7 @@ def fingerprint(runs):
 
 
 # A run that stopped on its budget did the budget's work, and the budget
-# carries load-dependent digits (up to ~1e-3 relative on the Mac under
+# carries load-dependent digits (up to ~1e-3 relative on a development machine under
 # load): compare its work as a multiple of its budget.  Any other run's work
 # must agree outright.  A wall stop under load does a fraction of the idle
 # run's work.

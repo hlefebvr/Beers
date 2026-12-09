@@ -144,7 +144,7 @@ Native ticks count factor solves only; PRICE and CHUZC are free, so a wide PADM 
 
 The counter feeds no reinversion decision and no existing budget: `cumulativeSyntheticTick()` and the build ticks are unchanged, so plain HiGHS and every other tick consumer (MIP effort measures, LP backend work stops, lambda probe, DVS, polish, greedy, cleanup, the CPLEX conversion) behave bitwise as before (9 MIPLIB/netlib models, `threads=1`: identical status, objective, nodes, LP iterations and synthetic ticks). Only PADM reads it: the block work (`HighsLpBackend::blockWorkOf`, the `HighsLpWork::kBlock` accounting of a block on the LP interface) = update + build / 64 + 0.25 x scan (since 2026-11-16 plus 26 x presolve units + 0.73 x postsolve units, "PADM block presolve and postsolve" below), in `PadmReformulation::synthetic_ticks()` and in the per-solve clamp alike.
 
-**Calibration (0.25 policy ticks per entry).** Every PADM block solve of seven instances (nw04-0.1, nursesched-sprint02, mod010-0.5, cap6000-0.9, OR10x500-0.50_2-50, interKP-300-100-2-2, neos-1337307; metalgearray, `-t 120`, `BEERS_PADM_SUBSOLVE_TRACE`):
+**Calibration (0.25 policy ticks per entry).** Every PADM block solve of seven instances (nw04-0.1, nursesched-sprint02, mod010-0.5, cap6000-0.9, OR10x500-0.50_2-50, interKP-300-100-2-2, neos-1337307; a 48-core machine, `-t 120`, `BEERS_PADM_SUBSOLVE_TRACE`):
 
 | block | m x n | scan / factor | ns per entry | work/wall, factor only | work/wall, w = 0.25 |
 |---|---|---|---|---|---|
@@ -154,7 +154,7 @@ The counter feeds no reinversion decision and no existing budget: `cumulativeSyn
 | OR10x500 1st | 511 x 1000 | 1.1 | ~1.3 | 3.8e8 | 4.5e8 |
 | typical 2nd blocks | | 0.08-0.5 | | 3.3e7-5.6e8 | +2-13 % |
 
-At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the Mac figures in T1 and the PR #53 policy bisect give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used (`kPolicyTicksPerScanEntry`). Ordinary blocks get +2-50 % (scan/factor 0.1-1.9 x 0.25); the sprint02 root 1st block is charged 2.3e8 per wall second, about its measured Mac wall equivalent, below its probe clamp.
+At the policy rate (`det_ticks_per_sec()` = 2.1e8) the scan-bound nw04 block costs 0.26 ticks per entry; the development-machine figures in T1 and the PR #53 policy bisect give 0.28 (nw04) and 0.31 (sprint02). Over all blocks the work/wall log-sd falls from 1.71 (factor only) to 0.91 and is flat for 0.25-0.5. One constant, 0.25, is used (`kPolicyTicksPerScanEntry`). Ordinary blocks get +2-50 % (scan/factor 0.1-1.9 x 0.25); the sprint02 root 1st block is charged 2.3e8 per wall second, about its measured Mac wall equivalent, below its probe clamp.
 
 **Effect** (pin-node-lp report on the honest PADM tick measure, 2026-11-10; seeds 0-4, both launch orders, same L3 group, `-t 300`). The clamp now stops the wide nw04 block (largest single node-PADM solve 15 s instead of 28 s; PADM block wall per 300 s run 18-28 s instead of 20-71 s, against a 6 s node pool), and the honest charge moves the two instances whose PADM success relied on uncharged work: nursesched-sprint02's root first-alternation probe clamp (0.25 x cap, 7.85e8) now interrupts the 1st block (15450 iterations here, 4.1 s with the 2nd block; base passes with 11 % to spare only because the factor measure counts 4.9e8 of its 8.3e8), so B&B is 5.2x the branch before (8 of 10 runs worse), and nw04's 300 s gap is 1.13x (2 of 5 seeds lose the 16595.3 incumbent that the over-budget node runs found). mod010, cap6000, OR10x500 and interKP are unchanged (nodes 1.000-1.002, same primal on 10/10). Diagnostics with the existing knobs (same binary): `BEERS_PADM_PROBE=0.4` restores the branch-before result on sprint02 exactly (nodes 1/1/286/1/176 on seeds 0-4, B&B 0.195x of the honest default) and leaves OR10x500 and interKP identical; the node heuristic pool raised from 2 % to 5 % of the B&B time limit recovers nw04 only partly (gap 0.95x, 1 of 5 seeds). nw04's honest-default gap also varies across panels for the same binary and seed (seed 2: 1.42 vs 1.93), so its cost is 1.13-1.5x. **Probe resized (second round, 2026-11-11).** The root probe fraction was 0.25 of the PADM cap while scan work was free; with the scan-charged measure it is **0.4** (`padm_root_options`). Panel (`-t 300`, seeds 0-4, both launch orders, same binary, `BEERS_PADM_PROBE` 0.25/0.33/0.4/0.5): sprint02 nodes per seed 767/45/632/1/289 at 0.25, 1/45/286/1/176 at 0.33, 1/1/286/1/176 at 0.4 and 0.5 (= the branch before). On every espresso instance whose root probe fires (`-t 60` trace screen: air04-0.1, co-100, irp, mushroom-best, neos-950242, nexp-150-20-8-5, nursesched-medium-hint03, supportcase6; plus neos-5104907-jarama) 0.4 keeps every incumbent; B&B 0.98-1.01, nodes 0.97-1.01. The dead runs pay more root-PADM wall: air04 2.3 -> 3.8 s, co-100 2.0 -> 3.0 s, nursesched-medium 2.5 -> 3.8 s, supportcase6 3.5 -> 5.5 s; jarama, mushroom and neos-950242 are unchanged (their probe binds below the fraction or the ceiling). The 10 s ceiling stays. The node pool stays at 2 %: nw04's gap cost is accepted (measured_negatives.md).
 
@@ -311,7 +311,7 @@ ticks (5 effort seconds = 1.05e9 ticks at the defaults) instead of 5 wall
 seconds.  Ticks match wall seconds only on the machine that calibrated
 `BEERS_TICKS_PER_SEC`, and per model class only within the ~3x tolerance
 above, so the polish's wall time and iteration count change wherever it
-reaches its cap.  Measured on the Mac (loaded; `-t 120`, root polish):
+reaches its cap.  Measured on a development machine (loaded; `-t 120`, root polish):
 
 | Instance | Before (wall stop) | After (tick stop) |
 |---|---|---|
@@ -325,7 +325,7 @@ reaches its cap.  Measured on the Mac (loaded; `-t 120`, root polish):
 No status, incumbent or bound changed on these runs; neos-933966's alt
 polish runs at all only because of the per-solve time-limit fix.
 
-One incumbent was lost on motherbase (Linux x86-64, the lungo run of PR #31,
+One incumbent was lost on the reference machine (Linux x86-64, the lungo run of PR #31,
 `-t 300`): nursesched-medium-hint03_0_100.  The old wall-stopped root polish
 (4.7 s in the archived run) found 43609.13 in both default-arm runs and in an
 older studies run; the tick-stopped polish ends earlier on that machine and
@@ -387,9 +387,9 @@ Three things together:
 3. HEkk synthetic ticks count FTRAN/BTRAN/DSE updates only. The expensive
    1st-block solve was a primal simplex that refactorized every ~3.4
    iterations (`kRebuildReasonPossiblySingularBasis` caused 102468 of the
-   run's 102654 primal PADM rebuilds). On the Mac it ran 296k iterations in 86 s, 42 s of it in
+   run's 102654 primal PADM rebuilds). On a development machine it ran 296k iterations in 86 s, 42 s of it in
    INVERT. That solve produced 4.0e8 ticks, i.e. 2 s of policy work, and
-   7.6e11 HFactor build ticks that nothing counted. On metalgearray the second
+   7.6e11 HFactor build ticks that nothing counted. On a 48-core machine the second
    run took 164 s and was charged 3.3 s. Its 14.7 s tick budget would have
    lasted about 750 s, so the per-solve clamp alone does not fix the case.
 
@@ -506,7 +506,7 @@ budget). Before the fix it ran to the deadline.
 
 ## Symptom
 
-neos-1337307_0_100 at `-t 300 -j 1 -r lp-lp`, seeds 1 and 2 (metalgearray):
+neos-1337307_0_100 at `-t 300 -j 1 -r lp-lp`, seeds 1 and 2 (a 48-core machine):
 root PADM ran 298 s of the 300 s and the log said `heuristic budget 15s
 spent (179.1s)`. The search never left the root. Seeds 0, 3 and 4 finish their
 block solves; seed 4 spends 7 s twice in the same loop. Archived round logs

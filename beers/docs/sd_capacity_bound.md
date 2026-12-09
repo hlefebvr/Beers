@@ -903,7 +903,7 @@ initialisation is read only; the sub-MIP's return value only steers the
 fixing rate of the next sub-MIP. No other export path was found in
 `HighsPrimalHeuristics.cpp`.
 
-### Cost of the guard (2026-11-30, metalgearray)
+### Cost of the guard (2026-11-30, a 48-core machine)
 
 Panel, two binaries built the same day, each copied with its libraries into
 its own directory and run with `LD_LIBRARY_PATH` on it: "off" is
@@ -915,8 +915,8 @@ Instances: 9 gated networks (the vendored `tree-25_1-3-3_001` and
 capacity path publishes links). Runs: `-r lp-lp` and `-r mip-lp`
 (`BEERS_ALLOW_MIP_LP=1`), `-o random_seed=` 0-5, `-t 300 -j 1 -V`, the
 strategy-value cuts on (their default in those binaries),
-`BEERS_SD_CAPBOUND_DEBUG=1`, each under `timeout 400`; 216 runs, logs in
-`~/run/issue182b-scratch/panel2/` on metalgearray. Six runs at a time, each
+`BEERS_SD_CAPBOUND_DEBUG=1`, each under `timeout 400`; 216 runs, logs of
+run `issue182b-scratch/panel2` on that machine. Six runs at a time, each
 pinned with `taskset` to one of the CPUs 0, 3, 6, 9, 12, 18, with the off
 and on runs of one cell started next to each other. AGENTS.md allows at
 most three concurrent jobs for timing comparisons, so the times are coarse;

@@ -195,7 +195,7 @@ Measured counts, before (1024 points) and after (16):
 | OR30x250-0.25_9.dat-0, `-t 60`: before | 441 | 438 | 8 pauses | ~55 on average | 10 |
 | same, after | 115 | 112 | 7 | 16 | 9 |
 
-(Four runs at once on motherbase, beside a build: counts, not timings.  The
+(Four runs at once on the reference machine, beside a build: counts, not timings.  The
 OR30x250 runs found 4 and 2 improving incumbents through node PADM; one run
 each, so that difference is not a measurement.)
 
@@ -366,7 +366,7 @@ nodes and LP iterations equal those of `main`, and so do three barrier-loop
 runs (`mip_search_simulate_concurrency` on pair models, a role removed on
 2026-11-30; one with 3 restarts).
 
-Measured (motherbase, one solver process at a time, 300 s limit, seeds 1-3,
+Measured (the reference machine, one solver process at a time, 300 s limit, seeds 1-3,
 `main` against this change; median time in seconds over the 3 seeds, all
 solved unless marked; serial = this change with the serial tree, the
 default for these models until the interim rule below was deleted):
@@ -404,7 +404,7 @@ Rejected:
 ctest `beers_async_tree_restart_stock` (K5050W12.KNP, `-r mip-lp -j 2`,
 the parallel tree by default: at least one asynchronous tree must end in a restart and
 the run must find the `-j 1` optimum; control: `mip_allow_restart=false`
-fans out and never restarts).  30 runs on motherbase, 15 of them three at a
+fans out and never restarts).  30 runs on the reference machine, 15 of them three at a
 time: 30 passed, every run restarted the asynchronous tree at least twice.
 ctest `beers_node_relaxation_seam_restart_parallel` runs the same instance
 at two threads through the node-relaxation seam with every handicap of the

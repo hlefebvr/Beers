@@ -43,7 +43,7 @@ Two moves carry the tree from upstream's layout to the split layout:
 
   vendored   git mv of the V, P and A files and of the W files already in
              upstream's directories to third_party/highs/, a copy of
-             upstream's LICENSE.txt beside them;
+             upstream's LICENSE.txt and AUTHORS beside them;
   beers      git mv of the F and N files to beers/forked/ and of the B
              files to beers/.
 
@@ -105,7 +105,6 @@ UPSTREAM_DIRS = ("highs/", "check/", "extern/", "examples/")
 # Upstream files at the top level: source path -> path inside the vendored
 # block.  README_HiGHS.md is upstream's README.md.
 TOP_FILES = {
-    "AUTHORS": "AUTHORS",
     "README_HiGHS.md": "README.md",
     "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
     "Version.txt": "Version.txt",
@@ -113,8 +112,13 @@ TOP_FILES = {
 # Path in v1.15.1 when it differs from the source path.
 UPSTREAM_NAME = {"README_HiGHS.md": "README.md"}
 
-# Copied, not moved: the licence stays at the top level as well.
-COPIES = {"LICENSE.txt": VENDOR + "/LICENSE.txt"}
+# Copied, not moved: the licence and the authors list stay at the top level
+# as well, where they name the Beers authors; the copies in the vendored
+# block keep upstream's text.
+COPIES = {
+    "AUTHORS": VENDOR + "/AUTHORS",
+    "LICENSE.txt": VENDOR + "/LICENSE.txt",
+}
 
 # Upstream files Beers owns (see the module documentation for how they were
 # chosen).  They move to beers/forked/ with the path below highs/ kept, so
@@ -1116,7 +1120,7 @@ class Layout:
         return out
 
 
-_TOP = r"(?:AUTHORS|Version\.txt|README_HiGHS\.md|THIRD_PARTY_NOTICES\.md)(?![\w-]|\.\w)"
+_TOP = r"(?:Version\.txt|README_HiGHS\.md|THIRD_PARTY_NOTICES\.md)(?![\w-]|\.\w)"
 _DIRS = r"(?:highs|check|extern|examples|app|beers/mip)"
 _REST = r"(?:/[\w.+-]+)*/?(?:\{[\w.,+-]+\})?"
 # A path from the top of the tree: after ${PROJECT_SOURCE_DIR}/ a bare

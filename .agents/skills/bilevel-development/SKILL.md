@@ -71,7 +71,8 @@ in root bound, node count or synthetic ticks alone does not establish an
 end-to-end speedup; ticks omit non-simplex work.
 
 Use the evaluation repository's `curated-benchmark` skill for measurement.
-When motherbase is benchmarking, build and explore on the Mac. Benchmark
+When the benchmark host is running a timing campaign, build and explore on
+another machine; the evaluation repository names the hosts. Benchmark
 only an immutable executable/library pin; an isolated worktree build can
 still change underneath its own live sweep. A benchmark request normally
 means one feature configuration compared to the latest recorded baseline,

@@ -61,7 +61,7 @@
 // smaller in a Debug build (NDEBUG not defined), with the same limits and
 // bounds; the Debug enumeration model is small enough that a few rows
 // finish within the limit, which the dropped-row check needs.  Measured on
-// an i7-11700K (motherbase, 2026-11-27, with other jobs on the machine, so
+// the reference machine, an i7-11700K (2026-11-27, with other jobs on it, so
 // coarse); "unchecked" is the wall time of the run() solve against a
 // library whose check of the loop is disabled, or main's library (without
 // the check the next step after the loop stops the solve: for the
