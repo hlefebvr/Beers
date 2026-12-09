@@ -3,7 +3,7 @@
 #        W written for Beers and kept in the vendored block (a generic utility),
 #        F upstream file Beers owns (beers/forked), N written for Beers beside the forked files, B build file
 # source	destination	move	class	upstream	op
-AUTHORS	third_party/highs/AUTHORS	vendored	V	AUTHORS	mv
+AUTHORS	third_party/highs/AUTHORS	vendored	V	AUTHORS	cp
 LICENSE.txt	third_party/highs/LICENSE.txt	vendored	V	LICENSE.txt	cp
 README_HiGHS.md	third_party/highs/README.md	vendored	P	README.md	mv
 THIRD_PARTY_NOTICES.md	third_party/highs/THIRD_PARTY_NOTICES.md	vendored	P	THIRD_PARTY_NOTICES.md	mv
