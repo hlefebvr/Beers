@@ -67,7 +67,15 @@ export const taps = {
   bilevel_dvs_seeded: { group: "Heuristics", what: "Dual-vertex search seeded from the best integral root candidate." },
   bilevel_clns: {
     group: "Heuristics",
-    what: "Complementarity RINS: pin the pairs the incumbent and the root LP agree on, search the rest.",
+    what: "Complementarity RINS: pin the pairs the incumbent and the root LP point before the cuts agree on, search the rest.",
+  },
+  bilevel_guessed_cutoff_submip: {
+    group: "Heuristics",
+    what: "Pair models with integer columns: a sub-MIP of the whole model under a cutoff guessed halfway between the dual bound and the incumbent, scheduled on the solve's LP work. A refuted guess moves the next one up; a point that closes a quarter of the gap restarts the tree.",
+  },
+  bilevel_candidate_one_opt: {
+    group: "Heuristics",
+    what: "Pair models with integer columns: before a candidate point is offered, each costed integer column outside every pair moves to its cheaper bound as far as its rows allow.",
   },
   bilevel_dual_cleanup: {
     group: "Tree",
@@ -168,7 +176,7 @@ export const taps = {
   },
   bilevel_mixed_pair_restarts: {
     group: "Tree",
-    what: "The same incumbent restart on pair models with integer columns, while under a tenth of the tree is pruned.",
+    what: "The same incumbent restart on pair models with integer columns, while under a tenth of the tree is pruned, also in the parallel tree. After an unchanged rebuild it restarts only when the better incumbent's cutoff settles a tenth of the open pairs or integer columns.",
   },
 };
 

@@ -147,6 +147,7 @@ looking for it, it is here:
 | **Cuts** | `beers/mip/HighsComplementarityCuts`, `HighsSdCapBoundCuts`, `HighsSdRootAggregate`, `HighsCutSafety`, `HighsCutSense` |
 | **Node relaxation** of the tree search (what solves a node; how to plug in your own) | `beers/node/` — see [`docs/node_relaxation.md`](docs/node_relaxation.md) |
 | **Dual degeneracy** | `beers/mip/HighsLambdaCleanup.{h,cpp}` |
+| **MIP-layer primal heuristics** (complementarity RINS, the guessed-cutoff sub-MIP, the candidate one-opt) | `beers/mip/HighsRootPrimal.cpp` — see [`docs/heuristics.md`](docs/heuristics.md) |
 | **Pair remapping across presolve** | `highs/mip/HighsMipSolverData.cpp` — `remap*` |
 | **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
 | **LPs on their solver objects** (every LP of the MIP and bilevel layers) | `beers/lp_iface/` — `BeersObjectLp` (the per-solve recipe: set-up and restore, refusals, status mapping, work clocks, checked loads and adds, basis in the tree's form, the engine's factory registration), `LpSolverTypes.h` (the neutral request, result and basis types, request hints), `LpRequestDump` (the `BEERS_LP_DUMP` request dumps, replayed by `beers/check/BeersLpReplay.cpp`, [`docs/lp_request_dump.md`](docs/lp_request_dump.md)); see [`docs/simplex_interface.md`](docs/simplex_interface.md#lps-on-their-solver-objects) |
@@ -208,7 +209,7 @@ briefs, plans and records of removed code are in [`docs/internal/`](docs/interna
 | [`compl_probe.md`](docs/compl_probe.md) | The root complementarity probe: budgets, scan order, and the decisions behind its defaults |
 | [`lambda_probe_propagation.md`](docs/lambda_probe_propagation.md) | Where the lambda-side probe spends its propagation time, and the trajectory-identical shortcuts it takes |
 | [`lambda_cleanup.md`](docs/lambda_cleanup.md) | Canonical duals for branching: the clean-up LP of the default node relaxation |
-| [`restart_policy.md`](docs/restart_policy.md) | When the search restarts: pure-pair models only after a large tree improvement, and why |
+| [`restart_policy.md`](docs/restart_policy.md) | When the search restarts: after a large incumbent improvement, on pair models with integer columns only when the better incumbent's cutoff decides something, and why |
 | [`parallel_tree_search.md`](docs/parallel_tree_search.md) | The parallel tree at `-j >= 2`: workers, queues, and which models keep the serial tree |
 | [`determinism.md`](docs/determinism.md) | Reproducibility: work budgets in simplex ticks, and what can still change a trajectory |
 
