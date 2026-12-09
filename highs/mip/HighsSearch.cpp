@@ -1830,6 +1830,25 @@ HighsSearch::NodeResult HighsSearch::branch() {
       complementarityBranch(currnode, childLb, result))
     return result;
 
+  // A node of the tree search without an optimality verdict (its LP ended
+  // unsolved, or solved without a certified optimum) and without a violated
+  // pair at its iterate is not closed while a pair is open: it is branched
+  // on an open pair, and both children keep the node's bound.  Each such
+  // branching moves a bound of the pair to its reference value, or the dual
+  // column's upper bound to 0, so a path branches on each pair a bounded
+  // number of times and the tree stays finite.  An unfixed integer column
+  // was taken above, so only a node with every pair and every integer
+  // column fixed reaches the re-solves below.  A relaxation whose point
+  // does not attain its bound or whose lambda is not joint feasible is
+  // recovered with the joint LP first, and an optimal LP keeps its prune.
+  if (currnode.branchingdecision.column == -1 && !inheuristic) {
+    const beers::NodeSolveOutcome& outcome = relaxation_->lastOutcome();
+    if (outcome.status != beers::NodeSolveStatus::kOptimal &&
+        outcome.duals == beers::DualMeaning::kJointFeasible &&
+        outcome.point_attains_bound)
+      branchOnOpenPair(currnode, childLb);
+  }
+
   if (currnode.branchingdecision.column == -1) {
     // Gated on inheuristic: only CLNS's effort clamp is meant to produce
     // this, but nothing STRUCTURALLY stops a kInterrupt reaching the tree's
@@ -1907,11 +1926,12 @@ HighsSearch::NodeResult HighsSearch::branch() {
         result = evaluateNode();
 
         if (result == NodeResult::kOpen) {
-          // LP still not solved.  With bilevel_simplex_solver=beers-lp the
-          // node is closed without a proof, so its bound stays in the
-          // global lower bound (noteUnsolvedNode): the tree cannot end
-          // Optimal above it.  The built-in simplex keeps the stock rule.
-          if (engine_lp && !inheuristic) {
+          // LP still not solved, with every pair and integer column fixed.
+          // The node is closed without a proof, so in the tree search its
+          // bound stays in the global lower bound (noteUnsolvedNode): the
+          // tree cannot end Optimal or Infeasible above it.  A heuristic
+          // search closes it without keeping the bound.
+          if (!inheuristic) {
             highsLogUser(mipsolver.options_mip_->log_options,
                          HighsLogType::kWarning,
                          "Failed to solve node with all integer columns "
