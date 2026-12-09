@@ -58,7 +58,7 @@ export const phases = [
       },
       {
         name: "Find a first solution",
-        gist: "The stock MIP heuristics cannot satisfy complementarity, so bilevel ones take over: greedy follower response, PADM and dual-vertex search, then complementarity RINS once an incumbent exists. Every candidate is re-certified.",
+        gist: "The stock MIP heuristics cannot satisfy complementarity, so bilevel ones take over: greedy follower response, PADM and dual-vertex search, then complementarity RINS, from the root LP point before the cuts, once an incumbent exists. Every candidate is re-certified.",
       },
       {
         name: "Tighten the root",
@@ -74,7 +74,7 @@ export const phases = [
     steps: [
       {
         name: "Evaluate a node",
-        gist: "Propagate the pair rules, solve the node LP warm from the parent, then probe violated pairs: a refuted λ<sub>i</sub> ≤ 0 pins the primal side. A point that satisfies every pair becomes the incumbent.",
+        gist: "Propagate the pair rules, solve the node LP warm from the parent, then probe violated pairs: a refuted λ<sub>i</sub> ≤ 0 pins the primal side. A point that satisfies every pair becomes the incumbent. On models with integer columns, a costed integer column outside every pair first moves to its cheaper bound where the rows allow.",
       },
       {
         name: "Branch",
@@ -82,7 +82,7 @@ export const phases = [
       },
       {
         name: "Restart or go parallel",
-        gist: "A pure-pair model restarts once the incumbent has improved by a quarter of the gap the tree started with (at most twice, serial tree only). From two threads up, the search hands over to asynchronous workers once enough nodes are open; there only the stock huge-tree restart can fire.",
+        gist: "A pure-pair model restarts once the incumbent has improved by a quarter of the gap the tree started with (at most twice, serial tree only). With integer columns, the same trigger and a sub-MIP under a guessed cutoff can restart the tree, after an unchanged rebuild only when the incumbent's cutoff settles enough pairs. From two threads up, the search hands over to asynchronous workers once enough nodes are open; there a pure-pair model restarts only through the stock huge-tree restart.",
       },
     ],
     docs: [doc("Solver flow, section 4", "solver_flow.md", "#4-tree-search"), doc("Pair branching", "branching_policies.md"), doc("Parallel tree", "parallel_tree_search.md")],
