@@ -3,11 +3,12 @@
 CTest helper: a refuted guess of the guessed-cutoff sub-MIP is not repeated
 (HighsMipSolverData::runGuessedCutoffSubMip, heuristics.md).
 
-  check_guessed_cutoff_refuted.py <check_kkt_bounds.py arguments>
+  check_guessed_cutoff_refuted.py <beers-test-injected-incumbent command>
 
-Runs the solver like check_kkt_bounds.py, with its checks (no crash, no
-false Infeasible, bound consistency, --require / --forbid), and reads the
--V lines of the calls,
+Runs the injected-incumbent driver (TestInjectedIncumbent.cpp) with the
+given arguments, which must include --echo; the driver's own checks (no
+crash, no false Infeasible, the incumbent, its patterns) must pass.  The
+script then reads the -V lines of the calls,
 
   [guessed-cutoff] at work W node N: ... guess G lb L ub_before U
       ub_after V time T[ infeasible]
@@ -20,17 +21,10 @@ call must lie far enough below G1 that a guess from L2 (the rule without
 the refuted guess, L2 + (U2 - L2) / 2) falls outside that interval, so the
 check tells the two rules apart.  No call may guess a value an earlier
 call refuted.
-
-The run may stop at a limit; its primal bound must then equal
---reference-optimum (the run starts from that point, so it is the
-incumbent at every call).
 """
-import os
 import re
+import subprocess
 import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check_kkt_bounds as ckb  # noqa: E402
 
 CALL = re.compile(
     r"^\[guessed-cutoff\] at work \d+ node \d+: .* guess (\S+) lb (\S+) "
@@ -74,32 +68,19 @@ def check_refuted(output):
 
 
 def main():
-    args = ckb.parse_args()
-    output, returncode = ckb.run_solver(
-        args.kkt_solver, args.instance, args.solver_backend, args.time_limit,
-        args.relaxation, branching_rule=args.branching_rule,
-        threads=args.threads, extra_args=args.solver_arg)
-    if ckb.check_run(args, output, returncode) != 0:
-        sys.exit(1)
-    primal = ckb.parse_output(output).get("objective", "")
-    ref = args.reference_optimum
-    try:
-        primal_ok = (ref is not None and
-                     abs(float(primal) - ref) <= 1e-6 * max(1.0, abs(ref)))
-    except ValueError:
-        primal_ok = False
-    if not primal_ok:
-        print(f"FAIL: primal bound {primal!r} at the stop is not the "
-              f"reference optimum {ref}")
-        sys.exit(1)
-    missing = [p for p in args.require
-               if not re.search(p, output, re.MULTILINE)]
-    for p in missing:
-        print(f"FAIL: output does not match required pattern {p!r}")
-    if missing:
-        sys.exit(1)
-    sys.exit(check_refuted(output))
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    p = subprocess.run(sys.argv[1:], capture_output=True, text=True)
+    output = p.stdout + p.stderr
+    if p.returncode != 0:
+        print(output)
+        print(f"FAIL: the driver exits with {p.returncode}")
+        return 1
+    print("\n".join(l for l in output.splitlines()
+                    if l.startswith(("ok:", "[guessed-cutoff] at"))))
+    return check_refuted(output)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
