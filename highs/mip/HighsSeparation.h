@@ -9,6 +9,8 @@
 #define HIGHS_SEPARATION_H_
 
 #include <cstdint>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "mip/HighsCutPool.h"
@@ -43,6 +45,12 @@ class HighsSeparation {
   // Depth of the node currently being separated; refreshed at the top of
   // separate() and read by the separators through setNodeDepthPtr().
   HighsInt cur_node_depth_ = 0;
+  // True while separate() (node separation) drives the rounds; the root
+  // loop calls separationRound directly.  Selects the tally slot below.
+  bool node_separation_ = false;
+  // Per-separator wall tally of this object, folded into
+  // HighsMipSolverData::sepa_wall by flushCutStats.
+  std::map<std::string, HighsSepaWallTally> wall_;
   HighsInt implBoundClock;
   HighsInt cliqueClock;
   std::vector<std::unique_ptr<HighsSeparator>> separators;

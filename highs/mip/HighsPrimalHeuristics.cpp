@@ -5,6 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+#include <chrono>
+#include <mutex>
 #include "mip/HighsPrimalHeuristics.h"
 
 #include <numeric>
@@ -48,6 +50,31 @@ static bool complementarityPresent(const HighsMipSolver& mipsolver) {
   return !mipsolver.model_->bilevel_.pairs.empty() ||
          !mipsolver.model_->bilevel_.row_pairs.empty();
 }
+
+namespace {
+// Wall time of one stock heuristic call, booked on
+// HighsMipSolverData::heur_wall (reporting only).
+struct HeurWall {
+  const HighsMipSolver& mipsolver;
+  const char* name;
+  std::chrono::steady_clock::time_point start;
+  HeurWall(const HighsMipSolver& mipsolver, const char* name)
+      : mipsolver(mipsolver),
+        name(name),
+        start(std::chrono::steady_clock::now()) {}
+  ~HeurWall() {
+    HighsMipSolverData* mipdata = mipsolver.mipdata_.get();
+    if (mipdata == nullptr) return;
+    const double secs = std::chrono::duration<double>(
+                            std::chrono::steady_clock::now() - start)
+                            .count();
+    std::lock_guard<std::mutex> guard(mipdata->heur_wall_mutex);
+    auto& t = mipdata->heur_wall[name];
+    ++t.first;
+    t.second += secs;
+  }
+};
+}  // namespace
 
 HighsPrimalHeuristics::HighsPrimalHeuristics(HighsMipSolver& mipsolver)
     : mipsolver(mipsolver),
@@ -113,6 +140,9 @@ bool HighsPrimalHeuristics::solveSubMip(
   submip.col_upper_ = std::move(colUpper);
   submip.integrality_ = mipsolver.model_->integrality_;
   submip.offset_ = 0;
+  // The exact-rows signal is read from a solve's original model, and for
+  // the sub-MIP that is this copy of the presolved model.
+  submip.bilevel_.sd_exact_rows = mipsolver.orig_model_->bilevel_.sd_exact_rows;
 
   // set limits
   submipoptions.mip_max_leaves = maxleaves;
@@ -243,6 +273,24 @@ bool HighsPrimalHeuristics::solveSubMip(
         "HighsPrimalHeuristics::solveSubMip: submipsolver.mipdata_ is "
         "nullptr\n");
     assert(submipsolver.mipdata_);
+  }
+  // Separation wall time spent inside the sub-MIP, booked on this solve
+  // under one "sub-MIPs" prefix whatever the nesting depth (reporting only).
+  if (submipsolver.mipdata_) {
+    HighsMipSolverData& sub = *submipsolver.mipdata_;
+    HighsMipSolverData& own = *mipsolver.mipdata_;
+    std::lock_guard<std::mutex> guard(own.sepa_cut_totals_mutex);
+    const std::string pfx = "sub-MIPs ";
+    for (const auto& e : sub.sepa_wall) {
+      const std::string name =
+          e.first.rfind(pfx, 0) == 0 ? e.first : pfx + e.first;
+      HighsSepaWallTally& t = own.sepa_wall[name];
+      for (int k = 0; k < 2; ++k) {
+        t.calls[k] += e.second.calls[k];
+        t.cuts[k] += e.second.cuts[k];
+        t.seconds[k] += e.second.seconds[k];
+      }
+    }
   }
   if (submipsolver.termination_status_ != HighsModelStatus::kNotset) {
     worker.setHeurTerminationStatus(submipsolver.termination_status_);
@@ -384,6 +432,7 @@ class HeuristicNeighbourhood {
 
 void HighsPrimalHeuristics::rootReducedCost(HighsMipWorker& worker) {
   if (complementarityPresent(mipsolver)) return;
+  HeurWall heur_wall(mipsolver, "Root reduced cost");
   std::vector<std::pair<double, HighsDomainChange>> lurkingBounds =
       mipsolver.mipdata_->redcostfixing.getLurkingBounds(
           mipsolver, worker.getGlobalDomain());
@@ -466,6 +515,7 @@ static double calcFixVal(double rootchange, double fracval, double cost) {
 void HighsPrimalHeuristics::RENS(HighsMipWorker& worker,
                                  const std::vector<double>& tmp) {
   if (complementarityPresent(mipsolver)) return;
+  HeurWall heur_wall(mipsolver, "RENS");
   // return if domain is infeasible
   if (worker.getGlobalDomain().infeasible()) return;
 
@@ -743,6 +793,7 @@ retry:
 void HighsPrimalHeuristics::RINS(HighsMipWorker& worker,
                                  const std::vector<double>& relaxationsol) {
   if (complementarityPresent(mipsolver)) return;
+  HeurWall heur_wall(mipsolver, "RINS");
   // return if domain is infeasible
   if (worker.getGlobalDomain().infeasible()) return;
 
@@ -1209,6 +1260,7 @@ bool HighsPrimalHeuristics::linesearchRounding(
 void HighsPrimalHeuristics::randomizedRounding(
     HighsMipWorker& worker, const std::vector<double>& relaxationsol) {
   if (complementarityPresent(mipsolver)) return;
+  HeurWall heur_wall(mipsolver, "Randomized rounding");
   if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
 
   HighsDomain localdom = worker.getGlobalDomain();
@@ -1296,6 +1348,7 @@ void HighsPrimalHeuristics::randomizedRounding(
 void HighsPrimalHeuristics::shifting(HighsMipWorker& worker,
                                      const std::vector<double>& relaxationsol) {
   if (complementarityPresent(mipsolver)) return;
+  HeurWall heur_wall(mipsolver, "Shifting");
   if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
 
   std::vector<double> current_relax_solution = relaxationsol;
@@ -1558,6 +1611,7 @@ void HighsPrimalHeuristics::shifting(HighsMipWorker& worker,
 void HighsPrimalHeuristics::ziRound(HighsMipWorker& worker,
                                     const std::vector<double>& relaxationsol) {
   if (complementarityPresent(mipsolver)) return;
+  HeurWall heur_wall(mipsolver, "ZI round");
   // if (mipsolver.submip) return;
   if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
 
@@ -1671,6 +1725,7 @@ void HighsPrimalHeuristics::ziRound(HighsMipWorker& worker,
 
 void HighsPrimalHeuristics::feasibilityPump(HighsMipWorker& worker) {
   if (complementarityPresent(mipsolver)) return;
+  HeurWall heur_wall(mipsolver, "Feasibility pump");
   // LP relaxation instantiation
   HighsLpRelaxation lprelax(worker.getLpRelaxation());
   lprelax.setMipWorker(worker);
@@ -1789,6 +1844,7 @@ void HighsPrimalHeuristics::feasibilityPump(HighsMipWorker& worker) {
 
 void HighsPrimalHeuristics::centralRounding(HighsMipWorker& worker) {
   if (complementarityPresent(mipsolver)) return;
+  HeurWall heur_wall(mipsolver, "Central rounding");
   if (mipsolver.mipdata_->analyticCenter.size() !=
       static_cast<size_t>(mipsolver.numCol()))
     return;

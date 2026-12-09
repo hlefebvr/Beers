@@ -69,6 +69,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   branches on the leader, and the generic MIP cuts and primal heuristics run
   as well. No structural certificate is needed there. `-r lp-lp` is
   unchanged. Controlled by `bilevel_sd_exact_row`, as before.
+  In this mode root separation ends when five rounds in a row each lift the
+  bound by less than 0.5 % of the lift so far, and sub-MIPs run without the
+  generic separators.
+- The solving report gives the wall time of separation per separator, for
+  the root loop, the tree and the sub-MIPs (`Separation time`), and of the
+  stock primal heuristics (`Heuristic time`).
 - Under `-r mip-lp`, a candidate point is offered first with every costed
   integer column outside the complementarity pairs moved to its cheaper bound
   as far as its rows allow; on the generalized-interdiction family the point

@@ -221,6 +221,12 @@ struct HighsMipSolverData {
   // Sub-families do NOT sum to the family total: they report distinct
   // delivery stages (emitted vs pooled) of the families a separator mixes.
   std::map<std::string, std::map<std::string, int64_t>> sepa_cut_breakdown;
+  // Wall time per separator, root loop and tree apart (same mutex and flush
+  // as the totals above), and per stock primal heuristic: name -> (calls,
+  // seconds), main solve only.  Reporting only.
+  std::map<std::string, HighsSepaWallTally> sepa_wall;
+  std::mutex heur_wall_mutex;
+  std::map<std::string, std::pair<int64_t, double>> heur_wall;
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
 
