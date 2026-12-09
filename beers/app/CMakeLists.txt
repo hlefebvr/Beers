@@ -12,8 +12,7 @@ if(FAST_BUILD)
     endif()
 
     # ----------------------------------------------------------------------
-    # Beers, the bilevel solver (sources in beers/app).  See
-    # beers/docs/internal/bilevel_internalization_plan.md.
+    # Beers, the bilevel solver (sources in beers/app).
     # ----------------------------------------------------------------------
     if(BUILD_BEERS)
       add_executable(beers)

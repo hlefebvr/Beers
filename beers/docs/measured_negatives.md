@@ -1691,8 +1691,7 @@ repartition time by about 30%, but increased OR30x250's warm positioned-update
 time from 8.7 ms to 17.0 ms. The added dependent CSC-to-canonical lookup is
 worth avoiding on short rows. Use canonical identities only for long-row
 matrices; retain direct CSC identities otherwise. These loaded-Mac kernel
-measurements do not establish an aggregate solver speedup. See the
-[position-map contract](internal/node_lp_ar_position_update.md#row-local-map-identities).
+measurements do not establish an aggregate solver speedup.
 
 **Rounding-changing warm re-solve persistence: removed as inert.** Two
 default-off gates from the persistent-HEkk branch were measured seed-paired
@@ -3578,8 +3577,7 @@ pin-node-lp report on the second pruning pass). The numbers:
   8701 -> 7521, air05-0.1 3933 -> 2481, air04_0_100 830k -> 700k, but
   air03-0.1 (1060) 2356 -> 2818, nw04 (8748) 11823 -> 13793 and every
   cleanup LP below 500 rows +2-17 %; seed panel `=500` B&B eilB101 0.785,
-  air05-0.1 0.909, air04-0.1 0.963; campaign `64a9de5ec` (campaign record of
-  internal/beers_lp_completion.md) total 1.006 espresso / 0.995 lungo, B&B
+  air05-0.1 0.909, air04-0.1 0.963; campaign `64a9de5ec` total 1.006 espresso / 0.995 lungo, B&B
   1.005 / 0.998. No family moves beyond 1 %; no size gate separates
   air03 / nw04 from eilB101 / air05.
 - **The cleanup basis pool** (the small-LP fixed-cost study; pooled
