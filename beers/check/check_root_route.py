@@ -4,10 +4,7 @@ CTest helper: the root route.  The instance is solved with the given
 extra options.  The run must prove an optimum (the reference optimum when
 reference_optima.txt knows the instance) and must have answered root
 re-solves on the engine: the `root` row of the solving report's LP routes
-block with answered > 0, and the BEERS_LP_NODE_ROOT line.  With --restart
-the run must
-restart the tree ([pair-restart] incumbent trigger) and rebuild the route
-after the restart (BEERS_LP_NODE_ROOT loads >= 2).  With --integer-root the
+block with answered > 0, and the BEERS_LP_NODE_ROOT line.  With --integer-root the
 main MIP's root (a model with integer columns or without pairs, e.g. under
 -r mip-lp) must have answered re-solves (a BEERS_LP_NODE_ROOT line of level
 0 with accepted > 0) and handed its basis over to the tree; with --submip a
@@ -15,7 +12,7 @@ sub-MIP's root must have (a line of level >= 1).
 
 Usage:
   check_root_route.py --solver <beers> --instance <path> [-r <relaxation>]
-                      [--time-limit <s>] [--restart] [--integer-root]
+                      [--time-limit <s>] [--integer-root]
                       [--submip] [-o name=value ...]
 """
 import argparse
@@ -61,13 +58,10 @@ def run(args, options):
     m = re.search(r"^\s+root: (\d+) offered, (\d+) answered, (\d+) unanswered",
                   out, re.M)
     r["root_row"] = (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
-    loads = [int(x) for x in re.findall(r"^BEERS_LP_NODE_ROOT .* loads=(\d+)", out, re.M)]
-    r["root_loads"] = max(loads) if loads else 0
     # per backend: (level, accepted, hand-overs)
     r["root_lines"] = [tuple(int(x) for x in m) for m in re.findall(
         r"^BEERS_LP_NODE_ROOT level=(\d+) .* accepted=(\d+) .* handovers=(\d+)",
         out, re.M)]
-    r["restarts"] = len(re.findall(r"^\[pair-restart\] incumbent trigger", out, re.M))
     return r
 
 
@@ -76,7 +70,6 @@ def main():
     ap.add_argument("--solver", required=True)
     ap.add_argument("--instance", required=True)
     ap.add_argument("--time-limit", type=int, default=60)
-    ap.add_argument("--restart", action="store_true")
     ap.add_argument("-r", dest="relaxation", default="lp-lp")
     ap.add_argument("--integer-root", action="store_true")
     ap.add_argument("--submip", action="store_true")
@@ -99,21 +92,13 @@ def main():
             ok = False
     for name, r in arms:
         print(f"{name}: status={r['status']} objective={r['objective']} "
-              f"root={r['root_row']} root_loads={r['root_loads']} "
-              f"restarts={r['restarts']} rc={r['rc']}")
+              f"root={r['root_row']} rc={r['rc']}")
         if r["status"] != "Optimal" or r["objective"] is None or r["rc"] != 0:
             print(f"FAIL: {name} arm did not prove an optimum")
             ok = False
     if not on["root_row"] or on["root_row"][1] <= 0:
         print("FAIL: the ON arm answered no root re-solve on the engine (vacuous)")
         ok = False
-    if args.restart:
-        if on["restarts"] < 1:
-            print("FAIL: the ON arm did not restart (vacuous)")
-            ok = False
-        if on["root_loads"] < 2:
-            print("FAIL: the ON arm did not rebuild the root route after the restart")
-            ok = False
     ref = reference(args.instance)
     if ok and ref is not None:
         for name, r in arms:
