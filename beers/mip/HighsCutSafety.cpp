@@ -45,7 +45,8 @@ bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
 
 void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
                                           std::vector<double>& vals,
-                                          double& rhs, HighsCutSense sense,
+                                          HighsCDouble& rhs,
+                                          HighsCutSense sense,
                                           const double* box_lower,
                                           const double* box_upper,
                                           double tiny_tol, double max_shift) {
@@ -79,7 +80,7 @@ void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
                               ? std::abs(shift) < kHighsInf
                               : std::abs(shift) <= max_shift;
         if (drop) {
-          rhs -= shift;
+          rhs -= HighsCDouble(a) * bound;
           continue;
         }
       }

@@ -68,9 +68,9 @@ Installs the recipe for the strong-duality root rows: each product's factors get
 
 The template is model content but is evaluated only after the MIP presolve, on presolved boxes that are never looser ([2.8](#28-strong-duality-root-rows-bilevel_sd_root_block)).
 
-### 1.8 Strategy-value root cuts (`bilevel_strategy_value_cuts`, gated-network instances)
+### 1.8 Strategy-value root cuts (`bilevel_strategy_value_cuts`, off by default, gated-network instances)
 
-Value-function minorants of the follower, added as rows of the KKT model before it goes to the MIP solver. The step runs only where the gated-network structure is detected on the instance.
+Value-function minorants of the follower, added as rows of the KKT model before it goes to the MIP solver. The step runs only when `bilevel_strategy_value_cuts` is on and the gated-network structure is detected on the instance. It is off by default: on the network-interdiction instances it fires on (`tree-*`, `rndgraph-*`), the exact strong-duality formulation reaches about the same root bound after cut separation without these rows, and the runs are faster without them ([solver_options.md](solver_options.md), the option's row).
 
 1. **Relaxation.** A separate LP: the high-point relaxation with integrality relaxed, that is, the leader's and the follower's primal columns and rows, without the dual block, the strong-duality rows or the pairs.
 2. **Separation.** The family is separated exactly at the LP optimum: a dynamic program per tree component with a knapsack over the components for the gate budget, and an enumeration of the admissible regions of cyclic components. No LP is solved to separate.
@@ -87,6 +87,8 @@ With every heuristic switched off, no hook is installed.
 ### 1.10 Handover
 
 The KKT model goes to the MIP solver with the time limit minus the preparation time.
+
+A start solution read through `read_solution_file` is used only as it is: a complete point that satisfies the bounds, rows and integrality becomes the MIP start, which the MIP solver judges on the pairs as well. Any other point is reported as not used; it is not completed, since fixing its discrete columns leaves a model with pairs, not an LP.
 
 ## 2. MIP presolve and the root model
 
@@ -228,7 +230,7 @@ The presolved boxes are first mapped back onto the original columns, so the engi
 
 ### 3.6 Root restart check (models with integer columns)
 
-The stock restart fires when at least 10 % of the integer columns have become inactive. Only the exact strong-duality formulation has integer columns (its binarized linking variables); pure-pair models never restart from the root.
+The stock restart fires when at least 10 % of the integer columns have become inactive. Under `-r lp-lp` only the exact strong-duality formulation has integer columns (its binarized linking variables); pure-pair models never restart from the root. Under `-r mip-lp` the leader's integer columns count as well.
 
 ### 3.7 Separation rounds
 
@@ -241,9 +243,11 @@ The loop ends when a round finds no cut, finds only template rows, after five ro
 1. **Intersection cuts** on violated pairs, at most 30 per call (`-C root`, the default).
 2. **Capacity-bound cuts** on the exact strong-duality path, inert until an incumbent exists.
 
+These cuts and the strong-duality root rows are rounded so that each row stays valid: the right-hand side is summed in double-double and rounded once, on the side that keeps the row valid, and the rounding residual of each coefficient is paid over the column box, or the coefficient is rounded toward the weaker row. A row whose residual no bound can pay is not built.
+
 ### 3.8 Complementarity RINS (`bilevel_clns`, once an incumbent exists)
 
-Pins every pair that the incumbent and the root LP point decide the same way, and searches the remaining pair tree with the full branch-and-bound machinery.
+Pins every pair that the incumbent and the root LP point decide the same way, and searches the remaining pair tree with the full branch-and-bound machinery. The LP point is the root LP optimum before the separation rounds, also at the root of a restart: the intersection cuts cut that vertex off, and the re-solved point agrees with the incumbent on fewer pairs. The search LP keeps the cuts.
 
 A ladder retries an exhaustively searched neighbourhood with the least confident pins dropped.
 
@@ -283,6 +287,8 @@ Completes λ if needed and tests complementarity; an accepted point becomes the 
 
 A rejected point gets one re-solve at a 1000× tighter tolerance, then the node branches on the pairs it violated. A node closes only if its point attains the node bound.
 
+Under `-r mip-lp`, before any candidate point is offered, from a leaf or from any heuristic, the candidate one-opt (`bilevel_candidate_one_opt`) moves each integer column with an objective cost that no pair holds and that is in no row of a row pair towards its cheaper bound, as far as its rows and bounds allow. The moved point keeps the follower's problem and every pair; when the acceptance rejects it, the point as given is offered after it ([heuristics.md](heuristics.md)).
+
 ### 4.5 Reduced-cost reduction and pruning
 
 Reduced costs against the cutoff tighten the domain; any change re-evaluates the node. A node whose LP is infeasible or above the cutoff is pruned.
@@ -294,6 +300,8 @@ The heuristic hook fires node PADM, plus any user node heuristics, on the node L
 It starts after a 5 s warm-up, draws on a pool of 5 % of the time limit, and backs off by doubling the interval (up to 64×) while it finds nothing. Greedy and rounding run at the root only.
 
 In the parallel tree the cadence counts the open nodes of all workers. The workers defer their node points, and the main thread replays the newest ones at the next sync ([heuristics.md](heuristics.md), [parallel_tree_search.md](parallel_tree_search.md)).
+
+**Guessed-cutoff sub-MIP** (`bilevel_guessed_cutoff_submip`, pair models with integer columns, main MIP). Checked once per plunge, outside the pool above: it first runs once the solve's LP iterations outside heuristics reach 50 000, then each time they reach four times the work at its previous call. It solves the whole model as a sub-MIP under a guessed objective bound halfway between the lower end and the cutoff. The lower end is the dual bound, or the guess of the last call that ended Infeasible when that guess lies between the dual bound and the cutoff, so a refuted guess is not repeated. Each call may spend a tenth of the work so far, divided by four for each call in a row that found nothing. Nothing the sub-MIP learns under the guess leaves it except a feasible point; a point that closes a quarter of the gap asks for one restart (4.9). At `-j 2` and above only worker 0 calls it, and the tree's stop flag ends a running call ([heuristics.md](heuristics.md)).
 
 ### 4.7 Branching
 
@@ -315,13 +323,15 @@ At the first node of each plunge, a separation round over the cut pools. Complem
 
 A cut-usefulness detector watches these rounds and stops them once they no longer lift the bound often enough (`bilevel_cut_use_detector`).
 
-### 4.9 Pair restart (pair models, serial tree)
+### 4.9 Pair restart
 
 Once the incumbent has improved by a quarter of the gap the tree started with, the solve restarts: presolve and the whole root run again with the new incumbent.
 
 At most twice per solve, and not once half of the tree has been pruned (`bilevel_pair_restarts`). The stock restart triggers stay off on pure-pair models.
 
-On pair models with integer columns (`-r mip-lp`) the stock triggers stay on, and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`, [restart_policy.md](restart_policy.md)).
+On pair models with integer columns (`-r mip-lp`) the stock triggers stay on, and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`), in the serial tree and in the parallel tree (4.10). The point of a guessed-cutoff sub-MIP call (4.6) that closes a quarter of the gap at its call asks for one restart of its own, on the same terms.
+
+Once a rebuild has come back unchanged, both restarts go ahead only when the better incumbent's cutoff decides something: a tenth of the open pairs resolved, in the global domain or by one complementarity probe pass under the cutoff, or a tenth of the integer columns fixed, or the global domain moved past the model's bounds on a tenth of the columns. Otherwise the tree stays and keeps the pass's column decisions, and a pass that proves the incumbent optimal ends the solve ([restart_policy.md](restart_policy.md)).
 
 ### 4.10 Parallel tree (`-j 2` and above)
 
@@ -329,7 +339,7 @@ The search runs exactly as at `-j 1` until the queue holds 8 open nodes per thre
 
 Each worker has its own queue; every tenth refill takes the best-bound node across all queues, and an idle worker steals from the fullest. The incumbent value is shared without locks. Workers pause on a new solution or every 5 s to synchronise solutions, cut pools and domains.
 
-The parallel tree is not deterministic. The incumbent restart of 4.9 does not fire in it; the stock huge-tree restart does ([restart_policy.md](restart_policy.md)). A model without pairs (the exact strong-duality formulation) runs the stock parallel loop instead, which keeps its restarts.
+The parallel tree is not deterministic. The incumbent restart of a pure-pair model (4.9) does not fire in it; the stock huge-tree restart does, and on a model with integer columns the incumbent trigger and the guessed-cutoff restart are checked in the single-worker pre-phase and at each pause ([restart_policy.md](restart_policy.md)). A model without pairs (the exact strong-duality formulation) runs the stock parallel loop instead, which keeps its restarts.
 
 ## 5. Finish
 

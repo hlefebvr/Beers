@@ -47,7 +47,7 @@ namespace beers { namespace core {
     bool bilevel_ll_empty_d_rows = true;
     bool bilevel_follower_unboundedness_check = true;
     bool bilevel_derived_dual_bounds = true;
-    bool bilevel_strategy_value_cuts = true;
+    bool bilevel_strategy_value_cuts = false;
     bool bilevel_sd_exact_row = true;
     bool bilevel_sd_capacity_bounds = true;
     // Primal heuristics.
@@ -80,6 +80,8 @@ namespace beers { namespace core {
     bool bilevel_dual_cleanup = true;
     bool bilevel_pair_restarts = true;
     bool bilevel_mixed_pair_restarts = true;
+    bool bilevel_guessed_cutoff_submip = true;
+    bool bilevel_candidate_one_opt = true;
     bool bilevel_root_lp_race = true;
     bool bilevel_parallel_tree = true;
     // Simplex solver: "beers-lp" (the Beers LP engine) or "highs" (the

@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <string>
 #include <thread>
 
 #include "beers/data/env_flag.hpp"
@@ -779,6 +780,10 @@ void HighsTreeSearchDriver::processNodes(const std::vector<HighsInt>& indices,
                             HighsInt((3 * mipdata_->firstrootlpiters) / 2)});
       worker.search_ptr_->relaxation().setIterationLimit(iterlimit);
       bool considerHeuristics = true;
+      // The guessed-cutoff sub-MIP runs on its own work schedule, outside
+      // the stock heuristic budget (runGuessedCutoffSubMip).
+      if (worker.getAllowHeuristics())
+        mipdata_->runGuessedCutoffSubMip(worker);
       while (true) {
         if (considerHeuristics && (skip_separation || nodeLim == kHighsIInf) &&
             worker.getAllowHeuristics() && mipdata_->moreHeuristicsAllowed()) {
@@ -836,10 +841,162 @@ bool HighsTreeSearchDriver::parallelArmed() {
 }
 
 bool HighsTreeSearchDriver::run() {
-  // Incumbent and dual bound at tree start: references for the pure-pair
-  // incumbent restart (pairIncumbentRestartDue).
+  // Incumbent and dual bound at tree start: references for the incumbent
+  // restart (pairIncumbentRestartDue) of pure-pair and mixed models.
   const double pair_restart_ref_ub = mipdata_->upper_bound;
   const double pair_restart_ref_lb = mipdata_->lower_bound;
+  // The incumbent of the last check whose cutoff decided too little to
+  // restart (cutoffDecides below); the next check waits for a better one.
+  double undecided_ub = kHighsInf;
+  // Report in the user's objective sense (the MIP core minimizes).
+  const double log_sgn =
+      mip_.orig_model_->sense_ == ObjSense::kMaximize ? -1.0 : 1.0;
+  // On a model with integer columns whose rebuild has already come back
+  // byte-identical (the stall flag), both restarts below also need the
+  // better incumbent's cutoff to decide something (incumbentCutoffDecides,
+  // issue #271).  A check that finds it does not keeps the tree and spends
+  // no restart of the cap; the incumbent it checked is recorded, so only a
+  // better one checks again.  `decided` is what the check found, for the log
+  // lines (empty when no check ran).
+  std::string decided;
+  // Where the check runs, for its log line: "" in the serial round loop
+  // (the serial tree and the asynchronous tree's pre-phase), " at a pause"
+  // in the asynchronous tree.
+  const char* check_site = "";
+  // Set by a check that touched the global domain (its probe pass, the
+  // decisions it applies), so the caller re-syncs the domain copies, and by
+  // a check that closed the tree.
+  bool check_touched_domain = false;
+  bool check_closed_tree = false;
+  auto cutoffDecides = [&](const char* trigger) {
+    decided.clear();
+    check_touched_domain = false;
+    check_closed_tree = false;
+    if (mipdata_->isPurePairModel() || !mipdata_->restart_sig_stalled_)
+      return true;
+    char buf[200];
+    if (!mipdata_->cutoffCheckApplies()) {
+      std::snprintf(buf, sizeof buf,
+                    ", no check: %d of %d columns tightened since the "
+                    "unchanged rebuild",
+                    (int)mipdata_->cutoff_tightened_cols_,
+                    (int)mip_.model_->num_col_);
+      decided = buf;
+      return true;
+    }
+    // The check's probe LP can accept a better incumbent during its pass;
+    // that one has not been checked.
+    const double checked_ub = mipdata_->upper_bound;
+    const bool decides = mipdata_->incumbentCutoffDecides();
+    const bool ran_pass = mipdata_->cutoff_check_time_ >= 0.0;
+    check_touched_domain = ran_pass;
+    if (mipdata_->cutoff_open_pairs_ < 0)
+      std::snprintf(buf, sizeof buf, ", %.1f%% of the integer columns fixed",
+                    mipdata_->percentageInactiveIntegers());
+    else if (mipdata_->cutoff_open_pairs_ == 0)
+      std::snprintf(buf, sizeof buf,
+                    ", no open pairs, %.1f%% of the integer columns fixed",
+                    mipdata_->percentageInactiveIntegers());
+    else if (ran_pass)
+      std::snprintf(buf, sizeof buf,
+                    ", %d of %d open pairs resolved, %d of them by the "
+                    "probe pass under the cutoff (%.2fs)",
+                    (int)mipdata_->cutoff_decided_pairs_,
+                    (int)mipdata_->cutoff_open_pairs_,
+                    (int)mipdata_->cutoff_probe_pairs_,
+                    mipdata_->cutoff_check_time_);
+    else
+      std::snprintf(buf, sizeof buf,
+                    ", %d of %d open pairs resolved in the global domain, "
+                    "no probe pass",
+                    (int)mipdata_->cutoff_decided_pairs_,
+                    (int)mipdata_->cutoff_open_pairs_);
+    decided = buf;
+    std::snprintf(buf, sizeof buf, ", %d of %d columns tightened",
+                  (int)mipdata_->cutoff_tightened_cols_,
+                  (int)mip_.model_->num_col_);
+    decided += buf;
+    auto closeTree = [&]() {
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "[pair-restart] %s check at node %lld%s: incumbent %.10g, "
+                   "the probe proves no better solution; tree closed\n",
+                   trigger, (long long)mipdata_->num_nodes, check_site,
+                   log_sgn * (checked_ub + mip_.model_->offset_));
+      mipdata_->getDomain().markInfeasible();
+      check_closed_tree = true;
+    };
+    // The pass proved that no solution beats the incumbent: the tree is
+    // done, and a restart would only re-prove it at the rebuilt root.
+    if (decides && mipdata_->cutoff_check_proved_) {
+      closeTree();
+      return false;
+    }
+    if (decides) return true;
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[pair-restart] %s check at node %lld%s: incumbent %.10g, "
+                 "pruned tree weight %.3f%s; no restart\n",
+                 trigger, (long long)mipdata_->num_nodes, check_site,
+                 log_sgn * (checked_ub + mip_.model_->offset_),
+                 double(mipdata_->pruned_treeweight), decided.c_str());
+    // The pass's column decisions hold for every solution better than the
+    // incumbent (each refutes one side under the cutoff, given the global
+    // domain and the decisions before it), so the tree keeps them.  Its row
+    // pins stay out: the global domain takes row bounds only at the root.
+    // (measurements: restart_policy.md)
+    HighsDomain& gdom = mipdata_->getDomain();
+    for (const HighsDomainChange& d : mipdata_->cutoff_check_decisions_) {
+      if (gdom.infeasible()) break;
+      if (!d.isRow) gdom.changeBound(d, HighsDomain::Reason::unspecified());
+    }
+    if (!gdom.infeasible()) gdom.propagate();
+    // Decisions that propagate to an empty domain prove it as well.
+    if (gdom.infeasible()) closeTree();
+    undecided_ub = checked_ub;
+    return false;
+  };
+  // The incumbent-triggered restart (pairIncumbentRestartDue): whether it is
+  // due, with its log line and count when it is.  The serial tree checks it
+  // for pure-pair and mixed models alike.  The asynchronous tree checks it
+  // for mixed models only (bilevel_mixed_pair_restarts): in its
+  // single-worker pre-phase and at each pause, on the synced incumbent.  A
+  // mixed model whose stock rebuild came back unchanged (the stall flag) has
+  // no other restart left, and without this trigger a later, far better
+  // incumbent could never restart it (issue #192).  Pure-pair models stay
+  // without it in the asynchronous tree (measured_negatives.md).
+  // A guessed-cutoff sub-MIP point asks for one restart of its own
+  // (consumeGuessedCutoffRestart), checked first at the same places: in the
+  // asynchronous tree also when bilevel_mixed_pair_restarts is off.
+  auto incumbentRestartDue = [&]() {
+    if (mipdata_->consumeGuessedCutoffRestart()) {
+      if (!cutoffDecides("guessed-cutoff")) return false;
+      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                   "[pair-restart] guessed-cutoff trigger at node %lld: "
+                   "incumbent %.10g, pruned tree weight %.3f%s\n",
+                   (long long)mipdata_->num_nodes,
+                   log_sgn * (mipdata_->upper_bound + mip_.model_->offset_),
+                   double(mipdata_->pruned_treeweight), decided.c_str());
+      return true;
+    }
+    if (!mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
+                                           pair_restart_ref_lb) ||
+        !(mipdata_->upper_bound < undecided_ub))
+      return false;
+    if (!cutoffDecides("incumbent")) return false;
+    const double off = mip_.model_->offset_;
+    highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+                 "[pair-restart] incumbent trigger at node %lld: %.10g -> "
+                 "%.10g (%.1f%% of the tree-start gap to %.10g), pruned "
+                 "tree weight %.3f%s\n",
+                 (long long)mipdata_->num_nodes,
+                 log_sgn * (pair_restart_ref_ub + off),
+                 log_sgn * (mipdata_->upper_bound + off),
+                 100.0 * (pair_restart_ref_ub - mipdata_->upper_bound) /
+                     (pair_restart_ref_ub - pair_restart_ref_lb),
+                 log_sgn * (pair_restart_ref_lb + off),
+                 double(mipdata_->pruned_treeweight), decided.c_str());
+    ++mipdata_->pair_inc_restarts_;
+    return true;
+  };
   // Main solve loop
   std::vector<HighsInt> search_indices(1, 0);
   search_indices.reserve(max_num_workers);
@@ -1020,30 +1177,34 @@ bool HighsTreeSearchDriver::run() {
     if (nodeLim == kHighsIInf && checkWorkerRestartVotes(workerRestartVotes))
       return true;
 
-    // Pure-pair incumbent restart: serial tree only (certified at -j 1).  The
-    // async tree's single-worker pre-phase runs this same loop and is
-    // excluded explicitly.
-    if (!async_tree && max_num_workers == 1 &&
-        mipdata_->pairIncumbentRestartDue(pair_restart_ref_ub,
-                                          pair_restart_ref_lb)) {
-      // Report in the user's objective sense (the MIP core minimizes).
-      const double sgn =
-          mip_.orig_model_->sense_ == ObjSense::kMaximize ? -1.0 : 1.0;
-      const double off = mip_.model_->offset_;
-      highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-                   "[pair-restart] incumbent trigger at node %lld: %.10g -> "
-                   "%.10g (%.1f%% of the tree-start gap to %.10g), pruned "
-                   "tree weight %.3f\n",
-                   (long long)mipdata_->num_nodes,
-                   sgn * (pair_restart_ref_ub + off),
-                   sgn * (mipdata_->upper_bound + off),
-                   100.0 * (pair_restart_ref_ub - mipdata_->upper_bound) /
-                       (pair_restart_ref_ub - pair_restart_ref_lb),
-                   sgn * (pair_restart_ref_lb + off),
-                   double(mipdata_->pruned_treeweight));
-      ++mipdata_->pair_inc_restarts_;
+    // Incumbent-triggered restart: the serial tree (pure-pair and mixed
+    // models), and the asynchronous tree's single-worker pre-phase, which
+    // runs this same loop, for mixed models only.
+    const bool incumbent_trigger_here =
+        (!async_tree && max_num_workers == 1) ||
+        (async_tree && num_workers == 1 &&
+         (mipdata_->mixedPairRestartPolicy() ||
+          mipdata_->guessedCutoffApplies()));
+    if (incumbent_trigger_here && incumbentRestartDue()) {
       performRestart();
       return true;
+    }
+    // A check that kept the tree may have changed the global domain (its
+    // decisions, an incumbent its probe LP accepted): sync the copies again
+    // before workers are built from the domain.
+    if (check_touched_domain && !mipdata_->getDomain().infeasible()) {
+      resetGlobalDomain(spawn_more_workers, mipdata_->hasMultipleWorkers());
+      check_touched_domain = false;
+    }
+    // A check whose probe pass proved that no better solution exists closes
+    // the tree.
+    if (check_closed_tree) {
+      mipdata_->nodequeue.clear();
+      for (HighsMipWorker& w : mipdata_->workers) w.nodequeue.clear();
+      mipdata_->pruned_treeweight = 1.0;
+      mipdata_->updateLowerBound(std::min(kHighsInf, mipdata_->upper_bound));
+      mipdata_->printDisplayLine();
+      break;
     }
 
     if (spawn_more_workers) {
@@ -1112,8 +1273,11 @@ bool HighsTreeSearchDriver::run() {
   //    its dive ends on the statistics all workers flushed, a verdict asks
   //    for a pause, and the pause re-casts it on the synced state; a
   //    confirmed restart stops the parked workers, and run() restarts once
-  //    they have all left.  The pure-pair incumbent trigger stays off here
-  //    (measured mixed), so pure-pair models still restart only serially.
+  //    they have all left.  The incumbent trigger of a model with integer
+  //    columns is checked at each pause on the synced incumbent; the
+  //    pure-pair incumbent trigger stays off here (no consistent benefit
+  //    measured, measured_negatives.md), so pure-pair models restart only
+  //    serially.
   //  * Not deterministic: who steals what depends on timing.  Measure with
   //    several seeds.
   // =========================================================================
@@ -1367,6 +1531,10 @@ bool HighsTreeSearchDriver::run() {
           std::lock_guard<std::mutex> lk(st.stats_mx);
           return mipdata_->moreHeuristicsAllowed();
         };
+        // The guessed-cutoff sub-MIP runs on its own work schedule, outside
+        // the stock heuristic budget, on worker 0 only: the pause runs on
+        // worker 0, so no pause waits for a call (runGuessedCutoffSubMip).
+        if (i == 0) mipdata_->runGuessedCutoffSubMip(worker, &st.stop);
         while (true) {
           if (considerHeuristics && worker.getAllowHeuristics() &&
               heuristicsAllowed()) {
@@ -1459,6 +1627,9 @@ bool HighsTreeSearchDriver::run() {
       syncGlobalDomain(all);
       if (!mipdata_->getDomain().infeasible()) mipdata_->getDomain().propagate();
       bool infeasible = mipdata_->getDomain().infeasible() || st.infeasible.load();
+      // The incumbent the public queues were bounded against (the incumbent
+      // trigger below decides only on that one).
+      double bounded_ub = mipdata_->upper_bound;
       if (!infeasible) {
         {
           std::lock_guard<std::mutex> lk(st.gmx);
@@ -1469,6 +1640,7 @@ bool HighsTreeSearchDriver::run() {
             st.pubcount[i] = st.pub[i]->numActiveNodes();
           }
         }
+        bounded_ub = mipdata_->upper_bound;
         syncGlobalPseudoCost();
         for (HighsInt i = 0; i < k; ++i)
           mipdata_->getPseudoCost().syncPseudoCost(W[i].getPseudocost());
@@ -1513,8 +1685,10 @@ bool HighsTreeSearchDriver::run() {
       // since an incumbent this pause accepted can retract it.  Only with
       // open nodes left and nothing abandoned (an abandoned stack means a
       // limit fired).  The workers are parked, so after a stop here none
-      // plunges again before run() restarts.  The pure-pair incumbent
-      // trigger stays off in this loop (measured mixed, measured_negatives.md).
+      // plunges again before run() restarts.  The incumbent trigger runs
+      // here for models with integer columns only (below); the pure-pair one
+      // stays off in this loop (no consistent benefit measured,
+      // measured_negatives.md).
       if (stock_votes)
         st.fixing_rate = mipdata_->percentageInactiveIntegers();
       if (st.restart_due && !st.stop.load() && open > 0 && !abandoned) {
@@ -1528,6 +1702,43 @@ bool HighsTreeSearchDriver::run() {
         }
       }
       st.restart_due = false;
+      // The incumbent-triggered restart of a model with integer columns, on
+      // the incumbent this pause synced and bounded the public queues
+      // against.  An incumbent the external-solution query accepted after
+      // the bounding waits for the next pause (a buffered solution or the
+      // heartbeat brings one), so the trigger never fires on a frontier
+      // that was not bounded against it.
+      if (!submip && !st.restart && !st.stop.load() && open > 0 &&
+          !abandoned && mipdata_->upper_bound == bounded_ub &&
+          (mipdata_->mixedPairRestartPolicy() ||
+           mipdata_->guessedCutoffApplies()) &&
+          [&] {
+            check_site = " at a pause";
+            const bool due = incumbentRestartDue();
+            check_site = "";
+            return due;
+          }()) {
+        st.restart = true;
+        st.stop.store(true);
+      }
+      if (!st.restart && check_touched_domain &&
+          !mipdata_->getDomain().infeasible()) {
+        resetGlobalDomain(/*force=*/true, /*resetWorkers=*/true);
+        check_touched_domain = false;
+      }
+      // A check whose probe pass proved that no better solution exists
+      // closes the tree.
+      if (!st.restart && check_closed_tree) {
+        std::lock_guard<std::mutex> lk(st.gmx);
+        for (HighsInt i = 0; i < k; ++i) st.pub[i]->clear();
+        std::fill(st.pubcount.begin(), st.pubcount.end(), 0);
+        mipdata_->nodequeue.clear();
+        mipdata_->pruned_treeweight = 1.0;
+        mipdata_->updateLowerBound(mipdata_->upper_bound);
+        mipdata_->display_open_nodes_override_ = 0;
+        st.infeasible.store(true);
+        st.stop.store(true);
+      }
       setHeuristicWorkers();
       mip_.setParallelLock(true);
       st.pause_req.store(0);
@@ -1578,6 +1789,16 @@ bool HighsTreeSearchDriver::run() {
       }
       if (i > 0) st.running.fetch_add(1);
       while (!st.stop.load()) {
+        // The free-memory floor, after each plunge and at each idle poll.
+        // memoryStop tests it at the pauses, which worker 0 runs, but worker
+        // 0 does not pause while it runs a guessed-cutoff sub-MIP call and
+        // sub-MIPs do not test it, so the other workers do; their stop ends
+        // the call (tree_stop).  Between the readings (one per 0.25 s of
+        // solve time over all callers) a test is one clock read.
+        if (!submip && mipdata_->freeMemoryFloorReached()) {
+          st.stop.store(true);
+          break;
+        }
         if (i == 0) {
           if (st.running.load() < k - 1) wakeQueuedWorkers();
           if (st.pause_req.load() > 0 ||

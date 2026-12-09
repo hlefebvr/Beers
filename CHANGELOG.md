@@ -15,6 +15,151 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+## beers-v0.5.0 - 2026-12-09
+
+### Added
+
+- Under `-r mip-lp`, a candidate point is offered first with every costed
+  integer column outside the complementarity pairs moved to its cheaper bound
+  as far as its rows allow; on the generalized-interdiction family the point
+  one relaxed row lower arrives earlier (nine seed-swing instances, ten seeds:
+  81 of 90 solved against 76, 0.955 of develop's time; general20-30-10-20-20-7
+  1.67). New option `bilevel_candidate_one_opt` (default on, off in the
+  literature preset).
+- Under `-r mip-lp`, pair models with integer columns run a sub-MIP under a
+  guessed cutoff halfway between the dual bound and the incumbent, scheduled
+  on the solve's LP work, and restart on a point it finds; seeds whose tree
+  found no incumbent below the collapse threshold no longer run for millions
+  of nodes (interKP-400-100-4-4, K5050W15.KNP). New option
+  `bilevel_guessed_cutoff_submip` (default on, off in the literature
+  preset) (#275).
+
+### Changed
+
+- Complementarity RINS takes its pins from the root LP optimum before the
+  root cuts instead of the cut-strengthened point, so the cuts no longer
+  shrink its agreement with the incumbent; under `-r mip-lp` with root cuts on,
+  eight generalized-interdiction instances at five seeds run in 0.71 of the
+  time (shifted geomean; median 44 s against 93 s), 40 = 40 solved.
+- `measured_negatives.md` records a gate on the root complementarity cuts
+  that takes back the root loop's cuts when the loop leaves the root bound
+  unmoved: 0.961 of default-on under `-r lp-lp` (121 instances, 5 seeds) and
+  1.018 under `-r mip-lp` (96 instances, 3 seeds), with neos-950242_0_100,
+  interdiction40-2 and BCPIns_10_9_1.txt_trad.txt_K10 losing what the
+  unmoved cuts give them in the tree; it does not ship. The option row of
+  `bilevel_compl_root_cuts` cites the 434 census of the cuts on against off.
+- `bilevel_strategy_value_cuts` is off by default (the literature preset keeps
+  it off): on the 72 instances of network-interdiction/inter-fire (`tree-*`,
+  `rndgraph-*`), the family the cuts fire on, the exact strong-duality
+  formulation reaches about the same root bound without them; 144 of 144 runs
+  solve either way with equal objectives, off/on 0.885 (`tree-*`) and 0.877
+  (`rndgraph-*`) in shifted geometric mean (`-r lp-lp` and `-r mip-lp`,
+  `-j 1`).
+- Under `-r mip-lp`, a guessed-cutoff sub-MIP that ends Infeasible moves the
+  next guess above its own, so a refuted guess is not repeated while the
+  incumbent and the dual bound stay put; interKP-400-100-4-4 seeds whose
+  first guess lies below the optimum solve instead of running into the time
+  limit (#296).
+- `measured_negatives.md` records two restart rules for the point the
+  candidate one-opt improves at node 0 on general20-30-10-20-20-7 (the
+  trigger's reference taken before the move, a restart at the end of the
+  first root): the cutoff decides nothing new there, the tree size follows
+  when a dive finds a point below 300 000, and on 13 trigger instances the
+  rules measure 0.985 and 1.062; neither ships.
+- Under `-r mip-lp`, once a rebuild has come back unchanged, the incumbent
+  restart and the guessed-cutoff restart of a pair model with integer
+  columns go ahead only when the better incumbent's cutoff decides
+  something (a tenth of the open pairs resolved, counted with one probe
+  pass) or the global domain has moved past the model's bounds; otherwise
+  the tree keeps the pass's column fixings, and a pass that proves the
+  incumbent optimal ends the solve (interdiction45-3 solves 10 of 10 seeds
+  instead of 5) (#282).
+
+### Fixed
+
+- The documentation counts the options and `BEERS_*` environment variables
+  the code reads, documents `BEERS_PADM_NODE_TRACE` and the test programs'
+  `BEERS_TEST_LP_*` variables, and lists every setting of the literature
+  preset, including the built-in HiGHS simplex
+  (`bilevel_simplex_solver=highs`), on the website as well.
+- A start solution given through `read_solution_file` no longer crashes a
+  bilevel solve: a complete point that satisfies the bounds, rows and
+  integrality is the MIP start, judged on the pairs as well; any other point
+  is reported as not used instead of being completed by fixing its discrete
+  columns and solving the rest as an LP, which with pairs it is not (#273).
+- The complementarity cuts and the strong-duality root rows (aggregated row,
+  corners, single-facet projection, McCormick facet sides) sum their
+  right-hand sides in double-double with exact bound products and round them
+  once, on the side that keeps the row valid; the aggregated row's side also
+  pays for the rounding of its coefficients, intersection cuts are scaled by a
+  power of two, and the strong-duality link boxes, live and stored, are
+  rounded outward. The coefficients of the intersection, bound-product,
+  corner and projection rows and of the McCormick facets are rounded to
+  nearest (#264).
+- The coefficients of the complementarity and strong-duality cuts, of the
+  strong-duality template and of coefficient tightening are rounded so the
+  row stays valid: each rounding residual is paid on the side over the
+  column box, or the coefficient is rounded toward the weaker row, and a row
+  whose residual no bound can pay is not built; merged strong-duality links
+  require exact proportionality instead of a 1e-9 relative window, and the
+  closed-form dual bound is rounded up (#316).
+- The strong-duality template keeps a link whose form presolve composes into
+  coefficients that are not doubles: the link forms are carried in
+  double-double, and each facet, corner and fold rounds its coefficients once
+  and pays the residuals over the column box (#316).
+- Under `-r mip-lp` at `-j >= 2`, the guessed-cutoff sub-MIP runs on worker 0 only, so no
+  pause parks the other workers while a call runs, and a call ends when the tree stops (#278).
+- At `-j >= 2` the tree workers test the free-memory floor (`mip_min_free_memory`) after
+  each plunge and while idle, so a guessed-cutoff sub-MIP call on worker 0 no longer
+  holds the memory-limit stop until it returns (#288).
+- At `-j >= 2` a guessed-cutoff sub-MIP call whose presolve or complementarity root probe is
+  running when the tree stops (free-memory floor, limits) ends there, within 0.3 s of the floor
+  trip on mod010 (#325).
+- Presolve of a restart skips the gcd substitution on an integer equation
+  with a single column, a complementarity row the singleton-row rule keeps,
+  instead of dividing by zero (2AP05-23 under mip-lp at seed 10) (#279).
+- At two or more threads a model with integer columns and pairs restarts
+  after a large improvement of its incumbent, as it does at one thread:
+  checked in the asynchronous tree's pre-phase and at its pauses.  A run
+  whose earlier rebuilds came back unchanged no longer stays on the weak
+  model for millions of nodes (weish11.dat-50 under mip-lp at four threads)
+  (#192).
+
+- When the strong-duality root block appends rows, the rebuilt global
+  domain propagates the cut pool and the conflict pool again, including the
+  cuts and conflicts the pools already hold when the block runs after a
+  restart; it ran without either for the rest of the solve before (#266).
+- A cut that complements a column with a bound near 1e10 keeps its right-hand
+  side in double-double through the bound substitution and its reversal, so
+  rounding no longer makes it cut off feasible points (large-int-bounds.lp
+  with presolve off ended at 16 instead of 9) (#233).
+
+- The tests that require the parallel tree to fan out run on instances whose
+  trees always reach a second worker at two and four threads, also on a
+  loaded machine (#258).
+- The four-thread incumbent check test on interdiction45-3 holds the three
+  other scheduler threads, so worker 0 processes every node of the
+  four-worker asynchronous tree, and the check at a pause no longer depends
+  on thread timing; the run is no longer repeated (#299).
+- `unit_tests_all` and the LP conformance suite, and the two cut validity
+  tests, each run in their own working directory, so `ctest -j` cannot let
+  one delete or overwrite the other's files (#321).
+- The four-thread incumbent restart test on interKP-400-100-5-5 holds the
+  three other scheduler threads like the incumbent check test, so the trigger
+  fires at a pause of the four-worker asynchronous tree in every run, without
+  depending on thread timing; it runs once (#277, #299).
+- The tests of the candidate one-opt (with its off and literature
+  controls), the incumbent check, the incumbent trigger, the refuted
+  guessed cutoff and the singleton complementarity equation guard (#279)
+  run on a constructed model or hand the tree a known point, and show
+  their mechanism at 38 to 40 of seeds 0 to 39, where the seed-pinned
+  benchmark runs showed it at 1 to 19 (#317).
+- The incumbent check and incumbent trigger tests run with the root and
+  stock heuristics off, the root route's rebuild after a restart is tested
+  on two points handed to the tree, and the refuted guessed-cutoff test and
+  its controls run on weish13.dat-50 up to the second call or a count of LP
+  iterations; each shows its mechanism at all of seeds 0 to 39 (#317).
+
 ## beers-v0.4.0 - 2026-12-04
 
 ### Changed

@@ -440,8 +440,9 @@ struct HighsMipSolverData {
   // performRestart when the rebuilt presolved model came back byte-identical
   // to the one it replaced.  Once set, restartAllowed() returns false --
   // further level-triggered rebuilds from this state are dry.  The incumbent
-  // trigger of pair models with integer columns restarts past it, since a
-  // better incumbent changes the state (bilevel_mixed_pair_restarts).
+  // trigger and the guessed-cutoff restart of pair models with integer
+  // columns restart past it when the better incumbent's cutoff decides
+  // something (incumbentCutoffDecides, bilevel_mixed_pair_restarts).
   // Pair-free models keep stock behavior. (rationale + measurements:
   // docs/restart_policy.md)
   bool restart_sig_stalled_ = false;
@@ -578,6 +579,66 @@ struct HighsMipSolverData {
   // bilevel_clns ladder at the top of runRootHeuristicsPass; true = the
   // solver's limits were hit (the caller returns)
   bool runComplementarityLnsLadder(HighsMipWorker& worker);
+  // The incumbent-triggered restart's yardstick: the share of the gap at
+  // tree start the incumbent must close (pairIncumbentRestartDue); a
+  // guessed-cutoff point asks for its restart on the same share of the gap
+  // at its call.  0.10 fires on 13 instances and hurts.
+  static constexpr double kIncumbentRestartGapShare = 0.25;
+  // The guessed-cutoff sub-MIP (HighsRootPrimal.cpp), called from the tree
+  // search: on the serial tree's worker, and in the asynchronous tree on
+  // worker 0 only, which passes the tree's stop flag (tree_stop).  It runs
+  // when the solve's LP work (iterations outside heuristics) has reached
+  // guessed_cutoff_next_work_, which each call moves on (-1: the first
+  // milestone).
+  void runGuessedCutoffSubMip(HighsMipWorker& worker,
+                              const std::atomic<bool>* tree_stop = nullptr);
+  std::atomic<int64_t> guessed_cutoff_next_work_{-1};
+  // Guessed-cutoff calls in a row that found no better point: each divides
+  // the share of the next call by four.  A call that finds one resets it, and so
+  // does a tree incumbent that has closed kIncumbentRestartGapShare of the
+  // gap the last call ended with (guessed_cutoff_last_ub_ and
+  // guessed_cutoff_last_lb_, with the model offset added).
+  std::atomic<int> guessed_cutoff_misses_{0};
+  std::atomic<double> guessed_cutoff_last_ub_{kHighsInf};
+  std::atomic<double> guessed_cutoff_last_lb_{-kHighsInf};
+  // The guess of the last guessed-cutoff call whose sub-MIP ended
+  // Infeasible (no point below the guess), with the model offset added
+  // (set in solveSubMip).  The next guess is formed above it while it lies
+  // between the dual bound and the cutoff.
+  std::atomic<double> guessed_cutoff_refuted_{-kHighsInf};
+  // LP iterations of the guessed-cutoff sub-MIPs.  Kept out of
+  // total_lp_iterations and heuristic_lp_iterations, so the stock heuristic
+  // budget (moreHeuristicsAllowed) and every other reader of those counters
+  // see the solve they would see without the calls.
+  std::atomic<int64_t> guessed_cutoff_lp_iterations_{0};
+  // A guessed-cutoff point that closes kIncumbentRestartGapShare of the gap
+  // at its call asks for one restart: the objective it reached, kHighsInf
+  // when there is no request.  consumeGuessedCutoffRestart serves it where
+  // the incumbent trigger is checked, once the synced incumbent has reached
+  // that objective; any restart drops it (performRestart).
+  std::atomic<double> guessed_cutoff_restart_ub_{kHighsInf};
+  bool consumeGuessedCutoffRestart();
+  // The guessed-cutoff sub-MIP applies: bilevel_guessed_cutoff_submip on, a
+  // main MIP with integer columns and pairs.
+  bool guessedCutoffApplies() const;
+  // Candidate one-opt (bilevel_candidate_one_opt, HighsRootPrimal.cpp):
+  // before a candidate point is offered, every integer column with an
+  // objective cost that no complementarity pair holds and that is in no row
+  // of a row pair moves towards its cheaper bound as far as its rows allow.
+  // one_opt_cols_ lists those columns of the current presolved model (empty
+  // in sub-MIPs and with the option off) and one_opt_pair_row_ marks the
+  // rows of row pairs; setupCandidateOneOpt rebuilds both at every runSetup.
+  // in_one_opt_ marks the offer of a moved point to addIncumbent, which
+  // clears it on entry: that offer is not moved again or counted twice,
+  // and the points published inside it are offered as usual.
+  std::vector<HighsInt> one_opt_cols_;
+  std::vector<uint8_t> one_opt_pair_row_;
+  bool in_one_opt_ = false;
+  void setupCandidateOneOpt();
+  // The moved point of sol, when it is cheaper than sol and than upper.
+  bool candidateOneOpt(const std::vector<double>& sol, double solobj,
+                       double upper, std::vector<double>& moved,
+                       double& moved_obj) const;
   // The ladder's row in the root Heuristics table, printed where the ladder
   // RUNS: after the chain's table, before the complementarity probe.
   void printComplementarityLnsRow(double ub_before, double secs) const;
@@ -632,6 +693,15 @@ struct HighsMipSolverData {
   mutable std::atomic<bool> memory_stop_{false};
   mutable std::atomic<double> memory_next_check_{0.0};
   bool memoryStop() const;
+  // The free-memory floor (mip_min_free_memory), read by memoryStop and by
+  // every worker of the asynchronous tree at each pass of its loop.  Lock-
+  // free: a reading below the floor latches floor_reached_ with the values
+  // the warning prints; the status and the warning are memoryStop's.
+  mutable std::atomic<bool> floor_reached_{false};
+  mutable std::atomic<double> floor_available_mb_{0.0};
+  mutable std::atomic<double> floor_mb_{0.0};
+  mutable std::atomic<double> floor_rss_mb_{0.0};
+  bool freeMemoryFloorReached() const;
   // The asynchronous tree's worker queues (live and public), which hold its
   // open nodes instead of `nodequeue`: the tree driver attaches them to
   // this tally for the loop's duration, so the tree memory limit sees them
@@ -986,6 +1056,10 @@ struct HighsMipSolverData {
     bool seed_pseudocost = false;
     // Scan the row-pair loop at all.
     bool do_row_pairs = true;
+    // A pass on a copy of the global domain while the tree is open
+    // (incumbentCutoffDecides): it makes row pins too, which stay in that
+    // copy; the caller applies only the column decisions.
+    bool count_only = false;
     // Row-pair indices this pass scans, in this order (nullptr = every row
     // pair in index order).  The parallel root probe hands each worker a
     // round-robin slice: on the xu / interKP / bmilplib families the row
@@ -1154,17 +1228,58 @@ struct HighsMipSolverData {
   // model WITH integer columns (`-r mip-lp`).  The incumbent trigger
   // (pairIncumbentRestartDue) fires on these models too, next to the stock
   // triggers, so the restarted root's complementarity probe runs under the
-  // new cutoff.  Serial tree only.
+  // new cutoff.  Checked in the serial tree and in the asynchronous tree
+  // (its single-worker pre-phase and each pause).
   // (measurements: docs/restart_policy.md, issue #87)
   bool mixedPairRestartPolicy() const;
   // Restart a pure-pair model once the tree has improved the incumbent by a
   // large share of the gap since this tree started, so presolve and the
   // cutoff-driven root probe re-run under the new cutoff (bilevel_pair_restarts,
-  // default on; serial tree only).  A pair model with integer columns takes
-  // the same trigger under mixedPairRestartPolicy().
+  // default on; serial tree only for pure-pair models).  A pair model with
+  // integer columns takes the same trigger under mixedPairRestartPolicy(), in
+  // the serial and the asynchronous tree.
   // `ref_ub` / `ref_lb` = upper_bound / lower_bound when this tree started
   // (both frozen, so the yardstick does not shrink as the dual bound rises).
   bool pairIncumbentRestartDue(double ref_ub, double ref_lb) const;
+  // Whether the incumbent's cutoff decides something on a pair model with
+  // integer columns, checked before its incumbent or guessed-cutoff restart
+  // when cutoffCheckApplies: the pairs the model's bounds leave open that
+  // are resolved -- in the global domain, or by one complementarity probe
+  // pass under the cutoff on a copy of it -- make up kRestartDecidedPercent
+  // of them, or the global domain has fixed that share of the integer
+  // columns (percentageInactiveIntegers).  Sets cutoff_decided_pairs_,
+  // cutoff_open_pairs_, cutoff_check_proved_ and cutoff_check_decisions_.
+  // (measurements: docs/restart_policy.md, issue #271)
+  bool incumbentCutoffDecides();
+  // Whether the check applies: the stall flag is set, and the global domain
+  // has tightened the bounds of fewer than kRestartDecidedPercent of the
+  // columns past the model's (a rebuild with more of them is not
+  // byte-identical).  Sets cutoff_tightened_cols_ (those columns).
+  bool cutoffCheckApplies();
+  HighsInt cutoff_tightened_cols_ = 0;
+  // The stock root restart's fixing rate, in percent
+  // (percentageInactiveIntegers), applied to the pairs as well.
+  static constexpr double kRestartDecidedPercent = 10.0;
+  // Cumulative admission budget of the complementarity probe passes
+  // (complementarityRootProbe) and of the check passes of
+  // incumbentCutoffDecides: deterministic LP and propagation work units when
+  // the deterministic effort clock runs a bilevel model, wall seconds
+  // otherwise.
+  static constexpr double kComplProbeBudget = 5.0;
+  // What the last incumbentCutoffDecides found: the open pairs it counted
+  // resolved (in the global domain or by its probe pass), the open pairs
+  // (-1: not counted, the integer columns decided),
+  // those of the resolved ones that only the pass resolved, whether the pass
+  // proved that no improving solution exists, and the pass's decisions.
+  HighsInt cutoff_decided_pairs_ = 0;
+  HighsInt cutoff_open_pairs_ = 0;
+  HighsInt cutoff_probe_pairs_ = 0;  // of cutoff_decided_pairs_, by the pass
+  bool cutoff_check_proved_ = false;
+  double cutoff_check_time_ = -1.0;  // the pass's seconds, -1: no pass
+  // Wall seconds of all check passes; charged to the wall budget beside
+  // root_probe_time_, and reported in the tree's time.
+  double cutoff_check_wall_ = 0.0;
+  std::vector<HighsDomainChange> cutoff_check_decisions_;
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
   // One complementarity pair evaluated at a column solution (see

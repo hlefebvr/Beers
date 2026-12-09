@@ -154,6 +154,126 @@ def parse_output(output: str) -> dict:
     return result
 
 
+def check_run(args, output, returncode):
+    """Check one solver run on everything but --require: 0 pass, 1 fail."""
+    if output is None:
+        print("FAIL: subprocess wall-clock timeout")
+        return 1
+    # A solver killed by a signal (an abort on heap corruption, say) can
+    # already have printed a complete, correct solving report.
+    if returncode < 0:
+        print(f"FAIL: solver killed by signal {-returncode}")
+        print(output[-800:])
+        return 1
+
+    if args.expect_exit is not None and returncode != args.expect_exit:
+        print(f"FAIL: solver exit code {returncode}, expected "
+              f"{args.expect_exit}")
+        print(output[-800:])
+        return 1
+
+    for pat in args.forbid:
+        m = re.search(pat, output, re.MULTILINE)
+        if m:
+            print(f"FAIL: output matches forbidden pattern {pat!r}: "
+                  f"{m.group(0)!r}")
+            return 1
+
+    parsed = parse_output(output)
+    status    = parsed.get("status", "UNKNOWN")
+    obj_str   = parsed.get("objective", "")
+    bound_str = parsed.get("best_bound", "")
+
+    print(f"Status:    {status}")
+    print(f"Objective: {obj_str}")
+    print(f"BestBound: {bound_str}")
+
+    if args.require_optimal and status.lower() != "optimal":
+        print(f"FAIL: --require-optimal but status={status} "
+              f"(the configuration under test is expected to PROVE optimality "
+              f"here; a time limit means it regressed to not closing the gap)")
+        return 1
+
+    # Correctness check against a known reference optimum, when we have one.
+    # This is the real regression net: it catches silently-wrong answers that
+    # the bound-consistency check below cannot (spurious Infeasible, and
+    # complementarity-clean but sub/super-optimal objectives).
+    ref = args.reference_optimum
+    if ref is None and args.relaxation == "lp-lp":
+        ref = load_reference_optimum(args.instance)
+    if ref is not None:
+        name = os.path.basename(args.instance)
+        if status.lower() in ("infeasible", "unbounded"):
+            print(f"FAIL: reported {status}, but {name} has known optimum {ref} "
+                  f"(spurious infeasibility)")
+            return 1
+        try:
+            robj = float(obj_str)
+        except (ValueError, TypeError):
+            print("FAIL: could not parse objective for reference check")
+            return 1
+        if math.isfinite(robj):
+            reltol = REF_TOL * max(1.0, abs(ref))
+            if status.lower() == "optimal":
+                if abs(robj - ref) > reltol:
+                    print(f"FAIL: Optimal objective {robj} != known optimum {ref} "
+                          f"(diff {robj - ref:.6g})")
+                    return 1
+                print(f"PASS: matches known optimum {ref}")
+                return 0
+            else:
+                # Non-optimal (e.g. time limit): the incumbent must not be
+                # *better* than the true optimum — that would mean a dropped
+                # constraint / super-optimal (infeasible) point.
+                sense = obj_sense(args.instance)
+                beats = ((robj < ref - reltol) if sense == "min"
+                         else (robj > ref + reltol))
+                if beats:
+                    print(f"FAIL: incumbent {robj} beats known optimum {ref} "
+                          f"(super-optimal -> dropped constraint)")
+                    return 1
+                # else: valid incumbent worse-or-equal; fall through to the
+                # bound-consistency check below.
+
+    # Infeasible / unbounded — no bounds to check, just confirm no crash
+    if status.lower() in ("infeasible", "unbounded"):
+        print("PASS: infeasible/unbounded — no bound check needed")
+        return 0
+
+    # We need finite objective and best bound
+    try:
+        obj   = float(obj_str)
+        bound = float(bound_str)
+    except (ValueError, TypeError):
+        print(f"FAIL: could not parse objective/best_bound from output")
+        print(output[-800:])
+        return 1
+
+    if not (math.isfinite(obj) and math.isfinite(bound)):
+        print("PASS: solver hit TL before establishing finite bounds — nothing to verify")
+        return 0
+
+    sense = obj_sense(args.instance)
+    print(f"ObjSense:  {sense}")
+
+    # Bound consistency: for min, best_bound <= objective; for max, objective <= best_bound
+    gap = (obj - bound) if sense == "min" else (bound - obj)
+    denom = max(1.0, abs(obj))
+    rel_gap = gap / denom
+
+    if rel_gap < -TOL:
+        print(f"FAIL: bound violated — gap={gap:.6g}  rel={rel_gap:.6g}")
+        return 1
+
+    # If optimal, the gap should be ~0
+    if status.lower() == "optimal" and rel_gap > 1e-4:
+        print(f"FAIL: status=Optimal but gap={gap:.6g}  rel={rel_gap:.6g}")
+        return 1
+
+    print(f"PASS  (gap={gap:.6g}  rel={rel_gap:.6g}  status={status})")
+    return 0
+
+
 def main():
     args = parse_args()
 
@@ -172,127 +292,13 @@ def main():
                                     branching_rule=args.branching_rule,
                                     threads=args.threads,
                                     extra_args=args.solver_arg)
-
-    if output is None:
-        print("FAIL: subprocess wall-clock timeout")
+    if check_run(args, output, returncode) != 0:
         sys.exit(1)
-    # A solver killed by a signal (an abort on heap corruption, say) can
-    # already have printed a complete, correct solving report.
-    if returncode < 0:
-        print(f"FAIL: solver killed by signal {-returncode}")
-        print(output[-800:])
-        sys.exit(1)
-
-    if args.expect_exit is not None and returncode != args.expect_exit:
-        print(f"FAIL: solver exit code {returncode}, expected "
-              f"{args.expect_exit}")
-        print(output[-800:])
-        sys.exit(1)
-
-    for pat in args.forbid:
-        m = re.search(pat, output, re.MULTILINE)
-        if m:
-            print(f"FAIL: output matches forbidden pattern {pat!r}: "
-                  f"{m.group(0)!r}")
-            sys.exit(1)
-    for pat in args.require:
-        if not re.search(pat, output, re.MULTILINE):
-            print(f"FAIL: output does not match required pattern {pat!r}")
-            sys.exit(1)
-
-    parsed = parse_output(output)
-    status    = parsed.get("status", "UNKNOWN")
-    obj_str   = parsed.get("objective", "")
-    bound_str = parsed.get("best_bound", "")
-
-    print(f"Status:    {status}")
-    print(f"Objective: {obj_str}")
-    print(f"BestBound: {bound_str}")
-
-    if args.require_optimal and status.lower() != "optimal":
-        print(f"FAIL: --require-optimal but status={status} "
-              f"(the configuration under test is expected to PROVE optimality "
-              f"here; a time limit means it regressed to not closing the gap)")
-        sys.exit(1)
-
-    # Correctness check against a known reference optimum, when we have one.
-    # This is the real regression net: it catches silently-wrong answers that
-    # the bound-consistency check below cannot (spurious Infeasible, and
-    # complementarity-clean but sub/super-optimal objectives).
-    ref = args.reference_optimum
-    if ref is None and args.relaxation == "lp-lp":
-        ref = load_reference_optimum(args.instance)
-    if ref is not None:
-        name = os.path.basename(args.instance)
-        if status.lower() in ("infeasible", "unbounded"):
-            print(f"FAIL: reported {status}, but {name} has known optimum {ref} "
-                  f"(spurious infeasibility)")
-            sys.exit(1)
-        try:
-            robj = float(obj_str)
-        except (ValueError, TypeError):
-            print("FAIL: could not parse objective for reference check")
-            sys.exit(1)
-        if math.isfinite(robj):
-            reltol = REF_TOL * max(1.0, abs(ref))
-            if status.lower() == "optimal":
-                if abs(robj - ref) > reltol:
-                    print(f"FAIL: Optimal objective {robj} != known optimum {ref} "
-                          f"(diff {robj - ref:.6g})")
-                    sys.exit(1)
-                print(f"PASS: matches known optimum {ref}")
-                sys.exit(0)
-            else:
-                # Non-optimal (e.g. time limit): the incumbent must not be
-                # *better* than the true optimum — that would mean a dropped
-                # constraint / super-optimal (infeasible) point.
-                sense = obj_sense(args.instance)
-                beats = ((robj < ref - reltol) if sense == "min"
-                         else (robj > ref + reltol))
-                if beats:
-                    print(f"FAIL: incumbent {robj} beats known optimum {ref} "
-                          f"(super-optimal -> dropped constraint)")
-                    sys.exit(1)
-                # else: valid incumbent worse-or-equal; fall through to the
-                # bound-consistency check below.
-
-    # Infeasible / unbounded — no bounds to check, just confirm no crash
-    if status.lower() in ("infeasible", "unbounded"):
-        print("PASS: infeasible/unbounded — no bound check needed")
-        sys.exit(0)
-
-    # We need finite objective and best bound
-    try:
-        obj   = float(obj_str)
-        bound = float(bound_str)
-    except (ValueError, TypeError):
-        print(f"FAIL: could not parse objective/best_bound from output")
-        print(output[-800:])
-        sys.exit(1)
-
-    if not (math.isfinite(obj) and math.isfinite(bound)):
-        print("PASS: solver hit TL before establishing finite bounds — nothing to verify")
-        sys.exit(0)
-
-    sense = obj_sense(args.instance)
-    print(f"ObjSense:  {sense}")
-
-    # Bound consistency: for min, best_bound <= objective; for max, objective <= best_bound
-    gap = (obj - bound) if sense == "min" else (bound - obj)
-    denom = max(1.0, abs(obj))
-    rel_gap = gap / denom
-
-    if rel_gap < -TOL:
-        print(f"FAIL: bound violated — gap={gap:.6g}  rel={rel_gap:.6g}")
-        sys.exit(1)
-
-    # If optimal, the gap should be ~0
-    if status.lower() == "optimal" and rel_gap > 1e-4:
-        print(f"FAIL: status=Optimal but gap={gap:.6g}  rel={rel_gap:.6g}")
-        sys.exit(1)
-
-    print(f"PASS  (gap={gap:.6g}  rel={rel_gap:.6g}  status={status})")
-    sys.exit(0)
+    missing = [pat for pat in args.require
+               if not re.search(pat, output, re.MULTILINE)]
+    for pat in missing:
+        print(f"FAIL: output does not match required pattern {pat!r}")
+    sys.exit(1 if missing else 0)
 
 
 if __name__ == "__main__":

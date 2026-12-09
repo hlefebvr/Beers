@@ -54,10 +54,24 @@ class HighsTransformedLp {
 
   double boundDistance(HighsInt col) const { return boundDist[col]; }
 
+  // The bound substitution and its reversal.  The right-hand side is kept
+  // in double-double and every substitution term (a coefficient times a
+  // bound) is formed as an exact product: with a bound of order 1e10 the
+  // substituted right-hand side is of that order, and rounding it to double
+  // between transform() and untransform() would leave an absolute error of
+  // up to half an ulp there (about 1e-6) in the right-hand side of a cut
+  // whose substitution terms cancel again.  The double overloads round once,
+  // at the end.
+  bool transform(std::vector<double>& vals, std::vector<double>& upper,
+                 std::vector<double>& solval, std::vector<HighsInt>& inds,
+                 HighsCDouble& rhs, bool& integralPositive,
+                 bool preferVbds = false);
   bool transform(std::vector<double>& vals, std::vector<double>& upper,
                  std::vector<double>& solval, std::vector<HighsInt>& inds,
                  double& rhs, bool& integralPositive, bool preferVbds = false);
 
+  bool untransform(std::vector<double>& vals, std::vector<HighsInt>& inds,
+                   HighsCDouble& rhs, bool integral = false);
   bool untransform(std::vector<double>& vals, std::vector<HighsInt>& inds,
                    double& rhs, bool integral = false);
 

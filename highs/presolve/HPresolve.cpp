@@ -2465,6 +2465,7 @@ HPresolve::Result HPresolve::runProbing(HighsPostsolveStack& postsolve_stack) {
 
       // Check for timeout
       tt = this->timer->read();
+      if (treeStopped()) return Result::kStopped;
       if (tt > options->time_limit) {
         highsLogUser(options->log_options, HighsLogType::kInfo,
                      "Time limit reached in probing: "
@@ -4719,7 +4720,12 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
               }
             }
 
-            if (x1Cand != -1) {
+            // The substitution x1 = d * z + b needs d, the gcd of the other
+            // integer coefficients.  d == 0 means x1 is the only integer
+            // entry left: a complementarity row is kept by the singleton
+            // case above, so a singleton equation reaches this block, and
+            // there is nothing to substitute.
+            if (x1Cand != -1 && d != 0) {
               HighsInt x1Pos = rowpositions[x1Cand];
               HighsInt x1 = Acol[x1Pos];
               double rhs2 = rhs / static_cast<double>(d);
@@ -9729,11 +9735,18 @@ HPresolve::Result HPresolve::removeSlacks(
 
 HPresolve::Result HPresolve::checkTimeLimit() {
   assert(timer);
-  if (options->time_limit < kHighsInf && timer->read() >= options->time_limit) {
+  if ((options->time_limit < kHighsInf &&
+       timer->read() >= options->time_limit) ||
+      treeStopped()) {
     time_limit_stopped_ = true;
     return Result::kStopped;
   }
   return Result::kOk;
+}
+
+bool HPresolve::treeStopped() const {
+  return mipsolver != nullptr && mipsolver->tree_stop != nullptr &&
+         mipsolver->tree_stop->load(std::memory_order_relaxed);
 }
 
 HPresolve::Result HPresolve::checkLoopTimeLimit(size_t iteration,
@@ -10997,13 +11010,17 @@ void HPresolve::ensureSdTplVetoIndex() {
         sdTemplateCoveredOnStoredBoxes(t)) {
       sdTplVetoActive = true;
       HighsInt form = 0;
+      // The original template's forms are built from model rows, so their
+      // double-double link coefficients are doubles.
       auto addForm = [&](const std::vector<HighsInt>& idx,
-                         const std::vector<double>& val) {
+                         const std::vector<HighsCDouble>& val) {
         for (size_t k = 0; k < idx.size(); ++k)
-          if (val[k] != 0.0) sdTplCoef[idx[k]][form] += val[k];
+          if (double(val[k]) != 0.0)
+            sdTplCoef[idx[k]][form] += double(val[k]);
         ++form;
       };
-      addForm(t.base_index, t.base_value);
+      addForm(t.base_index, std::vector<HighsCDouble>(t.base_value.begin(),
+                                                      t.base_value.end()));
       for (size_t li = 0; li < t.links.size(); ++li) {
         addForm(t.links[li].expr_index, t.links[li].expr_value);
         addForm(t.links[li].expr2_index, t.links[li].expr2_value);
@@ -11027,6 +11044,13 @@ bool HPresolve::sdTemplateVetoesMerge(
   const bool c_sup = ic != sdTplCoef.end() || c_u;
   const bool d_sup = id != sdTplCoef.end() || d_u;
   if (!c_sup && !d_sup) return false;  // pair foreign to the template
+  // b == colScale * a exactly: the remap composes the merged forms only on
+  // exact proportionality, so a merge it cannot use is vetoed here.
+  auto exactlyScaled = [colScale](double a, double b) {
+    HighsCDouble d = HighsCDouble(a) * colScale - b;
+    d.renormalize();
+    return double(d) == 0.0;
+  };
   // CHAIN rule: the pairwise rewrite captures the merged variable's own
   // recovery at merge time; a SECOND merge on the surviving slot poisons
   // that capture (dup-chained-merge), and no pairwise identity rescues a
@@ -11043,9 +11067,9 @@ bool HPresolve::sdTemplateVetoesMerge(
     return true;
   }
   // FORM proportionality: every form containing either member must contain
-  // both with  c_od == colScale * c_oc  (same relative tolerance as the
-  // rewrite check; an absent member counts as coefficient 0 and fails
-  // against a nonzero partner).
+  // both with  c_od == colScale * c_oc  exactly (as the rewrite checks it;
+  // an absent member counts as coefficient 0 and fails against a nonzero
+  // partner).
   {
     auto coefOf = [&](decltype(ic) it, HighsInt f) -> double {
       if (it == sdTplCoef.end()) return 0.0;
@@ -11060,9 +11084,7 @@ bool HPresolve::sdTemplateVetoesMerge(
     for (HighsInt f : forms) {
       const double a = coefOf(ic, f);
       const double b = coefOf(id, f);
-      const double ref =
-          std::max({std::abs(b), std::abs(colScale * a), 1.0});
-      if (std::abs(b - colScale * a) > 1e-9 * ref) {
+      if (!exactlyScaled(a, b)) {
         return true;
       }
     }
@@ -11081,18 +11103,16 @@ bool HPresolve::sdTemplateVetoesMerge(
     const HighsLp::HighsSdLink& lq_ = t.links[sdTplUcolLink[od]];
     std::map<HighsInt, double> r1, r2;
     for (size_t k = 0; k < lp_.expr_index.size(); ++k)
-      r1[lp_.expr_index[k]] += lp_.expr_value[k];
+      r1[lp_.expr_index[k]] += double(lp_.expr_value[k]);
     for (size_t k = 0; k < lq_.expr_index.size(); ++k)
-      r2[lq_.expr_index[k]] += lq_.expr_value[k];
+      r2[lq_.expr_index[k]] += double(lq_.expr_value[k]);
     bool prop = true;
     for (const auto& kv1 : r1) {
       const HighsInt c = kv1.first;
       const double a1 = kv1.second;
       auto it2 = r2.find(c);
       const double a2 = it2 == r2.end() ? 0.0 : it2->second;
-      const double ref =
-          std::max({std::abs(a2), std::abs(colScale * a1), 1.0});
-      if (std::abs(a2 - colScale * a1) > 1e-9 * ref) {
+      if (!exactlyScaled(a1, a2)) {
         prop = false;
         break;
       }
@@ -11102,7 +11122,7 @@ bool HPresolve::sdTemplateVetoesMerge(
         const HighsInt c = kv2.first;
         const double a2 = kv2.second;
         if (r1.count(c)) continue;
-        if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) {
+        if (a2 != 0.0) {
           prop = false;
           break;
         }

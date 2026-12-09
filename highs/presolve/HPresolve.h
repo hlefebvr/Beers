@@ -769,7 +769,14 @@ class HPresolve {
 
   Result removeSlacks(HighsPostsolveStack& postsolve_stack);
 
+  // Stops at the time limit, and in a sub-MIP that the asynchronous tree
+  // runs inline once the tree's stop flag is set (treeStopped).
   Result checkTimeLimit();
+
+  // The presolve of a MIP that watches the tree's stop flag
+  // (HighsMipSolver::tree_stop, a guessed-cutoff sub-MIP call) and the flag
+  // is set.
+  bool treeStopped() const;
 
   // The time-limit check of a loop whose iterations can be long without a
   // reduction, for which checkLimits (once per 1024 reductions) reads the
@@ -816,7 +823,7 @@ class HPresolve {
   // limit does) at the next limit check past it.
   double matrix_edits_ = 0.0;
   double matrix_edit_limit_ = kHighsInf;
-  // Set when checkTimeLimit stopped the run.
+  // Set when checkTimeLimit stopped the run (time limit or tree stop).
   bool time_limit_stopped_ = false;
   // Set while finaliseProbing applies what the enumeration found before a
   // time-limit stop (issue #153).  checkLimits then does not read the clock,

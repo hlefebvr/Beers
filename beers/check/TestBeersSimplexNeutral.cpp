@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <algorithm>
 #include <vector>
 
 #include "HCheckConfig.h"
@@ -136,9 +137,13 @@ TEST_CASE("beers-neutral-user-small-cost-scale", "[beers_simplex_neutral]") {
 }
 
 // get-fixed-lp: the fixed LP of a MIP solution, solved from the retained
-// solution and from the fixed LP the object builds, gives the MIP's
-// optimum; the upstream case's iteration counts (0) are the pivot path of
-// the built-in's completion of a basis built from the solution.
+// solution and from the fixed LP the object builds, gives the objective of
+// the MIP solve it was fixed from; the upstream case's iteration counts (0)
+// are the pivot path of the built-in's completion of a basis built from the
+// solution.  The second MIP solve (presolve off) may end on another
+// incumbent, one whose integer values lie inside the integrality
+// tolerance; its objective must agree with the first solve's within the
+// MIP's relative gap.
 TEST_CASE("beers-neutral-get-fixed-lp", "[beers_simplex_neutral]") {
   for (const char* selector : kSelectors) {
     INFO("selector " << selector);
@@ -174,11 +179,16 @@ TEST_CASE("beers-neutral-get-fixed-lp", "[beers_simplex_neutral]") {
             tolerance);
     REQUIRE(h.passModel(mip) == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
+    const double second_mip_objective = h.getInfo().objective_function_value;
+    double mip_rel_gap = 0;
+    REQUIRE(h.getOptionValue("mip_rel_gap", mip_rel_gap) == HighsStatus::kOk);
+    REQUIRE(std::fabs(second_mip_objective - mip_objective) <=
+            mip_rel_gap * std::max(1.0, std::fabs(mip_objective)));
     REQUIRE(h.getFixedLp(fixed_lp) == HighsStatus::kOk);
     REQUIRE(h.passModel(fixed_lp) == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
-    REQUIRE(std::fabs(h.getInfo().objective_function_value - mip_objective) <
-            tolerance);
+    REQUIRE(std::fabs(h.getInfo().objective_function_value -
+                      second_mip_objective) < tolerance);
     h.resetGlobalScheduler(true);
   }
 }

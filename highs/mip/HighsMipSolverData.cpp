@@ -1662,9 +1662,15 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             mipsolver.model_->bilevel_.row_pairs.size(),
             share ? " (parallel worker)" : "");
   // Wall-clock stop for the pass (see the header comment): checked at the
-  // same granularity as `cancel`, i.e. between forced-LP evaluations.
+  // same granularity as `cancel`, i.e. between forced-LP evaluations.  In a
+  // sub-MIP that the asynchronous tree runs inline (a guessed-cutoff call),
+  // the tree's stop flag ends the pass as well: the pass is where such a
+  // call spends its root (on mod010 about 1.8 s of a call), and no limit
+  // check of the sub-MIP runs inside it.  The main MIP has no stop flag.
   auto pastDeadline = [&]() {
-    return deadline < kHighsInf && mipsolver.timer_.read() >= deadline;
+    return (deadline < kHighsInf && mipsolver.timer_.read() >= deadline) ||
+           (mipsolver.tree_stop &&
+            mipsolver.tree_stop->load(std::memory_order_relaxed));
   };
   // Cap on harvested dual proofs per pass (memory bound for the bg queue;
   // each proof is one FBBT row on the main thread, so the cap is generous).
@@ -2537,7 +2543,8 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   // Valid for any restriction of the LP the duals came from -- the forced
   // LPs are restrictions of it.
   const bool allow_row_pins_rc =
-      do_row_pairs && num_nodes == num_nodes_before_run;
+      do_row_pairs &&
+      (num_nodes == num_nodes_before_run || config.count_only);
   auto redcostFix = [&](const std::vector<LpBasisStatus>& cst,
                         const std::vector<double>& cval,
                         const std::vector<double>& cdual,
@@ -2846,9 +2853,11 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
   openTailWindow();
   // Row-pin decisions change global ROW bounds and are applied directly to
   // the live domain, so they are only made while the tree is empty (every
-  // probe pass runs then; the guard states the invariant).
+  // probe pass runs then; the guard states the invariant), or in a
+  // count_only pass, whose row pins stay in the caller's copy of the domain.
   const bool allow_row_pins =
-      do_row_pairs && num_nodes == num_nodes_before_run;
+      do_row_pairs &&
+      (num_nodes == num_nodes_before_run || config.count_only);
   size_t missA_r = 0, missB_r = 0;      // row-loop per-side consecutive misses
   bool abortA_r = false, abortB_r = false;
   IdleShadow shA_r, shB_r;
@@ -3251,13 +3260,14 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   const bool det_budget = ::beers::core::det_effort() &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();
   const double pass_spent = det_budget ? complprobeeffort_ : complprobetime;
-  const double total_spent = det_budget ? root_probe_effort_ : root_probe_time_;
+  const double total_spent =
+      det_budget ? root_probe_effort_ : root_probe_time_ + cutoff_check_wall_;
   // Cumulative admission budget across probe passes: deterministic LP and
   // propagation work for bilevel Det1, wall seconds otherwise. Probing re-fires on incumbent improvements while the
   // tree is empty (root processing, post-restart), and a single
   // pass is O(pairs) domain propagations plus warm-started LP re-solves.
   // A capping alternative to this entry gate was measured and rejected.
-  constexpr double budget = 5.0;
+  constexpr double budget = kComplProbeBudget;
   // Per-pass budget: the first pass (numRestarts==0) gets the full limit;
   // each post-restart pass gets what is left of the cumulative limit,
   // floored at a small follow-up (max(1, limit/5)) because the post-restart
@@ -4166,6 +4176,7 @@ void HighsMipSolverData::runSetup() {
   // rely on complementarityRootProbe running again (it may be budget-skipped),
   // which would otherwise leave the search preferring an unrelated pair.
   compl_leverage_pairs_.clear();
+  setupCandidateOneOpt();
 
   last_disptime = -kHighsInf;
   disptime = 0;
@@ -5102,6 +5113,14 @@ bool HighsMipSolverData::mixedPairRestartPolicy() const {
           !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
+// A tree of a model with integer columns holds more than a pair tree does
+// (integer fixings, pseudocosts).  Issue #87: the 0.5-cap losses on
+// interdiction45-3 fired at 0.20-0.24 of the tree weight pruned; with 0.1 it
+// solves 11 of 18 seeds against 8 (both-parts arm), and its remaining losses
+// fire as early as the wins (0.006-0.055 against up to 0.097).  Chosen
+// in-sample.
+static constexpr double kMaxTreeWeightMixedRestart = 0.1;
+
 // Pure-pair models never take the stock restart triggers (restartAllowed);
 // their one restart path is this incumbent trigger.  We usually find the
 // optimum at the root, so a ROOT restart has nothing new to work with; a
@@ -5122,35 +5141,197 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   // integer columns the stock rebuild can come back unchanged while the tree
   // later finds a far better incumbent: the new cutoff is new material for
   // the root probe (it runs on any strictly better cutoff), and the cap
-  // below bounds the restarts, so the mixed policy ignores the flag
-  // (interKP-400-100-4-4 -r mip-lp, issue #87).
+  // below bounds the restarts, so the mixed policy passes the flag here
+  // (interKP-400-100-4-4 -r mip-lp, issue #87); the tree driver then
+  // restarts only if the cutoff decides something (incumbentCutoffDecides,
+  // issue #271).
   if (!mipsolver.options_mip_->mip_allow_restart ||
       (restart_sig_stalled_ && !mixed))
     return false;
   if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
-  // gapfrac: share of the gap at tree start, ref_ub - ref_lb, the incumbent
-  // must have closed since then (a primal-only test against a fixed
-  // yardstick; 0.10 fires on 13 instances and hurts); max_restarts: cap on
+  // kIncumbentRestartGapShare: share of the gap at tree start, ref_ub -
+  // ref_lb, the incumbent must have closed since then (a primal-only test
+  // against a fixed yardstick); max_restarts: cap on
   // incumbent-triggered restarts per solve; max_treewt: skip once this much
   // tree weight is pruned (the tree is nearly done and a rebuild would throw
   // it away).
-  constexpr double gapfrac = 0.25;
   constexpr HighsInt max_restarts = 2;
   constexpr double max_treewt = 0.5;
   if (pair_inc_restarts_ >= max_restarts) return false;
   if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
-  // A tree of a model with integer columns holds more than a pair tree does
-  // (integer fixings, pseudocosts).  Issue #87: the 0.5-cap losses on
-  // interdiction45-3 fired at 0.20-0.24 of the tree weight pruned; with 0.1
-  // it solves 11 of 18 seeds against 8 (both-parts arm), and its remaining
-  // losses fire as early as the wins (0.006-0.055 against up to 0.097).
-  // Chosen in-sample.
-  constexpr double max_treewt_mixed = 0.1;
-  if (double(pruned_treeweight) >= (mixed ? max_treewt_mixed : max_treewt))
+  if (double(pruned_treeweight) >=
+      (mixed ? kMaxTreeWeightMixedRestart : max_treewt))
     return false;
   const double gap = ref_ub - ref_lb;
   if (!(gap > 0) || gap == kHighsInf) return false;
-  return ref_ub - upper_bound >= gapfrac * gap;
+  return ref_ub - upper_bound >= kIncumbentRestartGapShare * gap;
+}
+
+// Whether pair p (the flat index space of numComplementarityPairs: column
+// pairs first, then row pairs) is resolved under the given bounds: its
+// primal member pinned at the reference bound, or its dual at zero.  The
+// same tests the probe uses to skip a pair.
+static bool pairResolvedUnder(const HighsLp& model, size_t p,
+                              const std::vector<double>& col_lower,
+                              const std::vector<double>& col_upper,
+                              const std::vector<double>& row_lower,
+                              const std::vector<double>& row_upper,
+                              double feastol) {
+  const auto& pairs = model.bilevel_.pairs;
+  if (p < pairs.size()) {
+    const auto& pr = pairs[p];
+    if (col_upper[pr.second] <= feastol) return true;
+    return pr.at_upper ? col_lower[pr.first] >= pr.bound_val - feastol
+                       : col_upper[pr.first] <= pr.bound_val + feastol;
+  }
+  const auto& rp = model.bilevel_.row_pairs[p - pairs.size()];
+  if (col_upper[rp.second] <= feastol) return true;
+  return rp.at_upper ? row_lower[rp.first] >= rp.bound_val - feastol
+                     : row_upper[rp.first] <= rp.bound_val + feastol;
+}
+
+// Issue #271.  The incumbent trigger fires on a share of the gap; whether
+// the better incumbent's cutoff changes the model is a separate question.
+// Once a rebuild has come back byte-identical and the global domain has not
+// moved past the model's bounds since (cutoffCheckApplies), what a restart
+// can bring is what the incumbent's cutoff resolves: the root probe under
+// it, and the pairs the global domain has resolved.  The probe pass below is the one the
+// restarted root would run, on the global domain instead of the rebuilt
+// model (restart_policy.md has the measured agreement).  It is a probe pass
+// like the root's: admitted while the probes' cumulative budget
+// (kComplProbeBudget) lasts and booked to it, so a solve's check passes cost
+// at most that budget plus one pass.  Without the budget the check cannot
+// look, and the restart goes ahead as without the check.
+bool HighsMipSolverData::incumbentCutoffDecides() {
+  cutoff_decided_pairs_ = 0;
+  cutoff_open_pairs_ = 0;
+  cutoff_check_proved_ = false;
+  cutoff_probe_pairs_ = 0;
+  cutoff_check_time_ = -1.0;
+  cutoff_check_decisions_.clear();
+  if (percentageInactiveIntegers() >= kRestartDecidedPercent) {
+    cutoff_open_pairs_ = -1;
+    return true;
+  }
+  const HighsLp& model = *mipsolver.model_;
+  const size_t num_pairs =
+      model.bilevel_.pairs.size() + model.bilevel_.row_pairs.size();
+  std::vector<size_t> open;
+  open.reserve(num_pairs);
+  for (size_t p = 0; p < num_pairs; ++p)
+    if (!pairResolvedUnder(model, p, model.col_lower_, model.col_upper_,
+                           model.row_lower_, model.row_upper_, feastol))
+      open.push_back(p);
+  cutoff_open_pairs_ = (HighsInt)open.size();
+  if (open.empty()) return false;
+  const double needed = 0.01 * kRestartDecidedPercent * double(open.size());
+  HighsDomain dom(getDomain());
+  auto countResolved = [&]() {
+    HighsInt n = 0;
+    for (size_t p : open)
+      if (pairResolvedUnder(model, p, dom.col_lower_, dom.col_upper_,
+                            dom.row_lower_, dom.row_upper_, feastol))
+        ++n;
+    return n;
+  };
+  const HighsInt resolved_globally = countResolved();
+  cutoff_decided_pairs_ = resolved_globally;
+  if (cutoff_decided_pairs_ >= needed) return true;
+  // The restarted root probes only under bilevel_root_probing; without it
+  // the rebuild sees the global domain alone.
+  if (!mipsolver.options_mip_->bilevel_root_probing ||
+      upper_limit == kHighsInf)
+    return false;
+  const bool det_budget = ::beers::core::det_effort() &&
+                          mipsolver.model_->bilevel_.from_bilevel_driver();
+  if ((det_budget ? root_probe_effort_
+                  : root_probe_time_ + cutoff_check_wall_) >= kComplProbeBudget)
+    return true;
+  const double t0 = mipsolver.timer_.read();
+  const double lp_work0 = complprobelp ? complprobelp->effort() : 0.0;
+  const auto prop_work0 = dom.getPropWork();
+  if (complprobelp) complprobelp->setObjectiveLimit(upper_limit);
+  const std::vector<size_t> order = complementarityProbeOrder();
+  std::atomic<bool> no_cancel{false};
+  ProbePassConfig cfg;
+  cfg.count_only = true;
+  cfg.deadline = mipsolver.options_mip_->time_limit;
+  const bool proved =
+      probePass(dom, complprobelp.get(), upper_limit, order,
+                complProbeStallLimit(num_pairs), no_cancel,
+                cutoff_check_decisions_, cfg, ProbePassOutputs());
+  if (det_budget)
+    root_probe_effort_ +=
+        ((complprobelp ? complprobelp->effort() - lp_work0 : 0.0) +
+         double(dom.getPropWork() - prop_work0)) /
+        ::beers::core::det_ticks_per_sec();
+  // The wall time stays out of root_probe_time_ (the report's root line):
+  // the pass runs in the tree.  It counts against the wall budget through
+  // cutoff_check_wall_.
+  cutoff_check_time_ = mipsolver.timer_.read() - t0;
+  cutoff_check_wall_ += cutoff_check_time_;
+  if (!proved && !dom.infeasible() && !cutoff_check_decisions_.empty())
+    dom.propagate();
+  if (proved || dom.infeasible()) {
+    cutoff_check_proved_ = true;
+    cutoff_decided_pairs_ = cutoff_open_pairs_;
+    cutoff_probe_pairs_ = cutoff_open_pairs_ - resolved_globally;
+    return true;
+  }
+  cutoff_decided_pairs_ = countResolved();
+  cutoff_probe_pairs_ = cutoff_decided_pairs_ - resolved_globally;
+  return cutoff_decided_pairs_ >= needed;
+}
+
+// The stall flag says that a rebuild came back byte-identical.  It goes
+// stale once the global domain has tightened the bounds of a tenth of the
+// columns past the model's (kRestartDecidedPercent, the rate the check uses
+// for pairs): a rebuild then changes the model by itself, and its root
+// re-separates on the tighter bounds (weish11.dat-50 -r mip-lp, seed 11:
+// the declined rebuild's root lifts the bound from 406.27 to 425.46 in 215
+// separation rounds).  The pair count of the check does not see that.
+bool HighsMipSolverData::cutoffCheckApplies() {
+  cutoff_tightened_cols_ = 0;
+  if (!restart_sig_stalled_) return false;
+  const HighsLp& model = *mipsolver.model_;
+  const HighsDomain& dom = getDomain();
+  for (HighsInt j = 0; j < model.num_col_; ++j)
+    if (dom.col_lower_[j] > model.col_lower_[j] + feastol ||
+        dom.col_upper_[j] < model.col_upper_[j] - feastol)
+      ++cutoff_tightened_cols_;
+  return cutoff_tightened_cols_ <
+         0.01 * kRestartDecidedPercent * double(model.num_col_);
+}
+
+bool HighsMipSolverData::guessedCutoffApplies() const {
+  return mipsolver.options_mip_->bilevel_guessed_cutoff_submip &&
+         !mipsolver.submip && numintegercols > 0 &&
+         (!mipsolver.model_->bilevel_.pairs.empty() ||
+          !mipsolver.model_->bilevel_.row_pairs.empty());
+}
+
+// The guessed-cutoff sub-MIP's point asks for one restart of its own
+// (runGuessedCutoffSubMip): the cutoff it brings is the one the
+// cutoff-driven reductions need, and the incumbent trigger above may not
+// see it -- its tree started without an incumbent (no reference), or its
+// cap went to earlier tree points above the threshold.  The other
+// conditions of the trigger apply.  The request is served once the synced
+// incumbent has reached the point's objective: at -j >= 2 the point waits
+// in its worker's buffer until a sync, and a point the serial acceptance
+// rejects never restarts the tree.  Returns true and drops the request when
+// it is served.
+bool HighsMipSolverData::consumeGuessedCutoffRestart() {
+  const double target =
+      guessed_cutoff_restart_ub_.load(std::memory_order_relaxed);
+  if (target == kHighsInf ||
+      !(upper_bound <= target + feastol * std::max(1.0, std::fabs(target))) ||
+      !guessedCutoffApplies() ||
+      !mipsolver.options_mip_->mip_allow_restart ||
+      mipsolver.options_mip_->presolve == kHighsOffString ||
+      !(double(pruned_treeweight) < kMaxTreeWeightMixedRestart))
+    return false;
+  guessed_cutoff_restart_ub_.store(kHighsInf, std::memory_order_relaxed);
+  return true;
 }
 
 bool HighsMipSolverData::restartAllowed() const {
@@ -5195,6 +5376,9 @@ void HighsMipSolverData::performRestart() {
 
   mipsolver.pscostinit = &pscostinit;
   ++numRestarts;
+  // Any restart hands the current cutoff to the rebuilt root, so a pending
+  // guessed-cutoff request is spent.
+  guessed_cutoff_restart_ub_.store(kHighsInf, std::memory_order_relaxed);
   // [pair-restart] rebuild line: model size before and after every rebuild
   // of a pair-carrying model (whichever trigger fired); pair-free models skip
   // the bookkeeping entirely.
@@ -5495,17 +5679,53 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       bool* rejected) {
   probeSideThreadNote("addIncumbent");
   assert(!parallelLockActive());
+  // The offer of a moved point (candidate one-opt, below) is part of this
+  // call.
+  const bool moved_offer = in_one_opt_;
+  in_one_opt_ = false;
   // profile for the [clns] cost line (cheap; no behaviour depends on it)
-  ++addinc_calls_;
+  if (!moved_offer) ++addinc_calls_;
   struct AddIncTimer {
     HighsMipSolverData& md;
     double t0;
-    ~AddIncTimer() { md.addinc_time_ += md.mipsolver.timer_.read() - t0; }
-  } addinc_timer{*this, mipsolver.timer_.read()};
+    bool on;
+    ~AddIncTimer() {
+      if (on) md.addinc_time_ += md.mipsolver.timer_.read() - t0;
+    }
+  } addinc_timer{*this, mipsolver.timer_.read(), !moved_offer};
   // Reject solutions that violate complementarity, column pairs and row pairs
   // alike (for a row pair the residual of the inequality row must be
   // complementary to its dual column).
   if (!complementarityFeasible(sol)) return false;
+  // Candidate one-opt: the point with its costed columns outside the
+  // follower's structure moved to where its rows allow is offered first;
+  // the point as given follows when that one is not taken.
+  std::vector<double> moved;
+  double moved_obj;
+  if (!moved_offer && !one_opt_cols_.empty() &&
+      candidateOneOpt(sol, solobj, upper_bound, moved, moved_obj)) {
+    // The repair tick cap a caller set (rootLambdaOverlay) holds for the
+    // point as given as well.
+    const double cap = repair_tick_cap_;
+    bool moved_rejected = false;
+    in_one_opt_ = true;
+    const bool taken =
+        addIncumbent(moved, moved_obj, solution_source, print_display_line,
+                     is_user_solution, &moved_rejected);
+    in_one_opt_ = false;
+    const bool log = ::beers::core::root_primal_config().log;
+    if (taken) {
+      if (log)
+        printf("[one-opt] objective %.10g -> %.10g at node %lld\n", solobj,
+               moved_obj, (long long)num_nodes);
+      return true;
+    }
+    repair_tick_cap_ = cap;
+    if (moved_rejected && log)
+      printf("[one-opt] objective %.10g rejected by the acceptance, the "
+             "point as given (%.10g) follows\n",
+             moved_obj, solobj);
+  }
   const bool execute_mip_solution_callback =
       !is_user_solution && !mipsolver.submip &&
       (mipsolver.callback_->user_callback
@@ -7226,31 +7446,49 @@ bool HighsMipSolverData::memoryStop() const {
     }
   }
 
-  // (2) Live check: stop before the system runs out, but only when this
-  // process holds a sizeable share, so the process that grew is the one that
-  // stops and not a small neighbour that happened to poll first.  The stop
-  // depends on what else runs on the machine (not deterministic).
-  if (options.mip_min_free_memory == 0.0) return false;
-  constexpr double kCheckIntervalSeconds = 0.25;
-  constexpr double kMinOwnRssMb = 1024.0;
-  const double now = mipsolver.timer_.read();
-  if (now < memory_next_check_.load(std::memory_order_relaxed)) return false;
-  memory_next_check_.store(now + kCheckIntervalSeconds,
-                           std::memory_order_relaxed);
-  const highs_memory_probe::Reading r = highs_memory_probe::read();
-  if (!r.valid) return false;
-  const double floor_mb = options.mip_min_free_memory >= 0.0
-                              ? options.mip_min_free_memory
-                              : std::max(2048.0, 0.03 * r.total_mb);
-  if (r.available_mb >= floor_mb || r.rss_mb < kMinOwnRssMb) return false;
+  // (2) Live check of the free-memory floor.
+  if (!freeMemoryFloorReached()) return false;
   if (!memory_stop_.exchange(true) &&
       mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
     highsLogUser(options.log_options, HighsLogType::kWarning,
                  "Available memory %.0f MB is below the floor of %.0f MB "
                  "(this process holds %.0f MB): stopping\n",
-                 r.available_mb, floor_mb, r.rss_mb);
+                 floor_available_mb_.load(std::memory_order_relaxed),
+                 floor_mb_.load(std::memory_order_relaxed),
+                 floor_rss_mb_.load(std::memory_order_relaxed));
     mipsolver.modelstatus_ = HighsModelStatus::kMemoryStop;
   }
+  return true;
+}
+
+// Stop before the system runs out, but only when this process holds a
+// sizeable share, so the process that grew is the one that stops and not a
+// small neighbour that happened to poll first.  The stop depends on what else
+// runs on the machine (not deterministic).  One reading per
+// kCheckIntervalSeconds of solve time over all callers (the compare-exchange
+// picks the one that reads); a call between readings costs a clock read.
+bool HighsMipSolverData::freeMemoryFloorReached() const {
+  if (floor_reached_.load(std::memory_order_acquire)) return true;
+  const double min_free_mb = mipsolver.options_mip_->mip_min_free_memory;
+  if (min_free_mb == 0.0) return false;
+  constexpr double kCheckIntervalSeconds = 0.25;
+  constexpr double kMinOwnRssMb = 1024.0;
+  const double now = mipsolver.timer_.read();
+  double next = memory_next_check_.load(std::memory_order_relaxed);
+  if (now < next ||
+      !memory_next_check_.compare_exchange_strong(
+          next, now + kCheckIntervalSeconds, std::memory_order_relaxed))
+    return false;
+  const highs_memory_probe::Reading r = highs_memory_probe::read();
+  if (!r.valid) return false;
+  const double floor_mb = min_free_mb >= 0.0
+                              ? min_free_mb
+                              : std::max(2048.0, 0.03 * r.total_mb);
+  if (r.available_mb >= floor_mb || r.rss_mb < kMinOwnRssMb) return false;
+  floor_available_mb_.store(r.available_mb, std::memory_order_relaxed);
+  floor_mb_.store(floor_mb, std::memory_order_relaxed);
+  floor_rss_mb_.store(r.rss_mb, std::memory_order_relaxed);
+  floor_reached_.store(true, std::memory_order_release);
   return true;
 }
 
@@ -7278,6 +7516,14 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
   // This MIP instance may have been terminated
   if (terminatorActive())
     if (this->terminatorTerminated()) return true;
+
+  // The asynchronous tree that runs this sub-MIP has stopped.
+  if (mipsolver.tree_stop &&
+      mipsolver.tree_stop->load(std::memory_order_relaxed)) {
+    if (mipsolver.modelstatus_ == HighsModelStatus::kNotset)
+      mipsolver.modelstatus_ = HighsModelStatus::kInterrupt;
+    return true;
+  }
 
   // Possible user interrupt
   if (!mipsolver.submip && !parallelLockActive() &&
@@ -7340,6 +7586,16 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
       highsLogDev(options.log_options, HighsLogType::kInfo,
                   "Reached node limit\n");
       mipsolver.modelstatus_ = HighsModelStatus::kSolutionLimit;
+    }
+    return true;
+  }
+
+  if (mipsolver.submip &&
+      total_lp_iterations >= mipsolver.submip_lp_iteration_limit) {
+    if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+      highsLogDev(options.log_options, HighsLogType::kInfo,
+                  "Reached LP iteration limit\n");
+      mipsolver.modelstatus_ = HighsModelStatus::kIterationLimit;
     }
     return true;
   }
@@ -7486,6 +7742,19 @@ void HighsMipSolverData::remapCapBoundLinks() {
 }
 
 namespace {
+// True when the double-double value is exactly zero.
+bool cdoubleIsZero(HighsCDouble x) {
+  x.renormalize();
+  return double(x) == 0.0;
+}
+
+// The double equal to the double-double value; false when it is not one.
+bool cdoubleToDouble(HighsCDouble x, double& out) {
+  x.renormalize();
+  out = double(x);
+  return double(x - out) == 0.0;
+}
+
 // Composition state for the mapped column-list branch of
 // HighsMipSolverData::remapSdTemplate: the affine postsolve map `amap`, the
 // disable diagnostics `fail`, the accumulating base form (base_acc/base_cst)
@@ -7516,8 +7785,10 @@ struct SdTemplateRemapper {
   } fail;
 
   HighsLp::HighsSdTemplate out;
-  double base_cst = 0.0;
-  std::map<HighsInt, double> base_acc;
+  // The base form's coefficients and constant in double-double: publish()
+  // rounds each coefficient once and pays its residual on base_const.
+  HighsCDouble base_cst = 0.0;
+  std::map<HighsInt, HighsCDouble> base_acc;
   HighsInt links_kept = 0, links_zero = 0, links_folded = 0, links_merged = 0;
   // Folded because the EXPR factor was constant (the mirror of
   // links_folded, which counts a constant LAMBDA factor).  Counted
@@ -7530,13 +7801,18 @@ struct SdTemplateRemapper {
   }
 
   bool buildAffineMap(presolve::HighsPostsolveStack& postSolveStack);
+  bool composeForm(const std::vector<HighsInt>& idx,
+                   const std::vector<HighsCDouble>& val,
+                   std::map<HighsInt, HighsCDouble>& acc, HighsCDouble& cst);
   bool transformForm(const std::vector<HighsInt>& idx,
-                     const std::vector<double>& val,
+                     const std::vector<HighsCDouble>& val,
                      std::vector<HighsInt>& out_idx,
-                     std::vector<double>& out_val, double& out_const);
+                     std::vector<HighsCDouble>& out_val,
+                     HighsCDouble& out_const);
   void mapBaseForm();
   void mapRowChannel();
-  void publish(HighsLp::HighsSdTemplate& dst);
+  void publish(HighsLp::HighsSdTemplate& dst, const std::vector<double>& lower,
+               const std::vector<double>& upper);
   void report(const HighsLogOptions& log_options,
               const HighsLp::HighsSdTemplate& dst) const;
 };
@@ -7556,7 +7832,8 @@ bool SdTemplateRemapper::buildAffineMap(
 }
 
 // Compose a linear form; returns false if any support column is
-// poisoned.  Result written as (index, value) lists + constant.
+// poisoned.  The composed coefficients and constant are added to acc / cst,
+// exact in double-double (products of doubles, and sums).
 //
 // DUPLICATE-COLUMN PAIR REWRITE: a merged pair's individual recoveries
 // are piecewise (poisoned), but when the FORM contains both members
@@ -7564,22 +7841,19 @@ bool SdTemplateRemapper::buildAffineMap(
 //   c_col*x_col + c_dup*x_dup = c_col*(x_col + scale*x_dup) = c_col*z
 // is an exact identity at every feasible point, and z (the merged
 // variable) recovers affinely -- substitute c_col * z-expression.
-// The proportionality is CHECKED per form, never assumed: template
+// The proportionality is CHECKED per form, exactly, never assumed: template
 // forms drawn from model rows satisfy it automatically (that is what
 // made the columns mergeable), while forms with private coefficients
 // (the base form's d_l on follower duplicates with differing costs)
 // fail the check and correctly keep the form unmappable.  Single-
 // column uses (u_col, pair/col channels) never see this path: they
 // read amap.expr directly and stay disabled on poisoned entries.
-bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
-                                       const std::vector<double>& val,
-                                       std::vector<HighsInt>& out_idx,
-                                       std::vector<double>& out_val,
-                                       double& out_const) {
-  std::map<HighsInt, double> acc;
-  double cst = 0.0;
+bool SdTemplateRemapper::composeForm(const std::vector<HighsInt>& idx,
+                                     const std::vector<HighsCDouble>& val,
+                                     std::map<HighsInt, HighsCDouble>& acc,
+                                     HighsCDouble& cst) {
   // Pass A: raw per-original-column coefficients (a column may repeat).
-  std::map<HighsInt, double> raw;
+  std::map<HighsInt, HighsCDouble> raw;
   for (size_t k = 0; k < idx.size(); ++k) raw[idx[k]] += val[k];
   // Per-form failure slots; call sites decide whether the form failure
   // disables anything before promoting them into `fail`.
@@ -7587,7 +7861,7 @@ bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
   fail.col = -1;
   for (const auto& kv : raw) {
     const HighsInt oc = kv.first;
-    const double c = kv.second;
+    const HighsCDouble c = kv.second;
     auto it = amap.expr.find(oc);
     if (it == amap.expr.end()) {
       fail.kind = "no-amap-entry";
@@ -7640,85 +7914,89 @@ bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
       fail.col = oc;
       return false;
     }
-    const double c_col = c;
-    const double c_dup = pit->second;
-    // Proportionality check: c_dup == scale * c_col, relative tol.
-    const double ref =
-        std::max({std::abs(c_dup), std::abs(di.scale * c_col), 1.0});
-    if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) {
+    // Proportionality check: c_dup == scale * c_col exactly; the rewrite is
+    // an identity only then.  Both coefficients must be doubles, so the
+    // product is a two-product and the test exact.
+    double c_col = 0.0, c_dup = 0.0;
+    if (!cdoubleToDouble(c, c_col) || !cdoubleToDouble(pit->second, c_dup) ||
+        !cdoubleIsZero(HighsCDouble(c_col) * di.scale - c_dup)) {
       fail.kind = "dup-nonproportional-coeffs";
       fail.col = oc;
       return false;
     }
-    cst += c_col * di.zconst;
-    for (const auto& t : di.zlin) acc[t.first] += c_col * t.second;
+    cst += HighsCDouble(c_col) * di.zconst;
+    for (const auto& t : di.zlin)
+      acc[t.first] += HighsCDouble(c_col) * t.second;
   }
+  return true;
+}
+
+// composeForm into sparse lists, in double-double.  A link form is an
+// identity that every facet multiplies by a different bound, so a rounding of
+// it could not be paid on one side; it stays unrounded, and each facet rounds
+// its own coefficients once and pays the residuals over the column box.
+bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
+                                       const std::vector<HighsCDouble>& val,
+                                       std::vector<HighsInt>& out_idx,
+                                       std::vector<HighsCDouble>& out_val,
+                                       HighsCDouble& out_const) {
+  std::map<HighsInt, HighsCDouble> acc;
+  HighsCDouble cst = 0.0;
+  if (!composeForm(idx, val, acc, cst)) return false;
   out_idx.clear();
   out_val.clear();
-  for (const auto& t : acc) {
+  for (auto& t : acc) {
     // Keep every nonzero: the composed form is an exact affine identity
     // used for both cut assembly and box computation, and dropping even
     // cancellation noise without bound-aware rhs compensation breaks
     // exactness.  (The separator's assembly does the sound, compensated
     // drop of tiny coefficients.)
-    if (t.second == 0.0) continue;
+    t.second.renormalize();
+    if (double(t.second) == 0.0) continue;
     out_idx.push_back(t.first);
     out_val.push_back(t.second);
   }
+  cst.renormalize();
   out_const = cst;
   return true;
 }
 
-// form2 == s * form1, per aggregated original coefficient over the
-// union of supports (same relative tolerance as the pair rewrite).
+// form2 == s * form1 exactly, per aggregated original coefficient over the
+// union of supports: the merged bilinear term is an identity only then.
 bool formsProportional(const std::vector<HighsInt>& i1,
-                       const std::vector<double>& v1,
+                       const std::vector<HighsCDouble>& v1,
                        const std::vector<HighsInt>& i2,
-                       const std::vector<double>& v2, double s) {
-  std::map<HighsInt, double> r1, r2;
-  for (size_t k = 0; k < i1.size(); ++k) r1[i1[k]] += v1[k];
-  for (size_t k = 0; k < i2.size(); ++k) r2[i2[k]] += v2[k];
-  for (const auto& kv1 : r1) {
-    const HighsInt c = kv1.first;
-    const double a1 = kv1.second;
-    auto it2 = r2.find(c);
-    const double a2 = it2 == r2.end() ? 0.0 : it2->second;
-    const double ref = std::max({std::abs(a2), std::abs(s * a1), 1.0});
-    if (std::abs(a2 - s * a1) > 1e-9 * ref) return false;
-  }
-  for (const auto& kv2 : r2) {
-    const HighsInt c = kv2.first;
-    const double a2 = kv2.second;
-    if (r1.count(c)) continue;  // checked above
-    if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) return false;
-  }
+                       const std::vector<HighsCDouble>& v2, double s) {
+  std::map<HighsInt, HighsCDouble> diff;
+  for (size_t k = 0; k < i2.size(); ++k) diff[i2[k]] += v2[k];
+  for (size_t k = 0; k < i1.size(); ++k)
+    diff[i1[k]] -= v1[k] * s;
+  for (const auto& t : diff)
+    if (!cdoubleIsZero(t.second)) return false;
   return true;
 }
 
-// Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe).
+// Interval of x from valid bounds [lb, ub] on s*x (sign- and inf-safe),
+// rounded outward.
 void divBounds(double lb, double ub, double s, double& olb, double& oub) {
-  if (s > 0) {
-    olb = lb <= -kHighsInf ? -kHighsInf : lb / s;
-    oub = ub >= kHighsInf ? kHighsInf : ub / s;
-  } else {
-    olb = ub >= kHighsInf ? -kHighsInf : ub / s;
-    oub = lb <= -kHighsInf ? kHighsInf : lb / s;
-  }
+  const double at_lo = s > 0 ? lb : ub;
+  const double at_hi = s > 0 ? ub : lb;
+  olb = std::abs(at_lo) >= kHighsInf
+            ? -kHighsInf
+            : highsRoundQuotient(at_lo, s, HighsCutSense::kGe);
+  oub = std::abs(at_hi) >= kHighsInf
+            ? kHighsInf
+            : highsRoundQuotient(at_hi, s, HighsCutSense::kLe);
 }
 
-// Bounds on a + s*b from boxes of a and b (inf-safe).
+// Bounds on a + s*b from boxes of a and b (inf-safe), rounded outward.
 void sumScaledBounds(double alb, double aub, double blb, double bub, double s,
                      double& olb, double& oub) {
-  double sblb, sbub;
-  if (s > 0) {
-    sblb = blb <= -kHighsInf ? -kHighsInf : s * blb;
-    sbub = bub >= kHighsInf ? kHighsInf : s * bub;
-  } else {
-    sblb = bub >= kHighsInf ? -kHighsInf : s * bub;
-    sbub = blb <= -kHighsInf ? kHighsInf : s * blb;
-  }
-  olb = (alb <= -kHighsInf || sblb <= -kHighsInf) ? -kHighsInf : alb + sblb;
-  oub = (aub >= kHighsInf || sbub >= kHighsInf) ? kHighsInf : aub + sbub;
+  HighsBoxInterval box;
+  box.add(1.0, alb, aub);
+  box.add(s, blb, bub);
+  olb = box.lower();
+  oub = box.upper();
 }
 
 // Intersect two valid intervals for the same quantity; on a numerically
@@ -7742,8 +8020,11 @@ void safeIntersect(double plb, double pub, double qlb, double qub, double& olb,
 // WHOLE template -- an incomplete sum is not a valid inequality.
 void SdTemplateRemapper::mapBaseForm() {
   out.aggregate_root = src.aggregate_root;
-  usable = transformForm(src.base_index, src.base_value, out.base_index,
-                         out.base_value, base_cst);
+  // The base form is a >= row: its coefficients may stay in double-double
+  // here, publish() rounds them and pays the residuals on base_const.
+  const std::vector<HighsCDouble> base_value(src.base_value.begin(),
+                                             src.base_value.end());
+  usable = composeForm(src.base_index, base_value, base_acc, base_cst);
   if (!usable) fail.where = "base";
 }
 
@@ -7771,8 +8052,6 @@ void SdTemplateRemapper::mapRowChannel() {
       ucol_unique = false;
   std::vector<uint8_t> link_consumed(src.links.size(), 0);
 
-  for (size_t k = 0; k < out.base_index.size(); ++k)
-    base_acc[out.base_index[k]] += out.base_value[k];
   for (size_t li = 0; li < src.links.size(); ++li) {
     if (link_consumed[li]) continue;  // merged from its partner link
     const auto& lk = src.links[li];
@@ -7809,7 +8088,7 @@ void SdTemplateRemapper::mapRowChannel() {
           return;
         }
         HighsLp::HighsSdLink m;
-        double cstm = 0.0;
+        HighsCDouble cstm = 0.0;
         if (!transformForm(L_p.expr_index, L_p.expr_value, m.expr_index,
                            m.expr_value, cstm)) {
           fail.where = "link-expr";
@@ -7824,8 +8103,9 @@ void SdTemplateRemapper::mapRowChannel() {
             links_zero += 2;
           } else {
             for (size_t k = 0; k < m.expr_index.size(); ++k)
-              base_acc[m.expr_index[k]] += di.zconst * m.expr_value[k];
-            base_cst += di.zconst * cstm;
+              base_acc[m.expr_index[k]] +=
+                  HighsCDouble(di.zconst) * m.expr_value[k];
+            base_cst += HighsCDouble(di.zconst) * cstm;
             links_folded += 2;
           }
           link_consumed[lj] = 1;
@@ -7863,13 +8143,14 @@ void SdTemplateRemapper::mapRowChannel() {
         // u bounds on zeta = lambda_p + s*lambda_q.
         sumScaledBounds(L_p.u_lb, L_p.u_ub, L_q.u_lb, L_q.u_ub, s, m.u_lb,
                         m.u_ub);
+        // b_q == s * b_p exactly: with a b off by d the merged facets
+        // C1/C2 would miss the term d * lambda_q.
         if (L_p.has_compl_form && L_q.has_compl_form) {
-          const double bref =
-              std::max({std::abs(L_q.compl_b), std::abs(s * L_p.compl_b), 1.0});
-          if (std::abs(L_q.compl_b - s * L_p.compl_b) <= 1e-9 * bref &&
+          if (cdoubleIsZero(HighsCDouble(L_q.compl_b) -
+                            HighsCDouble(L_p.compl_b) * s) &&
               formsProportional(L_p.expr2_index, L_p.expr2_value,
                                 L_q.expr2_index, L_q.expr2_value, s)) {
-            double cst2 = 0.0;
+            HighsCDouble cst2 = 0.0;
             if (transformForm(L_p.expr2_index, L_p.expr2_value, m.expr2_index,
                               m.expr2_value, cst2)) {
               m.has_compl_form = true;
@@ -7918,11 +8199,11 @@ void SdTemplateRemapper::mapRowChannel() {
     }
     const auto& ue = uit->second;
     HighsLp::HighsSdLink out_lk;
-    double cst = 0.0;
+    HighsCDouble cst = 0.0;
     if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
                        out_lk.expr_value, cst)) {
       // Expr unmappable: sound only if the term vanishes anyway.
-      if (ue.lin.empty() && std::abs(ue.constant) <= 1e-12) {
+      if (ue.lin.empty() && ue.constant == 0.0) {
         ++links_zero;
         continue;
       }
@@ -7938,8 +8219,9 @@ void SdTemplateRemapper::mapRowChannel() {
         ++links_zero;
       } else {
         for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-          base_acc[out_lk.expr_index[k]] += ue.constant * out_lk.expr_value[k];
-        base_cst += ue.constant * cst;
+          base_acc[out_lk.expr_index[k]] +=
+              HighsCDouble(ue.constant) * out_lk.expr_value[k];
+        base_cst += HighsCDouble(ue.constant) * cst;
         ++links_folded;
       }
       continue;
@@ -7972,12 +8254,13 @@ void SdTemplateRemapper::mapRowChannel() {
     // facets per link, and, because corners are assembled from the surviving
     // link list, put the pair into every corner row as well.
     if (out_lk.expr_index.empty()) {
-      if (cst == 0.0) {
+      if (double(cst) == 0.0) {
         // z_p is identically zero whatever lambda does.
         ++links_zero;
       } else {
         base_cst += cst * ue.constant;
-        for (const auto& t : ue.lin) base_acc[t.first] += cst * t.second;
+        for (const auto& t : ue.lin)
+          base_acc[t.first] += cst * t.second;
         ++links_expr_folded;
       }
       continue;
@@ -8025,7 +8308,7 @@ void SdTemplateRemapper::mapRowChannel() {
     // unmappable D_i y form just drops them for this link (sound --
     // unlike term-dropping).
     if (lk.has_compl_form) {
-      double cst2 = 0.0;
+      HighsCDouble cst2 = 0.0;
       if (transformForm(lk.expr2_index, lk.expr2_value, out_lk.expr2_index,
                         out_lk.expr2_value, cst2)) {
         out_lk.has_compl_form = true;
@@ -8056,7 +8339,15 @@ void SdTemplateRemapper::mapRowChannel() {
 // reached without presolve having to remove anything.  Without that arm the
 // mapped base form is computed and then dropped on the floor, and the root
 // delivery sees an EMPTY presolved template.
-void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
+//
+// The base form is summed in double-double; lin_sd reads  base'w + sum_p z_p
+// >= -base_const, so each coefficient is rounded with its residual paid on
+// the side -base_const over the presolved column box [lower, upper]
+// (highsRoundCoefficientOverBox), and base_const is rounded up.  A
+// coefficient on a free column that is not a double disables the template.
+void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst,
+                                 const std::vector<double>& lower,
+                                 const std::vector<double>& upper) {
   if (usable &&
       (links_kept > 0 ||
        (src.aggregate_root &&
@@ -8064,13 +8355,24 @@ void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
          src.links.empty())))) {
     out.base_index.clear();
     out.base_value.clear();
+    HighsCDouble side = -(base_cst + src.base_const);
     for (const auto& t : base_acc) {
-      // Same rule as transformForm: exact identity, keep every nonzero.
-      if (t.second == 0.0) continue;
+      // Same rule as transformForm: keep every nonzero.
+      double a = 0.0;
+      if (!highsRoundCoefficientOverBox(t.second, lower[t.first],
+                                        upper[t.first], HighsCutSense::kGe, a,
+                                        side)) {
+        usable = false;
+        fail.where = "base";
+        fail.kind = "inexact-on-free-column";
+        fail.col = t.first;
+        return;
+      }
+      if (a == 0.0) continue;
       out.base_index.push_back(t.first);
-      out.base_value.push_back(t.second);
+      out.base_value.push_back(a);
     }
-    out.base_const = src.base_const + base_cst;
+    out.base_const = -highsRoundCutRhs(side, HighsCutSense::kGe);
     dst = std::move(out);
   }
 }
@@ -8158,7 +8460,7 @@ void HighsMipSolverData::remapSdTemplate() {
     }
     remap.mapBaseForm();
     remap.mapRowChannel();
-    remap.publish(dst);
+    remap.publish(dst, presolvedModel.col_lower_, presolvedModel.col_upper_);
     // The remap only ever DROPS links relative to the original template
     // (see the CONTRACT on HighsSdTemplate::links); a grown count would
     // mean a consumer-visible index-space invention.

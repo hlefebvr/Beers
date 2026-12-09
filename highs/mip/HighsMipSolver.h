@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 
 #include "Highs.h"
 #include "lp_data/HighsCallback.h"
@@ -74,6 +75,16 @@ class HighsMipSolver {
   bool submip;
   HighsInt submip_level;
   HighsInt max_submip_level;
+  // A sub-MIP stops (kIterationLimit) once its LP iterations reach this; set
+  // by the caller of a work-budgeted sub-MIP (solveSubMip), unlimited
+  // otherwise.
+  int64_t submip_lp_iteration_limit = std::numeric_limits<int64_t>::max();
+  // A sub-MIP stops (kInterrupt) once this flag is set: the asynchronous
+  // tree's stop flag, handed to a sub-MIP that runs inline in its plunge
+  // (solveSubMip) and inherited by that sub-MIP's own sub-MIPs.  Polled at
+  // its limit checks, in its presolve (HPresolve::checkTimeLimit) and in its
+  // complementarity probe passes (probePass).
+  const std::atomic<bool>* tree_stop = nullptr;
   const HighsBasis* rootbasis;
   const HighsPseudocostInitialization* pscostinit;
   const HighsCliqueTable* clqtableinit;

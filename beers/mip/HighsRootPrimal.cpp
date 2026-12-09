@@ -30,9 +30,9 @@
 
 bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   // COMPLEMENTARITY RINS (bilevel_clns, default on): pin the pairs on which
-  // the incumbent and the root LP agree and search the restricted pair tree
-  // (HighsPrimalHeuristics::complementarityLns).  Root only, before the
-  // first node.  Relaxation ladder (clns_ladder, unpin fractions): a
+  // the incumbent and the cut-free root LP agree and search the restricted
+  // pair tree (HighsPrimalHeuristics::complementarityLns).  Root only, before
+  // the first node.  Relaxation ladder (clns_ladder, unpin fractions): a
   // neighbourhood searched EXHAUSTIVELY is retried with the least confident
   // pins dropped; a run that hits its node/effort cap ends the ladder.  One
   // budget (clns_time, budget seconds: effort seconds under
@@ -43,6 +43,17 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
       !mipsolver.options_mip_->bilevel_root_heuristics ||
       mipsolver.submip || numComplementarityPairs() == 0 ||
       num_nodes != num_nodes_before_run)
+    return false;
+  // The LP point is the root LP optimum before any cut (firstlpsol), not the
+  // cut-strengthened rootlpsol.  Complementarity intersection cuts cut off
+  // the root vertex, and the re-solve lands on a point that decides fewer
+  // pairs the way the incumbent does (general30-20-20-20-20-4 under -r
+  // mip-lp: 42 instead of 50 pins); the larger neighbourhood ends at the
+  // dry-node stop where the cut-free one is searched exhaustively and
+  // publishes the near-optimal point.  The point only chooses the pins: the
+  // search LP still carries the cuts.  An LP that did not finish leaves no
+  // relaxation point to agree with.
+  if (!firstlp_solved_ || firstlpsol.size() != (size_t)mipsolver.numCol())
     return false;
   const double effort0 = clns_effort_;
   clns_ladder_budget_ = rpc.clns_time;
@@ -73,7 +84,7 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
     const std::vector<double> inc = incumbent;
     clns_ran = true;
     const int res = heuristics.complementarityLns(
-        worker, inc, rootlpsol, rpc.clns_nodes, left, f);
+        worker, inc, firstlpsol, rpc.clns_nodes, left, f);
     heuristics.flushStatistics(mipsolver, worker);
     if (checkLimits()) {
       clns_limit = true;
@@ -85,6 +96,340 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
     printComplementarityLnsRow(clns_ub_before,
                                mipsolver.timer_.read() - clns_t0);
   return clns_limit;
+}
+
+void HighsMipSolverData::runGuessedCutoffSubMip(
+    HighsMipWorker& worker, const std::atomic<bool>* tree_stop) {
+  // GUESSED-CUTOFF SUB-MIP.  On a pair model with integer columns a good
+  // enough cutoff makes the cutoff-driven reductions (presolve, the
+  // complementarity probe) collapse the model: interKP-400-100-4-4 -r mip-lp
+  // solves in about 2 300 nodes under any cutoff up to 6 500 and in millions
+  // above 7 000 (optimum 4 755).  The tree reaches such a cutoff only when an
+  // incumbent below it turns up, after 5k to 2M nodes depending on the seed.
+  // This heuristic solves the whole model as a work-limited sub-MIP under a
+  // GUESSED objective bound halfway between the dual bound and the cutoff,
+  // so the collapse happens inside the sub-MIP.  A sub-MIP that ends
+  // Infeasible refutes its guess: the next call guesses halfway between that
+  // guess and the cutoff instead (guessed_cutoff_refuted_), as long as the
+  // refuted guess lies between the dual bound and the cutoff.  A point that
+  // closes a quarter of the gap at the call asks for a restart
+  // (consumeGuessedCutoffRestart, checked where the incumbent trigger is),
+  // which hands the new cutoff to the restarted root's reductions.
+  //
+  // Soundness: the guess is not a valid cutoff.  Everything the sub-MIP
+  // learns under it (bounds, cuts, conflicts, its infeasibility) stays in its
+  // own HighsMipSolverData; only a feasible point leaves it, through
+  // trySolution and the bilevel feasibility check every sub-MIP point passes
+  // (solveSubMip).  An Infeasible sub-MIP only moves the next guess, which
+  // steers the heuristic and bounds nothing.  It is not used as a dual
+  // bound: on a pair model the status is not always a complete search (a
+  // sub-MIP whose stored point fails the original-space check can end
+  // Infeasible, HighsMipSolver::run), and a guess stays more than the
+  // optimality tolerance below the incumbent (kMinRelGap), so a bound at it
+  // would not close a tree on its own.
+  //
+  // Schedule, in LP iterations outside heuristics (the solve's work): a call
+  // runs when the work reaches 50 000, then four times the work at the
+  // previous call.  A call may spend a tenth of the work so far, divided by
+  // four for each call in a row before it that found no better point, so
+  // under a standing incumbent every call after a miss gets the allowance of
+  // the call before it while the work quadruples.  A call that finds a point
+  // resets the share, and so does a tree incumbent that has closed a quarter
+  // of the gap the last call ended with (the incumbent trigger's share).  A
+  // solve that ends before 50 000 iterations never pays, and the calls up to
+  // a hit take at most 2/15 of the work.
+  //
+  // The calls that find nothing are where the cost goes: on the
+  // assignment-interdiction instances the incumbent is optimal from the
+  // first call, the gap is all in the dual bound, and each call searches its
+  // whole allowance below an optimal incumbent.  Nothing the sub-MIP sees
+  // early tells such a call from the weish11.dat-50 and mod010 calls that
+  // find their point late in a full allowance, so the schedule bounds the
+  // loss, and it reads the tree: a miss under an incumbent that stays near
+  // suggests the incumbent is optimal, while a large tree improvement says
+  // it was not.  Every hit measured after a miss but one came after the tree
+  // had closed 0.42 to 0.75 of the gap of the call before (mod010,
+  // K5050W15.KNP, plusBCPIns_15_9_4); the improvements between misses on the
+  // assignment instances close 0.03 to 0.36 of it, mostly under 0.3.  The
+  // exception, general20-20-20-20-20-8 at seed 1, needs 322 734 iterations
+  // in its fourth call after a 0.0008 improvement and is given up.  The
+  // collapse wins need little (K5050W15.KNP's third call finds 4 610 in 32
+  // sub-MIP LP iterations), the others a full allowance.
+  //
+  // The tree checks the schedule once per plunge, outside the stock
+  // heuristic budget, and the sub-MIP's iterations go to their own counter
+  // (guessed_cutoff_lp_iterations_): a call that finds nothing leaves the
+  // solve's LP and heuristic counts, and so the stock heuristics' budget, as
+  // they are.  The allowance is charged first with an estimate of the
+  // sub-MIP's presolve and root, which LP iterations do not see, and the
+  // call is skipped when that estimate alone exhausts it (a skipped call is
+  // not a miss).  The rest is the sub-MIP's LP iteration limit: checked at
+  // its limit checks and capping each of its simplex solves and nested
+  // sub-MIPs at what is left (the last solve may finish a few iterations
+  // past it: at most 19, 0.4 %, over 37 measured calls).  The sub-MIP does
+  // not restart: a restart would repeat its presolve on a model already
+  // presolved under the guess.  The work is deterministic at -j 1.
+  //
+  // At -j >= 2 only worker 0 calls it, inline in its plunge.  Worker 0 is
+  // the one that runs the pauses, so the other workers keep plunging while
+  // a call runs; a call on any other worker would park them all at the
+  // next pause (the pause waits for every worker to leave its plunge) and
+  // leave the tree on one thread until the call ends.  One caller also
+  // keeps the schedule, the miss state and the refuted guess single-writer.
+  // The tree's stop flag (tree_stop) is set when the other workers end the
+  // tree (an infeasible global domain, or a node, leaf, time, memory or
+  // objective-target limit): a call does not start once it is set, and a
+  // running call ends at the sub-MIP's next limit check, or inside its
+  // presolve or complementarity root probe, which poll the flag too, and
+  // offers what point it has like any other.  The point waits in
+  // worker 0's bound until the pause right after the plunge syncs it, and
+  // the restart it asks for is served there.  The asynchronous tree's order
+  // is not deterministic.
+  //
+  // Scope (guessedCutoffApplies): bilevel_guessed_cutoff_submip on, a main
+  // MIP with integer columns and pairs, so pure pair models (lp-lp) never run
+  // it; the literature preset turns the option off.  The restart its point
+  // asks for is checked where the incumbent trigger is, independently of
+  // bilevel_mixed_pair_restarts.
+  constexpr int64_t kFirstWork = 50000;
+  constexpr int64_t kGrowth = 4;
+  constexpr int64_t kWorkShare = 10;
+  // Setup charge: the sub-MIP's presolve and root on the model, in LP
+  // iteration equivalents per nonzero (xuLarge600-7: about 4.5 s for 261 036
+  // nonzeros at 3 800 main LP iterations per second; bmilplib_460_1: 3.0 s
+  // for 207 623 at 4 900).
+  constexpr double kSetupItersPerNonzero = 0.07;
+  // No call while the incumbent is within this relative gap of the lower
+  // end of the guess interval, the dual bound or a refuted guess (relative
+  // to max(1, |incumbent|)): the guess would sit almost on the incumbent and
+  // the cutoff-driven reductions have little left to gain.  1e-3 is ten
+  // times the default mip_rel_gap.
+  constexpr double kMinRelGap = 1e-3;
+  constexpr double kGuessFraction = 0.5;
+  if (!guessedCutoffApplies()) return;
+  const int64_t work = int64_t(total_lp_iterations) -
+                       int64_t(heuristic_lp_iterations);
+  // The incumbent and bounds kept across calls are compared with the model
+  // offset added: a restart moves the offset of the presolved objective.
+  const double offset = mipsolver.model_->offset_;
+  int64_t next = guessed_cutoff_next_work_.load(std::memory_order_relaxed);
+  if (work < (next < 0 ? kFirstWork : next)) return;
+  // At -j >= 2 this worker's own incumbent can be ahead of the synced one.
+  const double ub = std::min(double(upper_bound), worker.upper_bound);
+  const double lb = lower_bound;
+  const double limit = std::min(double(upper_limit), worker.upper_limit);
+  // The lower end of the guess interval: the dual bound, or the guess of the
+  // last call whose sub-MIP ended Infeasible when that lies between the dual
+  // bound and the cutoff, so a refuted guess is not tried again.
+  const double refuted_stored = guessed_cutoff_refuted_.load();
+  const double refuted = refuted_stored - offset;
+  const double lo = refuted > lb && refuted < limit ? refuted : lb;
+  if (limit == kHighsInf || lb == -kHighsInf || !(lb < limit) ||
+      ub - lo < kMinRelGap * std::max(1.0, std::fabs(ub)))
+    return;
+  guessed_cutoff_next_work_.store(work * kGrowth, std::memory_order_relaxed);
+  // A tenth of the work so far, divided by four for each call in a row that
+  // found no better point (at most 4^10), unless the tree has since closed
+  // the incumbent trigger's share of the gap the last call ended with.
+  {
+    const double last_ub = guessed_cutoff_last_ub_.load() - offset;
+    const double last_lb = guessed_cutoff_last_lb_.load() - offset;
+    if (last_ub == kHighsInf ||
+        last_ub - ub >= kIncumbentRestartGapShare * (last_ub - last_lb))
+      guessed_cutoff_misses_ = 0;
+  }
+  const int misses = std::min(guessed_cutoff_misses_.load(), 10);
+  const int64_t allowance = work / (kWorkShare << (2 * misses));
+  const int64_t setup =
+      int64_t(kSetupItersPerNonzero * double(mipsolver.model_->a_matrix_.numNz()));
+  if (setup >= allowance) {
+    if (::beers::core::root_primal_config().log)
+      printf("[guessed-cutoff] at work %lld: skipped, setup %lld >= allowance "
+             "%lld\n", (long long)work, (long long)setup, (long long)allowance);
+    return;
+  }
+  // A tree that has stopped since the plunge began does not pay the
+  // sub-MIP's build, presolve and root (tree_stop is null at -j 1).
+  if (tree_stop && tree_stop->load(std::memory_order_relaxed)) return;
+  const double guess = lo + kGuessFraction * (limit - lo);
+  // The line is flushed, so a reader of the log sees the call while it runs.
+  if (::beers::core::root_primal_config().log) {
+    printf("[guessed-cutoff] start at work %lld node %lld: allowance %lld "
+           "setup %lld guess %.10g\n",
+           (long long)work, (long long)num_nodes, (long long)allowance,
+           (long long)setup, guess);
+    fflush(stdout);
+  }
+  const double t0 = mipsolver.timer_.read();
+  const int64_t iters0 = guessed_cutoff_lp_iterations_;
+  HighsDomain& dom = worker.getGlobalDomain();
+  heuristics.solveSubMip(worker, *mipsolver.model_, firstrootbasis, 0.0,
+                         dom.col_lower_, dom.col_upper_, kHighsIInf,
+                         kHighsIInf, kHighsIInf, guess, allowance - setup,
+                         tree_stop);
+
+  // The point, if any: at -j 1 it is the synced incumbent already, at
+  // -j >= 2 it is in this worker's bound until the next sync.
+  const double ub_after = std::min(double(upper_bound), worker.upper_bound);
+  if (ub_after < ub)
+    guessed_cutoff_misses_ = 0;
+  else
+    ++guessed_cutoff_misses_;
+  guessed_cutoff_last_ub_ = ub_after + offset;
+  guessed_cutoff_last_lb_ = lb + offset;
+  if (ub - ub_after >= kIncumbentRestartGapShare * (ub - lb))
+    guessed_cutoff_restart_ub_.store(ub_after, std::memory_order_relaxed);
+  if (::beers::core::root_primal_config().log)
+    printf("[guessed-cutoff] at work %lld node %lld: allowance %lld setup "
+           "%lld sub-MIP LP iterations %lld guess %.10g lb %.10g ub_before "
+           "%.10g ub_after %.10g time %.3f%s\n",
+           (long long)work, (long long)num_nodes, (long long)allowance,
+           (long long)setup,
+           (long long)(guessed_cutoff_lp_iterations_ - iters0), guess, lb, ub,
+           ub_after, mipsolver.timer_.read() - t0,
+           guessed_cutoff_refuted_.load() != refuted_stored ? " infeasible"
+                                                            : "");
+}
+
+void HighsMipSolverData::setupCandidateOneOpt() {
+  // CANDIDATE ONE-OPT (bilevel_candidate_one_opt).  Before a candidate point
+  // is offered, every integer column with an objective cost that no
+  // complementarity pair holds and that is in no row of a row pair moves
+  // towards its cheaper bound as far as its rows and bounds allow.  Such a
+  // column is outside the follower's problem: moving it changes no pair and
+  // no follower row, so the moved point stays feasible for the single-level
+  // model whenever its rows hold.  It is offered through the ordinary
+  // acceptance (addIncumbent), which re-checks it in the original space, and
+  // the point as given follows when it is not taken.  Nothing else leaves
+  // this step.
+  //
+  // Why: on the generalized-interdiction family each leader row has its own
+  // binary that relaxes it (coefficient -1e5 in the row, objective cost
+  // 1e5), so the objective counts relaxed leader rows in units of 1e5.  The
+  // tree reaches a point that relaxes one row fewer only deep in the tree,
+  // and the leaves it reaches on the way often hold a relaxing binary at 1
+  // that their row does not need, because a branching fixed it there.  Such
+  // a point costs a whole unit too much and is discarded when it does not
+  // beat the incumbent, although the same point without that unit would.
+  //
+  // Scope: main MIP of a pair model with the option on.  A sub-MIP's points
+  // are moved where the main solve receives them, so the step runs once per
+  // point; a model without such columns (every lp-lp model) gets an empty
+  // list and is not touched.
+  one_opt_cols_.clear();
+  one_opt_pair_row_.clear();
+  const HighsLp& model = *mipsolver.model_;
+  const auto& bl = model.bilevel_;
+  if (!mipsolver.options_mip_->bilevel_candidate_one_opt || mipsolver.submip ||
+      (bl.pairs.empty() && bl.row_pairs.empty()))
+    return;
+  const HighsInt ncol = model.num_col_;
+  const HighsInt nrow = model.num_row_;
+  std::vector<uint8_t> member(ncol, 0);
+  for (const auto& p : bl.pairs) {
+    if (p.first >= 0 && p.first < ncol) member[p.first] = 1;
+    if (p.second >= 0 && p.second < ncol) member[p.second] = 1;
+  }
+  one_opt_pair_row_.assign(nrow, 0);
+  for (const auto& p : bl.row_pairs) {
+    if (p.first >= 0 && p.first < nrow) one_opt_pair_row_[p.first] = 1;
+    if (p.second >= 0 && p.second < ncol) member[p.second] = 1;
+  }
+  const auto& A = model.a_matrix_;
+  if (!A.isColwise() || model.integrality_.empty()) return;
+  for (HighsInt j = 0; j < ncol; ++j) {
+    if (member[j] || model.col_cost_[j] == 0.0 ||
+        model.integrality_[j] != HighsVarType::kInteger)
+      continue;
+    bool free_of_pairs = true;
+    for (HighsInt k = A.start_[j]; k < A.start_[j + 1]; ++k)
+      if (one_opt_pair_row_[A.index_[k]]) {
+        free_of_pairs = false;
+        break;
+      }
+    if (free_of_pairs) one_opt_cols_.push_back(j);
+  }
+  if (one_opt_cols_.empty()) one_opt_pair_row_.clear();
+}
+
+bool HighsMipSolverData::candidateOneOpt(const std::vector<double>& sol,
+                                         double solobj, double upper,
+                                         std::vector<double>& moved,
+                                         double& moved_obj) const {
+  if (one_opt_cols_.empty()) return false;
+  const HighsLp& model = *mipsolver.model_;
+  const HighsInt nrow = model.num_row_;
+  if ((HighsInt)sol.size() != model.num_col_ ||
+      (HighsInt)ARstart_.size() != nrow + 1)
+    return false;
+  // Rows and bounds get only a rounding slack: a move that uses the
+  // feasibility tolerance leaves the point on the tolerance in the presolved
+  // model, which the original-space check of the acceptance rejects.
+  constexpr double kRoundingSlack = 1e-9;
+  // A column's value within the feasibility tolerance of an integer counts
+  // as that integer; how far its bound lets it move towards cheaper.
+  auto rounded = [&](HighsInt j, double& xr) {
+    xr = std::round(sol[j]);
+    return std::fabs(sol[j] - xr) <= feastol;
+  };
+  auto bound_room = [&](HighsInt j, double xr) {
+    return model.col_cost_[j] > 0 ? xr - model.col_lower_[j]
+                                  : model.col_upper_[j] - xr;
+  };
+  // The bounds alone limit the gain: when even the full move cannot bring
+  // the point below the caller's upper bound, there is nothing to offer.
+  double reach = solobj;
+  for (HighsInt j : one_opt_cols_) {
+    double xr;
+    if (!rounded(j, xr)) continue;
+    const double room = std::floor(bound_room(j, xr) + kRoundingSlack);
+    if (room >= 1.0) reach -= std::fabs(model.col_cost_[j]) * room;
+  }
+  if (!(reach < upper)) return false;
+  const auto& A = model.a_matrix_;
+  std::vector<double> act(nrow, 0.0);
+  std::vector<uint8_t> have(nrow, 0);
+  auto activity = [&](HighsInt r) {
+    if (!have[r]) {
+      double a = 0.0;
+      for (HighsInt k = ARstart_[r]; k < ARstart_[r + 1]; ++k)
+        a += ARvalue_[k] * sol[ARindex_[k]];
+      act[r] = a;
+      have[r] = 1;
+    }
+    return act[r];
+  };
+  moved = sol;
+  double delta = 0.0;
+  for (HighsInt j : one_opt_cols_) {
+    double xr;
+    if (!rounded(j, xr)) continue;
+    const double x0 = sol[j];
+    const double dir = model.col_cost_[j] > 0 ? -1.0 : 1.0;
+    double room = bound_room(j, xr) + kRoundingSlack;
+    if (room < 1.0) continue;
+    for (HighsInt k = A.start_[j]; k < A.start_[j + 1] && room >= 1.0; ++k) {
+      const HighsInt r = A.index_[k];
+      const double a = dir * A.value_[k];
+      // The row's activity with this column at its rounded value.
+      const double x = activity(r) + A.value_[k] * (xr - x0);
+      if (a > 0 && model.row_upper_[r] < kHighsInf)
+        room = std::min(room, (model.row_upper_[r] - x + kRoundingSlack) / a);
+      else if (a < 0 && model.row_lower_[r] > -kHighsInf)
+        room = std::min(room, (x - model.row_lower_[r] + kRoundingSlack) / -a);
+    }
+    // An infinite cheaper bound with no row to stop the move: no point.
+    if (!std::isfinite(room)) continue;
+    const double step = std::floor(room);
+    if (step < 1.0) continue;
+    moved[j] = xr + dir * step;
+    for (HighsInt k = A.start_[j]; k < A.start_[j + 1]; ++k)
+      act[A.index_[k]] = activity(A.index_[k]) + A.value_[k] * (moved[j] - x0);
+    delta += model.col_cost_[j] * (moved[j] - x0);
+  }
+  if (!(delta < 0) || !(solobj + delta < upper)) return false;
+  moved_obj = solobj + delta;
+  return true;
 }
 
 // The ladder's Heuristics-table row.  Geometry is

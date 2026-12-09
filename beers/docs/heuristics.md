@@ -217,6 +217,149 @@ built model, before the SD-exact path's binarization (the same in both modes);
   Incumbents then come from the tree: node evaluation, the λ-overlay, sub-MIP,
   complementarity RINS and CLNS at restart roots.
 
+**Guessed-cutoff sub-MIP** (`bilevel_guessed_cutoff_submip`, `runGuessedCutoffSubMip`,
+`beers/mip/HighsRootPrimal.cpp`, issue #275). On these models a good enough cutoff makes the
+cutoff-driven reductions collapse the model (interKP-400-100-4-4: about 2 300 nodes under any
+cutoff up to 6 500, millions above 7 000, optimum 4 755), and the tree reaches such a cutoff only
+when an incumbent below it turns up -- after 5k to 2M nodes depending on the seed. The heuristic
+solves the whole model as a sub-MIP under a guessed objective bound, the lower end of the guess
+interval plus half the gap to the cutoff:
+
+- **Guess.** The lower end is the dual bound, or the guess of the last call whose sub-MIP ended
+  Infeasible when that guess lies between the dual bound and the cutoff. A refuted guess is so
+  not tried again while the incumbent and the dual bound stay where they are: the next call
+  guesses halfway between it and the cutoff. No call runs while the incumbent is within a
+  relative gap of 1e-3 (of max(1, |incumbent|)) of the lower end, so under an optimal incumbent
+  the calls stop after a few refutations. A call that ends on its allowance without a point
+  refutes nothing. `-V` logs a call when it starts (`[guessed-cutoff] start at work ...`,
+  flushed) and when it ends (`[guessed-cutoff] at work ...`); the end line of a refuting call
+  ends with `infeasible`.
+
+- **Schedule.** The tree checks it once per plunge, outside the stock heuristic budget. It runs
+  once the solve's LP iterations outside heuristics reach 50 000, then when they reach four times
+  the work at its previous call. Each call may spend a tenth of the work so far, divided by four
+  for each call in a row before it that found no better point, so under a standing incumbent
+  every call after a miss gets the allowance of the call before it while the work quadruples. A
+  call that finds a point resets the share, and so does a tree incumbent that has closed a
+  quarter (the incumbent trigger's share) of the gap between the incumbent after the last call and
+  its dual bound at that call; this reset test runs before the setup test below. For all calls
+  together, hits or not, the schedule guarantees at most 2/15 of the work: each call spends at
+  most a tenth of the work at its milestone, and the milestones are at least four times apart.
+- **Misses.** They are where the cost goes: on the assignment-interdiction instances the
+  incumbent is optimal from the first call and each call searches its whole allowance below it,
+  while the weish11.dat-50 and mod010 hits also take a full allowance, so nothing early in a call
+  tells the two apart. The tree does: the hits measured after a miss came after it had closed
+  0.42 to 0.75 of that gap (mod010, K5050W15.KNP, plusBCPIns_15_9_4), while the improvements
+  between misses on the assignment instances close 0.03 to 0.36 of it, mostly under 0.3. One hit
+  is given up (general20-20-20-20-20-8 at seed 1, after a 0.0008 improvement, in a fourth call of
+  322 734 iterations).
+- **Allowance.** An estimate of the sub-MIP's presolve and root (0.07 iterations per nonzero) is
+  charged first, and the call is skipped when it alone exhausts the allowance; a skipped call is
+  not a miss. The rest is the sub-MIP's LP iteration limit: checked at its limit checks, and
+  capping each of its simplex solves and nested sub-MIPs at what is left; measured over 37 calls,
+  a call ends at most 19 iterations (0.4 %) past it. The sub-MIP does not restart. A solve that
+  ends below 50 000 iterations never runs it.
+- **Accounting.** The sub-MIP's LP iterations go to their own counter, reported in the solving
+  report as `+ N (guessed-cutoff sub-MIPs)` beside the LP iterations, and are not part of the solve's LP or
+  heuristic iteration counts. A call that finds nothing therefore leaves the stock heuristics'
+  budget (`moreHeuristicsAllowed`) and the tree as they are.
+- **Soundness.** Nothing the sub-MIP learns under the guess leaves it: no bounds, cuts or
+  conflicts. Its infeasibility only moves the next guess, which steers the heuristic and bounds
+  nothing. It is not taken as a dual bound: on a pair model an Infeasible status is not always a
+  complete search (a sub-MIP whose stored point fails the original-space check can end
+  Infeasible), and a guess stays more than the optimality tolerance below the incumbent, so a
+  bound at it would not close a tree on its own. Only a feasible point leaves the sub-MIP,
+  through `trySolution` and the bilevel feasibility check every sub-MIP point passes, and it does
+  not enter the fixing-rate statistics of the other sub-MIP heuristics.
+- **Restart.** A point that closes a quarter of the gap at its call (the incumbent trigger's
+  share) asks for one restart (`consumeGuessedCutoffRestart`), checked where the incumbent trigger
+  is and on its terms otherwise (restarts allowed, presolve on, under 0.1 of the tree weight
+  pruned, and after an unchanged rebuild a cutoff that decides something;
+  a check whose probe pass proves the point optimal closes the tree instead:
+  [restart_policy.md](restart_policy.md), issue #271). It is served once the synced incumbent
+  has reached the point's objective, and any restart drops it. The incumbent trigger alone misses such a point when its tree started without
+  an incumbent or its two restarts went to earlier points above the threshold
+  ([restart_policy.md](restart_policy.md)).
+- **Scope.** Pair models with integer columns, main MIP: `-r lp-lp` never runs it, and the
+  literature preset sets the option off.
+- **Threads.** At `-j >= 2` only worker 0 calls it, inline in its plunge. Worker 0 runs the
+  pauses, so the other workers keep plunging while a call runs. A call on another worker would
+  park them all at the next pause until it returned. When any heuristic worker may call it,
+  three of nine calls at `-j 8` on K5050W05.KNP and gmu-35-50_0_100 run on worker 1 and park
+  six workers for 0.8 s, 12.9 s and 8.7 s. On a `-j 8` panel (6 instances, seeds 0-7) the
+  workers' idle time (the `[worker-profile]` gap to the busiest worker, summed) falls from
+  77.6 to 6.7 s per run on K5050W05.KNP and from 147.0 to 4.5 s on gmu-35-50_0_100 with the
+  calls on worker 0, at a time ratio of 1.010 over 48 paired runs. Up to `-j 4` worker 0 is the only
+  heuristic worker once there is an incumbent. The tree's stop flag is set when the other workers end
+  the tree (an infeasible global domain, or a node, leaf, time, memory or objective-target
+  limit, the free-memory floor included, which the workers test at each pass of their loop):
+  no call starts once it is set, and a running call ends at the sub-MIP's next limit
+  check, or inside its presolve or complementarity root probe, which poll the flag too (#325),
+  and offers the point it has like any other. Its point waits in worker 0's bound until
+  the pause right after the plunge syncs it, and the asynchronous tree's restart is served
+  there. A `-j 4` seed panel (9 instances, seeds 0-7, develop at 2f7c12a2b5,
+  `guessed-cutoff-threads-20261207.md`) has the option on against off at 0.76 of the time in
+  shifted geometric mean (70 against 69 of 72 solved): interKP-400-100-4-4 0.22,
+  K5050W12.KNP 0.56, mod010-0.100000 0.81, K5050W15.KNP 0.80; the assignment-interdiction
+  controls pay up to 1.21 (2AP05-18). The calls cost more wall time at four threads, since a
+  call runs on one thread while its allowance is a share of the work of all four (up to 134 s
+  of calls in a 300 s run of interKP-400-100-4-3).
+- **Refuted guesses measured** (issue #287, develop fe5cb86b61 against the refuted-guess lower
+  end, report `refuted-guess-20261207.md`). On interKP-400-100-4-4 a first incumbent below
+  about 6 050 puts the first guess below the optimum 4 755, and its sub-MIP ends Infeasible in
+  presolve (0 LP iterations). Repeating that guess, the run ends on the time limit: 6 of 64
+  one-thread seeds (seeds 10-73) and 1 of 72 four-thread seeds. With the guess formed above the
+  refuted one, the second call (at 200 000 iterations) finds 4 755 on every such run, and the
+  check closes the tree: the six one-thread seeds end Optimal in 19 to 57 s, eight four-thread
+  seeds in 8 to 12 s (72 of 72 solved against 71). A one-thread panel of 15 instances, seeds
+  0-9, keeps every tree: 6 calls end Infeasible (mod010-0.100000, weish11.dat-50), each the
+  last call of its run.
+
+**Candidate one-opt** (`bilevel_candidate_one_opt`, `setupCandidateOneOpt`, `candidateOneOpt`,
+`beers/mip/HighsRootPrimal.cpp`, issue #281). On the generalized-interdiction family each leader
+row has its own binary that relaxes it (coefficient -1e5 in the row, objective cost 1e5), so the
+objective counts relaxed leader rows in units of 1e5 plus a fine part far below one unit. The
+incumbents keep the same set of relaxed rows; a point that relaxes one row of that set fewer is
+found only deep in the tree, and the leaves on the way often hold a relaxing binary at 1 that
+their row does not need, because a branching fixed it there. Such a leaf arrives a whole unit too
+high, or is discarded when it does not beat the incumbent.
+
+- **The step.** Before any candidate point is offered (both incumbent funnels, every source),
+  each integer column with an objective cost that no complementarity pair holds and that is in
+  no row of a row pair moves towards its cheaper bound as far as its rows (within the
+  feasibility tolerance) and its bounds allow. The column list comes from the presolved model at
+  every setup; a sub-MIP has an empty list, its points are moved where the main solve receives
+  them.
+- **Soundness.** The moved point keeps the follower's problem and every pair as they are, so
+  it stays feasible for the single-level model when its rows hold; it is offered through the
+  ordinary acceptance (`addIncumbent`), which re-checks it in the original space. When the
+  acceptance rejects it, the point as given is offered after it (`-V` logs `[one-opt] ...
+  rejected by the acceptance`). At `-j >= 2` a worker buffers the moved point and the point as
+  given behind it, and the acceptance at the next sync takes the second when it rejects the
+  first. Nothing else leaves the step. `-V` logs a moved point that is taken as
+  `[one-opt] objective a -> b at node n`.
+- **Scope.** An offline scan of the 434 instance files finds such columns on 78 instances: the
+  45 generalized-interdiction instances and 33 MIPLIB-derived ones. The list is built on the
+  presolved model, which can hold such columns where the files do not (weish11.dat-100). Every
+  `-r lp-lp` model, and every run with the option off or under the literature preset, gets an
+  empty list and keeps its tree.
+- **Measured** (`-r mip-lp -j 1 -t 300`, seeds 0-9, against develop d90cd54252, nine
+  generalized-interdiction instances that carry the seed swing): 81 of 90 solved against 76,
+  shifted geometric mean 0.955 of develop (0.890 without general20-30-10-20-20-7);
+  general30-30-20-20-20-8 0.72 with 10 instead of 6 solved, general20-20-20-20-20-8 0.84. One
+  known cost, general20-30-10-20-20-7 1.67: at node 0 the step moves a fine leader binary, which
+  frees a relaxing binary, so every seed holds a 3-unit incumbent from node 0 and the
+  incumbent trigger (`restart_policy.md`) has no improvement to fire on. The tree size there is
+  set by when the first point below 300 000 arrives: from a dive within the first 33 000 nodes
+  (0.58M-0.92M nodes in all; with the option off, the dive after the triggered restart on 5 of 10
+  seeds) or only once the dual bound reaches the 3-unit band (1.09M-1.82M). With the step no seed
+  draws the early dive. A restart for the root point does not bring it back
+  ([measured_negatives.md](measured_negatives.md), issue #285). 20 controls from other families at three
+  seeds: it moves points on weish11.dat-100 (2 of 3 seeds, 0.79); the other runs keep the trees
+  of the option off. On the 33
+  MIPLIB-derived instances, seeds 0-2, `-t 120`, it moves points only on cvs16r128-89 (same
+  primal bound at the time limit); every run that ends solved keeps the tree of the option off.
+
 Integer-aware heuristics for the nonzero case were measured not worth building now
 ([measured_negatives.md](measured_negatives.md#heuristics), issue #104). A leader whose integer
 columns are all fixed by bounds still counts as integer: its `mip-lp` model keeps the integer
@@ -1228,7 +1371,12 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   a doubly-zero pair is degenerate and its pin is the usual wrong one),
   search the rest with `HighsSearch` in heuristic mode (pair branching,
   propagation, the lambda overlay), and retry an exhaustively searched
-  neighbourhood with the least confident pins dropped (ladder).  Its
+  neighbourhood with the least confident pins dropped (ladder).  The LP
+  point is the root LP optimum before the root cuts (`firstlpsol`), at every
+  restart root too: the complementarity intersection cuts cut off that
+  vertex, and the re-solved point agrees with the incumbent on fewer pairs,
+  so the neighbourhood grows and ends at the dry-node stop instead of being
+  searched out (issue #324).  The search LP keeps the cuts.  Its
   publishes must not trigger the nested probe pass nor the node-cadence
   user-solution query (2AP05-5 fired the node heuristics 44 times from
   inside the root before this was suppressed).  On xuLarge most of its cost

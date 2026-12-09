@@ -527,6 +527,12 @@ void HighsMipSolver::run() {
   if (modelstatus_ == HighsModelStatus::kNotset &&
       timer_.read() >= options_mip_->time_limit)
     modelstatus_ = HighsModelStatus::kTimeLimit;
+  // A sub-MIP whose tree has stopped (tree_stop, which presolve polls too)
+  // ends here with the status its next limit check would give, without the
+  // setup and root on the model a stopped presolve leaves.
+  if (modelstatus_ == HighsModelStatus::kNotset && tree_stop &&
+      tree_stop->load(std::memory_order_relaxed))
+    modelstatus_ = HighsModelStatus::kInterrupt;
 
   if (modelstatus_ != HighsModelStatus::kNotset) {
     // Presolve settled it: no root block will open, so nothing else would
@@ -1603,6 +1609,13 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   }
   row("LP iterations",
       std::to_string((long long unsigned)mipdata_->total_lp_iterations));
+  // The guessed-cutoff sub-MIPs' iterations are not part of the count above
+  // (guessed_cutoff_lp_iterations_); they are reported beside it.
+  if (mipdata_->guessed_cutoff_lp_iterations_)
+    cont("+ " +
+         std::to_string(
+             (long long unsigned)mipdata_->guessed_cutoff_lp_iterations_) +
+         " (guessed-cutoff sub-MIPs)");
   // Preserve ordinary HiGHS reporting; Beers details are verbose-only.
   if (bl && beers::util::beers_verbose()) {
     if (mipdata_->sb_lp_iterations)

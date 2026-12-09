@@ -79,32 +79,60 @@ bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
   // presolved vector with feastol and fails closed on unevaluable pairs; the
   // postsolved-space check in transformNewIntegerFeasibleSolution is not the
   // same test (review 2026-09-22 S1b; its fix gated only the shared atomics).
-  const bool improves = solobj < upper_bound;
-  if (improves && mipdata_.complementarityFeasible(sol)) {
-    // Get the transformed objective and solution if required
-    const std::pair<bool, double> transformed_solobj =
-        transformNewIntegerFeasibleSolution(sol);
-    if (!transformed_solobj.first && rejected) *rejected = true;
-    if (transformed_solobj.first && transformed_solobj.second < upper_bound) {
-      upper_bound = transformed_solobj.second;
-      double new_upper_limit =
-          mipdata_.computeNewUpperLimit(upper_bound, 0.0, 0.0);
-      if (new_upper_limit < upper_limit) {
-        upper_limit = new_upper_limit;
-        optimality_limit = mipdata_.computeNewUpperLimit(
-            upper_bound, mipsolver_.options_mip_->mip_abs_gap,
-            mipsolver_.options_mip_->mip_rel_gap);
-        // Asynchronous tree search: let every other worker prune against
-        // this cutoff at its very next node (see async_upper_limit_).  The
-        // atomics are re-based from mipdata at every sync as well.
-        mipdata_.publishAsyncLimits(upper_limit, optimality_limit);
+  // Candidate one-opt (HighsMipSolverData::candidateOneOpt): the moved
+  // point lowers this worker's limits, and only the point as given is
+  // buffered.  The serial acceptance at the sync rebuilds the same moved
+  // point from it (the step depends on the point and the model only),
+  // offers it first and takes the point as given when it rejects the moved
+  // one.  When this worker's own check rejects the moved point, the point
+  // as given takes the ordinary path.
+  int compl_feasible = -1;
+  if (!mipdata_.one_opt_cols_.empty()) {
+    compl_feasible = mipdata_.complementarityFeasible(sol) ? 1 : 0;
+    std::vector<double> moved;
+    double moved_obj;
+    if (compl_feasible &&
+        mipdata_.candidateOneOpt(sol, solobj, upper_bound, moved, moved_obj)) {
+      bool moved_rejected = false;
+      lowerLimits(moved, moved_obj, &moved_rejected);
+      if (!moved_rejected) {
+        solutions_.emplace_back(sol, solobj, solution_source);
+        return true;
       }
     }
   }
+  const bool improves = solobj < upper_bound;
+  if (improves && (compl_feasible == 1 ||
+                   (compl_feasible < 0 && mipdata_.complementarityFeasible(sol))))
+    lowerLimits(sol, solobj, rejected);
   // Can't repair solutions locally, so also buffer infeasible ones: the
   // serial acceptance at the next sync decides.
   if (improves) solutions_.emplace_back(sol, solobj, solution_source);
   return true;
+}
+
+void HighsMipWorker::lowerLimits(const std::vector<double>& sol, double solobj,
+                                 bool* rejected) {
+  if (!(solobj < upper_bound)) return;
+  // Get the transformed objective and solution if required
+  const std::pair<bool, double> transformed_solobj =
+      transformNewIntegerFeasibleSolution(sol);
+  if (!transformed_solobj.first && rejected) *rejected = true;
+  if (transformed_solobj.first && transformed_solobj.second < upper_bound) {
+    upper_bound = transformed_solobj.second;
+    double new_upper_limit =
+        mipdata_.computeNewUpperLimit(upper_bound, 0.0, 0.0);
+    if (new_upper_limit < upper_limit) {
+      upper_limit = new_upper_limit;
+      optimality_limit = mipdata_.computeNewUpperLimit(
+          upper_bound, mipsolver_.options_mip_->mip_abs_gap,
+          mipsolver_.options_mip_->mip_rel_gap);
+      // Asynchronous tree search: let every other worker prune against
+      // this cutoff at its very next node (see async_upper_limit_).  The
+      // atomics are re-based from mipdata at every sync as well.
+      mipdata_.publishAsyncLimits(upper_limit, optimality_limit);
+    }
+  }
 }
 
 std::pair<bool, double> HighsMipWorker::transformNewIntegerFeasibleSolution(
