@@ -34,6 +34,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- Complementarity RINS takes its pins from the root LP optimum before the
+  root cuts instead of the cut-strengthened point, so the cuts no longer
+  shrink its agreement with the incumbent; under `-r mip-lp` with root cuts on,
+  eight generalized-interdiction instances at five seeds run in 0.71 of the
+  time (shifted geomean; median 44 s against 93 s), 40 = 40 solved.
 - `measured_negatives.md` records a gate on the root complementarity cuts
   that takes back the root loop's cuts when the loop leaves the root bound
   unmoved: 0.961 of default-on under `-r lp-lp` (121 instances, 5 seeds) and

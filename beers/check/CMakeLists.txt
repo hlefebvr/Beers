@@ -470,17 +470,18 @@ if(BUILD_BEERS)
       "!incumbent trigger")
   # A check that keeps the tree on pairs its probe pass resolves, then the
   # stale stall flag (issue #271): weish11.dat-50 (vendored from BOBILib) at
-  # seed 30.  After an unchanged rebuild the incumbent at node 47 659
+  # seed 2.  After an unchanged rebuild the incumbent at node 23 080
   # resolves 5 of the 79 open pairs, all of them only by the check's probe
   # pass, under a tenth: the tree is kept and takes the pass's column
-  # decisions.  With them 24 of the 201 column bounds are tighter than the
+  # decisions.  With them 21 of the 201 column bounds are tighter than the
   # model's, so the next incumbent restarts without a check, and the run
-  # ends Optimal at 595.905882353, the -r mip-lp optimum (seeds 0 to 31).
+  # ends Optimal at 595.905882353, the -r mip-lp optimum.  Of seeds 0 to 39
+  # the run takes this path at 2, 3, 6 and 31 (26 depends on the load).
   _beers_test(beers_weish11.dat-50 "benchmark-interdiction/weish11.dat-50" 60
             "_miplp_incumbent_check_probe"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 595.905882353
-            --solver-arg=--seed --solver-arg=30
+            --solver-arg=--seed --solver-arg=2
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
   # The same check at a pause of the asynchronous tree (four threads), on
   # interdiction45-3 at seed 5 (TestAsyncTreeIncumbentPause.cpp): the three
@@ -506,14 +507,15 @@ if(BUILD_BEERS)
   # which closes far more than a quarter of the tree-start gap; the trigger
   # restarts the tree, and the run ends Optimal at 4 562, the -r mip-lp
   # optimum.  The guessed-cutoff sub-MIP is off, so the test sees the
-  # trigger alone.  The test runs seed 0; seeds 0 to 39 show the trigger at
-  # 39 and the test fails at the other, seed 16, where the root's restarts
-  # remove every pair before the tree, so no tree round takes the optimum.
+  # trigger alone.  The test runs seed 1; seeds 0 to 39 show the trigger at
+  # 35.  At the other five (0, 15, 28, 32, 33) complementarity RINS at the
+  # root improves the first point to 4 673 or 4 718, the root's restarts
+  # remove every pair, and the run holds 4 562 before the first tree round.
   add_test(NAME beers_K5050W12.KNP_miplp_incumbent_restart
     COMMAND beers-test-injected-incumbent
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP"
       "${BEERS_CHECK_POINTS}/K5050W12.KNP_6471.sol,${BEERS_CHECK_POINTS}/K5050W12.KNP_optimum.sol"
-      setup 0 60000 4562 --require-optimal
+      setup 1 60000 4562 --require-optimal
       -o bilevel_guessed_cutoff_submip=off
       "^\\[test\\] point 1 offered"
       "^\\[test\\] point 2 offered"

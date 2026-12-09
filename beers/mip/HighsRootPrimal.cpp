@@ -30,9 +30,9 @@
 
 bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   // COMPLEMENTARITY RINS (bilevel_clns, default on): pin the pairs on which
-  // the incumbent and the root LP agree and search the restricted pair tree
-  // (HighsPrimalHeuristics::complementarityLns).  Root only, before the
-  // first node.  Relaxation ladder (clns_ladder, unpin fractions): a
+  // the incumbent and the cut-free root LP agree and search the restricted
+  // pair tree (HighsPrimalHeuristics::complementarityLns).  Root only, before
+  // the first node.  Relaxation ladder (clns_ladder, unpin fractions): a
   // neighbourhood searched EXHAUSTIVELY is retried with the least confident
   // pins dropped; a run that hits its node/effort cap ends the ladder.  One
   // budget (clns_time, budget seconds: effort seconds under
@@ -43,6 +43,17 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
       !mipsolver.options_mip_->bilevel_root_heuristics ||
       mipsolver.submip || numComplementarityPairs() == 0 ||
       num_nodes != num_nodes_before_run)
+    return false;
+  // The LP point is the root LP optimum before any cut (firstlpsol), not the
+  // cut-strengthened rootlpsol.  Complementarity intersection cuts cut off
+  // the root vertex, and the re-solve lands on a point that decides fewer
+  // pairs the way the incumbent does (general30-20-20-20-20-4 under -r
+  // mip-lp: 42 instead of 50 pins); the larger neighbourhood ends at the
+  // dry-node stop where the cut-free one is searched exhaustively and
+  // publishes the near-optimal point.  The point only chooses the pins: the
+  // search LP still carries the cuts.  An LP that did not finish leaves no
+  // relaxation point to agree with.
+  if (!firstlp_solved_ || firstlpsol.size() != (size_t)mipsolver.numCol())
     return false;
   const double effort0 = clns_effort_;
   clns_ladder_budget_ = rpc.clns_time;
@@ -73,7 +84,7 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
     const std::vector<double> inc = incumbent;
     clns_ran = true;
     const int res = heuristics.complementarityLns(
-        worker, inc, rootlpsol, rpc.clns_nodes, left, f);
+        worker, inc, firstlpsol, rpc.clns_nodes, left, f);
     heuristics.flushStatistics(mipsolver, worker);
     if (checkLimits()) {
       clns_limit = true;
