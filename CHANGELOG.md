@@ -15,6 +15,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+## beers-v0.5.0 - 2026-12-09
+
 ### Added
 
 - Under `-r mip-lp`, a candidate point is offered first with every costed
