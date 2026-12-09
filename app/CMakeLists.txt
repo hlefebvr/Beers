@@ -101,7 +101,7 @@ if(FAST_BUILD)
 
     # ----------------------------------------------------------------------
     # Beers, the bilevel solver (sources in beers/app); mirrors the highs-bin
-    # wiring.  See beers/docs/internal/bilevel_internalization_plan.md.
+    # wiring.
     # ----------------------------------------------------------------------
     if(BUILD_BEERS)
       add_executable(beers)

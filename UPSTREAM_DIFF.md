@@ -119,10 +119,10 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    including `beers/check/CMakeLists.txt`'s case commentary — and is a mechanical fix
    whenever it is wanted.
 
-   What is left in the docs needs decisions, not a rename. Three cite the pre-internalization
+   What is left in the docs needs decisions, not a rename. Two cite the pre-internalization
    wrapper repo's layout — `incl/highs_bilevel/`, `incl/util/model_builder.hpp`,
-   `mps_aux_problem.hpp`, `tests/reference_optima.txt` (`internal/bilevel_internalization_plan.md`,
-   `intersection_cuts.md`, `presolve_paper_analysis.md`); three cite a `scripts/` directory
+   `mps_aux_problem.hpp`, `tests/reference_optima.txt` (`intersection_cuts.md`,
+   `presolve_paper_analysis.md`); three cite a `scripts/` directory
    that is not in this repository (`ll_presolve_spec.md`, `presolve_paper_analysis.md`,
    `solver_options.md`). Both groups are historically accurate where they describe past work,
    so the choice is to mark them as history or to vendor what they name. Three further

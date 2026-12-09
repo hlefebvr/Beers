@@ -163,6 +163,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `BEERS_LP_CACHE_MB` (#339): their default values are fixed in the code,
   and setting one stops the run with an error. Default behaviour is
   unchanged.
+- Nineteen internal working notes under `beers/docs/internal/` that hold
+  plans, briefs and investigation records without value for an outside
+  reader; the references to them are repaired.
 
 ## beers-v0.4.0 - 2026-12-04
 
