@@ -83,25 +83,27 @@ The release is accepted when all of the following hold:
       is at most 1.01.
 - [ ] The branch-and-bound shifted-geomean time ratio is at most 1.01.
 - [ ] No instance family has a ratio above 1.05. A family above 1.05 is
-      judged on a multi-seed panel that runs the same binary for both
-      arms, not on the single-seed campaign; it passes if the panel puts
-      it at or below 1.05.
-- [ ] On the hard instances the release is not slower. The hard bracket
-      is the "≥ 10 s" row of Brewing history's comparison: the instances
-      that at least one of the two releases solves and that at least one
-      needs 10 s or more for (`website/src/scripts/history.js`). Over it,
-      the shifted-geomean time ratio (shift 10 s, an unsolved instance at
-      the time limit) is at most 1.05, and no instance in it is more than
-      twice as slow, with times under 1 s taken as 1 s. The total ratio
-      cannot show this: the bracket is about 20 of the 434 instances, so a
-      regression confined to it moves the total by less than 1 %.
-      A bracket that fails is judged on a seed panel, not on the
-      single-seed campaign: every instance of the bracket at seeds 0 to 4
-      (`--seed`), both releases on the reference machine, each instance's
-      time the mean over its seeds. It passes if the panel's ratio is at
-      most 1.05 and no instance's panel ratio is above 2.
+      judged on a seed panel instead of the single-seed campaign (see
+      below); it passes if the panel puts it at or below 1.05.
+- [ ] The shifted-geomean time ratio over the hard bracket is at most
+      1.05, and no instance in it is more than twice as slow, times under
+      1 s taken as 1 s. The hard bracket is the "≥ 10 s" row of Brewing
+      history's comparison (`website/src/scripts/history.js`): the
+      instances that at least one release solves and that take at least
+      one release 10 s or more, an unsolved or wrong result counting as
+      the time limit. A release that loses a solve there almost always
+      fails the second check. If either check fails, run every instance of
+      the campaign's bracket at seeds 0 to 4 (`--seed`, seed 0 rerun) in a
+      seed panel. An instance's time is the mean over its seeds, an
+      unsolved or wrong run counting as the time limit. The bracket passes
+      if the shifted-geomean ratio of these means is at most 1.05 and no
+      instance's ratio of means, times under 1 s taken as 1 s, is above 2.
 - [ ] No wrong result: no claimed optimum that disagrees with a known one,
       and no infeasible claim on an instance with a known optimum.
+
+A seed panel runs the benchmarked build of the release and the previous
+release tag on the reference machine, with the campaign's options and time
+limit, and only on the instances the criterion names.
 
 If a criterion fails, the release is not accepted. Fix the cause on the
 release branch and run the campaign again, or report the numbers to the

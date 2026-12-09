@@ -17,12 +17,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- `RELEASING.md` adds a hard-instance criterion to the acceptance campaign:
-  on the instances one release needs 10 s or more for, the shifted-geomean
-  ratio is at most 1.05 and no instance is more than twice as slow, judged
-  on a five-seed panel when the single-seed campaign misses it; 0.5.0
-  measured 1.069 there against 0.3.0, with core2536-691_0_100 0.7 s ->
-  16.8 s, while the total ratio was 1.005.
+- `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
+  over the instances one release needs 10 s or more for, the time ratio is
+  at most 1.05 and no instance is twice as slow, with a five-seed panel when
+  the campaign misses it.
 
 ### Fixed
 
