@@ -1533,7 +1533,12 @@ node LP with degenerate duals.  Two ways around the 1-opt wall:
   a doubly-zero pair is degenerate and its pin is the usual wrong one),
   search the rest with `HighsSearch` in heuristic mode (pair branching,
   propagation, the lambda overlay), and retry an exhaustively searched
-  neighbourhood with the least confident pins dropped (ladder).  Its
+  neighbourhood with the least confident pins dropped (ladder).  The LP
+  point is the root LP optimum before the root cuts (`firstlpsol`), at every
+  restart root too: the complementarity intersection cuts cut off that
+  vertex, and the re-solved point agrees with the incumbent on fewer pairs,
+  so the neighbourhood grows and ends at the dry-node stop instead of being
+  searched out (issue #324).  The search LP keeps the cuts.  Its
   publishes must not trigger the nested probe pass nor the node-cadence
   user-solution query (2AP05-5 fired the node heuristics 44 times from
   inside the root before this was suppressed).  On xuLarge most of its cost
