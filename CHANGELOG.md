@@ -147,6 +147,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   run on a constructed model or hand the tree a known point, and show
   their mechanism at 38 to 40 of seeds 0 to 39, where the seed-pinned
   benchmark runs showed it at 1 to 19 (#317).
+- The incumbent check and incumbent trigger tests run with the root and
+  stock heuristics off, the root route's rebuild after a restart is tested
+  on two points handed to the tree, and the refuted guessed-cutoff test and
+  its controls run on weish13.dat-50 up to the second call or a count of LP
+  iterations; each shows its mechanism at all of seeds 0 to 39 (#317).
 
 ## beers-v0.4.0 - 2026-12-04
 
