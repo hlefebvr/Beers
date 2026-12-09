@@ -469,9 +469,12 @@ if(BUILD_BEERS)
   # one row lower).  Its cutoff resolves none of the 76 open pairs and
   # fixes no column, so the tree is kept: no incumbent trigger, and the
   # run ends Optimal at 99 941, the -r mip-lp optimum.  The test runs seed
-  # 0; seeds 0 to 39 check the point at 39, and the test fails at the
-  # other, seed 33, where the tree already holds a better incumbent
-  # (199 808), so the offered point does not reach the check.
+  # 2: the rebuild at node 2 710 comes back unchanged, and the check runs
+  # at node 2 737.  Seeds 0 to 39 check the point at 25.  At the other 15
+  # (0, 1, 3, 4, 9, 15, 16, 21, 24, 25, 30, 31, 32, 34, 37) complementarity
+  # RINS at a restart's root finds a better incumbent before the offer
+  # (199 853, or the optimum 99 941 at seed 4), so the offered point does
+  # not reach the check.
   add_executable(beers-test-injected-incumbent TestInjectedIncumbent.cpp
     "${PROJECT_SOURCE_DIR}/beers/app/presets.cpp")
   target_include_directories(beers-test-injected-incumbent PRIVATE
@@ -484,7 +487,7 @@ if(BUILD_BEERS)
     COMMAND beers-test-injected-incumbent
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
       "${BEERS_CHECK_POINTS}/general20-20-20-20-20-2_two_relaxed_rows.sol"
-      unchanged 0 100000 99941 --require-optimal
+      unchanged 2 100000 99941 --require-optimal
       -o bilevel_candidate_one_opt=off
       "[(]unchanged[)]$"
       "^\\[test\\] point 1 offered"
@@ -530,14 +533,17 @@ if(BUILD_BEERS)
   # which closes far more than a quarter of the tree-start gap; the trigger
   # restarts the tree, and the run ends Optimal at 4 562, the -r mip-lp
   # optimum.  The guessed-cutoff sub-MIP is off, so the test sees the
-  # trigger alone.  The test runs seed 0; seeds 0 to 39 show the trigger at
-  # 39 and the test fails at the other, seed 16, where the root's restarts
-  # remove every pair before the tree, so no tree round takes the optimum.
+  # trigger alone.  The test runs seed 1: the tree round offers the
+  # optimum over the incumbent 5 051, and the trigger fires at node 101.
+  # Seeds 0 to 39 show the trigger at 36.  At the other four (0, 28, 32,
+  # 33) complementarity RINS at the root improves the first point to
+  # 4 718, the root's restarts remove every pair, and the run holds 4 562
+  # before the first tree round.
   add_test(NAME beers_K5050W12.KNP_miplp_incumbent_restart
     COMMAND beers-test-injected-incumbent
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP"
       "${BEERS_CHECK_POINTS}/K5050W12.KNP_6471.sol,${BEERS_CHECK_POINTS}/K5050W12.KNP_optimum.sol"
-      setup 0 60000 4562 --require-optimal
+      setup 1 60000 4562 --require-optimal
       -o bilevel_guessed_cutoff_submip=off
       "^\\[test\\] point 1 offered"
       "^\\[test\\] point 2 offered"
@@ -564,17 +570,22 @@ if(BUILD_BEERS)
   # weish13.dat-50 (vendored from BOBILib): the run starts from the optimum
   # 759.423076923 (read_solution_file, a point of a full -r mip-lp solve)
   # and without restarts, so the tree keeps a dual bound well below it.  At
-  # seed 0 the first call, at the first work milestone (node 16 792), guesses
-  # 666.260, halfway between the dual bound 573.098 and the cutoff, below
-  # the optimum, and its sub-MIP ends Infeasible.  The second call (node
-  # 65 973, dual bound 632.565) must guess halfway between the refuted guess
-  # and the cutoff (712.842), not halfway from the dual bound (696.0), and
-  # no call may guess a refuted value.  The node limit ends the run after
-  # the second call, in about 12 s; its primal bound there must be the
-  # optimum, and it must not claim Infeasible.  On interKP-400-100-4-4 the
-  # root closes under the optimum's cutoff at node 1 at seeds 0 to 39, so no
-  # call is made; seeds 0 to 9 of weish13.dat-50 each refute the first guess
-  # and make a second call.
+  # seed 30 the first call, at the first work milestone (node 14 209),
+  # guesses 665.305, halfway between the dual bound 571.188 and the cutoff,
+  # below the optimum, and its sub-MIP ends Infeasible.  The second call
+  # (node 66 847, dual bound 616.388) must guess halfway between the
+  # refuted guess and the cutoff (712.364), not halfway from the dual bound
+  # (687.9), and no call may guess a refuted value.  The node limit ends the
+  # run after the second call, in about 11 s; its primal bound there must
+  # be the optimum, and it must not claim Infeasible.  On
+  # interKP-400-100-4-4 the root closes under the optimum's cutoff at node 1
+  # at seeds 0 to 39, so no call is made.  Of seeds 0 to 39 of
+  # weish13.dat-50, 8 (1, 17, 18, 25, 30, 35, 37, 39) refute the first
+  # guess and reach the second milestone, at least four times the first in
+  # LP iterations, inside the node limit; at the others the node limit
+  # comes first (seed 0: 165 524 LP iterations in the 80 000 nodes), so the
+  # run makes one call.  Seed 30 makes the second call furthest from the
+  # node limit.
   add_test(NAME beers_weish13.dat-50_miplp_guessed_cutoff_refuted_highs_bnb
     COMMAND ${Python3_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/check_guessed_cutoff_refuted.py"
@@ -582,7 +593,7 @@ if(BUILD_BEERS)
       --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/weish13.dat-50"
       --time-limit 240 --relaxation mip-lp --threads 1
       --reference-optimum 759.423076923
-      --solver-arg=--seed --solver-arg=0 --solver-arg=-V
+      --solver-arg=--seed --solver-arg=30 --solver-arg=-V
       --solver-arg=-o
       --solver-arg=read_solution_file=${BEERS_INSTANCE_ROOT}/points/weish13.dat-50_optimum.sol
       --solver-arg=--highs-option --solver-arg=mip_allow_restart=false
