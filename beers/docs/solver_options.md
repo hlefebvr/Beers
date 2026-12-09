@@ -449,13 +449,16 @@ the presets' settings against it; `beers_unit_feature_controls_options`,
 | `bilevel_compl_node_cuts` | bool | off | off | `-C` | pair models | `-C node` / `both`: 0 explicit runs | see `bilevel_compl_root_cuts` | Complementarity intersection cuts at the tree nodes, locally valid (their globalized variants: `bilevel_node_cut_globalization`). Replaces `mip_complementarity_node_cuts` (HiGHS-side default on, overwritten by the driver) |
 | `bilevel_presolve_compl_tightening` | bool | on | – | -- | HiGHS presolve on, pair models | new 2026-11-19 | -- | The complementarity bound tightening inside HiGHS presolve (`HPresolve::complementarityBoundTighten`): the C2 scratch FBBT pass, the C3 finite member upper bounds, the pair-rule fixpoint, and the free-dual upper bounds (`complFreeDualUbPass`). Off skips them; the C5 redundancy release (`bilevel_presolve_compl_redundancy`) and the release of resolved pairs still run -- the release is bookkeeping that `shrinkProblem` needs, so it has no control. Before this option only `-p off` removed these rules, with all of presolve. ctest `beers_general20-20-10-20-20-4_compl_tightening_off_highs_bnb` keeps the reference optimum |
 | `bilevel_parallel_root_probe` | bool | on | – | -- | `-j >= 2` in wall mode; LP-backed pass with >= 64 column pairs, not under `-b probe` | new 2026-11-19 | -- | The root probe's pass fanned out round-robin over all threads (private domains and LP copies, coupled through the decision bus); off runs the pass serially at any `-j`. ctest `beers_bmilplib_410_8_j2_parallel_probe_highs_bnb` (200 column pairs: the side worker's slice must appear in the `BEERS_PROBE_TRACE` output) and `..._off_highs_bnb` (no slice, the reference optimum); `beers_bmilplib_410_8_{lplp,miplp}_j4_probe_side_threads_highs_bnb` (no side-worker access to shared MIP state while the side workers' proofs and pre-sniff candidates run; issue #125, [compl_probe.md](compl_probe.md), "Side workers never touch shared MIP state") |
-| `bilevel_cut_use_detector` | bool | on | – | -- | pair models with node separation rounds (`mip_allow_cut_separation_at_nodes`, on by default; the rounds run with node cuts off too, on the global pool's root cuts); it acts with node cuts on (`bilevel_compl_node_cuts`) | new 2026-11-19 | -- | The cut-usefulness latch (`HighsSeparation::separationRound`): over a window of node separation rounds (`BEERS_CUTUSE_WINDOW`) it decides once whether the rounds lift the bound often enough (`BEERS_CUTUSE_MINFRAC`). "No" (phase 2) stops the node cuts; "yes" (phase 1) changes nothing since 2026-11-30 (it shortened the plunges of the barrier loop on pair models from 100 to 15 nodes, a loop only `mip_search_simulate_concurrency` reached; the asynchronous tree plunges 100 nodes). Off never decides (phase 0): node cuts run to the end. With node cuts off it has no effect; the banner does not say so, because it declares no dependency. ctest `beers_general20-20-10-20-20-4_cut_use_detector_off_highs_bnb` (`-C both`) |
+| `bilevel_cut_use_detector` | bool | on | – | -- | pair models with node separation rounds (`mip_allow_cut_separation_at_nodes`, on by default; the rounds run with node cuts off too, on the global pool's root cuts); it acts with node cuts on (`bilevel_compl_node_cuts`) | new 2026-11-19 | the detector has no cost term: with its signal corrected the latch fires on 5 instances against 16 (`localcut-300`), so node cuts that cost more than they save stay on | The cut-usefulness latch (`HighsSeparation::separationRound`): after 50 node separation rounds it decides once whether at least 15 % of them lifted the bound. "No" (phase 2) stops the node cuts; "yes" (phase 1) changes nothing since 2026-11-30 (it shortened the plunges of the barrier loop on pair models from 100 to 15 nodes, a loop only `mip_search_simulate_concurrency` reached; the asynchronous tree plunges 100 nodes). Off never decides (phase 0): node cuts run to the end. With node cuts off it has no effect; the banner does not say so, because it declares no dependency. ctest `beers_general20-20-10-20-20-4_cut_use_detector_off_highs_bnb` (`-C both`) |
 
-**Removed, no replacement.** These 139 variables stop the run (exit 1);
+**Removed, no replacement.** These 144 variables stop the run (exit 1);
 their value is fixed in the code or their code is deleted, and
 `git log -S<name>` finds the commit that removed each, with the reason:
-`BEERS_HEUR_ROUND_BUDGETED`, `BEERS_LP_PROBE_GUARD_FLOOR_US`, `BEERS_LP_PROBE_GUARD_ITERS`,
-`BEERS_LP_PROBE_GUARD_RATIO`, `HBS_CLNS_LADDER`, `HBS_CLNS_NODES`, `HBS_CLNS_TIME`,
+`BEERS_CUTUSE_MINFRAC`, `BEERS_CUTUSE_WINDOW`,
+`BEERS_HEUR_COMPLETION_UNCAPPED`, `BEERS_HEUR_ROUND_BUDGETED`,
+`BEERS_LP_CACHE_MB`, `BEERS_LP_PROBE_GUARD_FLOOR_US`,
+`BEERS_LP_PROBE_GUARD_ITERS`, `BEERS_LP_PROBE_GUARD_RATIO`,
+`BEERS_PADM_DUAL_RESOLVE`, `HBS_CLNS_LADDER`, `HBS_CLNS_NODES`, `HBS_CLNS_TIME`,
 `HBS_COMPL_PROBE_MAXFRUITLESS`, `HBS_COMPL_PROBE_PAIRSAFE`,
 `HBS_COMPL_ROWDIRTY`, `HBS_CUT_ANCHOR_MINSHIFT`, `HBS_CUT_MINSCORE`,
 `HBS_CUT_MINSCORE_DEPTH`, `HBS_CUT_MINSCORE_F0`, `HBS_CUT_MINSCORE_LOW`,
@@ -674,7 +677,6 @@ anything in the runs this file's columns measure.
 | `BEERS_ROUND2_DIFF` | default path | new 2026-09-17 | print-only | `0`/`1`, default 0 | `[round2-diff]` on **stderr**: one line per rounding fire with FNV-1a fingerprints of its input point, its output point, and -- the direct instrument -- the polished candidate's PRODUCER (`src=`) and in/out point fingerprints. Comparing OUTPUTS is the wrong instrument and this was learned by running it: on `general30-20-10-20-20-10` the control arm's two fires agree on input (the `polish_bounds` half of this observation is no longer reproducible -- `bounds_fingerprint()` was deleted with round-relax) but their objectives differ at 1e-13 and the output fingerprints differ, because `polish_` is a persistent `Highs` and the second solve warm-starts from a basis the intervening `round-cand` fires moved. That is path dependence, not information. `src=` answers the actual question |
 | `BEERS_HEUR_ATTR` | default path | new 2026-09-17 | print-only | `0`/`1`, default 0 (**implied by `BEERS_HEUR_INJECT_DEBUG`**) | `[heur-attr]` on **stderr** (`CoutSilencer` swallows `cout` here, and the B&B table goes to `cout`, so the two never interleave): **one line per ENGINE per instance**, fixed field order and fixed field count, so a 400-instance sweep aggregates with one `awk`. `BEERS_HEUR_INJECT_DEBUG` alone answers "who won the injection" -- one line per PASS, which cannot say what the engines that did NOT win were worth, and that is exactly what a diminishing-returns rule has to know. Fields: `phase=` (`root` \| `sepa`), `engine=`, `secs=`, `found=`, `obj=`, `verdict=`, `entry=`, `best_before=`, `d_entry=`, `d_best=`; undefined objectives print `inf`. **TWO reference points, deliberately.** `entry` is the incumbent as the PASS started and decides `verdict` (`NONE` \| `CREATED` \| `IMPROVED` \| `DOMINATED`). `best_before` is the best objective in hand when THAT engine started -- entry plus every earlier engine's find -- and it is what makes re-derivation legible: on `tbfp-network_0_100` every engine reports `CREATED 67.9797` against `entry=inf`, and only `d_best=0` says that `greedy-sweep` spent 4.20 s re-deriving `greedy-root`'s own answer. No instance field: a sweep writes one log per instance, so prefix with the filename (`for f in *.log; do sed -n 's/^\[heur-attr\] /'"${f%.log}"' /p' $f; done`) (`kkt_heuristics.h`, `emit_attribution`) |
 | `BEERS_HEUR_INJECT_DEBUG` | default path | new 2026-09-15 | print-only | `0`/`1`, default 0 | `[heur-inject]` on **stderr** (`CoutSilencer` swallows `cout` here): which candidate won the injection, its objective, and whether the win **CREATED** the first feasible point (entry bound infinite) or **IMPROVED** one that already existed, with the delta. Not cosmetic: both complementarity probes are hard-gated on an incumbent existing (`HighsMipSolverData.cpp`) and `upper_limit` only ever drops in `addIncumbent`, so a better incumbent is a tighter cutoff and refutes strictly more pairs. Any rule that skips a producer has to know which of the two it is skipping . **Implies `BEERS_HEUR_ATTR`**, so one knob turns on the whole picture: the winner line plus one line per engine |
-| `BEERS_HEUR_COMPLETION_UNCAPPED` | default path | new 2026-09-15 | **POSITIVE, and it is the delta that buys the primal.** The greedy `COMPLETION` phase and the follower completion are now bounded only by the wall deadline (and the effort left), never by the pool. A follower LP cut off mid-solve yields NOTHING — `follower status 8`, then `greedy-root --` — so truncating does not save work, it destroys the work already done. Measured on `-t 300`: `neos-5104907-jarama_0_100` greedy-root finds 54500.8814088 where the run with no primal at all on `origin/bilevel` reported `--`; `eilA101-2_0_100` / `tbfp-network_0_100` / `supportcase6_0_100` are now found by greedy's OWN completion (1.81 s / 1.01 s / 2.1 s) and not only by `fc-root`. The cost still accrues to `heur_spent_`, so the chain's soft budget still sees it — the between-engine check is where it is paid for. | `0` restores the pool draw for completions, **default 1** | Completion phases are never truncated mid-run (`kkt_heuristics.h` `greedy_compute_root` / the greedy completion) |
 | `BEERS_NODE_HEUR_START` | default path | never set in any of the 157 recorded runs | no measurement recorded | float, **default 5** | Warm-up gate: no node heuristic fires before this much heuristic-clock work (`kkt_heuristics.cpp`) |
 | `BEERS_NODE_HEUR_DRY_MAX` | default path | never set in any of the 157 recorded runs | no measurement recorded | int, **default 8** | Consecutive dry Dive callbacks after which the built-in node heuristics latch off (`heuristic_manager.h`); the `[node-heur]` status message requires `-V`. User-defined node heuristics keep their own budgets and continue running |
 | `BEERS_PADM_PROBE` | default path | introduced as the "PADM tick progress probe" in the `heur-budget-300` bundle (332 vs 329); resized by the second round of the scan-charged PADM tick study (2026-11-11, `-t 300`, seeds 0-4, both orders, 0.25/0.33/0.4/0.5 under the scan-charged PADM measure) | **0.4**: smallest fraction restoring nursesched-sprint02's root 1089.5/1090.5 on every seed (0.25 lost it, B&B 5.2x; 0.33 3 of 4 seeds); neutral on the espresso instances whose probe fires (same incumbents, B&B 0.98-1.01), dead runs +1.0-2.0 s wall | float, **default 0.4** (0.25 before 2026-11-11); `0` disarms | Fraction of padm-root's budget after which a run that has closed zero ADM alternations is aborted (`kkt_heuristics.h`, `padm_run_root`) |
@@ -795,8 +797,6 @@ cuts cost what they save.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `BEERS_CUTUSE_WINDOW` | detector runs on the default path, but **both consumers are inert there** (one kills node cut generation, already off; the other shortens the plunge limit only at `max_num_workers > 1`) | 1 run (`nodecutoff-177`, `=1`) | **the mechanism carries a negative:** the `[cutuse]` detector was found to be judging node cuts on a structurally impossible signal; with the signal corrected the latch fires 16 → 5 (`localcut-300`), i.e. cost-blind-harmful cuts stay on. The detector has no cost term | int, **default 50** | Rounds before the detector latches `cutuse_phase_` (`HighsSeparation::separationRound`) |
-| `BEERS_CUTUSE_MINFRAC` | same as `BEERS_CUTUSE_WINDOW` | 4 runs (`nodecutoff-177` `=1.0`, `gaudit-cutuse` `=0` ×3) | same as `BEERS_CUTUSE_WINDOW` | float, **default 0.15** | Improving-round fraction below which `cutuse_phase_` latches to 2 (`HighsSeparation::separationRound`) |
 | `BEERS_CUT_DIAG` | counters fire on both passes; print-only | never set in any of the 157 recorded runs | print-only | unset / set / `2` for per-cut `[cutrow]` lines | `[cutdiag]` exit summary (`HighsComplementarityCuts.cpp`) |
 | `BEERS_CANDSTAT` | `-C node`/`both` — **every increment is `!atRoot`** | never set in any of the 157 recorded runs | print-only, and under today's default it prints an all-zero line | set/unset (presence-test) | `[candstat]` candidate accounting (`HighsComplementarityCuts.cpp`) |
 | `BEERS_FLOORSTAT` | `-C node`/`both` — incremented only inside `selectNodeCuts` | never set in any of the 157 recorded runs | print-only; nothing prints under today's default | set/unset (presence-test) | `[floorstat]` score-floor accounting at exit: node rounds, candidates, the share that cleared the floor, rounds where all passed (the "relaxed-to-half" count of the deleted floor mode 1 is gone) |
@@ -830,8 +830,8 @@ for the adapter, the probe and face configs of the relaxation), so it must
 be set before the solver starts. Switches follow the repository rule: unset
 gives the default, `0` / `off` / `false` / `no` is off, any other value on
 (`BEERS_LP_NODE_LP_REPORT` and `BEERS_LP_PERTURB_LOG` act on presence).
-The numbers (`BEERS_LP_CACHE_MB`, `BEERS_LP_PERTURB_MAX_ROWS`) are parsed strictly: a value
-that is not a number warns on stderr and keeps the default.
+The number `BEERS_LP_PERTURB_MAX_ROWS` is parsed strictly: a value that is
+not a number warns on stderr and keeps the default.
 The engine and adapter names are inert when the HiGHS simplex is selected
 (`bilevel_simplex_solver=highs`); `BEERS_LP_PROBE_LOG` (a census of every
 probe pass) and `BEERS_LP_DUMP` (LP request dumps) act on every backend.
@@ -839,8 +839,7 @@ probe pass) and `BEERS_LP_DUMP` (LP request dumps) act on every backend.
 (exit 1 at startup). The engine has one control per route
 and no tuning knobs: its numbers are constants at their measured or
 documented defaults (the former knobs are in *Removed options*); the
-numbers left here are a memory bound and the perturbation size gate,
-which ctests set.
+number left here is the perturbation size gate, which ctests set.
 The engine has no build option: its two call-path settings, the
 `-Bsymbolic-functions` link of the shared `highs` target (Linux, GNU /
 Clang) and the forced-inline `iterate()` steps (`BEERS_LP_LOOP_STEP`), are
@@ -850,7 +849,6 @@ against the out-of-line form;
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `BEERS_LP_CACHE_MB` | node-route checkpoint cache | M4f | **default** (unset) scaled: max(64 MiB, min(1 GiB, 256 x the largest entry)) | MB; values below 1 read as 1 | Fixed byte bound on the honest bytes of the entries. |
 | `BEERS_LP_PERTURB_MAX_ROWS` | entry perturbation and the large-LP tie ladder | The perturbation-gate study (2026-10-25): B&B 0.945-0.969 on three panels, neos-686190 0.626; loss cmflsp50 nodes 0.673 | **default `5000`** | rows; `0` no limit | No entry perturbation on LPs with at least this many rows. |
 | `BEERS_LP_NODE_LP_REPORT` | every backend that used a route | diagnostic | print-only | presence | Each backend prints its `BEERS_LP_*` lines once. [Report lines](beers_lp.md#6-report-lines) |
 | `BEERS_LP_TIMERS` | engine kernels | diagnostic | print-only | switch; default off in the solver, on in the engine unit tests (`TestBeersLpNodeLp`, `TestBeersLpDualSimplex`, `TestBeersLpFactor`) and `beers-lp-cleanup-replay`, which report the counters; the same parse everywhere | Kernel cycle counters (x86-64 builds) and the bench-only factor statistics; the `*gcycles` report fields. |
@@ -1083,7 +1081,6 @@ heuristics retain their individual `node_min_depth` schedule.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `BEERS_PADM_DUAL_RESOLVE` | PADM sub-solves run (`-P` != `off`, i.e. the default) | never set in any of the 157 recorded runs | no measurement recorded | `0`/`1`, default 0 | `1` keeps the HiGHS default simplex strategy for the warm re-solves; by default they run primal simplex from the warm basis |
 | `BEERS_PADM_SOLVER_LOG` | PADM sub-solves run | never set in any of the 157 recorded runs | print-only | `0`/`1`, default 0 | Enable solver logging in the PADM sub-solves. **Since 2026-09-14 this is the ONLY route to it** -- `-V` no longer forwards verbosity to the PADM blocks. Applied in `build_models()`, after `configure_models()` has set the flag off, so it still overrides. Expect a full HiGHS banner per ADM iteration per block: ~60 banners on a 20 s 2AP05-13 run, tens of thousands on a 600 s run with node-level PADM. Not on the root PADM lanes (`bilevel_padm_lanes`): a lane instance is quiet (`PadmReformulation::set_quiet`), skips the `[padm-debug]` dump and keeps both models' output off, since it runs off the MIP thread and must not write `std::cout` |
 | `BEERS_PADM_SUBSOLVE_TRACE` | PADM LP block solves | T1 2026-10-19 | print-only | set/unset | One stderr `[padm-sub]` line per LP block solve: block size, status, iterations, wall, update and build (already / 64) ticks, raw scan entries (PRICE/CHUZC/CHUZR), raw LP presolve and postsolve units and the charged work update + build + 0.25 x scan + 26 x presolve + 0.73 x postsolve (the measure `synthetic_ticks()` and the clamp use; the pricing floor dropped in the PR #53 policy bisect is gone) |
 
@@ -1135,8 +1132,7 @@ and, for an integer knob, `1e3` or `2.5` now mean the default): `BEERS_HEUR_POOL
 (where `off` used to select the legacy pool), `BEERS_NODE_HEUR_START`
 (where `on` started node heuristics at once), `BEERS_PADM_PROBE`,
 `BEERS_LAMBDA_CLEANUP_NONCAND_W`, `BEERS_LAMBDA_CLEANUP_PV_CHECK`,
-`BEERS_BRANCH_LEVERAGE_FRAC`, `BEERS_CUTUSE_WINDOW`, `BEERS_CUTUSE_MINFRAC`,
-`BEERS_SD_CAPBOUND_MUT`, `BEERS_COMPL_FBBT_ROUNDS`, `BEERS_FACE_CANON_ITERS`;
+`BEERS_BRANCH_LEVERAGE_FRAC`, `BEERS_SD_CAPBOUND_MUT`, `BEERS_COMPL_FBBT_ROUNDS`, `BEERS_FACE_CANON_ITERS`;
 `BEERS_NODE_STACK_CHECK` uses the shared word parser (`off` used to enable
 it).  `BEERS_TICKS_PER_SEC` keeps `atof`: a non-number reads as 0, which the
 solver refuses with an error.  (The greedy pricing count's
@@ -1172,7 +1168,7 @@ stale, not wrong-at-the-time.
    was correct when audited on 2026-09-10 and is obsolete now.  Historical
    probe sweeps run before that commit should still be read as having run
    full column-pair probing regardless of bit 0.
-2. **`BEERS_CUTUSE_WINDOW` / `_MINFRAC` reachability.**  The detector genuinely
+2. **Cut-usefulness detector reachability.**  The detector genuinely
    runs on the default path (`HighsSeparation::separationRound` needs only `compl_mode &&
    num_nodes != 0 && scaledOptimal`; node separation ROUNDS still happen under
    `-C root` because they are gated by `mip_allow_cut_separation_at_nodes`, not
