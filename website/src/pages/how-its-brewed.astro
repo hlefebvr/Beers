@@ -16,8 +16,8 @@ const stepCount = phases.reduce((a, p) => a + p.steps.length, 0);
       <div class="prose brew-intro">
         {intro.map((p) => <p set:html={p} />)}
         <div class="pairs">
-          <div class="pair"><h3>Row pair (row<sub>i</sub>, λ<sub>i</sub>)</h3><p>One per follower inequality row. Enforces λ<sub>i</sub> · (b<sub>i</sub> − C<sub>i</sub>x − D<sub>i</sub>y) = 0. The primal side is the row's own residual: no slack column, no defining row.</p><p class="branch"><span>child A: pin the row active</span><span>child B: λ<sub>i</sub> := 0</span></p></div>
-          <div class="pair"><h3>Column pair (y<sub>j</sub>, µ<sub>j</sub>)</h3><p>One per finite follower variable bound. Enforces µ<sub>j</sub> · (y<sub>j</sub> − l<sub>j</sub>) = 0, mirrored for the upper bound, measured against y<sub>j</sub>'s own bound.</p><p class="branch"><span>child A: pin y<sub>j</sub> at its bound</span><span>child B: µ<sub>j</sub> := 0</span></p></div>
+          <div class="pair"><h2>Row pair (row<sub>i</sub>, λ<sub>i</sub>)</h2><p>One per follower inequality row. Enforces λ<sub>i</sub> · (b<sub>i</sub> − C<sub>i</sub>x − D<sub>i</sub>y) = 0. The primal side is the row's own residual: no slack column, no defining row.</p><p class="branch"><span>child A: pin the row active</span><span>child B: λ<sub>i</sub> := 0</span></p></div>
+          <div class="pair"><h2>Column pair (y<sub>j</sub>, µ<sub>j</sub>)</h2><p>One per finite follower variable bound. Enforces µ<sub>j</sub> · (y<sub>j</sub> − l<sub>j</sub>) = 0, mirrored for the upper bound, measured against y<sub>j</sub>'s own bound.</p><p class="branch"><span>child A: pin y<sub>j</sub> at its bound</span><span>child B: µ<sub>j</sub> := 0</span></p></div>
         </div>
       </div>
 
