@@ -25,3 +25,12 @@
  
  HighsStatus readSolutionFile(const std::string& filename,
                               const HighsOptions& options, HighsLp& lp,
+@@ -286,8 +274,6 @@
+ 
+ HighsLp withoutSemiVariables(const HighsLp& lp, HighsSolution& solution,
+                              const double mip_feasibility_tolerance);
+-
+-void removeRowsOfCountOne(const HighsLogOptions& log_options, HighsLp& lp);
+ 
+ // Get subvectors from data structure of data0, data1, data2 and
+ // matrix, where the storage of the matrix is compatible with the

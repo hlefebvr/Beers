@@ -87,8 +87,8 @@ path.  The exceptions, kept by the check:
 | `extern/README.md` | 5 | 184 | rewritten for the remaining third-party code: dropped the app, highs_extras and GPU entries, names the users of Catch |
 | `highs/HConfig.h.in` | 0 | 4 | removed the PDLP, HiPO and extras-library configuration macros |
 | `highs/HighsRun.md` | 6 | 26 | describes the run actions without the removed `highs` executable, IIS writing and multiple objectives |
-| `highs/io/HMpsFF.cpp` | 108 | 68 | speedup of the free-format MPS reader; reads the clock only every 1024th timeout check; removed allZeroed (no caller) |
-| `highs/io/HMpsFF.h` | 3 | 3 | speedup of the free-format MPS reader: clock-read counter member; removed allZeroed (no caller) and the declaration of parseFile, which has no definition |
+| `highs/io/HMpsFF.cpp` | 108 | 80 | speedup of the free-format MPS reader; reads the clock only every 1024th timeout check; removed allZeroed (no caller); removed the comment stripping behind a switch fixed to false |
+| `highs/io/HMpsFF.h` | 3 | 5 | speedup of the free-format MPS reader: clock-read counter member; removed allZeroed (no caller) and the declaration of parseFile, which has no definition; removed mps_comment_chars, read only by that stripping |
 | `highs/io/HighsIO.cpp` | 3 | 23 | removed external-API and BLAS banner; plain third-party notice line; removed highsReportLogOptions (no caller) |
 | `highs/io/HighsIO.h` | 0 | 2 | removed highsReportLogOptions (no caller) |
 | `highs/ipm/IpxWrapper.cpp` | 10 | 406 | removed the HiPO wrapper; records the IPX centring status; 1.16 port: free-row index bound check and slack columns on the reduced row indices |
@@ -128,13 +128,13 @@ path.  The exceptions, kept by the check:
 | `highs/lp_data/HighsInfoDebug.cpp` | 1 | 0 | handles the memory-stop model status |
 | `highs/lp_data/HighsLp.cpp` | 3 | 15 | bilevel pair data counted in emptiness and cleared with the LP; removed HighsLpMods::isClear (no caller) |
 | `highs/lp_data/HighsLpSolverObject.h` | 13 | 2 | solver object carries the Beers simplex solver, the solve kind and the IPM basis clean-up flag |
-| `highs/lp_data/HighsLpUtils.cpp` | 11 | 112 | accepts all-continuous integrality with complementarity pairs; no presolve reduction summary for bilevel models; removed the LP analysis (analyseLp); removed getLpCosts, getLpColBounds and getLpMatrixCoefficient (no caller) |
-| `highs/lp_data/HighsLpUtils.h` | 0 | 12 | removed analyseLp; removed getLpCosts, getLpColBounds and getLpMatrixCoefficient (no caller) |
+| `highs/lp_data/HighsLpUtils.cpp` | 11 | 216 | accepts all-continuous integrality with complementarity pairs; no presolve reduction summary for bilevel models; removed the LP analysis (analyseLp); removed getLpCosts, getLpColBounds and getLpMatrixCoefficient (no caller); removed removeRowsOfCountOne, called only behind a switch fixed to false |
+| `highs/lp_data/HighsLpUtils.h` | 0 | 14 | removed analyseLp; removed getLpCosts, getLpColBounds and getLpMatrixCoefficient (no caller); removed removeRowsOfCountOne |
 | `highs/lp_data/HighsModelUtils.cpp` | 5 | 104 | memory-stop model status text and return status; removed analyseModelBounds; removed checkedVarHighsNonbasicStatus (no caller) |
 | `highs/lp_data/HighsModelUtils.h` | 0 | 8 | removed analyseModelBounds; removed checkedVarHighsNonbasicStatus (no caller) |
 | `highs/lp_data/HighsRanging.cpp` | 46 | 23 | ranging computed from a basis the caller gives (computeRangingData on BeersRangingBasis), so the Beers LP engine can range; the built-in passes its simplex instance |
 | `highs/lp_data/HighsRanging.h` | 38 | 1 | BeersRangingBasis and computeRangingData: ranging of an optimal basis the caller gives |
-| `highs/lp_data/HighsSolution.cpp` | 5 | 90 | removed the PDLP wording of the solution checks; IPX may solve fewer rows than the LP (assert); formSimplexLpBasisAndFactor lives with the built-in simplex adapter (HighsSimplex.cpp); removed lpNoBasisKktCheck (no caller) |
+| `highs/lp_data/HighsSolution.cpp` | 6 | 107 | removed the PDLP wording of the solution checks; IPX may solve fewer rows than the LP (assert); formSimplexLpBasisAndFactor lives with the built-in simplex adapter (HighsSimplex.cpp); removed lpNoBasisKktCheck (no caller); removed the KKT report behind the switch printf_kkt, fixed to false |
 | `highs/lp_data/HighsSolution.h` | 0 | 4 | removed lpNoBasisKktCheck (no caller) |
 | `highs/lp_data/HighsSolve.cpp` | 22 | 101 | removed the PDLP and HiPO dispatch; simplex solves go through the object's simplex solver with a solve kind; the IPM clean-up honours the object's clean-up flag |
 | `highs/lp_data/HighsSolve.h` | 0 | 4 | removed usePdlp and useHipo |
@@ -174,6 +174,7 @@ path.  The exceptions, kept by the check:
 | `highs/parallel/HighsBinarySemaphore.h` | 8 | 4 | memory-ordering correctness fix in binary semaphore |
 | `highs/parallel/HighsParallel.h` | 22 | 7 | cached default thread count (HIGHS_NO_DEFAULT_THREADS gives one); thread count of the executor the calling thread is attached to |
 | `highs/parallel/HighsTaskExecutor.h` | 8 | 0 | query whether the calling thread has an executor |
+| `highs/presolve/HPresolveAnalysis.cpp` | 0 | 17 | removed the rule-log reports behind switches fixed to false |
 | `highs/presolve/HPresolveAnalysis.h` | 0 | 1 | removed the declaration of presolveReductionTypeToString, which has no definition |
 | `highs/presolve/HighsSymmetry.cpp` | 54 | 4 | symmetry detection counts its work and stops on a stop check (empty result, stacks unwound); orbitope branching column on raw-pointer bounds |
 | `highs/presolve/HighsSymmetry.h` | 29 | 17 | stop-check callback and raw-pointer bounds for symmetry detection; removed the component getters and the declaration of isomorphicToFirstLeave, which has no definition |

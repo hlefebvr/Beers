@@ -285,14 +285,10 @@ void HighsPostsolveStack::ForcingColumn::undo(
   HighsBasisStatus nonbasicRowStatus = HighsBasisStatus::kNonbasic;
   double colValFromNonbasicRow = colBound;
 
-  HighsInt debug_num_use_row_value = 0;
-  const bool debug_report = false;
-
   auto computeColVal = [&](HighsInt direction) {
     // choose solution value that makes all rows feasible
     for (const auto& colVal : colValues) {
       // Row values aren't fully postsolved, so how can this work?
-      debug_num_use_row_value++;
       if (solution.isModelRow(colVal.index)) {
         double colValFromRow = solution.row_value[colVal.index] / colVal.value;
         if (direction * colValFromRow > direction * colValFromNonbasicRow) {
@@ -317,13 +313,6 @@ void HighsPostsolveStack::ForcingColumn::undo(
   } else {
     // choose smallest value, as then all rows are feasible
     computeColVal(HighsInt{-1});
-  }
-  if (debug_num_use_row_value && debug_report) {
-    printf(
-        "HighsPostsolveStack::ForcingColumn::undo Using %d unknown row "
-        "activit%s\n",
-        int(debug_num_use_row_value),
-        debug_num_use_row_value > 1 ? "ies" : "y");
   }
 
   solution.col_value[col] = colValFromNonbasicRow;
@@ -584,19 +573,12 @@ void HighsPostsolveStack::DuplicateRow::undo(const HighsOptions& options,
 void HighsPostsolveStack::DuplicateColumn::undo(const HighsOptions& options,
                                                 HighsSolution& solution,
                                                 HighsBasis& basis) const {
-  const bool debug_report = false;
   const double mergeVal = solution.col_value[col];
 
   auto okResidual = [&](const double x, const double y) {
     const double check_mergeVal = x + colScale * y;
     const double residual = std::fabs(check_mergeVal - mergeVal);
     const bool ok_residual = residual <= options.primal_feasibility_tolerance;
-    if (!ok_residual && debug_report) {
-      printf(
-          "HighsPostsolveStack::DuplicateColumn::undo %g + %g.%g = %g != %g: "
-          "residual = %g\n",
-          x, colScale, y, check_mergeVal, mergeVal, residual);
-    }
     return ok_residual;
   };
 
@@ -822,21 +804,11 @@ void HighsPostsolveStack::DuplicateColumn::undo(const HighsOptions& options,
   };
 
   if (hasError()) {
-    if (debug_report)
-      printf(
-          "DuplicateColumn::undo error: col = %d(%g), duplicateCol = %d(%g)\n"
-          "%g\n%g\n%g %g %d\n%g %g %d\n",
-          int(col), solution.col_value[col], int(duplicateCol),
-          solution.col_value[duplicateCol], mergeVal, colScale, colLower,
-          colUpper, colIntegral, duplicateColLower, duplicateColUpper,
-          duplicateColIntegral);
     // Fix error due to undo
     undoFix(options, solution, mergeVal);
   } else {
     return;
   }
-  const bool allow_assert = false;
-  if (allow_assert) assert(!hasError());
   // Following undoFix, set any basis status, ideally keeping col basic
   if (basis.valid) {
     bool duplicateCol_basic = false;
@@ -868,10 +840,6 @@ void HighsPostsolveStack::DuplicateColumn::undo(const HighsOptions& options,
         basis.col_status[col] = HighsBasisStatus::kUpper;
       } else {
         basis.col_status[col] = HighsBasisStatus::kNonbasic;
-        if (debug_report)
-          printf(
-              "When demerging, neither col nor duplicateCol can be "
-              "nonbasic\n");
         if (kAllowDeveloperAssert) assert(666 == 999);
       }
     }
@@ -937,14 +905,8 @@ bool HighsPostsolveStack::DuplicateColumn::okMerge(
       y_int ? std::floor(duplicateColUpper + tolerance) : duplicateColUpper;
   const double x_len = x_up - x_lo;
   const double y_len = y_up - y_lo;
-  std::string newline = "\n";
   bool ok_merge = true;
-  const bool debug_report = false;
   if (scale == 0) {
-    if (debug_report)
-      printf("%sDuplicateColumn::checkMerge: Scale cannot be zero\n",
-             newline.c_str());
-    newline = "";
     ok_merge = false;
   }
   const double abs_scale = std::fabs(scale);
@@ -952,65 +914,28 @@ bool HighsPostsolveStack::DuplicateColumn::okMerge(
     if (y_int) {
       // Scale must be integer and not exceed (x_u-x_l)+1 in magnitude
       if (fractionality(scale) > tolerance) {
-        if (debug_report)
-          printf(
-              "%sDuplicateColumn::checkMerge: scale must be integer, but is "
-              "%g\n",
-              newline.c_str(), scale);
-        newline = "";
         ok_merge = false;
       }
       double scale_limit = x_len + 1 + tolerance;
       if (abs_scale > scale_limit) {
-        if (debug_report)
-          printf(
-              "%sDuplicateColumn::checkMerge: scale = %g, but |scale| cannot "
-              "exceed %g since x is [%g, %g]\n",
-              newline.c_str(), scale, scale_limit, x_lo, x_up);
-        newline = "";
         ok_merge = false;
       }
     } else {  // y is continuous
-      if (debug_report)
-        printf("DuplicateColumn::checkMerge: x-integer; y-continuous\n");
       // Scale must be at least 1/(y_u-y_l) in magnitude
       if (y_len == 0) {
-        if (debug_report)
-          printf(
-              "%sDuplicateColumn::checkMerge: scale = %g is too small in "
-              "magnitude, as y is [%g, %g]\n",
-              newline.c_str(), scale, y_lo, y_up);
-        newline = "";
         ok_merge = false;
       } else {
         double scale_limit = 1 / y_len;
         if (abs_scale < scale_limit) {
-          if (debug_report)
-            printf(
-                "%sDuplicateColumn::checkMerge: scale = %g, but |scale| must "
-                "be "
-                "at least %g since y is [%g, %g]\n",
-                newline.c_str(), scale, scale_limit, y_lo, y_up);
-          newline = "";
           ok_merge = false;
         }
       }
     }
   } else {
     if (y_int) {
-      if (debug_report)
-        printf("DuplicateColumn::checkMerge: x-continuous; y-integer\n");
       // Scale must be at most (x_u-x_l) in magnitude
       double scale_limit = x_len;
       if (abs_scale > scale_limit) {
-        if (debug_report)
-          printf(
-              "%sDuplicateColumn::checkMerge: scale = %g, but |scale| must "
-              "be "
-              "at "
-              "most %g since x is [%g, %g]\n",
-              newline.c_str(), scale, scale_limit, x_lo, x_up);
-        newline = "";
         ok_merge = false;
       }
     } else {
@@ -1030,8 +955,6 @@ void HighsPostsolveStack::DuplicateColumn::undoFix(
   const double primal_feasibility_tolerance =
       options.primal_feasibility_tolerance;
   std::vector<double>& col_value = solution.col_value;
-  const bool allow_assert = false;
-  const bool debug_report = false;
   //=============================================================================================
 
   auto isInteger = [&](const double v) {
@@ -1132,11 +1055,7 @@ void HighsPostsolveStack::DuplicateColumn::undoFix(
     checkIntVar(x_lo, x_up, x_0, x_d, x_1, x_free);
     // x is integer, so look through its possible values to find a
     // suitable y
-    if (x_free && debug_report) printf("DuplicateColumn::undo x is free\n");
-    if (debug_report)
-      printf("DuplicateColumn::undo Using x (%g; %g; %g)\n", x_0, x_d, x_1);
-    bool found_y = findValue(x_v, x_0, x_1, x_d, y_v, y_lo, y_up, y_int);
-    if (allow_assert) assert(found_y);
+    findValue(x_v, x_0, x_1, x_d, y_v, y_lo, y_up, y_int);
   } else if (y_int) {
     double y_0;
     double y_d;
@@ -1145,11 +1064,7 @@ void HighsPostsolveStack::DuplicateColumn::undoFix(
     checkIntVar(y_lo, y_up, y_0, y_d, y_1, y_free);
     // y is integer, so look through its possible values to find a
     // suitable x
-    if (y_free && debug_report) printf("DuplicateColumn::undo y is free\n");
-    if (debug_report)
-      printf("DuplicateColumn::undo Using y (%g; %g; %g)\n", y_0, y_d, y_1);
-    bool found_x = findValue(y_v, y_0, y_1, y_d, x_v, x_lo, x_up, x_int);
-    if (allow_assert) assert(found_x);
+    findValue(y_v, y_0, y_1, y_d, x_v, x_lo, x_up, x_int);
   } else {
     // x and y are both continuous
     double v_m_a_ylo = 0;
@@ -1166,9 +1081,6 @@ void HighsPostsolveStack::DuplicateColumn::undoFix(
     }
     // Need to ensure that y puts x in [x_l, x_u]
     if (scale > 0) {
-      if (debug_report)
-        printf("DuplicateColumn::undo [V-a(y_u), V-a(y_l)] == [%g, %g]\n",
-               v_m_a_yup, v_m_a_ylo);
       // V-ay is in [V-a(y_u), V-a(y_l)] == [v_m_a_yup, v_m_a_ylo]
       if (y_up < kHighsInf) {
         // If v_m_a_yup is right of x_up+eps then [v_m_a_yup, v_m_a_ylo] is
@@ -1207,9 +1119,6 @@ void HighsPostsolveStack::DuplicateColumn::undoFix(
         setXValue(std::max(0.0, x_lo));
       }
     } else {  // scale < 0
-      if (debug_report)
-        printf("DuplicateColumn::undo [V-a(y_l), V-a(y_u)] == [%g, %g]\n",
-               v_m_a_ylo, v_m_a_yup);
       // V-ay is in [V-a(y_l), V-a(y_u)] == [v_m_a_ylo, v_m_a_yup]
       if (y_lo > -kHighsInf) {
         // If v_m_a_ylo is right of x_up+eps then [v_m_a_ylo, v_m_a_yup] is
@@ -1258,72 +1167,6 @@ void HighsPostsolveStack::DuplicateColumn::undoFix(
       (std::fabs(x_v) < kHighsInf) && (std::fabs(y_v) < kHighsInf) &&
       (residual <= residual_tolerance);
 
-  bool check;
-  check = isFeasible(x_lo, x_v, x_up);
-  if (!check) {
-    if (debug_report)
-      printf(
-          "DuplicateColumn::undo error: isFeasible(x_lo, x_v, x_up) is "
-          "false\n");
-    if (allow_assert) assert(check);
-  }
-  check = isFeasible(y_lo, y_v, y_up);
-  if (!check) {
-    if (debug_report)
-      printf(
-          "DuplicateColumn::undo error: isFeasible(y_lo, y_v, y_up) is "
-          "false\n");
-    if (allow_assert) assert(check);
-  }
-  check = !x_int || isInteger(x_v);
-  if (!check) {
-    if (debug_report)
-      printf(
-          "DuplicateColumn::undo error: !x_int || isInteger(x_v) is false\n");
-    if (allow_assert) assert(check);
-  }
-  check = !y_int || isInteger(y_v);
-  if (!check) {
-    if (debug_report)
-      printf(
-          "DuplicateColumn::undo error: !y_int || isInteger(y_v) is false\n");
-    if (allow_assert) assert(check);
-  }
-  check = std::fabs(x_v) < kHighsInf;
-  if (!check) {
-    if (debug_report)
-      printf(
-          "DuplicateColumn::undo error: std::fabs(x_v) < kHighsInf is "
-          "false\n");
-    if (allow_assert) assert(check);
-  }
-  check = std::fabs(y_v) < kHighsInf;
-  if (!check) {
-    if (debug_report)
-      printf(
-          "DuplicateColumn::undo error: std::fabs(y_v) < kHighsInf is "
-          "false\n");
-    if (allow_assert) assert(check);
-  }
-  check = residual <= residual_tolerance;
-  if (!check) {
-    if (debug_report)
-      printf(
-          "DuplicateColumn::undo error: residual <= residual_tolerance is "
-          "false\n");
-    if (allow_assert) assert(check);
-  }
-  check = residual <= residual_tolerance;
-  if (debug_report)
-    printf("DuplicateColumn::undo%s x = %g; y = %g to give x + (%g)y = %g",
-           x_y_ok ? "" : " ERROR", x_v, y_v, scale, mergeValue);
-  if (x_y_ok) {
-    if (debug_report) printf(": FIXED\n");
-  } else if (check) {
-    if (debug_report) printf("\n");
-  } else {
-    if (debug_report) printf(": residual = %g\n", residual);
-  }
   //=============================================================================================
   if (x_y_ok) {
     col_value[x_ix] = x_v;

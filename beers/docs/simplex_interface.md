@@ -118,7 +118,7 @@ edits of those entries, so the routes keep their states.
 Not writers of the incumbent LP: `passModel` / `clearModel` (they reach the
 solver through `clear()`), presolve and postsolve (the presolved LP is a
 separate object; postsolve writes the solution and basis), `getFixedLp`
-(a copy), `removeRowsOfCountOne` (a model about to be passed). The edit
+(a copy). The edit
 functions themselves reach their hooks. The engine implementation also
 compares every bound and cost with its state on skeleton solves, as a net
 for a writer missed in this table (the matrix it cannot compare).

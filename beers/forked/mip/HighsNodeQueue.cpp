@@ -546,48 +546,43 @@ HighsInt HighsNodeQueue::getBestBoundDomchgStackSize() const {
 }
 
 void HighsNodeQueue::clear() {
-  const bool original = false;
   HighsNodeQueue nodequeue;
   nodequeue.setNumCol(numCol);
-  if (original) {
-    *this = std::move(nodequeue);
-  } else {
-    (*this).nodes = std::move(nodequeue.nodes);
-    (*this).colLowerPruneEnd = std::move(nodequeue.colLowerPruneEnd);
-    (*this).colUpperPruneEnd = std::move(nodequeue.colUpperPruneEnd);
-    (*this).freeslots = std::move(nodequeue.freeslots);
-    (*this).lowerRoot = nodequeue.lowerRoot;
-    (*this).lowerMin = nodequeue.lowerMin;
-    (*this).hybridEstimRoot = nodequeue.hybridEstimRoot;
-    (*this).hybridEstimMin = nodequeue.hybridEstimMin;
-    (*this).suboptimalRoot = nodequeue.suboptimalRoot;
-    (*this).suboptimalMin = nodequeue.suboptimalMin;
-    (*this).numSuboptimal = nodequeue.numSuboptimal;
-    (*this).optimality_limit = nodequeue.optimality_limit;
-    (*this).numCol = nodequeue.numCol;
-    (*this).numDomchgs = 0;
-    // the path tree (the uid counter keeps running, so a search's path
-    // cache never matches a segment of the cleared queue)
-    (*this).segs_ = std::move(nodequeue.segs_);
-    (*this).segBelow_ = std::move(nodequeue.segBelow_);
-    (*this).freeSegs_ = std::move(nodequeue.freeSegs_);
-    (*this).numSegs_ = 0;
-    (*this).numRecs_ = 0;
-    (*this).numChainEntries_ = 0;
-    (*this).colLowerRecs_ = std::move(nodequeue.colLowerRecs_);
-    (*this).colUpperRecs_ = std::move(nodequeue.colUpperRecs_);
-    (*this).colLowerCount_ = std::move(nodequeue.colLowerCount_);
-    (*this).colUpperCount_ = std::move(nodequeue.colUpperCount_);
-    (*this).sideHist_ = std::move(nodequeue.sideHist_);
-    (*this).hists_ = std::move(nodequeue.hists_);
-    (*this).freeHists_ = std::move(nodequeue.freeHists_);
-    (*this).sideStamp_ = std::move(nodequeue.sideStamp_);
-    (*this).curStamp_ = 0;
-    (*this).nodePath_ = std::move(nodequeue.nodePath_);
-    (*this).colSideLast_ = std::move(nodequeue.colSideLast_);
-    (*this).rowSideLast_.clear();
-    (*this).checkRef_.clear();
-  }
+  (*this).nodes = std::move(nodequeue.nodes);
+  (*this).colLowerPruneEnd = std::move(nodequeue.colLowerPruneEnd);
+  (*this).colUpperPruneEnd = std::move(nodequeue.colUpperPruneEnd);
+  (*this).freeslots = std::move(nodequeue.freeslots);
+  (*this).lowerRoot = nodequeue.lowerRoot;
+  (*this).lowerMin = nodequeue.lowerMin;
+  (*this).hybridEstimRoot = nodequeue.hybridEstimRoot;
+  (*this).hybridEstimMin = nodequeue.hybridEstimMin;
+  (*this).suboptimalRoot = nodequeue.suboptimalRoot;
+  (*this).suboptimalMin = nodequeue.suboptimalMin;
+  (*this).numSuboptimal = nodequeue.numSuboptimal;
+  (*this).optimality_limit = nodequeue.optimality_limit;
+  (*this).numCol = nodequeue.numCol;
+  (*this).numDomchgs = 0;
+  // the path tree (the uid counter keeps running, so a search's path
+  // cache never matches a segment of the cleared queue)
+  (*this).segs_ = std::move(nodequeue.segs_);
+  (*this).segBelow_ = std::move(nodequeue.segBelow_);
+  (*this).freeSegs_ = std::move(nodequeue.freeSegs_);
+  (*this).numSegs_ = 0;
+  (*this).numRecs_ = 0;
+  (*this).numChainEntries_ = 0;
+  (*this).colLowerRecs_ = std::move(nodequeue.colLowerRecs_);
+  (*this).colUpperRecs_ = std::move(nodequeue.colUpperRecs_);
+  (*this).colLowerCount_ = std::move(nodequeue.colLowerCount_);
+  (*this).colUpperCount_ = std::move(nodequeue.colUpperCount_);
+  (*this).sideHist_ = std::move(nodequeue.sideHist_);
+  (*this).hists_ = std::move(nodequeue.hists_);
+  (*this).freeHists_ = std::move(nodequeue.freeHists_);
+  (*this).sideStamp_ = std::move(nodequeue.sideStamp_);
+  (*this).curStamp_ = 0;
+  (*this).nodePath_ = std::move(nodequeue.nodePath_);
+  (*this).colSideLast_ = std::move(nodequeue.colSideLast_);
+  (*this).rowSideLast_.clear();
+  (*this).checkRef_.clear();
   publishTally();
 }
 

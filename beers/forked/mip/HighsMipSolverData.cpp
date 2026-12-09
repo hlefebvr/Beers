@@ -915,16 +915,6 @@ HighsModelStatus HighsMipSolverData::trivialHeuristics() {
     const double save_upper_bound = upper_bound;
     const bool new_incumbent =
         addIncumbent(solution, obj, heuristic_source[try_heuristic]);
-    const bool lc_report = false;
-    if (lc_report) {
-      printf("Trivial heuristic %d has succeeded: objective = %g",
-             int(try_heuristic), obj);
-      if (new_incumbent) {
-        printf("; upper bound from %g to %g\n", save_upper_bound, upper_bound);
-      } else {
-        printf("\n");
-      }
-    }
   }
   return HighsModelStatus::kNotset;
 }
@@ -959,30 +949,10 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     lpmodel.bilevel_.pairs.clear();
     lpmodel.bilevel_.row_pairs.clear();
     ipm.passModel(std::move(lpmodel));
-    const bool dump_ipm_lp = false;
-    if (dump_ipm_lp && !mipsolver.submip) {
-      const std::string file_name = mipsolver.model_->model_name_ + "_ac.mps";
-      printf(
-          "HighsMipSolverData::startAnalyticCenterComputation: Calling "
-          "ipm.writeModel(%s)\n",
-          file_name.c_str());
-      ipm.writeModel(file_name);
-      fflush(stdout);
-      exit(1);
-    }
-    const bool ipm_logging = false;
-    if (ipm_logging) {
-      bool output_flag;
-      ipm.getOptionValue("output_flag", output_flag);
-      assert(output_flag == false);
-      (void)output_flag;
-      ipm.setOptionValue("output_flag", !mipsolver.submip);
-    }
     const HighsInt profiling_clock = kSubSolverIpxAc;
     if (mipsolver.profiling_) mipsolver.profiling_->start(profiling_clock);
     ipm.optimizeLp();
     if (mipsolver.profiling_) mipsolver.profiling_->stop(profiling_clock);
-    if (ipm_logging) ipm.setOptionValue("output_flag", false);
     if (HighsInt(sol.size()) != mipsolver.numCol()) return;
     analyticCenterStatus = ipm.getModelStatus();
     // The model status only indicates that the LP is solved, which is
@@ -5772,26 +5742,6 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                 possibly_store_as_new_incumbent ? rejected : nullptr)
           : 0;
   transform_time_ += mipsolver.timer_.read() - t_transform0;
-  const bool highs_solution_report = false;
-  if (solution_source == kSolutionSourceHighsSolution && highs_solution_report
-      //&& possibly_store_as_new_incumbent
-  ) {
-    std::stringstream ss;
-    ss.str(std::string());
-    ss << highsFormatToString(
-        "HighsMipSolverData::addIncumbent HiGHS solution Obj "
-        "= %15.8g; UB = %15.8g; Obj-UB = %11.4g; PossAdd = %s",
-        solobj, upper_bound, solobj - upper_bound,
-        possibly_store_as_new_incumbent ? "T" : "F");
-    if (possibly_store_as_new_incumbent)
-      ss << highsFormatToString(
-          "; TransObj = %15.8g; TransObj-UB = %11.4g; TransSolobj < UB %s",
-          transformed_solobj, transformed_solobj - upper_bound,
-          transformed_solobj < upper_bound ? "T" : "F");
-    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-                 "%s\n", ss.str().c_str());
-    fflush(stdout);
-  }
   if (possibly_store_as_new_incumbent) {
     solobj = transformed_solobj;
     if (solobj >= upper_bound) return false;

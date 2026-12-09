@@ -968,16 +968,6 @@ HighsStatus Highs::readModel(const std::string& filename) {
     if (return_status == HighsStatus::kError) return return_status;
   }
   model.lp_.model_name_ = extractModelName(filename);
-  const bool remove_rows_of_count_1 = false;
-  if (remove_rows_of_count_1) {
-    // .lp files from PWSC (notably st-test23.lp) have bounds for
-    // semi-continuous variables in the constraints section. By default,
-    // these are interpreted as constraints, so the semi-continuous
-    // variables are not set up correctly. Fix is to remove all rows of
-    // count 1, interpreting their bounds as bounds on the corresponding
-    // variable.
-    removeRowsOfCountOne(options_.log_options, model.lp_);
-  }
   return_status =
       interpretCallStatus(options_.log_options, passModel(std::move(model)),
                           return_status, "passModel");
@@ -1511,30 +1501,6 @@ HighsStatus Highs::calledOptimizeModel() {
   if (options_.highs_debug_level < min_highs_debug_level)
     options_.highs_debug_level = min_highs_debug_level;
 
-  const bool possibly_use_log_dev_level_2 = false;
-  const HighsInt log_dev_level = options_.log_dev_level;
-  const bool output_flag = options_.output_flag;
-  HighsInt use_log_dev_level = log_dev_level;
-  bool use_output_flag = output_flag;
-  const HighsInt check_debug_run_call_num = -103757;
-  const HighsInt check_num_col = -317;
-  const HighsInt check_num_row = -714;
-  if (possibly_use_log_dev_level_2) {
-    if (this->debug_optimize_call_num_ == check_debug_run_call_num &&
-        model_.lp_.num_col_ == check_num_col &&
-        model_.lp_.num_row_ == check_num_row) {
-      std::string message =
-          "Entering Highs::optimizeModel(): run/col/row matching check ";
-      highsLogDev(options_.log_options, HighsLogType::kInfo,
-                  "%s: run %d: LP(%6d, %6d)\n", message.c_str(),
-                  int(this->debug_optimize_call_num_), int(model_.lp_.num_col_),
-                  int(model_.lp_.num_row_));
-      // highsPause(true, message);
-      use_log_dev_level = 2;
-      use_output_flag = true;
-    }
-  }
-
   if (!options_.use_warm_start) this->clearSolver();
   assert(simplex_->factorRowCompatible(model_.lp_.num_row_));
 
@@ -1754,17 +1720,9 @@ HighsStatus Highs::calledOptimizeModel() {
                      const BeersSimplexSolveKind kind =
                          BeersSimplexSolveKind::kIncumbent) {
     time = -timer_.read(timer_.solve_clock);
-    if (possibly_use_log_dev_level_2) {
-      options_.log_dev_level = use_log_dev_level;
-      options_.output_flag = use_output_flag;
-    }
     timer_.start(timer_.solve_clock);
     call_status = callSolveLp(lp, lpSolveDescription, kind);
     timer_.stop(timer_.solve_clock);
-    if (possibly_use_log_dev_level_2) {
-      options_.log_dev_level = log_dev_level;
-      options_.output_flag = output_flag;
-    }
     time += timer_.read(timer_.solve_clock);
   };
 
@@ -2131,10 +2089,7 @@ HighsStatus Highs::calledOptimizeModel() {
           if (perform_kkt_check) {
             // Possibly force debug to perform KKT check on what's
             // returned from postsolve
-            const bool force_debug = false;
             HighsInt save_highs_debug_level = options_.highs_debug_level;
-            if (force_debug)
-              options_.highs_debug_level = kHighsDebugLevelCostly;
             if (debugHighsSolution("After returning from postsolve", options_,
                                    model_, solution_,
                                    basis_) == HighsDebugStatus::kLogicalError)
@@ -2153,9 +2108,6 @@ HighsStatus Highs::calledOptimizeModel() {
             // Save the options to allow the best simplex strategy to
             // be used
             HighsOptions save_options = options_;
-            const bool full_logging = false;
-            if (full_logging)
-              options_.log_dev_level = kHighsLogDevLevelVerbose;
             // Force the use of simplex to clean up
             options_.solver = kSimplexString;
             options_.simplex_strategy = kSimplexStrategyChoose;

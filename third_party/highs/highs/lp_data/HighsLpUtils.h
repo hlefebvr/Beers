@@ -275,8 +275,6 @@ bool isLessInfeasibleDSECandidate(const HighsLogOptions& log_options,
 HighsLp withoutSemiVariables(const HighsLp& lp, HighsSolution& solution,
                              const double mip_feasibility_tolerance);
 
-void removeRowsOfCountOne(const HighsLogOptions& log_options, HighsLp& lp);
-
 // Get subvectors from data structure of data0, data1, data2 and
 // matrix, where the storage of the matrix is compatible with the
 // vectors to be extracted from it

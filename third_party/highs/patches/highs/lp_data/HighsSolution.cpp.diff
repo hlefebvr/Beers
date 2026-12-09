@@ -1,6 +1,15 @@
 --- a/highs/lp_data/HighsSolution.cpp
 +++ b/highs/lp_data/HighsSolution.cpp
-@@ -227,9 +227,6 @@
+@@ -24,8 +24,6 @@
+ const uint8_t kHighsSolutionLo = -1;
+ const uint8_t kHighsSolutionNo = 0;
+ const uint8_t kHighsSolutionUp = 1;
+-
+-const bool printf_kkt = false;  // true;  //
+ 
+ void getKktFailures(const HighsOptions& options, const HighsModel& model,
+                     const HighsSolution& solution, const HighsBasis& basis,
+@@ -227,9 +225,6 @@
    // to their bounds are marginal in driving the algorithm so, by
    // computing the norm as we do, we capture the active bounds of all
    // these variables.
@@ -10,7 +19,7 @@
    //
    // In simplex the values of the nonbasic variables would be used,
    // since they determine the RHS of the system solved for the values
-@@ -471,10 +468,8 @@
+@@ -471,10 +466,8 @@
      // IPX computes objective_gap = (pobjective-dobjective) / (1.0 +
      // 0.5*std::fabs(pobjective+dobjective));
      //
@@ -23,7 +32,16 @@
      //
      // The dual objective for a QP has a -(1/2)x^TQx term, and this
      // can be computed from the gradient (g = Qx + c) as
-@@ -539,8 +534,8 @@
+@@ -494,7 +487,7 @@
+     primal_dual_objective_error = primal_dual_objective_error / denominator;
+   }
+ 
+-  if (printf_kkt || options.log_dev_level > 0) {
++  if (options.log_dev_level > 0) {
+     highsLogDev(options.log_options, HighsLogType::kInfo,
+                 "getKktFailures:: cost norm = %8.3g; bound norm = %8.3g\n",
+                 highs_norm_costs, highs_norm_bounds);
+@@ -539,8 +532,8 @@
    // existence of primal and dual feasibilities
    //
    // For LP this may mean that primal/dual feasibility of the solution
@@ -34,7 +52,7 @@
    // according to relative tolerances. This will be cleaned up in
    // Highs::callLpKktCheck, when the existence of a basis determines
    // whether absolute or relative measures are used.
-@@ -1032,14 +1027,6 @@
+@@ -1032,14 +1025,6 @@
    return true;
  }
  
@@ -49,7 +67,7 @@
  void lpKktCheck(HighsModelStatus& model_status, HighsInfo& info,
                  const HighsLp& lp, const HighsSolution& solution,
                  const HighsBasis& basis, const HighsOptions& options,
-@@ -1519,7 +1506,7 @@
+@@ -1519,7 +1504,7 @@
    const bool get_row_activities = ipx_num_row < lp.num_row_;
    if (get_row_activities) row_activity.assign(lp.num_row_, 0);
    HighsInt ipx_slack = lp.num_col_;
@@ -58,7 +76,7 @@
    HighsInt dual_infeasibility_count = 0;
    double primal_infeasibility;
    double relative_primal_infeasibility;
-@@ -1839,78 +1826,6 @@
+@@ -1839,78 +1824,6 @@
    return HighsStatus::kOk;
  }
  
@@ -137,3 +155,24 @@
  void accommodateAlienBasis(HighsLpSolverObject& solver_object) {
    HighsLp& lp = solver_object.lp_;
    HighsBasis& basis = solver_object.basis_;
+@@ -2128,20 +2041,6 @@
+         info.primal_dual_objective_error > optimality_tolerance ? 1 : 0,
+         info.primal_dual_objective_error, optimality_tolerance);
+   }
+-  if (printf_kkt) {
+-    printf("grepKktFailures,%s,%s,%s,%g,%d,%d,%d,%d,%d,%d,%d,%d,%g\n",
+-           options.solver.c_str(), lp.model_name_.c_str(),
+-           lp.origin_name_.c_str(), info.max_integrality_violation,
+-           int(info.num_primal_infeasibilities),
+-           int(info.num_dual_infeasibilities),
+-           int(info.num_primal_residual_errors),
+-           int(info.num_dual_residual_errors),
+-           int(info.num_relative_primal_infeasibilities),
+-           int(info.num_relative_dual_infeasibilities),
+-           int(info.num_relative_primal_residual_errors),
+-           int(info.num_relative_dual_residual_errors),
+-           info.primal_dual_objective_error);
+-  }
+   return has_kkt_failures;
+ }
+ 

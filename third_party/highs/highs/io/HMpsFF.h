@@ -35,8 +35,6 @@
 
 using Triplet = std::tuple<HighsInt, HighsInt, double>;
 
-const std::string mps_comment_chars = "*$";
-
 enum class FreeFormatParserReturnCode {
   kSuccess,
   kParserError,

@@ -11390,7 +11390,6 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
     prcStats.t0 += prcStats.now() - tw0;
   }
 
-  const bool debug_report = false;
   for (HighsInt i = 0; i != model->num_col_; ++i) {
     if (colDeleted[i]) continue;
     if (colsize[i] == 0) {
@@ -11637,13 +11636,6 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
                 std::abs(colScale * (model->col_upper_[duplicateCol] -
                                      model->col_lower_[duplicateCol])) <
                 1.0 - primal_feastol;
-            if (!illegal_scale && debug_report)
-              printf(
-                  "kMergeParallelCols: T-F is %s legal with scale %.4g and "
-                  "duplicateCol = [%.4g, %.4g]\n",
-                  illegal_scale ? "not" : "   ", colScale,
-                  model->col_lower_[duplicateCol],
-                  model->col_upper_[duplicateCol]);
           } else {
             // Both columns integer
             assert(x_int && y_int);
@@ -11745,11 +11737,6 @@ HPresolve::Result HPresolve::detectParallelRowsAndCols(
               model->integrality_[duplicateCol] == HighsVarType::kInteger,
               options->mip_feasibility_tolerance);
           if (!ok_merge) {
-            if (debug_report) {
-              printf(
-                  "HPresolve::detectParallelRowsAndCols Illegal merge "
-                  "prevented\n");
-            }
             continue;
           }
           // When merging a continuous variable into an integer

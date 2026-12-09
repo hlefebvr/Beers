@@ -1,6 +1,15 @@
 --- a/highs/io/HMpsFF.h
 +++ b/highs/io/HMpsFF.h
-@@ -65,6 +65,9 @@
+@@ -35,8 +35,6 @@
+ 
+ using Triplet = std::tuple<HighsInt, HighsInt, double>;
+ 
+-const std::string mps_comment_chars = "*$";
+-
+ enum class FreeFormatParserReturnCode {
+   kSuccess,
+   kParserError,
+@@ -65,6 +63,9 @@
  
   private:
    double start_time;
@@ -10,7 +19,7 @@
  
    HighsInt num_row;
    HighsInt num_col;
-@@ -119,8 +122,6 @@
+@@ -119,8 +120,6 @@
    bool has_obj_entry_;
    std::vector<bool> has_row_entry_;
  
@@ -19,7 +28,7 @@
    HighsInt fillMatrix(const HighsLogOptions& log_options);
    HighsInt fillHessian(const HighsLogOptions& log_options);
  
-@@ -236,7 +237,6 @@
+@@ -236,7 +235,6 @@
  
    bool cannotParseSection(const HighsLogOptions& log_options,
                            const HMpsFF::Parsekey keyword);

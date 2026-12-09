@@ -25,8 +25,6 @@ const uint8_t kHighsSolutionLo = -1;
 const uint8_t kHighsSolutionNo = 0;
 const uint8_t kHighsSolutionUp = 1;
 
-const bool printf_kkt = false;  // true;  //
-
 void getKktFailures(const HighsOptions& options, const HighsModel& model,
                     const HighsSolution& solution, const HighsBasis& basis,
                     HighsInfo& highs_info) {
@@ -489,7 +487,7 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
     primal_dual_objective_error = primal_dual_objective_error / denominator;
   }
 
-  if (printf_kkt || options.log_dev_level > 0) {
+  if (options.log_dev_level > 0) {
     highsLogDev(options.log_options, HighsLogType::kInfo,
                 "getKktFailures:: cost norm = %8.3g; bound norm = %8.3g\n",
                 highs_norm_costs, highs_norm_bounds);
@@ -2042,20 +2040,6 @@ bool reportKktFailures(const HighsLp& lp, const HighsOptions& options,
         "(tolerance = %4.0e)\n",
         info.primal_dual_objective_error > optimality_tolerance ? 1 : 0,
         info.primal_dual_objective_error, optimality_tolerance);
-  }
-  if (printf_kkt) {
-    printf("grepKktFailures,%s,%s,%s,%g,%d,%d,%d,%d,%d,%d,%d,%d,%g\n",
-           options.solver.c_str(), lp.model_name_.c_str(),
-           lp.origin_name_.c_str(), info.max_integrality_violation,
-           int(info.num_primal_infeasibilities),
-           int(info.num_dual_infeasibilities),
-           int(info.num_primal_residual_errors),
-           int(info.num_dual_residual_errors),
-           int(info.num_relative_primal_infeasibilities),
-           int(info.num_relative_dual_infeasibilities),
-           int(info.num_relative_primal_residual_errors),
-           int(info.num_relative_dual_residual_errors),
-           info.primal_dual_objective_error);
   }
   return has_kkt_failures;
 }

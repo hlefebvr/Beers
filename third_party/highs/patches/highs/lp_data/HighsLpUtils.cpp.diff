@@ -168,3 +168,114 @@
    const HighsInt num_col_from = lp.num_col_;
    const HighsInt num_row_from = lp.num_row_;
    const HighsInt num_nz_from = lp.a_matrix_.numNz();
+@@ -3362,110 +3261,6 @@
+   // Clear any modifications inherited from lp_
+   lp.mods_.clear();
+   return lp;
+-}
+-
+-void removeRowsOfCountOne(const HighsLogOptions& log_options, HighsLp& lp) {
+-  vector<HighsInt>& a_start = lp.a_matrix_.start_;
+-  vector<HighsInt>& a_index = lp.a_matrix_.index_;
+-  vector<double>& a_value = lp.a_matrix_.value_;
+-  vector<HighsInt> a_count;
+-  vector<HighsInt> ar_count;
+-  vector<HighsInt> ar_start;
+-  vector<HighsInt> ar_index;
+-  vector<double> ar_value;
+-  const bool have_name = lp.row_names_.size() > 0;
+-  HighsInt num_nz = a_start[lp.num_col_];
+-  const HighsInt original_num_nz = num_nz;
+-  const HighsInt original_num_row = lp.num_row_;
+-  HighsInt num_row_count_1 = 0;
+-  ar_count.assign(lp.num_row_, 0);
+-  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
+-    for (HighsInt iEl = a_start[iCol]; iEl < a_start[iCol + 1]; iEl++)
+-      ar_count[a_index[iEl]]++;
+-  }
+-  ar_start.push_back(0);
+-  for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
+-    ar_start.push_back(ar_start[iRow] + ar_count[iRow]);
+-    ar_count[iRow] = ar_start[iRow];
+-  }
+-  ar_index.resize(num_nz);
+-  ar_value.resize(num_nz);
+-  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
+-    for (HighsInt iEl = a_start[iCol]; iEl < a_start[iCol + 1]; iEl++) {
+-      HighsInt iRow = a_index[iEl];
+-      ar_index[ar_count[iRow]] = iCol;
+-      ar_value[ar_count[iRow]] = a_value[iEl];
+-      ar_count[iRow]++;
+-    }
+-  }
+-  HighsInt newRow = 0;
+-  HighsInt newEl = 0;
+-  for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
+-    const HighsInt row_count = ar_start[iRow + 1] - ar_start[iRow];
+-    if (row_count == 1) {
+-      HighsInt iCol = ar_index[ar_start[iRow]];
+-      double value = ar_value[ar_start[iRow]];
+-      assert(value);
+-      if (value > 0) {
+-        if (lp.row_lower_[iRow] > -kHighsInf)
+-          lp.col_lower_[iCol] =
+-              std::max(lp.row_lower_[iRow] / value, lp.col_lower_[iCol]);
+-        if (lp.row_upper_[iRow] < kHighsInf)
+-          lp.col_upper_[iCol] =
+-              std::min(lp.row_upper_[iRow] / value, lp.col_upper_[iCol]);
+-      } else {
+-        if (lp.row_lower_[iRow] > -kHighsInf)
+-          lp.col_upper_[iCol] =
+-              std::min(lp.row_lower_[iRow] / value, lp.col_upper_[iCol]);
+-        if (lp.row_upper_[iRow] < kHighsInf)
+-          lp.col_lower_[iCol] =
+-              std::max(lp.row_upper_[iRow] / value, lp.col_lower_[iCol]);
+-      }
+-      num_row_count_1++;
+-      continue;
+-    }
+-    lp.row_lower_[newRow] = lp.row_lower_[iRow];
+-    lp.row_upper_[newRow] = lp.row_upper_[iRow];
+-    if (have_name) lp.row_names_[newRow] = lp.row_names_[iRow];
+-    ar_start[newRow] = newEl;
+-    for (HighsInt iEl = ar_start[iRow]; iEl < ar_start[iRow + 1]; iEl++) {
+-      ar_index[newEl] = ar_index[iEl];
+-      ar_value[newEl] = ar_value[iEl];
+-      newEl++;
+-    }
+-    newRow++;
+-  }
+-  ar_start[newRow] = newEl;
+-  lp.num_row_ = newRow;
+-  lp.row_lower_.resize(newRow);
+-  lp.row_upper_.resize(newRow);
+-  if (have_name) lp.row_names_.resize(newRow);
+-
+-  num_nz = ar_start[lp.num_row_];
+-  a_count.assign(lp.num_col_, 0);
+-  for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
+-    for (HighsInt iEl = ar_start[iRow]; iEl < ar_start[iRow + 1]; iEl++)
+-      a_count[ar_index[iEl]]++;
+-  }
+-  a_start[0] = 0;
+-  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
+-    a_start[iCol + 1] = a_start[iCol] + a_count[iCol];
+-    a_count[iCol] = a_start[iCol];
+-  }
+-  a_index.resize(num_nz);
+-  a_value.resize(num_nz);
+-  for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
+-    for (HighsInt iEl = ar_start[iRow]; iEl < ar_start[iRow + 1]; iEl++) {
+-      HighsInt iCol = ar_index[iEl];
+-      a_index[a_count[iCol]] = iRow;
+-      a_value[a_count[iCol]] = ar_value[iEl];
+-      a_count[iCol]++;
+-    }
+-  }
+-  assert(original_num_row - lp.num_row_ == num_row_count_1);
+-  assert(original_num_nz - num_nz == num_row_count_1);
+-  highsLogUser(log_options, HighsLogType::kWarning,
+-               "Removed %d rows of count 1\n", (int)num_row_count_1);
+ }
+ 
+ void getSubVectors(const HighsIndexCollection& index_collection,

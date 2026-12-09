@@ -2048,8 +2048,7 @@ HighsStatus Highs::computeIllConditioning(
   ill_conditioning.clear();
   HighsLp& incumbent_lp = this->model_.lp_;
   Highs conditioning;
-  const bool dev_conditioning = false;
-  conditioning.setOptionValue("output_flag", false);  // dev_conditioning);
+  conditioning.setOptionValue("output_flag", false);
   // The host's simplex solver
   conditioning.setOptionValue("bilevel_simplex_solver",
                               this->options_.bilevel_simplex_solver);
@@ -2063,8 +2062,6 @@ HighsStatus Highs::computeIllConditioning(
                            ill_conditioning_bound);
     //    conditioning.writeModel("");
   }
-
-  //  if (dev_conditioning) conditioning.writeModel("");
 
   assert(assessLp(ill_conditioning_lp, this->options_) == HighsStatus::kOk);
   // Solve the ill-conditioning analysis LP
@@ -2090,7 +2087,6 @@ HighsStatus Highs::computeIllConditioning(
                  1e1 * ill_conditioning_bound);
     return HighsStatus::kOk;
   }
-  if (dev_conditioning) conditioning.writeSolution("", 1);
   // Extract and normalise the multipliers
   HighsSolution& solution = conditioning.solution_;
   double multiplier_norm = 0;
@@ -2899,7 +2895,6 @@ bool HighsProfiling::running(const HighsInt profiling_clock,
 }
 
 void HighsProfiling::solveCall(const std::string& model, const bool submip) {
-  const bool printing = false;
   if (this->num_profiling_clock_ <= kToPresolveSolvePostsolve) return;
   const bool local_submip_ok = this->isSubMip() == submip;
   HighsInt thread = this->myThread();
@@ -2911,13 +2906,7 @@ void HighsProfiling::solveCall(const std::string& model, const bool submip) {
   assert(local_submip_ok);
   if (thread != 0 || submip) {
     if (model == "MIP") {
-      if (printing)
-        printf("Solving MIP for %4sMIP on thread %d\n", submip ? "sub-" : "",
-               int(thread));
     } else {
-      if (printing)
-        printf("Solving %3s for %4sMIP on thread %d\n", model.c_str(),
-               submip ? "sub-" : "", int(thread));
     }
   }
 }
