@@ -180,9 +180,8 @@ static const Config& config() {
   return c;
 }
 
-// Process-wide counters: per class, the class-less one, the request serial.
+// Process-wide counters: per class and the class-less one.
 std::atomic<int64_t> g_count[kLpRequestClassCount + 1];
-std::atomic<int64_t> g_serial{0};
 std::mutex g_stop_mutex;
 
 thread_local LpRequestClass t_scope = LpRequestClass::kNone;

@@ -315,14 +315,6 @@ aux_lp_set_costs(BeersObjectLp& lp, const std::vector<double>& cost)
                    "ObjCoeffs set");
     }
 
-void
-aux_lp_set_cost(BeersObjectLp& lp, int col, double cost)
-    {
-      aux_lp_check(BeersObjectLp::lpReturn(
-                       lp.highs().changeColsCost(1, &col, &cost)),
-                   "ObjCoeff set");
-    }
-
 double
 aux_lp_x(const BeersObjectLp& lp, int col)
     {

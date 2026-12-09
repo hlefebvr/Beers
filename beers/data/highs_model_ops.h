@@ -282,13 +282,8 @@ namespace beers
       return hgs_vartype_to_char(vtype);
     }
 
-    inline std::string hgs_version(const Highs& m)
-    {
-      return "HiGHS " + const_cast<Highs&>(m).version();
-    }
-
-    // Instance-free variant (the version is a build constant): lets the
-    // config banner print before any model object exists.
+    // The version is a build constant: the config banner prints it before
+    // any model object exists.
     inline std::string hgs_version()
     {
       return std::string("HiGHS ") + highsVersion();
@@ -510,8 +505,6 @@ namespace beers
     // ------------------------------------------------------------------
     inline void hgs_set_int_option(Highs& m, const std::string& name, HighsInt value)
     { m.setOptionValue(name, value); }
-    inline void hgs_set_bool_option(Highs& m, const std::string& name, bool value)
-    { m.setOptionValue(name, value); }
     inline void hgs_set_string_option(Highs& m, const std::string& name, const std::string& value)
     { m.setOptionValue(name, value); }
 
@@ -582,28 +575,6 @@ namespace beers
         std::cout << "Set parameter " << param << " to " << val << "." << std::endl;
     }
 
-    inline void hgs_configure(Highs& m, const HGSOptions& opts, bool output = true)
-    {
-      m.setOptionValue("primal_feasibility_tolerance", opts.feasibility_tol());
-      if (output)
-        std::cout << "Set parameter primal_feasibility_tolerance to "
-                  << opts.feasibility_tol() << "." << std::endl;
-      m.setOptionValue("mip_feasibility_tolerance", opts.int_feas_tol());
-      if (output)
-        std::cout << "Set parameter mip_feasibility_tolerance to "
-                  << opts.int_feas_tol() << "." << std::endl;
-      if (opts.num_threads() >= 0)
-        {
-          m.setOptionValue("threads", (HighsInt)opts.num_threads());
-          if (output)
-            std::cout << "Set parameter threads to " << opts.num_threads()
-                      << "." << std::endl;
-        }
-      const std::string presolve_str = (opts.presolve() == 0) ? "off" : "on";
-      m.setOptionValue("presolve", presolve_str);
-      if (output)
-        std::cout << "Set parameter presolve to " << presolve_str << "." << std::endl;
-    }
 
     // ------------------------------------------------------------------
     // solve / io  (update() is a wrapper no-op: HiGHS updates lazily)

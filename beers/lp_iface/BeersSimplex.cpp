@@ -172,10 +172,6 @@ void nonbasicStatusRule(const HighsLp& lp,
                         const HighsIndexCollection& changed, bool cols,
                         HighsBasis& basis);
 
-LpBasisStatus toLpStatus(const HighsBasisStatus status) {
-  return static_cast<LpBasisStatus>(status);
-}
-
 // The object's basis as the neutral one (the adapter's conversion: exact
 // unless alien, no payload).
 void fromHighsBasis(const HighsBasis& from, LpBasis& to) {
@@ -222,27 +218,6 @@ void deletionMask(const HighsIndexCollection& c, HighsInt num,
   } else if (c.is_mask_) {
     for (HighsInt i = 0; i < num && i < HighsInt(c.mask_.size()); ++i)
       if (c.mask_[size_t(i)]) del[size_t(i)] = 1;
-  }
-}
-
-LpStatus lpStatusOf(const HighsModelStatus status) {
-  switch (status) {
-    case HighsModelStatus::kOptimal:
-      return LpStatus::kOptimal;
-    case HighsModelStatus::kObjectiveBound:
-      return LpStatus::kObjectiveCutoff;
-    case HighsModelStatus::kInfeasible:
-      return LpStatus::kInfeasible;
-    case HighsModelStatus::kUnbounded:
-      return LpStatus::kUnbounded;
-    case HighsModelStatus::kIterationLimit:
-      return LpStatus::kIterationLimit;
-    case HighsModelStatus::kTimeLimit:
-      return LpStatus::kTimeLimit;
-    case HighsModelStatus::kInterrupt:
-      return LpStatus::kInterrupted;
-    default:
-      return LpStatus::kUnknown;
   }
 }
 

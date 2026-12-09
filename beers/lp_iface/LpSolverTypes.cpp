@@ -22,10 +22,6 @@ bool lpBoundsValid(LpIndex num, const double* lower, const double* upper) {
   return true;
 }
 
-LpReturn lpWorseReturn(LpReturn a, LpReturn b) {
-  return static_cast<int>(a) >= static_cast<int>(b) ? a : b;
-}
-
 bool LpModel::consistent() const {
   if (num_col < 0 || num_row < 0) return false;
   const size_t nc = static_cast<size_t>(num_col);

@@ -114,9 +114,6 @@ class BeersObjectLp {
   }
   // The load work the auxiliary clock has counted so far.
   double loadWork() const { return load_work_; }
-  // Every solve's wall time in its result (`seconds`); otherwise only for
-  // the diagnostics that read it.
-  void setTimedSolves(bool timed) { timed_solves_ = timed; }
 
   // ---- Set-up ------------------------------------------------------------
   // Silent, bounds of magnitude kLpInfiniteBound and above infinite; with

@@ -159,6 +159,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   the option `ranging`, the ranging method of the simplex interface) and the
   ill-conditioning analysis (`Highs::getIllConditioning`), with the tests of
   only these; trees are unchanged (#359).
+- On the upstream ports branch, functions of Beers' own code that nothing
+  calls (data helpers, LP-interface accessors and conversions, the PADM
+  solver-name getters); trees are unchanged (#360).
 
 ### Fixed
 

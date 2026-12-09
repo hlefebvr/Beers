@@ -308,7 +308,6 @@ namespace beers
       Real ul_objective_value()            const { return ul_objective_value_; }
       Real ul_p_objective_value()          const { return ul_p_objective_value_; }
       Real ll_objective_value()            const { return ll_objective_value_; }
-      std::string solver_name()            const { return block_1st_.solver_name(); }
       //@}
 
 

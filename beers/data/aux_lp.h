@@ -148,8 +148,6 @@ namespace beers
     // hgs_obj_coeffs: costs of columns [0, min(n, numCols())).
     void aux_lp_set_costs(BeersObjectLp& lp,
                           const std::vector<double>& cost);
-    // hgs_obj_coeff
-    void aux_lp_set_cost(BeersObjectLp& lp, int col, double cost);
 
     // ---- results ----------------------------------------------------------
     // hgs_x: column value of the last solve; out of range throws.

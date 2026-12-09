@@ -584,12 +584,6 @@ PadmBlock::set_basis(LpBasis basis)
   return model_.setBasis(native) == HighsStatus::kOk;
 }
 
-std::string
-PadmBlock::solver_name() const
-{
-  return ::beers::util::hgs_version(model_);
-}
-
 PadmBlock::Counters
 PadmBlock::counters() const
 {

@@ -139,11 +139,7 @@ void BeersLpRoutes::setAuxiliaryClass(LpRouteClass cls) {
   if (lpRouteHeuristicClass(cls)) route_->aux_class = cls;
 }
 
-LpRouteClass BeersLpRoutes::auxiliaryClass() const { return route_->aux_class; }
-
 void BeersLpRoutes::setReportLevel(int level) { route_->report_level = level; }
-
-int BeersLpRoutes::reportLevel() const { return route_->report_level; }
 
 bool BeersLpRoutes::routesHints(uint32_t hints) const {
   // The engine takes pair-tree, integer-tree, root, probe and
@@ -164,10 +160,6 @@ void BeersLpRoutes::copySwitchesTo(BeersLpRoutes& copy) {
   copy.route_->report_level = route_->report_level;
   copy.route_->aux_class = route_->aux_class;
   route_->shareTableWith(*copy.route_);
-}
-
-bool BeersLpRoutes::ownsState() const {
-  return (clean_->current() && clean_->hasState()) || route_->live != nullptr;
 }
 
 // ---- Settings and drops ---------------------------------------------------------

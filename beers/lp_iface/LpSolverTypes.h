@@ -50,9 +50,6 @@ const LpCount kLpCountInf = std::numeric_limits<LpCount>::max();
 // Outcome of a call.  Ordered by severity: kOk < kWarning < kError.
 enum class LpReturn { kOk = 0, kWarning, kError };
 
-// The worse of two call outcomes.
-LpReturn lpWorseReturn(LpReturn a, LpReturn b);
-
 // A bound pair is invalid when lower is +infinity or upper is -infinity
 // (|v| >= kLpInfiniteBound counts as infinite): no point satisfies it, and
 // loads and edits refuse it (kError, model unchanged).  Crossed finite

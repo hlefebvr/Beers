@@ -284,7 +284,6 @@ namespace beers { namespace util {
   /// handover to the tree, and stops before the Solving report and at exit
   /// or a fatal signal, giving the terminal back.
   bool live_rows_enabled();
-  bool log_footer_active();
   void log_footer_stage(const std::string& stage);
   /// What the stage is doing, when no LiveRow says it (the tree's snapshot).
   void log_footer_detail(const std::string& text);

@@ -142,8 +142,6 @@ namespace beers
       bool set_basis(LpBasis basis);
       //@}
 
-      std::string solver_name() const;
-
     private:
       /// Continuous and linear as it stands, and not marked otherwise.
       bool lp_eligible() const;

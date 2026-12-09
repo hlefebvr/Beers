@@ -729,13 +729,6 @@ namespace beers::util
     return on;
   }
 
-  bool log_footer_active()
-  {
-    Footer& f = footer();
-    std::lock_guard<std::mutex> lk(f.m);
-    return f.running;
-  }
-
   void log_footer_stage(const std::string& stage)
   {
     if (!live_rows_enabled()) return;

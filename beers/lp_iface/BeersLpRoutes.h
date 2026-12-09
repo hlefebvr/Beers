@@ -136,20 +136,15 @@ class BeersLpRoutes {
   // the heuristic or model-build step that owns the LP (LpRouteClass::kDvs
   // .. kRounding; any other class is ignored).
   void setAuxiliaryClass(LpRouteClass cls);
-  LpRouteClass auxiliaryClass() const;
   // Label of the BEERS_LP_NODE_* report lines: the owning MIP's sub-MIP
   // level (0 = main MIP), -1 when not set.
   void setReportLevel(int level);
-  int reportLevel() const;
   // Whether a request with these hints is one the routes take when its
   // shape fits.
   bool routesHints(uint32_t hints) const;
   // The copy of this LP (a clone of the host) takes the switches and joins
   // the engine's table slot of this LP.
   void copySwitchesTo(BeersLpRoutes& copy);
-  // Whether the copy's basis store should start from this LP's current
-  // basis (the routes hold the state the last answer came from).
-  bool ownsState() const;
 
   // ---- Settings and drops ----
   // The host's feasibility tolerances change from old to new (configure):
