@@ -308,7 +308,6 @@ set(highs_sources
     ../third_party/highs/highs/util/HFactorUtils.cpp
     ../third_party/highs/highs/util/HighsHash.cpp
     ../third_party/highs/highs/util/HighsLinearSumBounds.cpp
-    ../third_party/highs/highs/util/HighsMatrixPic.cpp
     ../third_party/highs/highs/util/HighsMatrixUtils.cpp
     ../third_party/highs/highs/util/HighsSort.cpp
     ../third_party/highs/highs/util/HighsSparseMatrix.cpp
@@ -503,7 +502,6 @@ set(highs_headers
     ../third_party/highs/highs/util/HighsInt.h
     ../third_party/highs/highs/util/HighsIntegers.h
     ../third_party/highs/highs/util/HighsLinearSumBounds.h
-    ../third_party/highs/highs/util/HighsMatrixPic.h
     ../third_party/highs/highs/util/HighsMatrixSlice.h
     ../third_party/highs/highs/util/HighsMatrixUtils.h
     ../third_party/highs/highs/util/HighsMemoryAllocation.h

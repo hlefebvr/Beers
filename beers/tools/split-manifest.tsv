@@ -26,7 +26,7 @@ check/TestCrossover.cpp	third_party/highs/check/TestCrossover.cpp	vendored	V	che
 check/TestDualize.cpp	third_party/highs/check/TestDualize.cpp	vendored	V	check/TestDualize.cpp	mv
 check/TestEkk.cpp	third_party/highs/check/TestEkk.cpp	vendored	V	check/TestEkk.cpp	mv
 check/TestFactor.cpp	third_party/highs/check/TestFactor.cpp	vendored	V	check/TestFactor.cpp	mv
-check/TestFilereader.cpp	third_party/highs/check/TestFilereader.cpp	vendored	V	check/TestFilereader.cpp	mv
+check/TestFilereader.cpp	third_party/highs/check/TestFilereader.cpp	vendored	P	check/TestFilereader.cpp	mv
 check/TestHSet.cpp	third_party/highs/check/TestHSet.cpp	vendored	V	check/TestHSet.cpp	mv
 check/TestHighsCDouble.cpp	third_party/highs/check/TestHighsCDouble.cpp	vendored	V	check/TestHighsCDouble.cpp	mv
 check/TestHighsGFkSolve.cpp	third_party/highs/check/TestHighsGFkSolve.cpp	vendored	V	check/TestHighsGFkSolve.cpp	mv
@@ -504,8 +504,6 @@ highs/util/HighsInt.h	third_party/highs/highs/util/HighsInt.h	vendored	V	highs/u
 highs/util/HighsIntegers.h	third_party/highs/highs/util/HighsIntegers.h	vendored	V	highs/util/HighsIntegers.h	mv
 highs/util/HighsLinearSumBounds.cpp	third_party/highs/highs/util/HighsLinearSumBounds.cpp	vendored	V	highs/util/HighsLinearSumBounds.cpp	mv
 highs/util/HighsLinearSumBounds.h	third_party/highs/highs/util/HighsLinearSumBounds.h	vendored	V	highs/util/HighsLinearSumBounds.h	mv
-highs/util/HighsMatrixPic.cpp	third_party/highs/highs/util/HighsMatrixPic.cpp	vendored	V	highs/util/HighsMatrixPic.cpp	mv
-highs/util/HighsMatrixPic.h	third_party/highs/highs/util/HighsMatrixPic.h	vendored	V	highs/util/HighsMatrixPic.h	mv
 highs/util/HighsMatrixSlice.h	third_party/highs/highs/util/HighsMatrixSlice.h	vendored	V	highs/util/HighsMatrixSlice.h	mv
 highs/util/HighsMatrixUtils.cpp	third_party/highs/highs/util/HighsMatrixUtils.cpp	vendored	V	highs/util/HighsMatrixUtils.cpp	mv
 highs/util/HighsMatrixUtils.h	third_party/highs/highs/util/HighsMatrixUtils.h	vendored	V	highs/util/HighsMatrixUtils.h	mv
