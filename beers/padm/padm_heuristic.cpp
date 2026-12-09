@@ -123,12 +123,8 @@ PadmHeuristic::resume(const Options& options)
 
 	// from here on only objective coefficients change between solves, so
 	// the primal simplex re-optimizes from the warm basis without a dual
-	// phase 1 (BEERS_PADM_DUAL_RESOLVE=1 keeps the solver default instead;
-	// "=0"/"off" now disables, via beers_env_on)
-	if (!::beers::util::beers_env_on("BEERS_PADM_DUAL_RESOLVE", false))
-	  {
-	    problem_.use_primal_simplex();
-	  }
+	// phase 1
+	problem_.use_primal_simplex();
 
 
 	while (!terminator_.terminate(status_code_, *this, options))

@@ -2895,16 +2895,8 @@ namespace beers
         // on the MAIN thread at the join (greedy_candidate), not here: this
         // function runs on the async lane, and heur_spent_ is main-writer
         // only (see the field's note in heuristic_manager.h).
-        // BEERS_HEUR_COMPLETION_UNCAPPED=0 restores the pool draw.
-        const bool uncapped_completion =
-          ::beers::util::beers_env_on("BEERS_HEUR_COMPLETION_UNCAPPED",
-                                             true);
-        const Real cap = uncapped_completion
-          ? r_.heur_.heur_budget(r_.heur_.padm_opts_.bnb_time_limit, Real(1), data_out)
-          : (r_.heur_.heur_pool_ > Real(0)
-             ? r_.heur_.heur_budget(r_.heur_.heur_pool_left(), Real(1), data_out)
-             : r_.heur_.heur_budget(Real(0.05) * r_.heur_.padm_opts_.bnb_time_limit,
-                              Real(1), data_out));
+        const Real cap = r_.heur_.heur_budget(
+          r_.heur_.padm_opts_.bnb_time_limit, Real(1), data_out);
         // Stop greedy the moment its point attains the root bound: the rule
         // the pass applies between heuristics, applied inside the one
         // heuristic that would otherwise keep sweeping to fill its budget.

@@ -40,7 +40,6 @@ BeersLpRoutes::BeersLpRoutes(BeersLpRouteHost& host) : host_(host) {
   clean_.reset(new BeersLpCleanupLane(host_, host_));
   clean_->setEnabled(route_->enabled);
   route_->report = env.report;
-  route_->store.configure(env.cache_bytes);
 }
 
 BeersLpRoutes::~BeersLpRoutes() {

@@ -153,6 +153,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   its controls run on weish13.dat-50 up to the second call or a count of LP
   iterations; each shows its mechanism at all of seeds 0 to 39 (#317).
 
+### Removed
+
+- The environment variables `BEERS_CUTUSE_WINDOW`, `BEERS_CUTUSE_MINFRAC`,
+  `BEERS_PADM_DUAL_RESOLVE`, `BEERS_HEUR_COMPLETION_UNCAPPED` and
+  `BEERS_LP_CACHE_MB` (#339): their default values are fixed in the code,
+  and setting one stops the run with an error. Default behaviour is
+  unchanged.
+
 ## beers-v0.4.0 - 2026-12-04
 
 ### Changed

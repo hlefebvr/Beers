@@ -131,8 +131,7 @@ void HighsMipSolver::reportRunBanner() {
   std::cout << '\n';
 
   // Full effective configuration: the feature controls (options), then the
-  // remaining environment parameters (value with a trailing '*' if set, else
-  // the default).
+  // tree and cut settings.
   {
     std::cout << "[config] features";
     for (const auto& c : beers::core::feature_controls())
@@ -140,13 +139,7 @@ void HighsMipSolver::reportRunBanner() {
                 << beers::core::feature_control_value(*options_mip_, c);
     std::cout << "\n";
   }
-  auto ev = [](const char* n, const char* def) -> std::string {
-    const char* v = std::getenv(n);
-    return v ? std::string(v) + "*" : std::string(def);
-  };
   std::cout << "[config] max-workers=" << getNumTreeWorkers() << "\n";
-  std::cout << "[config] cut-detector window=" << ev("BEERS_CUTUSE_WINDOW", "50")
-            << " minfrac=" << ev("BEERS_CUTUSE_MINFRAC", "0.15") << "\n";
   std::cout << "[config] cuts compl="
             << beers::core::compl_cuts_enabled(*options_mip_)
             << " root="

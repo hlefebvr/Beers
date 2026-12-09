@@ -252,14 +252,12 @@ struct BeersLpSharedTable {
   beers::lp::LpData table;
 };
 
-// The routes' environment settings (BEERS_LP_CACHE_MB,
-// BEERS_LP_NODE_LP_REPORT), parsed once per process (thread-safe static
-// initialisation) and copied into each LP at construction: a later
-// setenv reaches no LP.  The routes' switch is the simplex solver
-// selection, applied by the creator.
+// The routes' environment setting (BEERS_LP_NODE_LP_REPORT), read once
+// per process (thread-safe static initialisation) and copied into each LP
+// at construction: a later setenv reaches no LP.  The routes' switch is
+// the simplex solver selection, applied by the creator.
 struct BeersLpAdapterConfig {
-  bool report = false;     // BEERS_LP_NODE_LP_REPORT set
-  size_t cache_bytes = 0;  // BEERS_LP_CACHE_MB (at least 1 MB; 0: scaled bound)
+  bool report = false;  // BEERS_LP_NODE_LP_REPORT set
   static const BeersLpAdapterConfig& get();
 };
 
