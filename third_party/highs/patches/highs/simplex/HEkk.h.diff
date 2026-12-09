@@ -1,6 +1,18 @@
 --- a/highs/simplex/HEkk.h
 +++ b/highs/simplex/HEkk.h
-@@ -67,8 +67,6 @@
+@@ -50,11 +50,7 @@
+         total_synthetic_tick_(0.0),
+         debug_solve_call_num_(0),
+         debug_basis_id_(0),
+-        time_report_(false),
+         debug_initial_build_synthetic_tick_(0),
+-        debug_solve_report_(false),
+-        debug_iteration_report_(false),
+-        debug_basis_report_(false),
+         debug_dual_feasible(false),
+         debug_max_relative_dual_steepest_edge_weight_error(0) {}
+   /**
+@@ -67,8 +63,6 @@
    void clearEkkDualEdgeWeightData();
    void clearEkkPointers();
    void clearEkkDataInfo();
@@ -9,7 +21,7 @@
    void clearEkkAllStatus();
    void clearEkkDataStatus();
    void clearNlaStatus();
-@@ -82,8 +80,6 @@
+@@ -82,8 +76,6 @@
  
    void updateStatus(LpAction action);
    void setNlaPointersForLpAndScale(const HighsLp& lp);
@@ -18,7 +30,7 @@
    void btran(HVector& rhs, const double expected_density);
    void ftran(HVector& rhs, const double expected_density);
  
-@@ -91,7 +87,6 @@
+@@ -91,7 +83,6 @@
    void setPointers(HighsCallback* callback, HighsOptions* options,
                     HighsTimer* timer);
    HighsSparseMatrix* getScaledAMatrixPointer();
@@ -26,7 +38,7 @@
  
    void initialiseEkk();
    HighsStatus dualize();
-@@ -126,7 +121,6 @@
+@@ -126,7 +117,6 @@
    HighsSolution getSolution();
    HighsBasis getHighsBasis(HighsLp& use_lp) const;
  
@@ -34,7 +46,7 @@
    double computeBasisCondition(const HighsLp& lp, const bool exact = false,
                                 const bool report = false) const;
    double computeBasisCondition() const {
-@@ -143,16 +137,23 @@
+@@ -143,16 +133,23 @@
  
    void zeroBasicDuals();
  
@@ -67,7 +79,19 @@
    void initialiseSimplexStats() { simplex_stats_.initialise(iteration_count_); }
    void reportSimplexStats(FILE* file, const std::string message = "") const {
      simplex_stats_.report(file, message);
-@@ -194,10 +195,6 @@
+@@ -163,11 +160,6 @@
+                                     HighsSimplexInfo& info);
+   // Debug methods
+   void debugInitialise();
+-  void debugReportInitialBasis();
+-  void debugReporting(
+-      const HighsInt save_mod_recover,
+-      const HighsInt log_dev_level_ = kHighsLogDevLevelDetailed);
+-  void timeReporting(const HighsInt save_mod_recover);
+   HighsDebugStatus debugRetainedDataOk(const HighsLp& lp) const;
+   HighsDebugStatus debugNlaCheckInvert(
+       const std::string message, const HighsInt alt_debug_level = -1) const;
+@@ -194,10 +186,6 @@
    HighsSparseMatrix ar_matrix_;
    HighsSparseMatrix scaled_a_matrix_;
    HSimplexNla simplex_nla_;
@@ -78,7 +102,7 @@
  
    double cost_scale_;
    double cost_perturbation_base_;
-@@ -247,6 +244,16 @@
+@@ -247,18 +235,23 @@
  
    double build_synthetic_tick_;
    double total_synthetic_tick_;
@@ -94,8 +118,12 @@
 +  double cumulative_scan_work_ = 0.0;
    HighsInt debug_solve_call_num_;
    HighsInt debug_basis_id_;
-   bool time_report_;
-@@ -258,7 +265,6 @@
+-  bool time_report_;
+   HighsInt debug_initial_build_synthetic_tick_;
+-  bool debug_solve_report_;
+-  bool debug_iteration_report_;
+-  bool debug_basis_report_;
+   bool debug_dual_feasible;
    double debug_max_relative_dual_steepest_edge_weight_error;
  
    std::vector<HighsSimplexBadBasisChangeRecord> bad_basis_change_;
@@ -103,7 +131,7 @@
  
    HighsSimplexStats simplex_stats_;
  
-@@ -328,8 +334,7 @@
+@@ -328,8 +321,7 @@
  
    void updatePivots(const HighsInt variable_in, const HighsInt row_out,
                      const HighsInt move_out);
@@ -113,7 +141,7 @@
                          const HighsInt rebuild_reason);
    void updateMatrix(const HighsInt variable_in, const HighsInt variable_out);
  
-@@ -402,7 +407,6 @@
+@@ -402,13 +394,9 @@
  
    HighsDebugStatus debugNonbasicFreeColumnSet(
        const HighsInt num_free_col, const HSet nonbasic_free_col_set) const;
@@ -121,3 +149,9 @@
    HighsDebugStatus devDebugDualSteepestEdgeWeights(const std::string message);
    HighsDebugStatus debugDualSteepestEdgeWeights(
        const HighsInt alt_debug_level = -1);
+-  HighsDebugStatus debugSimplexDualInfeasible(const std::string message,
+-                                              const bool force_report = false);
+-  HighsDebugStatus debugComputeDual(const bool initialise = false) const;
+   bool debugNoShiftsOrPerturbations() const;
+   friend class HEkkPrimal;
+   friend class HEkkDual;

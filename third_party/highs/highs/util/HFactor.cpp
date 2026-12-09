@@ -15,7 +15,6 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "lp_data/HConst.h"
-#include "util/FactorTimer.h"
 #include "util/HFactorDebug.h"
 #include "util/HVector.h"
 #include "util/HVectorBase.h"
@@ -354,7 +353,7 @@ void HFactor::setupMatrix(const HighsSparseMatrix* a_matrix) {
               a_matrix->value_.data());
 }
 
-HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
+HighsInt HFactor::build() {
   // Set up a timer to prevent build running longer than time_limit_,
   // which is kHighsInf by default, and only set to a finite value in
   // HPresolve::removeDependentEquations, as is work_limit_
@@ -363,24 +362,13 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   build_timer.start();
   build_kernel_work = 0;
 
-  const bool report_lu = false;
   // Ensure that the A matrix is valid for factorization
   assert(this->a_matrix_valid);
-  FactorTimer factor_timer;
   // Start the timer
-  factor_timer.start(FactorInvert, factor_timer_clock_pointer);
   build_synthetic_tick = 0;
-  factor_timer.start(FactorInvertSimple, factor_timer_clock_pointer);
   // Build the L, U factor
   buildSimple();
-  if (report_lu) {
-    printf("\nAfter units and singletons\n");
-    reportLu(kReportLuBoth, false);
-  }
-  factor_timer.stop(FactorInvertSimple, factor_timer_clock_pointer);
-  factor_timer.start(FactorInvertKernel, factor_timer_clock_pointer);
   const HighsInt build_kernel_return = buildKernel();
-  factor_timer.stop(FactorInvertKernel, factor_timer_clock_pointer);
   //
   // build_kernel_return of kBuildKernelReturnTimeout (<0) indicates
   // that time limit has been reached, otherwise it's the rank
@@ -393,7 +381,6 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   rank_deficiency = build_kernel_return;
   const bool incomplete_basis = num_basic < num_row;
   if (rank_deficiency || incomplete_basis) {
-    factor_timer.start(FactorInvertDeficient, factor_timer_clock_pointer);
     if (num_basic == num_row)
       highsLogDev(log_options, HighsLogType::kWarning,
                   "Rank deficiency of %" HIGHSINT_FORMAT
@@ -404,7 +391,6 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
     // logical which replaces them
     buildHandleRankDeficiency();
     buildMarkSingC();
-    factor_timer.stop(FactorInvertDeficient, factor_timer_clock_pointer);
   }
   if (incomplete_basis) {
     // Completing the factorization is not relevant if the basis
@@ -414,13 +400,7 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
     return basic_index_rank_deficiency;
   }
   // Complete INVERT
-  if (report_lu) {
-    printf("\nFactored INVERT\n");
-    reportLu(kReportLuBoth, false);
-  }
-  factor_timer.start(FactorInvertFinish, factor_timer_clock_pointer);
   buildFinish();
-  factor_timer.stop(FactorInvertFinish, factor_timer_clock_pointer);
 
   // Record the number of entries in the INVERT
   invert_num_el = l_start[num_row] + u_last_p[num_row - 1] + num_row;
@@ -429,26 +409,18 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
   debugLogRankDeficiency(highs_debug_level, log_options, rank_deficiency,
                          basis_matrix_num_el, invert_num_el, kernel_dim,
                          kernel_num_el, nwork);
-  factor_timer.stop(FactorInvert, factor_timer_clock_pointer);
   return rank_deficiency;
 }
 
-void HFactor::ftranCall(HVector& vector, const double expected_density,
-                        HighsTimerClock* factor_timer_clock_pointer) const {
+void HFactor::ftranCall(HVector& vector, const double expected_density) const {
   const bool use_indices = vector.count >= 0;
-  FactorTimer factor_timer;
-  factor_timer.start(FactorFtran, factor_timer_clock_pointer);
-  ftranL(vector, expected_density, factor_timer_clock_pointer);
-  ftranU(vector, expected_density, factor_timer_clock_pointer);
+  ftranL(vector, expected_density);
+  ftranU(vector, expected_density);
   // Possibly find the indices in order
   if (use_indices) vector.reIndex();
-  factor_timer.stop(FactorFtran, factor_timer_clock_pointer);
 }
 
-void HFactor::ftranCall(std::vector<double>& vector,
-                        HighsTimerClock* factor_timer_clock_pointer) {
-  FactorTimer factor_timer;
-  factor_timer.start(FactorFtran, factor_timer_clock_pointer);
+void HFactor::ftranCall(std::vector<double>& vector) {
   // Only have to clear the scalars of the local HVector, since the
   // array is moved in. Set the count to -1 to indicate that indices
   // aren't known.
@@ -456,25 +428,19 @@ void HFactor::ftranCall(std::vector<double>& vector,
   this->rhs_.array = std::move(vector);
   this->rhs_.count = -1;
   const double expected_density = 1;
-  ftranCall(this->rhs_, expected_density, factor_timer_clock_pointer);
+  ftranCall(this->rhs_, expected_density);
   vector = std::move(this->rhs_.array);
-  factor_timer.stop(FactorFtran, factor_timer_clock_pointer);
 }
 
-void HFactor::btranCall(HVector& vector, const double expected_density,
-                        HighsTimerClock* factor_timer_clock_pointer) const {
+void HFactor::btranCall(HVector& vector, const double expected_density) const {
   const bool use_indices = vector.count >= 0;
-  FactorTimer factor_timer;
-  factor_timer.start(FactorBtran, factor_timer_clock_pointer);
-  btranU(vector, expected_density, factor_timer_clock_pointer);
-  btranL(vector, expected_density, factor_timer_clock_pointer);
+  btranU(vector, expected_density);
+  btranL(vector, expected_density);
   // Possibly find the indices in order
   if (use_indices) vector.reIndex();
-  factor_timer.stop(FactorBtran, factor_timer_clock_pointer);
 }
 
-void HFactor::btranCall(std::vector<double>& vector,
-                        HighsTimerClock* factor_timer_clock_pointer) {
+void HFactor::btranCall(std::vector<double>& vector) {
   // Only have to clear the scalars of the local HVector, since the
   // array is moved in. Set the count to -1 to indicate that indices
   // aren't known.
@@ -482,7 +448,7 @@ void HFactor::btranCall(std::vector<double>& vector,
   this->rhs_.array = std::move(vector);
   this->rhs_.count = -1;
   const double expected_density = 1;
-  btranCall(this->rhs_, expected_density, factor_timer_clock_pointer);
+  btranCall(this->rhs_, expected_density);
   vector = std::move(this->rhs_.array);
 }
 
@@ -538,7 +504,6 @@ void HFactor::buildSimple() {
    */
   luClear();
 
-  const bool progress_report = false;
   const HighsInt progress_frequency = 100000;
 
   // Set all values of permute to -1 so that unpermuted (rank
@@ -551,15 +516,9 @@ void HFactor::buildSimple() {
   /**
    * 1. Prepare basis matrix and deal with unit columns
    */
-  const bool report_unit = false;
-  const bool report_singletons = false;
-  const bool report_markowitz = false;
-  const bool report_anything =
-      report_unit || report_singletons || report_markowitz;
   HighsInt BcountX = 0;
   fill_n(mr_count_before.data(), num_row, 0);
   nwork = 0;
-  if (report_anything) printf("\nFactor\n");
   // Compile a vector iwork of the indices within basic_index of the
   // its nwork non-unit structural columns: they will be formed into
   // the B matrix as the kernel
@@ -568,10 +527,6 @@ void HFactor::buildSimple() {
   iwork.resize(iwork_dim + 1, 0);
   iwork.assign(iwork_dim + 1, 0);
   for (HighsInt iCol = 0; iCol < num_basic; iCol++) {
-    if (progress_report && iCol) {
-      if (iCol % progress_frequency == 0)
-        printf("HFactor::buildSimple stage = %6d\n", (int)iCol);
-    }
 
     HighsInt iMat = basic_index[iCol];
     HighsInt iRow = -1;
@@ -589,8 +544,6 @@ void HFactor::buildSimple() {
       // Check for double pivot
       HighsInt lc_iRow = iMat - num_col;
       if (mr_count_before[lc_iRow] >= 0) {
-        if (report_unit)
-          printf("Stage %d: Logical\n", (int)(l_start.size() - 1));
         iRow = lc_iRow;
       } else {
         mr_count_before[lc_iRow]++;
@@ -614,7 +567,6 @@ void HFactor::buildSimple() {
             a_value[start] == 1 && mr_count_before[a_index[start]] >= 0;
       }
       if (ok_unit_col) {
-        if (report_unit) printf("Stage %d: Unit\n", (int)(l_start.size() - 1));
         // Don't exploit this special case in case the matrix is
         // re-factorized after scaling has been applied, making this
         // column non-unit.
@@ -690,24 +642,15 @@ void HFactor::buildSimple() {
       if (found_row_singleton) {
         // 2.2 Deal with row singleton
         const double pivot_multiplier = 1 / b_value[pivot_k];
-        if (report_singletons)
-          printf("Stage %d: Row singleton (%4d, %g)\n",
-                 (int)(l_start.size() - 1), (int)pivot_k, pivot_multiplier);
         for (HighsInt section = 0; section < 2; section++) {
           HighsInt p0 = section == 0 ? start : pivot_k + 1;
           HighsInt p1 = section == 0 ? pivot_k : end;
           for (HighsInt k = p0; k < p1; k++) {
             HighsInt iRow = b_index[k];
             if (mr_count_before[iRow] > 0) {
-              if (report_singletons)
-                printf("Row singleton: L En (%4d, %11.4g)\n", (int)iRow,
-                       b_value[k] * pivot_multiplier);
               l_index.push_back(iRow);
               l_value.push_back(b_value[k] * pivot_multiplier);
             } else {
-              if (report_singletons)
-                printf("Row singleton: U En (%4d, %11.4g)\n", (int)iRow,
-                       b_value[k]);
               u_index.push_back(iRow);
               u_value.push_back(b_value[k]);
             }
@@ -719,28 +662,17 @@ void HFactor::buildSimple() {
         permute[iCol] = iRow;
         l_start.push_back(l_index.size());
 
-        if (report_singletons)
-          printf("Row singleton: U Pv (%4d, %11.4g)\n", (int)iRow,
-                 b_value[pivot_k]);
         u_pivot_index.push_back(iRow);
         u_pivot_value.push_back(b_value[pivot_k]);
         u_start.push_back(u_index.size());
         assert(b_var[iCol] == basic_index[iCol]);
       } else if (count == 1) {
-        if (report_singletons)
-          printf("Stage %d: Col singleton \n", (int)(l_start.size() - 1));
         // 2.3 Deal with column singleton
         for (HighsInt k = start; k < pivot_k; k++) {
-          if (report_singletons)
-            printf("Col singleton: U En (%4d, %11.4g)\n", (int)b_index[k],
-                   b_value[k]);
           u_index.push_back(b_index[k]);
           u_value.push_back(b_value[k]);
         }
         for (HighsInt k = pivot_k + 1; k < end; k++) {
-          if (report_singletons)
-            printf("Col singleton: U En (%4d, %11.4g)\n", (int)b_index[k],
-                   b_value[k]);
           u_index.push_back(b_index[k]);
           u_value.push_back(b_value[k]);
         }
@@ -750,9 +682,6 @@ void HFactor::buildSimple() {
         permute[iCol] = iRow;
         l_start.push_back(l_index.size());
 
-        if (report_singletons)
-          printf("Col singleton: U Pv (%4d, %11.4g)\n", (int)iRow,
-                 b_value[pivot_k]);
         u_pivot_index.push_back(iRow);
         u_pivot_value.push_back(b_value[pivot_k]);
         u_start.push_back(u_index.size());
@@ -765,7 +694,6 @@ void HFactor::buildSimple() {
     // No singleton found in the last pass
     if (nworkLast == nwork) break;
   }
-  if (report_anything) reportLu(kReportLuBoth, false);
   t2_store_l = static_cast<double>(l_index.size()) - t2_store_l;
   t2_store_u = static_cast<double>(u_index.size()) - t2_store_u;
   t2_store_p = t2_store_p - nwork;
@@ -835,7 +763,6 @@ HighsInt HFactor::buildKernel() {
   double fake_fill = 0;
   double fake_eliminate = 0;
 
-  const bool progress_report = false;  // num_basic != num_row;
   const HighsInt progress_frequency = 10000;
   // The work limit stops the kernel once the matrix entries it has
   // visited, including the scans of rows and columns for an entry to
@@ -887,28 +814,6 @@ HighsInt HFactor::buildKernel() {
     double merit_limit = 1.0 * num_basic * num_row;
     double merit_pivot = merit_limit;
 
-    if (progress_report && search_k) {
-      if (search_k % progress_frequency == 0) {
-        HighsInt min_col_count = kHighsIInf;
-        HighsInt min_row_count = kHighsIInf;
-        for (HighsInt count = 1; count < num_row; count++) {
-          if (col_link_first[count] >= 0) {
-            min_col_count = count;
-            break;
-          }
-        }
-        for (HighsInt count = 1; count < num_basic; count++) {
-          if (row_link_first[count] >= 0) {
-            min_row_count = count;
-            break;
-          }
-        }
-        printf(
-            "HFactor::buildKernel stage = %6d: min_col_count = %3d; "
-            "min_row_count = %3d\n",
-            (int)search_k, (int)min_col_count, (int)min_row_count);
-      }
-    }
     search_k++;
     // 1.2. Search for local singletons
     bool foundPivot = false;
@@ -1501,17 +1406,12 @@ void HFactor::zeroCol(const HighsInt jCol, const double pivot_multiplier,
   mc_count_n[jCol] = 0;
 }
 
-void HFactor::ftranL(HVector& rhs, const double expected_density,
-                     HighsTimerClock* factor_timer_clock_pointer) const {
-  FactorTimer factor_timer;
-  factor_timer.start(FactorFtranLower, factor_timer_clock_pointer);
+void HFactor::ftranL(HVector& rhs, const double expected_density) const {
   if (update_method == kUpdateMethodApf) {
     assert(!(update_method == kUpdateMethodApf));
-    factor_timer.start(FactorFtranLowerAPF, factor_timer_clock_pointer);
     rhs.tight();
     rhs.pack();
     ftranAPF(rhs);
-    factor_timer.stop(FactorFtranLowerAPF, factor_timer_clock_pointer);
     rhs.tight();
   }
 
@@ -1520,7 +1420,6 @@ void HFactor::ftranL(HVector& rhs, const double expected_density,
   const bool sparse_solve = rhs.count < 0 || current_density > kHyperCancel ||
                             expected_density > kHyperFtranL;
   if (sparse_solve) {
-    factor_timer.start(FactorFtranLowerSps, factor_timer_clock_pointer);
     // Alias to RHS
     HighsInt* rhs_index = rhs.index.data();
     double* rhs_array = rhs.array.data();
@@ -1545,30 +1444,22 @@ void HFactor::ftranL(HVector& rhs, const double expected_density,
     }
     // Save the count
     rhs.count = rhs_count;
-    factor_timer.stop(FactorFtranLowerSps, factor_timer_clock_pointer);
   } else {
     // Hyper-sparse solve
-    factor_timer.start(FactorFtranLowerHyper, factor_timer_clock_pointer);
     const HighsInt* l_index = this->l_index.data();
     const double* l_value = this->l_value.data();
     solveHyper(num_row, l_pivot_lookup.data(), l_pivot_index.data(), 0,
                l_start.data(), &l_start[1], &l_index[0], &l_value[0], &rhs);
-    factor_timer.stop(FactorFtranLowerHyper, factor_timer_clock_pointer);
   }
-  factor_timer.stop(FactorFtranLower, factor_timer_clock_pointer);
 }
 
-void HFactor::btranL(HVector& rhs, const double expected_density,
-                     HighsTimerClock* factor_timer_clock_pointer) const {
-  FactorTimer factor_timer;
-  factor_timer.start(FactorBtranLower, factor_timer_clock_pointer);
+void HFactor::btranL(HVector& rhs, const double expected_density) const {
 
   // Determine style of solve
   const double current_density = 1.0 * rhs.count * inv_num_row;
   const bool sparse_solve = rhs.count < 0 || current_density > kHyperCancel ||
                             expected_density > kHyperBtranL;
   if (sparse_solve) {
-    factor_timer.start(FactorBtranLowerSps, factor_timer_clock_pointer);
     // Alias to RHS
     HighsInt* rhs_index = rhs.index.data();
     double* rhs_array = rhs.array.data();
@@ -1594,46 +1485,33 @@ void HFactor::btranL(HVector& rhs, const double expected_density,
     }
     // Save the count
     rhs.count = rhs_count;
-    factor_timer.stop(FactorBtranLowerSps, factor_timer_clock_pointer);
   } else {
     // Hyper-sparse solve
-    factor_timer.start(FactorBtranLowerHyper, factor_timer_clock_pointer);
     const HighsInt* lr_index = this->lr_index.data();
     const double* lr_value = this->lr_value.data();
     solveHyper(num_row, l_pivot_lookup.data(), l_pivot_index.data(), 0,
                lr_start.data(), &lr_start[1], &lr_index[0], &lr_value[0], &rhs);
-    factor_timer.stop(FactorBtranLowerHyper, factor_timer_clock_pointer);
   }
 
   if (update_method == kUpdateMethodApf) {
-    factor_timer.start(FactorBtranLowerAPF, factor_timer_clock_pointer);
     btranAPF(rhs);
     rhs.tight();
     rhs.pack();
-    factor_timer.stop(FactorBtranLowerAPF, factor_timer_clock_pointer);
   }
-  factor_timer.stop(FactorBtranLower, factor_timer_clock_pointer);
 }
 
-void HFactor::ftranU(HVector& rhs, const double expected_density,
-                     HighsTimerClock* factor_timer_clock_pointer) const {
+void HFactor::ftranU(HVector& rhs, const double expected_density) const {
   assert(rhs.count >= 0);
-  FactorTimer factor_timer;
-  factor_timer.start(FactorFtranUpper, factor_timer_clock_pointer);
   // The update part
   if (update_method == kUpdateMethodFt) {
-    factor_timer.start(FactorFtranUpperFT, factor_timer_clock_pointer);
     ftranFT(rhs);
     rhs.tight();
     rhs.pack();
-    factor_timer.stop(FactorFtranUpperFT, factor_timer_clock_pointer);
   } else if (update_method == kUpdateMethodMpf) {
     assert(!(update_method == kUpdateMethodMpf));
-    factor_timer.start(FactorFtranUpperMPF, factor_timer_clock_pointer);
     ftranMPF(rhs);
     rhs.tight();
     rhs.pack();
-    factor_timer.stop(FactorFtranUpperMPF, factor_timer_clock_pointer);
   }
 
   // The regular part
@@ -1645,14 +1523,6 @@ void HFactor::ftranU(HVector& rhs, const double expected_density,
   if (sparse_solve) {
     const bool report_ftran_upper_sparse =
         false;  // current_density < kHyperCancel;
-    HighsInt use_clock;
-    if (current_density < 0.1)
-      use_clock = FactorFtranUpperSps2;
-    else if (current_density < 0.5)
-      use_clock = FactorFtranUpperSps1;
-    else
-      use_clock = FactorFtranUpperSps0;
-    factor_timer.start(use_clock, factor_timer_clock_pointer);
     // Alias to non constant
     double rhs_synthetic_tick = 0;
     // Alias to RHS
@@ -1691,7 +1561,6 @@ void HFactor::ftranU(HVector& rhs, const double expected_density,
     rhs.count = rhs_count;
     rhs.synthetic_tick +=
         rhs_synthetic_tick * 15 + (u_pivot_count - num_row) * 10;
-    factor_timer.stop(use_clock, factor_timer_clock_pointer);
     if (report_ftran_upper_sparse) {
       const double final_density = 1.0 * rhs.count * inv_num_row;
       printf(
@@ -1700,47 +1569,24 @@ void HFactor::ftranU(HVector& rhs, const double expected_density,
           expected_density, current_density, final_density);
     }
   } else {
-    HighsInt use_clock = -1;
-    if (current_density < 5e-6)
-      use_clock = FactorFtranUpperHyper5;
-    else if (current_density < 1e-5)
-      use_clock = FactorFtranUpperHyper4;
-    else if (current_density < 1e-4)
-      use_clock = FactorFtranUpperHyper3;
-    else if (current_density < 1e-3)
-      use_clock = FactorFtranUpperHyper2;
-    else if (current_density < 1e-2)
-      use_clock = FactorFtranUpperHyper1;
-    else
-      use_clock = FactorFtranUpperHyper0;
-    factor_timer.start(use_clock, factor_timer_clock_pointer);
     const HighsInt* u_index = this->u_index.data();
     const double* u_value = this->u_value.data();
     solveHyper(num_row, u_pivot_lookup.data(), u_pivot_index.data(),
                u_pivot_value.data(), u_start.data(), u_last_p.data(),
                &u_index[0], &u_value[0], &rhs);
-    factor_timer.stop(use_clock, factor_timer_clock_pointer);
   }
   if (update_method == kUpdateMethodPf) {
     assert(!(update_method == kUpdateMethodPf));
-    factor_timer.start(FactorFtranUpperPF, factor_timer_clock_pointer);
     ftranPF(rhs);
     rhs.tight();
     rhs.pack();
-    factor_timer.stop(FactorFtranUpperPF, factor_timer_clock_pointer);
   }
-  factor_timer.stop(FactorFtranUpper, factor_timer_clock_pointer);
 }
 
-void HFactor::btranU(HVector& rhs, const double expected_density,
-                     HighsTimerClock* factor_timer_clock_pointer) const {
-  FactorTimer factor_timer;
-  factor_timer.start(FactorBtranUpper, factor_timer_clock_pointer);
+void HFactor::btranU(HVector& rhs, const double expected_density) const {
   if (update_method == kUpdateMethodPf) {
     assert(!(update_method == kUpdateMethodPf));
-    factor_timer.start(FactorBtranUpperPF, factor_timer_clock_pointer);
     btranPF(rhs);
-    factor_timer.stop(FactorBtranUpperPF, factor_timer_clock_pointer);
   }
 
   // The regular part
@@ -1750,7 +1596,6 @@ void HFactor::btranU(HVector& rhs, const double expected_density,
   const bool sparse_solve = rhs.count < 0 || current_density > kHyperCancel ||
                             expected_density > kHyperBtranU;
   if (sparse_solve) {
-    factor_timer.start(FactorBtranUpperSps, factor_timer_clock_pointer);
     // Alias to non constant
     double rhs_synthetic_tick = 0;
     // Alias to RHS
@@ -1789,35 +1634,27 @@ void HFactor::btranU(HVector& rhs, const double expected_density,
     rhs.count = rhs_count;
     rhs.synthetic_tick +=
         rhs_synthetic_tick * 15 + (u_pivot_count - num_row) * 10;
-    factor_timer.stop(FactorBtranUpperSps, factor_timer_clock_pointer);
   } else {
-    factor_timer.start(FactorBtranUpperHyper, factor_timer_clock_pointer);
     solveHyper(num_row, u_pivot_lookup.data(), u_pivot_index.data(),
                u_pivot_value.data(), &ur_start[0], ur_lastp.data(),
                &ur_index[0], &ur_value[0], &rhs);
-    factor_timer.stop(FactorBtranUpperHyper, factor_timer_clock_pointer);
   }
 
   // The update part
   assert(rhs.count >= 0);
   if (update_method == kUpdateMethodFt) {
-    factor_timer.start(FactorBtranUpperFT, factor_timer_clock_pointer);
     rhs.tight();
     rhs.pack();
     btranFT(rhs);
     rhs.tight();
-    factor_timer.stop(FactorBtranUpperFT, factor_timer_clock_pointer);
   }
   if (update_method == kUpdateMethodMpf) {
     assert(!(update_method == kUpdateMethodMpf));
-    factor_timer.start(FactorBtranUpperMPF, factor_timer_clock_pointer);
     rhs.tight();
     rhs.pack();
     btranMPF(rhs);
     rhs.tight();
-    factor_timer.stop(FactorBtranUpperMPF, factor_timer_clock_pointer);
   }
-  factor_timer.stop(FactorBtranUpper, factor_timer_clock_pointer);
 }
 
 void HFactor::ftranFT(HVector& vector) const {

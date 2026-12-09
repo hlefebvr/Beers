@@ -31,15 +31,12 @@ class HighsSimplexAnalysis {
  public:
   HighsSimplexAnalysis()
       : timer_(nullptr),
-        pointer_serial_factor_clocks(nullptr),
         numRow(0),
         numCol(0),
         numTot(0),
         model_name_(""),
         lp_name_(""),
         analyse_simplex_runtime_data(false),
-        analyse_simplex_time(false),
-        analyse_factor_time(false),
         simplex_strategy(0),
         edge_weight_mode(EdgeWeightMode::kSteepestEdge),
         solve_phase(0),
@@ -116,8 +113,6 @@ class HighsSimplexAnalysis {
 
   void setup(const std::string lp_name, const HighsLp& lp,
              const HighsOptions& options);
-  void setupSimplexTime(const HighsOptions& options);
-  void setupFactorTime(const HighsOptions& options);
   void messaging(const HighsLogOptions& log_options_);
   void iterationReport();
   void invertReport();
@@ -125,46 +120,10 @@ class HighsSimplexAnalysis {
   void userInvertReport(const bool force);
   void userInvertReport(const bool header, const bool force);
 
-  void simplexTimerStart(const HighsInt simplex_clock,
-                         const HighsInt thread_id = 0);
-  void simplexTimerStop(const HighsInt simplex_clock,
-                        const HighsInt thread_id = 0);
-  bool simplexTimerRunning(const HighsInt simplex_clock,
-                           const HighsInt thread_id = 0) const;
-  HighsInt simplexTimerNumCall(const HighsInt simplex_clock,
-                               const HighsInt thread_id = 0) const;
-  double simplexTimerRead(const HighsInt simplex_clock,
-                          const HighsInt thread_id = 0) const;
-
-  HighsTimerClock* getThreadFactorTimerClockPointer();
-
-  const std::vector<HighsTimerClock>& getThreadSimplexTimerClocks() {
-    return thread_simplex_clocks;
-  }
-  HighsTimerClock* getThreadSimplexTimerClockPtr(HighsInt i) {
-    assert(i >= 0 && i < (HighsInt)thread_simplex_clocks.size());
-    return &thread_simplex_clocks[i];
-  }
-
-  const std::vector<HighsTimerClock>& getThreadFactorTimerClocks() {
-    return thread_factor_clocks;
-  }
-  HighsTimerClock* getThreadFactorTimerClockPtr(HighsInt i) {
-    assert(i >= 0 && i < (HighsInt)thread_factor_clocks.size());
-    return &thread_factor_clocks[i];
-  }
-
-  void reportSimplexTimer() const;
-  void reportFactorTimer();
-
   // Control methods to be moved to HEkkControl
   void dualSteepestEdgeWeightError(const double computed_edge_weight,
                                    const double updated_edge_weight);
   //  bool switchToDevex();
-
-  std::vector<HighsTimerClock> thread_simplex_clocks;
-  std::vector<HighsTimerClock> thread_factor_clocks;
-  HighsTimerClock* pointer_serial_factor_clocks;
 
   // Local copies of LP data
   HighsInt numRow;
@@ -178,8 +137,6 @@ class HighsSimplexAnalysis {
 
   // Interpreted shortcuts from bit settings in highs_analysis_level
   bool analyse_simplex_runtime_data;
-  bool analyse_simplex_time;
-  bool analyse_factor_time;
 
   // Control parameters moving to info
   //  bool allow_dual_steepest_edge_to_devex_switch;

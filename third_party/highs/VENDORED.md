@@ -181,24 +181,26 @@ path.  The exceptions, kept by the check:
 | `highs/presolve/ICrashX.cpp` | 1 | 0 | crash passes the options time limit |
 | `highs/presolve/PresolveComponent.cpp` | 4 | 7 | matrix edit limit and count; removed unused dual negation |
 | `highs/presolve/PresolveComponent.h` | 4 | 2 | matrix edit counters; removed unused dual negation |
-| `highs/simplex/HEkk.cpp` | 46 | 131 | work counters for the deterministic work clock (factor build ticks, price scan work); removed the row-extension option, the refactor-info hot start, the primal phase-1 dual store, the simplex analysis records and the algorithm argument of isBadBasisChange; an added row's basis status may be nonbasic (assert); removed clearEkkControlInfo, clearEkkNlaInfo and setNlaPointersForTrans (no caller) |
-| `highs/simplex/HEkk.h` | 27 | 23 | work counters for the deterministic work clock; removed the refactor-info hot start, the primal phase-1 dual store and the algorithm argument of isBadBasisChange; removed clearEkkControlInfo, clearEkkNlaInfo, setNlaPointersForTrans, appendColsToVectors, appendRowsToVectors, getSimplexBasis and debugRowMatrix (no caller) and the declaration of getScalePointer, which has no definition |
-| `highs/simplex/HEkkDebug.cpp` | 0 | 26 | removed debugRowMatrix (no caller) |
-| `highs/simplex/HEkkDual.cpp` | 57 | 71 | work counters for the deterministic work clock; dual phase 1 clears the free list; CHUZC stops at the time limit; removed the simplex analysis records |
-| `highs/simplex/HEkkDualMulti.cpp` | 3 | 33 | work counters for the deterministic work clock; removed the simplex analysis records |
-| `highs/simplex/HEkkDualRow.cpp` | 0 | 19 | removed the CHUZC analysis counters; removed debugFindInWorkData (no caller) |
+| `highs/simplex/HEkk.cpp` | 54 | 458 | work counters for the deterministic work clock (factor build ticks, price scan work); removed the row-extension option, the refactor-info hot start, the primal phase-1 dual store, the simplex analysis records and the algorithm argument of isBadBasisChange; an added row's basis status may be nonbasic (assert); removed clearEkkControlInfo, clearEkkNlaInfo and setNlaPointersForTrans (no caller); removed the simplex and factor timers, the hand-set debug reports (solve, time, basis, iteration, dual and proof reports), the DSE and rank-deficiency checks behind switches fixed to false, and debugReportInitialBasis |
+| `highs/simplex/HEkk.h` | 27 | 39 | work counters for the deterministic work clock; removed the refactor-info hot start, the primal phase-1 dual store and the algorithm argument of isBadBasisChange; removed clearEkkControlInfo, clearEkkNlaInfo, setNlaPointersForTrans, appendColsToVectors, appendRowsToVectors, getSimplexBasis and debugRowMatrix (no caller) and the declaration of getScalePointer, which has no definition; removed the simplex and factor timers and the debug-report flags and methods (debugReporting, timeReporting, debugComputeDual, debugReportInitialBasis, debugSimplexDualInfeasible) |
+| `highs/simplex/HEkkDebug.cpp` | 0 | 282 | removed debugRowMatrix (no caller); removed the debug reports (debugReporting, timeReporting, debugComputeDual, debugReportInitialBasis, debugSimplexDualInfeasible); debugInitialise keeps the solve counter |
+| `highs/simplex/HEkkDual.cpp` | 65 | 253 | work counters for the deterministic work clock; dual phase 1 clears the free list; CHUZC stops at the time limit; removed the simplex analysis records; removed the simplex and factor timers and the iteration debug reports |
+| `highs/simplex/HEkkDualMulti.cpp` | 7 | 52 | work counters for the deterministic work clock; removed the simplex analysis records; removed the simplex and factor timers |
+| `highs/simplex/HEkkDualRHS.cpp` | 1 | 25 | removed the simplex timer and a report switch fixed to false |
+| `highs/simplex/HEkkDualRow.cpp` | 2 | 69 | removed the CHUZC analysis counters; removed debugFindInWorkData (no caller); removed the simplex and factor timers, the BFRT reports and the Devex weight report |
 | `highs/simplex/HEkkDualRow.h` | 0 | 9 | removed debugFindInWorkData (no caller) and the declarations of reportWorkDataAndGroup and compareWorkDataAndGroup, which have no definition |
 | `highs/simplex/HEkkInterface.cpp` | 0 | 13 | removed appendColsToVectors and appendRowsToVectors (no caller) |
-| `highs/simplex/HEkkPrimal.cpp` | 30 | 49 | work counters for the deterministic work clock; removed the primal phase-1 dual store and the simplex analysis records |
+| `highs/simplex/HEkkPrimal.cpp` | 38 | 243 | work counters for the deterministic work clock; removed the primal phase-1 dual store and the simplex analysis records; removed the simplex and factor timers, the iteration, hyper-CHUZC, col_aq and phase reports and the local iteration report |
+| `highs/simplex/HEkkPrimal.h` | 0 | 4 | removed the hyper-CHUZC report switch and the local iteration report |
 | `highs/simplex/HSimplex.cpp` | 0 | 5 | removed unscaleSimplexCost (no caller) |
 | `highs/simplex/HSimplex.h` | 0 | 1 | removed unscaleSimplexCost (no caller) |
-| `highs/simplex/HSimplexNla.cpp` | 7 | 20 | the per-solve LP check runs only at debug level cheap or higher; removed adding rows to the factorization and the refactor_info_.clear() call; removed setBasicIndexPointers (no caller) |
-| `highs/simplex/HSimplexNla.h` | 0 | 5 | removed addRows; removed setBasicIndexPointers (no caller) and the declarations of passLpPointer and passScalePointer, which have no definition |
-| `highs/simplex/HighsSimplexAnalysis.cpp` | 2 | 881 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records) |
-| `highs/simplex/HighsSimplexAnalysis.h` | 2 | 210 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records); removed the declaration of reportFreeListSize, which has no definition |
+| `highs/simplex/HSimplexNla.cpp` | 16 | 86 | the per-solve LP check runs only at debug level cheap or higher; removed adding rows to the factorization and the refactor_info_.clear() call; removed setBasicIndexPointers (no caller); removed the simplex and factor timers, the DSE check and reportVector |
+| `highs/simplex/HSimplexNla.h` | 4 | 17 | removed addRows; removed setBasicIndexPointers (no caller) and the declarations of passLpPointer and passScalePointer, which have no definition; removed the factor-timer arguments and reportVector |
+| `highs/simplex/HighsSimplexAnalysis.cpp` | 2 | 1016 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records); removed the simplex and factor timers |
+| `highs/simplex/HighsSimplexAnalysis.h` | 2 | 253 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records); removed the declaration of reportFreeListSize, which has no definition; removed the simplex and factor timers |
 | `highs/simplex/SimplexConst.h` | 0 | 31 | removed the crash-strategy and NLA-operation enums |
-| `highs/util/HFactor.cpp` | 74 | 99 | work limit and kernel work counter in the factorization build, with the time check by pivot count or work; synthetic tick of the update; basic_index permuted through a buffer; removed the refactor-info reuse |
-| `highs/util/HFactor.h` | 36 | 39 | work limit, time limit and kernel work counter in the factorization; a column's minimum pivot respects the absolute pivot tolerance; removed addCols, deleteNonbasicCols, addRows, the refactor info and rebuild; removed getBaseIndex and invalidAMatrixAction (no caller) and the declaration of buildReportRankDeficiency, which has no definition |
+| `highs/util/HFactor.cpp` | 106 | 294 | work limit and kernel work counter in the factorization build, with the time check by pivot count or work; synthetic tick of the update; basic_index permuted through a buffer; removed the refactor-info reuse; removed the factor timer and the LU, progress, unit, singleton and Markowitz reports behind switches fixed to false |
+| `highs/util/HFactor.h` | 52 | 61 | work limit, time limit and kernel work counter in the factorization; a column's minimum pivot respects the absolute pivot tolerance; removed addCols, deleteNonbasicCols, addRows, the refactor info and rebuild; removed getBaseIndex and invalidAMatrixAction (no caller) and the declaration of buildReportRankDeficiency, which has no definition; removed the factor-timer arguments |
 | `highs/util/HFactorUtils.cpp` | 0 | 5 | removed refactor-info reuse; removed invalidAMatrixAction (no caller) |
 | `highs/util/HVectorBase.h` | 1 | 1 | initialises packFlag |
 | `highs/util/HighsCDouble.h` | 8 | 0 | equal to v1.16.0 (port) |
@@ -208,7 +210,7 @@ path.  The exceptions, kept by the check:
 | `highs/util/HighsSparseMatrix.cpp` | 0 | 49 | removed createColwise (no caller) |
 | `highs/util/HighsSparseMatrix.h` | 0 | 3 | removed createColwise (no caller) and the declaration of assessDimensions, which has no definition |
 | `highs/util/HighsSparseVectorSum.h` | 4 | 1 | templated value accessor for exact sums |
-| `highs/util/HighsTimer.h` | 3 | 6 | removed the HiPO analytic-centre clock (the IPX one takes its number) |
+| `highs/util/HighsTimer.h` | 3 | 35 | removed the HiPO analytic-centre clock (the IPX one takes its number); removed resetHighsTimer and writeAllClocks |
 | `highs/util/HighsUtils.cpp` | 9 | 658 | termIsZero (negligible-term test over the column's bounds); the matrix nonzero count read from the column starts (correctness fix); removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis; removed getNorm2 (no caller) |
 | `highs/util/HighsUtils.h` | 5 | 83 | termIsZero declaration; removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis; removed getNorm2 (no caller) |
 | `highs/util/stringutil.cpp` | 110 | 17 | speedup of the free-format MPS reader: character-set table scanning |
@@ -255,12 +257,13 @@ Files of v1.15.1 under `highs/`, `check/`, `extern/` and `examples/` that the fo
 | `highs/` | 7 |
 | `highs/interfaces/` | 4 |
 | `highs/ipm/hipo/` | 67 |
-| `highs/lp_data/` | 4 |
+| `highs/lp_data/` | 5 |
 | `highs/parallel/` | 1 |
 | `highs/pdlp/` | 5 |
 | `highs/pdlp/cupdlp/` | 30 |
 | `highs/pdlp/hipdlp/` | 15 |
 | `highs/presolve/` | 4 |
 | `highs/qpsolver/` | 34 |
+| `highs/simplex/` | 1 |
 | `highs/test_kkt/` | 4 |
-| `highs/util/` | 6 |
+| `highs/util/` | 7 |

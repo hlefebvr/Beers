@@ -66,24 +66,6 @@ class HighsTimer {
   }
 
   /**
-   * @brief Reset a HighsTimer instance to its state after the
-   * constructor
-   */
-  void resetHighsTimer() {
-    this->num_clock = 0;
-    this->clock_num_call.clear();
-    this->clock_start.clear();
-    this->clock_names.clear();
-    HighsInt i_clock = clock_def("Run HiGHS");
-    assert(i_clock == 0);
-    (void)i_clock;
-    this->presolve_clock = clock_def("Presolve");
-    this->solve_clock = clock_def("Solve");
-    this->postsolve_clock = clock_def("Postsolve");
-    this->printf_flag = true;
-  }
-
-  /**
    * @brief Zero the data for all clocks
    */
   void zeroAllClocks() {
@@ -92,17 +74,6 @@ class HighsTimer {
       clock_start[i] = initial_clock_start;
       clock_time[i] = 0;
     }
-  }
-
-  /**
-   * @brief write all clocks
-   */
-  void writeAllClocks() {
-    for (HighsInt i = 0; i < num_clock; i++)
-      if (clock_num_call[i])
-        if (printf_flag)
-          printf("Time %7.5f for %9d calls of clock %3d: %s\n", clock_time[i],
-                 int(clock_num_call[i]), int(i), clock_names[i].c_str());
   }
 
   /**

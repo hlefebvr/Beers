@@ -1,0 +1,27 @@
+--- a/highs/simplex/HEkkPrimal.h
++++ b/highs/simplex/HEkkPrimal.h
+@@ -92,8 +92,6 @@
+ 
+   void iterationAnalysisData();
+   void iterationAnalysis();
+-  void localReportIterHeader();
+-  void localReportIter(const bool header = false);
+   void reportRebuild(const HighsInt reason_for_rebuild = -1);
+   void getNonbasicFreeColumnSet();
+   void removeNonbasicFreeColumn();
+@@ -165,7 +163,6 @@
+   double max_hyper_chuzc_non_candidate_measure;
+   double max_changed_measure_value;
+   HighsInt max_changed_measure_column;
+-  const bool report_hyper_chuzc = false;
+   // Solve buffer
+   HVector row_ep;
+   HVector row_ap;
+@@ -178,7 +175,6 @@
+   double max_max_local_primal_infeasibility_;
+   double max_max_ignored_violation_;
+   double max_max_primal_correction_;
+-  HighsInt last_header_iteration_count_;
+ 
+   const HighsInt primal_correction_strategy =
+       kSimplexPrimalCorrectionStrategyAlways;

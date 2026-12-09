@@ -336,7 +336,6 @@ set(highs_headers
     ../third_party/highs/highs/ipm/IpxWrapper.h
     ../beers/forked/lp_data/BeersSimplexSolver.h
     ../third_party/highs/highs/lp_data/HConst.h
-    ../third_party/highs/highs/lp_data/HighsAnalysis.h
     ../third_party/highs/highs/lp_data/HighsCallback.h
     ../third_party/highs/highs/lp_data/HighsCallbackStruct.h
     ../third_party/highs/highs/lp_data/HighsDebug.h
@@ -487,8 +486,6 @@ set(highs_headers
     ../third_party/highs/highs/simplex/HSimplexReport.h
     ../third_party/highs/highs/simplex/SimplexConst.h
     ../third_party/highs/highs/simplex/SimplexStruct.h
-    ../third_party/highs/highs/simplex/SimplexTimer.h
-    ../third_party/highs/highs/util/FactorTimer.h
     ../third_party/highs/highs/util/HFactor.h
     ../third_party/highs/highs/util/HFactorConst.h
     ../third_party/highs/highs/util/HFactorDebug.h

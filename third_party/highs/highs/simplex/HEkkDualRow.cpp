@@ -15,7 +15,6 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "simplex/HSimplexDebug.h"
-#include "simplex/SimplexTimer.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsSort.h"
 
@@ -126,15 +125,6 @@ HighsInt HEkkDualRow::chooseFinal() {
    */
 
   // 1. Reduce by large step BFRT
-  analysis->simplexTimerStart(Chuzc3Clock);
-  bool report_bfrt = false;
-  const bool debug_bfrt_report_on = false;
-  if (ekk_instance_.debug_iteration_report_) {
-    report_bfrt = debug_bfrt_report_on;
-    if (report_bfrt)
-      printf("HEkkDualRow::chooseFinal Check iter = %d\n",
-             (int)ekk_instance_.iteration_count_);
-  }
   HighsInt fullCount = workCount;
   workCount = 0;
   double totalChange = 0;
@@ -153,7 +143,6 @@ HighsInt HEkkDualRow::chooseFinal() {
     selectTheta *= 10;
     if (totalChange >= totalDelta || workCount == fullCount) break;
   }
-  analysis->simplexTimerStop(Chuzc3Clock);
   // 2. Choose by small step BFRT
 
   bool use_quad_sort = false;
@@ -171,25 +160,19 @@ HighsInt HEkkDualRow::chooseFinal() {
     original_workData = workData;
     alt_workCount = workCount;
   }
-  analysis->simplexTimerStart(Chuzc4Clock);
   bool choose_ok = false;
   if (use_quad_sort) {
     // Use the O(n^2) quadratic sort for the candidates
-    analysis->simplexTimerStart(Chuzc4a0Clock);
     choose_ok = chooseFinalWorkGroupQuad();
     //    if (!choose_ok) {
     //  choose_ok = quadChooseFinalWorkGroupQuad();
     //    }
-    analysis->simplexTimerStop(Chuzc4a0Clock);
   }
   if (use_heap_sort) {
     // Use the O(n log n) heap sort for the candidates
-    analysis->simplexTimerStart(Chuzc4a1Clock);
     choose_ok = chooseFinalWorkGroupHeap();
-    analysis->simplexTimerStop(Chuzc4a1Clock);
   }
   if (!choose_ok) {
-    analysis->simplexTimerStop(Chuzc4Clock);
     return -1;
   }
   // Make sure that there is at least one group according to sorting procedure
@@ -197,7 +180,6 @@ HighsInt HEkkDualRow::chooseFinal() {
   if (use_heap_sort) assert((HighsInt)alt_workGroup.size() > 1);
 
   // 3. Choose large alpha
-  analysis->simplexTimerStart(Chuzc4bClock);
   HighsInt breakIndex = -1;
   HighsInt breakGroup = -1;
   HighsInt alt_breakIndex = -1;
@@ -208,7 +190,6 @@ HighsInt HEkkDualRow::chooseFinal() {
   if (use_heap_sort)
     chooseFinalLargeAlpha(alt_breakIndex, alt_breakGroup, alt_workCount,
                           sorted_workData, alt_workGroup);
-  analysis->simplexTimerStop(Chuzc4bClock);
 
   if (!use_quad_sort) {
     // If the quadratic sort is not being used, revert to the heap
@@ -216,7 +197,6 @@ HighsInt HEkkDualRow::chooseFinal() {
     breakIndex = alt_breakIndex;
     breakGroup = alt_breakGroup;
   }
-  analysis->simplexTimerStart(Chuzc4cClock);
 
   const HighsInt move_out = workDelta < 0 ? -1 : 1;
   assert(breakIndex >= 0);
@@ -233,31 +213,17 @@ HighsInt HEkkDualRow::chooseFinal() {
   } else {
     workTheta = 0;
   }
-  analysis->simplexTimerStop(Chuzc4cClock);
 
-  analysis->simplexTimerStart(Chuzc4dClock);
 
   // 4. Determine BFRT flip index: flip all
   fullCount = breakIndex;  // Not used
   workCount = 0;
   if (use_quad_sort) {
-    if (report_bfrt) {
-      printf(
-          "CHUZC(%d) breakGroup = %d/%d; breakIndex = %d/%d; workPivot = %d; "
-          "workCount = %d\n",
-          (int)ekk_instance_.iteration_count_, (int)breakGroup,
-          (int)workGroup.size(), (int)breakIndex,
-          (int)workGroup[workGroup.size()], (int)workPivot, (int)workCount);
-      debugReportBfrtVar(-1, workData);
-    }
     for (HighsInt i = 0; i < workGroup[breakGroup]; i++) {
-      if (report_bfrt) debugReportBfrtVar(i, workData);
       const HighsInt iCol = workData[i].first;
       const HighsInt move = workMove[iCol];
       workData[workCount++] = make_pair(iCol, move * workRange[iCol]);
     }
-    for (HighsInt i = workGroup[breakGroup]; i < workGroup[breakGroup + 1]; i++)
-      if (report_bfrt) debugReportBfrtVar(i, workData);
   } else {
     printf("DebugHeapSortCHUZC: Pivot = %4d; alpha = %11.4g; theta = %11.4g\n",
            (int)workPivot, workAlpha, workTheta);
@@ -292,13 +258,9 @@ HighsInt HEkkDualRow::chooseFinal() {
     }
   }
   if (workTheta == 0) workCount = 0;
-  analysis->simplexTimerStop(Chuzc4dClock);
 
-  analysis->simplexTimerStart(Chuzc4eClock);
   // Sort workData by .first (iCol) so that columns of A are accessed in order?
   pdqsort(workData.begin(), workData.begin() + workCount);
-  analysis->simplexTimerStop(Chuzc4eClock);
-  analysis->simplexTimerStop(Chuzc4Clock);
 
   return 0;
 }
@@ -535,7 +497,6 @@ void HEkkDualRow::updateFlip(HVector* bfrtColumn) {
 }
 
 void HEkkDualRow::updateDual(double theta) {
-  analysis->simplexTimerStart(UpdateDualClock);
   double* workDual = ekk_instance_.info_.workDual_.data();
   double dual_objective_value_change = 0;
   for (HighsInt i = 0; i < packCount; i++) {
@@ -551,7 +512,6 @@ void HEkkDualRow::updateDual(double theta) {
   }
   ekk_instance_.info_.updated_dual_objective_value +=
       dual_objective_value_change;
-  analysis->simplexTimerStop(UpdateDualClock);
 }
 
 void HEkkDualRow::createFreelist() {
@@ -601,7 +561,6 @@ void HEkkDualRow::deleteFreelist(HighsInt iVar) {
 }
 
 void HEkkDualRow::computeDevexWeight(const HighsInt slice) {
-  const bool rp_computed_edge_weight = false;
   computed_edge_weight = 0;
   for (HighsInt el_n = 0; el_n < packCount; el_n++) {
     HighsInt vr_n = packIndex[el_n];
@@ -610,13 +569,6 @@ void HEkkDualRow::computeDevexWeight(const HighsInt slice) {
     if (pv) {
       computed_edge_weight += pv * pv;
     }
-  }
-  if (rp_computed_edge_weight) {
-    if (slice >= 0)
-      printf("HEkkDualRow::computeDevexWeight: Slice %1" HIGHSINT_FORMAT
-             "; computed_edge_weight = "
-             "%11.4g\n",
-             slice, computed_edge_weight);
   }
 }
 

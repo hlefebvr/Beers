@@ -18,7 +18,6 @@
 #include "lp_data/HConst.h"
 #include "parallel/HighsParallel.h"
 #include "simplex/HEkkDual.h"
-#include "simplex/SimplexTimer.h"
 
 using std::cout;
 using std::endl;
@@ -171,7 +170,6 @@ void HEkkDual::majorChooseRow() {
 }
 
 void HEkkDual::majorChooseRowBtran() {
-  analysis->simplexTimerStart(BtranClock);
 
   // 4.1. Prepare BTRAN buffer
   HighsInt multi_ntasks = 0;
@@ -205,11 +203,8 @@ void HEkkDual::majorChooseRowBtran() {
       work_ep->index[0] = iRow;
       work_ep->array[iRow] = 1;
       work_ep->packFlag = true;
-      HighsTimerClock* factor_timer_clock_pointer =
-          analysis->getThreadFactorTimerClockPointer();
       ekk_instance_.simplex_nla_.btran(*work_ep,
-                                       ekk_instance_.info_.row_ep_density,
-                                       factor_timer_clock_pointer);
+                                       ekk_instance_.info_.row_ep_density);
       if (edge_weight_mode == EdgeWeightMode::kSteepestEdge) {
         // For Dual steepest edge we know the exact weight as the 2-norm of
         // work_ep
@@ -232,7 +227,6 @@ void HEkkDual::majorChooseRowBtran() {
   for (HighsInt i = 0; i < multi_ntasks; i++)
     multi_choice[multi_iwhich[i]].infeasEdWt = multi_EdWt[i];
 
-  analysis->simplexTimerStop(BtranClock);
 }
 
 void HEkkDual::minorChooseRow() {
@@ -446,7 +440,6 @@ void HEkkDual::minorUpdatePivots() {
 }
 
 void HEkkDual::minorUpdateRows() {
-  analysis->simplexTimerStart(UpdateRowClock);
   const HVector* Row = multi_finish[multi_nFinish].row_ep;
   HighsInt updateRows_inDense =
       (Row->count < 0) || (Row->count > 0.1 * solver_num_row);
@@ -511,7 +504,6 @@ void HEkkDual::minorUpdateRows() {
       }
     }
   }
-  analysis->simplexTimerStop(UpdateRowClock);
 }
 
 void HEkkDual::minorInitialiseDevexFramework() {
@@ -598,7 +590,6 @@ void HEkkDual::majorUpdateFtranPrepare() {
 }
 
 void HEkkDual::majorUpdateFtranParallel() {
-  analysis->simplexTimerStart(FtranMixParClock);
 
   // Prepare buffers
   HighsInt multi_ntasks = 0;
@@ -630,10 +621,7 @@ void HEkkDual::majorUpdateFtranParallel() {
     for (HighsInt i = start; i < end; i++) {
       HVector_ptr rhs = multi_vector[i];
       double density = multi_density[i];
-      HighsTimerClock* factor_timer_clock_pointer =
-          analysis->getThreadFactorTimerClockPointer();
-      ekk_instance_.simplex_nla_.ftran(*rhs, density,
-                                       factor_timer_clock_pointer);
+      ekk_instance_.simplex_nla_.ftran(*rhs, density);
     }
   });
 
@@ -662,11 +650,9 @@ void HEkkDual::majorUpdateFtranParallel() {
           local_row_DSE_density, ekk_instance_.info_.row_DSE_density);
     }
   }
-  analysis->simplexTimerStop(FtranMixParClock);
 }
 
 void HEkkDual::majorUpdateFtranFinal() {
-  analysis->simplexTimerStart(FtranMixFinalClock);
   HighsInt updateFTRAN_inDense = dualRHS.workCount < 0;
   if (updateFTRAN_inDense) {
     for (HighsInt iFn = 0; iFn < multi_nFinish; iFn++) {
@@ -734,7 +720,6 @@ void HEkkDual::majorUpdateFtranFinal() {
       }
     }
   }
-  analysis->simplexTimerStop(FtranMixFinalClock);
 }
 
 void HEkkDual::majorUpdatePrimal() {

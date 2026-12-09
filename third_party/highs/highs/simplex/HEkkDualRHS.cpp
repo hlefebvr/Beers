@@ -16,7 +16,6 @@
 #include <set>
 
 #include "../extern/pdqsort/pdqsort.h"
-#include "simplex/SimplexTimer.h"
 
 using std::fill_n;
 using std::make_pair;
@@ -43,14 +42,6 @@ void HEkkDualRHS::chooseNormal(HighsInt* chIndex) {
   if (workCount == 0) {
     *chIndex = -1;
     return;
-  }
-
-  // Since chooseNormal calls itself, only start the clock if it's not
-  // currently running
-  bool keep_timer_running = analysis->simplexTimerRunning(ChuzrDualClock);
-  //      timer.clock_start[info.clock_[ChuzrDualClock]] < 0;
-  if (!keep_timer_running) {
-    analysis->simplexTimerStart(ChuzrDualClock);
   }
 
   std::vector<double>& edge_weight = ekk_instance_.dual_edge_weight_;
@@ -116,14 +107,10 @@ void HEkkDualRHS::chooseNormal(HighsInt* chIndex) {
     }
     *chIndex = bestIndex;
   }
-  // Since chooseNormal calls itself, only stop the clock if it's not currently
-  // running
-  if (!keep_timer_running) analysis->simplexTimerStop(ChuzrDualClock);
 }
 
 void HEkkDualRHS::chooseMultiGlobal(HighsInt* chIndex, HighsInt* chCount,
                                     HighsInt chLimit) {
-  analysis->simplexTimerStart(ChuzrDualClock);
 
   for (HighsInt i = 0; i < chLimit; i++) chIndex[i] = -1;
 
@@ -208,7 +195,6 @@ void HEkkDualRHS::chooseMultiGlobal(HighsInt* chIndex, HighsInt* chCount,
   if ((HighsInt)(setP.size()) > chLimit) setP.resize(chLimit);
   *chCount = static_cast<HighsInt>(setP.size());
   for (size_t i = 0; i < setP.size(); i++) chIndex[i] = setP[i].second;
-  analysis->simplexTimerStop(ChuzrDualClock);
 }
 
 void HEkkDualRHS::chooseMultiHyperGraphAuto(HighsInt* chIndex,
@@ -224,13 +210,11 @@ void HEkkDualRHS::chooseMultiHyperGraphAuto(HighsInt* chIndex,
 void HEkkDualRHS::chooseMultiHyperGraphPart(HighsInt* chIndex,
                                             HighsInt* chCount,
                                             HighsInt chLimit) {
-  analysis->simplexTimerStart(ChuzrDualClock);
 
   // Force to use partition method, unless doesn't exist
   if (partNum != chLimit) {
     chooseMultiGlobal(chIndex, chCount, chLimit);
     partSwitch = 0;
-    analysis->simplexTimerStop(ChuzrDualClock);
     return;
   }
 
@@ -270,7 +254,6 @@ void HEkkDualRHS::chooseMultiHyperGraphPart(HighsInt* chIndex,
   } else {
     // SPARSE mode
     if (workCount == 0) {
-      analysis->simplexTimerStop(ChuzrDualClock);
       return;
     }
 
@@ -302,11 +285,9 @@ void HEkkDualRHS::chooseMultiHyperGraphPart(HighsInt* chIndex,
     *chCount = count;
   }
 
-  analysis->simplexTimerStop(ChuzrDualClock);
 }
 
 bool HEkkDualRHS::updatePrimal(HVector* column, double theta) {
-  analysis->simplexTimerStart(UpdatePrimalClock);
 
   const HighsInt numRow = ekk_instance_.lp_.num_row_;
   const HighsInt columnCount = column->count;
@@ -344,7 +325,6 @@ bool HEkkDualRHS::updatePrimal(HVector* column, double theta) {
         baseValue[iRow] >= kExcessivePrimalValue)
       num_excessive_primal++;
   }
-  analysis->simplexTimerStop(UpdatePrimalClock);
   // Flag detection of excessive values in return
   if (num_excessive_primal) return false;
   return true;
@@ -379,7 +359,6 @@ void HEkkDualRHS::updateInfeasList(HVector* column) {
   // DENSE mode: disabled
   if (workCount < 0) return;
 
-  analysis->simplexTimerStart(UpdatePrimalClock);
 
   std::vector<double>& edge_weight = ekk_instance_.dual_edge_weight_;
   if (workCutoff <= 0) {
@@ -406,7 +385,6 @@ void HEkkDualRHS::updateInfeasList(HVector* column) {
     }
   }
 
-  analysis->simplexTimerStop(UpdatePrimalClock);
 }
 
 void HEkkDualRHS::createArrayOfPrimalInfeasibilities() {
@@ -513,9 +491,7 @@ void HEkkDualRHS::assessOptimality() {
       ekk_instance_.info_.num_primal_infeasibilities;
   const double max_primal_infeasibility =
       ekk_instance_.info_.max_primal_infeasibility;
-  const bool regular_report = false;
-  if (regular_report ||
-      (num_work_infeasibilities && !num_primal_infeasibilities)) {
+  if (num_work_infeasibilities && !num_primal_infeasibilities) {
     printf(
         "assessOptimality: %6d rows; workCount = %4d (%6.4f) "
         "num / max infeasibilities: work = %4d / %11.4g; simplex = %4d / "

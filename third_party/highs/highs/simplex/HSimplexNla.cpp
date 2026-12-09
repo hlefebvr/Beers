@@ -72,46 +72,33 @@ void HSimplexNla::clear() {
 }
 
 HighsInt HSimplexNla::invert() {
-  HighsTimerClock* factor_timer_clock_pointer = NULL;
-  if (analysis_->analyse_factor_time) {
-    HighsInt thread_id = highs::parallel::thread_num();
-#if 0  // def OPENMP
-    thread_id = omp_get_thread_num();
-#endif
-    factor_timer_clock_pointer =
-        analysis_->getThreadFactorTimerClockPtr(thread_id);
-  }
-  HighsInt rank_deficiency = factor_.build(factor_timer_clock_pointer);
+  HighsInt rank_deficiency = factor_.build();
   // Must not have timed out
   assert(rank_deficiency >= 0);
   build_synthetic_tick_ = factor_.build_synthetic_tick;
   return rank_deficiency;
 }
 
-void HSimplexNla::btran(HVector& rhs, const double expected_density,
-                        HighsTimerClock* factor_timer_clock_pointer) const {
+void HSimplexNla::btran(HVector& rhs, const double expected_density) const {
   applyBasisMatrixColScale(rhs);
-  btranInScaledSpace(rhs, expected_density, factor_timer_clock_pointer);
+  btranInScaledSpace(rhs, expected_density);
   applyBasisMatrixRowScale(rhs);
 }
 
-void HSimplexNla::ftran(HVector& rhs, const double expected_density,
-                        HighsTimerClock* factor_timer_clock_pointer) const {
+void HSimplexNla::ftran(HVector& rhs, const double expected_density) const {
   applyBasisMatrixRowScale(rhs);
-  ftranInScaledSpace(rhs, expected_density, factor_timer_clock_pointer);
+  ftranInScaledSpace(rhs, expected_density);
   applyBasisMatrixColScale(rhs);
 }
 
 void HSimplexNla::btranInScaledSpace(
-    HVector& rhs, const double expected_density,
-    HighsTimerClock* factor_timer_clock_pointer) const {
-  factor_.btranCall(rhs, expected_density, factor_timer_clock_pointer);
+    HVector& rhs, const double expected_density) const {
+  factor_.btranCall(rhs, expected_density);
 }
 
 void HSimplexNla::ftranInScaledSpace(
-    HVector& rhs, const double expected_density,
-    HighsTimerClock* factor_timer_clock_pointer) const {
-  factor_.ftranCall(rhs, expected_density, factor_timer_clock_pointer);
+    HVector& rhs, const double expected_density) const {
+  factor_.ftranCall(rhs, expected_density);
 }
 
 void HSimplexNla::update(HVector* aq, HVector* ep, HighsInt* iRow,
@@ -133,19 +120,6 @@ double HSimplexNla::rowEp2NormInScaledSpace(const HighsInt iRow,
   const vector<double>& row_scale = scale_->row;
   // Get the 2-norm of row_ep in the scaled space otherwise for
   // checking
-  const bool DSE_check = false;
-  double alt_row_ep_2norm = 0;
-  if (DSE_check) {
-    HVector alt_row_ep;
-    alt_row_ep.setup(lp_->num_row_);
-    alt_row_ep.clear();
-    alt_row_ep.count = 1;
-    alt_row_ep.index[0] = iRow;
-    alt_row_ep.array[iRow] = 1;
-    alt_row_ep.packFlag = false;
-    factor_.btranCall(alt_row_ep, 0);
-    alt_row_ep_2norm = alt_row_ep.norm2();
-  }
   // Get the 2-norm of row_ep in the scaled space
   //
   // Determine the scaling that was applied to the unit RHS before
@@ -163,16 +137,6 @@ double HSimplexNla::rowEp2NormInScaledSpace(const HighsInt iRow,
     const double value_in_scaled_space =
         row_ep.array[iRow] / (row_scale[iRow] * col_scale_value);
     row_ep_2norm += value_in_scaled_space * value_in_scaled_space;
-  }
-  if (DSE_check) {
-    const double error = std::fabs(row_ep_2norm - alt_row_ep_2norm) /
-                         std::max(1.0, row_ep_2norm);
-    if (error > 1e-4)
-      printf(
-          "rowEp2NormInScaledSpace: iRow = %2d has deduced norm = %10.4g and "
-          "alt "
-          "norm = %10.4g, giving error %10.4g\n",
-          (int)iRow, row_ep_2norm, alt_row_ep_2norm, error);
   }
   return row_ep_2norm;
 }
@@ -318,27 +282,6 @@ void HSimplexNla::reportArray(const std::string message, const HighsInt offset,
       if (iRow > 0 && iRow % 10 == 0)
         printf("\n                                 ");
       printf("%11.4g ", vector->array[iRow]);
-    }
-    printf("\n");
-  }
-}
-
-void HSimplexNla::reportVector(const std::string message,
-                               const HighsInt num_index,
-                               const vector<double> vector_value,
-                               const vector<HighsInt> vector_index,
-                               const bool force) const {
-  if (!report_ && !force) return;
-  assert((int)vector_value.size() >= num_index);
-  if (num_index <= 0) return;
-  const HighsInt num_row = lp_->num_row_;
-  if (num_index > kReportItemLimit) {
-    analyseVectorValues(nullptr, message, num_row, vector_value, true);
-  } else {
-    printf("%s", message.c_str());
-    for (HighsInt iX = 0; iX < num_index; iX++) {
-      if (iX % 5 == 0) printf("\n");
-      printf("[%4d %11.4g] ", (int)vector_index[iX], vector_value[iX]);
     }
     printf("\n");
   }

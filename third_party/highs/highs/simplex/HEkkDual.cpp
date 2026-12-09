@@ -21,7 +21,6 @@
 #include "lp_data/HighsLpUtils.h"
 #include "parallel/HighsParallel.h"
 #include "simplex/HEkkPrimal.h"
-#include "simplex/SimplexTimer.h"
 
 using std::fabs;
 
@@ -240,16 +239,12 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
     assert(solve_phase == kSolvePhase1 || solve_phase == kSolvePhase2);
     if (solve_phase == kSolvePhase1) {
       // Phase 1
-      analysis->simplexTimerStart(SimplexDualPhase1Clock);
       solvePhase1();
-      analysis->simplexTimerStop(SimplexDualPhase1Clock);
       info.dual_phase1_iteration_count +=
           (ekk_instance_.iteration_count_ - it0);
     } else if (solve_phase == kSolvePhase2) {
       // Phase 2
-      analysis->simplexTimerStart(SimplexDualPhase2Clock);
       solvePhase2();
-      analysis->simplexTimerStop(SimplexDualPhase2Clock);
       info.dual_phase2_iteration_count +=
           (ekk_instance_.iteration_count_ - it0);
     } else {
@@ -351,7 +346,6 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
                   info.num_dual_infeasibilities, info.max_dual_infeasibility,
                   info.sum_dual_infeasibilities);
       HighsStatus return_status = HighsStatus::kOk;
-      analysis->simplexTimerStart(SimplexPrimalPhase2Clock);
       // Switch off any bound perturbation
       double save_primal_simplex_bound_perturbation_multiplier =
           info.primal_simplex_bound_perturbation_multiplier;
@@ -361,7 +355,6 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
       // Restore any bound perturbation
       info.primal_simplex_bound_perturbation_multiplier =
           save_primal_simplex_bound_perturbation_multiplier;
-      analysis->simplexTimerStop(SimplexPrimalPhase2Clock);
       assert(ekk_instance_.called_return_from_solve_);
       return_status = interpretCallStatus(options.log_options, call_status,
                                           return_status, "HEkkPrimal::solve");
@@ -618,18 +611,14 @@ void HEkkDual::solvePhase1() {
   if (!info.valid_backtracking_basis_) ekk_instance_.putBacktrackingBasis();
 
   // Main solving structure
-  analysis->simplexTimerStart(IterateClock);
   for (;;) {
-    analysis->simplexTimerStart(IterateDualRebuildClock);
     rebuild();
-    analysis->simplexTimerStop(IterateDualRebuildClock);
     if (solve_phase == kSolvePhaseError) {
       model_status = HighsModelStatus::kSolveError;
       return;
     }
     if (solve_phase == kSolvePhaseUnknown) {
       // If backtracking, may change phase, so drop out
-      analysis->simplexTimerStop(IterateClock);
       return;
     }
     if (ekk_instance_.bailout()) break;
@@ -677,7 +666,6 @@ void HEkkDual::solvePhase1() {
     }
     if (finished) break;
   }
-  analysis->simplexTimerStop(IterateClock);
   // Possibly return due to bailing out, having now stopped
   // IterateClock
   if (ekk_instance_.solve_bailout_) return;
@@ -877,20 +865,16 @@ void HEkkDual::solvePhase2() {
   if (!info.valid_backtracking_basis_) ekk_instance_.putBacktrackingBasis();
 
   // Main solving structure
-  analysis->simplexTimerStart(IterateClock);
   for (;;) {
     // Outer loop of solvePhase2()
     // Rebuild all values, reinverting B if updates have been performed
-    analysis->simplexTimerStart(IterateDualRebuildClock);
     rebuild();
-    analysis->simplexTimerStop(IterateDualRebuildClock);
     if (solve_phase == kSolvePhaseError) {
       model_status = HighsModelStatus::kSolveError;
       return;
     }
     if (solve_phase == kSolvePhaseUnknown) {
       // If backtracking, may change phase, so drop out
-      analysis->simplexTimerStop(IterateClock);
       return;
     }
     if (ekk_instance_.bailout()) break;
@@ -945,7 +929,6 @@ void HEkkDual::solvePhase2() {
     }
     if (finished) break;
   }
-  analysis->simplexTimerStop(IterateClock);
   // Possibly return due to bailing out, having now stopped
   // IterateClock
   if (ekk_instance_.solve_bailout_) return;
@@ -1043,8 +1026,6 @@ void HEkkDual::rebuild() {
   }
 
   HighsInt alt_debug_level = -1;
-  //  if (ekk_instance_.debug_solve_report_) alt_debug_level =
-  //  kHighsDebugLevelExpensive;
   ekk_instance_.debugNlaCheckInvert("HEkkDual::rebuild", alt_debug_level);
 
   if (!ekk_instance_.status_.has_ar_matrix) {
@@ -1081,18 +1062,14 @@ void HEkkDual::rebuild() {
     solve_phase = kSolvePhaseUnknown;
     return;
   }
-  analysis->simplexTimerStart(CorrectDualClock);
   correctDualInfeasibilities(dualInfeasCount);
-  analysis->simplexTimerStop(CorrectDualClock);
 
   // Recompute primal solution
   ekk_instance_.computePrimal();
 
   // Collect primal infeasible as a list
-  analysis->simplexTimerStart(CollectPrIfsClock);
   dualRHS.createArrayOfPrimalInfeasibilities();
   dualRHS.createInfeasList(ekk_instance_.info_.col_aq_density);
-  analysis->simplexTimerStop(CollectPrIfsClock);
 
   // Dual objective section
   //
@@ -1195,29 +1172,13 @@ void HEkkDual::iterate() {
   // Reporting:
   // Row-wise matrix after update in updateMatrix(variable_in, variable_out);
 
-  const HighsInt from_check_iter = 0;
-  const HighsInt to_check_iter = from_check_iter + 100;
-  if (ekk_instance_.debug_solve_report_) {
-    ekk_instance_.debug_iteration_report_ =
-        ekk_instance_.iteration_count_ >= from_check_iter &&
-        ekk_instance_.iteration_count_ <= to_check_iter;
-    if (ekk_instance_.debug_iteration_report_) {
-      printf("HEkkDual::iterate Debug iteration %d\n",
-             (int)ekk_instance_.iteration_count_);
-    }
-  }
 
-  analysis->simplexTimerStart(IterateChuzrClock);
   chooseRow();
-  analysis->simplexTimerStop(IterateChuzrClock);
 
-  analysis->simplexTimerStart(IterateChuzcClock);
   chooseColumn(&row_ep);
-  analysis->simplexTimerStop(IterateChuzcClock);
 
   if (isBadBasisChange()) return;
 
-  analysis->simplexTimerStart(IterateFtranClock);
   updateFtranBFRT();
 
   // updateFtran(); computes the pivotal column in the data structure "column"
@@ -1226,25 +1187,18 @@ void HEkkDual::iterate() {
   // updateFtranDSE performs the DSE FTRAN on pi_p
   if (edge_weight_mode == EdgeWeightMode::kSteepestEdge)
     updateFtranDSE(&row_ep);
-  analysis->simplexTimerStop(IterateFtranClock);
 
   // updateVerify() Checks row-wise pivot against column-wise pivot for
   // numerical trouble
-  analysis->simplexTimerStart(IterateVerifyClock);
   updateVerify();
-  analysis->simplexTimerStop(IterateVerifyClock);
 
   // updateDual() Updates the dual values
-  analysis->simplexTimerStart(IterateDualClock);
   updateDual();
-  analysis->simplexTimerStop(IterateDualClock);
 
   //  debugUpdatedObjectiveValue(ekk_instance_, algorithm, solve_phase, "Before
   //  updatePrimal");
   // updatePrimal(&row_ep); Updates the primal values and the edge weights
-  analysis->simplexTimerStart(IteratePrimalClock);
   updatePrimal(&row_ep);
-  analysis->simplexTimerStop(IteratePrimalClock);
   // After primal update in dual simplex the primal objective value is not known
   ekk_instance_.status_.has_primal_objective_value = false;
   //  debugUpdatedObjectiveValue(ekk_instance_, algorithm, solve_phase, "After
@@ -1255,15 +1209,11 @@ void HEkkDual::iterate() {
   //  ekk_instance_.info_.index_chosen_.push_back(row_out);
 
   // Update the basis representation
-  analysis->simplexTimerStart(IteratePivotsClock);
   updatePivots();
-  analysis->simplexTimerStop(IteratePivotsClock);
 
   if (new_devex_framework) {
     // Initialise new Devex framework
-    analysis->simplexTimerStart(IterateDevexIzClock);
     initialiseDevexFramework();
-    analysis->simplexTimerStop(IterateDevexIzClock);
   }
 
   // Analyse the iteration: possibly report; possibly switch strategy
@@ -1279,7 +1229,6 @@ void HEkkDual::iterateTasks() {
   // Disable slice when too sparse
   if (1.0 * row_ep.count * inv_solver_num_row < 0.01) slice_PRICE = 0;
 
-  analysis->simplexTimerStart(Group1Clock);
   // #pragma omp parallel
   // #pragma omp single
   {
@@ -1304,7 +1253,6 @@ void HEkkDual::iterateTasks() {
 
     highs::parallel::sync();
   }
-  analysis->simplexTimerStop(Group1Clock);
 
   updateVerify();
   updateDual();
@@ -1397,13 +1345,11 @@ void HEkkDual::iterationAnalysis() {
 }
 
 void HEkkDual::reportRebuild(const HighsInt reason_for_rebuild) {
-  analysis->simplexTimerStart(ReportRebuildClock);
   iterationAnalysisData();
   analysis->rebuild_reason = reason_for_rebuild;
   analysis->rebuild_reason_string =
       ekk_instance_.rebuildReason(reason_for_rebuild);
   if (ekk_instance_.options_->output_flag) analysis->invertReport();
-  analysis->simplexTimerStop(ReportRebuildClock);
 }
 
 void HEkkDual::chooseRow() {
@@ -1434,7 +1380,6 @@ void HEkkDual::chooseRow() {
       return;
     }
     // Compute pi_p = B^{-T}e_p in row_ep
-    analysis->simplexTimerStart(BtranClock);
     // Set up RHS for BTRAN
     row_ep.clear();
     row_ep.count = 1;
@@ -1442,9 +1387,7 @@ void HEkkDual::chooseRow() {
     row_ep.array[row_out] = 1;
     row_ep.packFlag = true;
     // Perform BTRAN
-    simplex_nla->btran(row_ep, ekk_instance_.info_.row_ep_density,
-                       analysis->pointer_serial_factor_clocks);
-    analysis->simplexTimerStop(BtranClock);
+    simplex_nla->btran(row_ep, ekk_instance_.info_.row_ep_density);
     // Verify DSE weight
     if (edge_weight_mode == EdgeWeightMode::kSteepestEdge) {
       // For DSE, see how accurate the updated weight is
@@ -1551,44 +1494,23 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
   HighsLp& lp = ekk_instance_.lp_;
 
   HighsInt debug_price_report = kDebugReportOff;
-  const bool debug_price_report_on = false;
-  const bool debug_small_pivot_issue_report_on = false;
-  bool debug_small_pivot_issue_report = false;
-  bool debug_rows_report = false;
-  if (ekk_instance_.debug_iteration_report_) {
-    if (debug_price_report_on) debug_price_report = kDebugReportAll;
-    debug_rows_report = debug_price_report_on;
-    debug_small_pivot_issue_report = debug_small_pivot_issue_report_on;
-    if (debug_price_report != kDebugReportOff || debug_rows_report ||
-        debug_small_pivot_issue_report)
-      printf("HEkkDual::chooseColumn Check iter = %d\n",
-             (int)ekk_instance_.iteration_count_);
-  }
   //
   // PRICE
   //
   const bool quad_precision = false;
   ekk_instance_.tableauRowPrice(quad_precision, *row_ep, row_ap,
                                 debug_price_report);
-  if (debug_rows_report) {
-    ekk_instance_.simplex_nla_.reportArray("Row a_p", 0, &row_ap, true);
-    ekk_instance_.simplex_nla_.reportArray("Row e_p", lp.num_col_, row_ep,
-                                           true);
-  }
   //
   // CHUZC
   //
   // Section 0: Clear data and call createFreemove to set a value of
   // nonbasicMove for all free columns to prevent their dual values
   // from being changed.
-  analysis->simplexTimerStart(Chuzc0Clock);
   dualRow.clear();
   dualRow.workDelta = delta_primal;
   dualRow.createFreemove(row_ep);
-  analysis->simplexTimerStop(Chuzc0Clock);
   //
   // Section 1: Pack row_ap and row_ep
-  analysis->simplexTimerStart(Chuzc1Clock);
   // Pack row_ap into the packIndex/Value of HEkkDualRow
   dualRow.chooseMakepack(&row_ap, 0);
   // Pack row_ep into the packIndex/Value of HEkkDualRow
@@ -1597,7 +1519,6 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
       ekk_instance_.getValueScale(dualRow.packCount, dualRow.packValue);
   // CHUZC work: packing and scaling row_ap and row_ep
   ekk_instance_.addScanWork(2.0 * double(dualRow.packCount));
-  analysis->simplexTimerStop(Chuzc1Clock);
   // Loop until an acceptable pivot is found. Each pass either finds a
   // pivot, identifies possible unboundedness, or reduced the number
   // of nonzeros in dualRow.pack_value
@@ -1607,26 +1528,13 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
   for (;;) {
     //
     // Section 2: Determine the possible variables - candidates for CHUZC
-    analysis->simplexTimerStart(Chuzc2Clock);
     dualRow.choosePossible();
-    analysis->simplexTimerStop(Chuzc2Clock);
     ekk_instance_.addScanWork(double(dualRow.packCount));
     //
     // Take action if the step to an expanded bound is not positive, or
     // there are no candidates for CHUZC
     variable_in = -1;
     if (dualRow.workTheta <= 0 || dualRow.workCount == 0) {
-      if (chuzc_pass > 0 && debug_small_pivot_issue_report) {
-        printf(
-            "                                                       "
-            "Negative step or no candidates after %2d CHUZC passes\n",
-            (int)chuzc_pass);
-      }
-      if (debug_rows_report) {
-        ekk_instance_.simplex_nla_.reportVector(
-            "dualRow.packValue/Index", dualRow.packCount, dualRow.packValue,
-            dualRow.packIndex, true);
-      }
       rebuild_reason = kRebuildReasonPossiblyDualUnbounded;
       return;
     }
@@ -1647,19 +1555,8 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
       assert(alpha_row);
       const double scaled_value = row_ep_scale * alpha_row;
       if (std::abs(scaled_value) <= growth_tolerance) {
-        if (chuzc_pass == 0 && debug_small_pivot_issue_report)
-          printf(
-              "CHUZC: Solve %6d; Iter %4d; ||e_p|| = %11.4g: Variable %6d "
-              "Pivot %11.4g (dual "
-              "%11.4g; ratio = %11.4g) is small",
-              (int)ekk_instance_.debug_solve_call_num_,
-              (int)ekk_instance_.iteration_count_, 1.0 / row_ep_scale,
-              (int)dualRow.workPivot, dualRow.workAlpha,
-              workDual[dualRow.workPivot],
-              workDual[dualRow.workPivot] / dualRow.workAlpha);
         // On the first pass, try to make the pivotal row more accurate
         if (chuzc_pass == 0) {
-          if (debug_small_pivot_issue_report) printf(": improve row\n");
           improveChooseColumnRow(row_ep);
         } else {
           // Remove the pivot
@@ -1668,37 +1565,16 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
               dualRow.packIndex[i] = dualRow.packIndex[dualRow.packCount - 1];
               dualRow.packValue[i] = dualRow.packValue[dualRow.packCount - 1];
               dualRow.packCount--;
-              if (chuzc_pass == 0 && debug_small_pivot_issue_report)
-                printf(": removing pivot gives pack count = %6d",
-                       (int)dualRow.packCount);
               break;
             }
           }
-          if (chuzc_pass == 0 && debug_small_pivot_issue_report)
-            printf(" so %s\n", dualRow.packCount > 0 ? "repeat CHUZC"
-                                                     : "consider unbounded");
         }
         // Indicate that no pivot has been chosen
         dualRow.workPivot = -1;
-      } else if (chuzc_pass > 0 && debug_small_pivot_issue_report) {
-        printf(
-            "                                                       Variable "
-            "%6d "
-            "Pivot %11.4g (dual "
-            "%11.4g; ratio = %11.4g) is OK after %2d CHUZC passes\n",
-            (int)dualRow.workPivot, dualRow.workAlpha,
-            workDual[dualRow.workPivot],
-            workDual[dualRow.workPivot] / dualRow.workAlpha, (int)chuzc_pass);
       }
     } else {
       // No pivot has been chosen
       assert(dualRow.workPivot == -1);
-      if (chuzc_pass > 0 && debug_small_pivot_issue_report) {
-        printf(
-            "                                                       No pivot "
-            "after %2d CHUZC passes\n",
-            (int)chuzc_pass);
-      }
       break;
     }
     // If a pivot has been chosen, or there are no more packed values
@@ -1721,9 +1597,7 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
   }
   //
   // Section 5: Reset the nonbasicMove values for free columns
-  analysis->simplexTimerStart(Chuzc5Clock);
   dualRow.deleteFreemove();
-  analysis->simplexTimerStop(Chuzc5Clock);
   if (chuzc_time_limit) {
     // No basis change.  Any rebuild reason makes the rest of iterate()
     // skip; the caller's bailout() then reads the same passed time limit
@@ -1747,62 +1621,34 @@ void HEkkDual::chooseColumn(HVector* row_ep) {
     // this method, but in PAMI, this method may be called multiple
     // times in minor iterations and the new framework is set up in
     // majorUpdate.
-    analysis->simplexTimerStart(DevexWtClock);
     // Determine the exact Devex weight
     dualRow.computeDevexWeight();
     computed_edge_weight = dualRow.computed_edge_weight;
     computed_edge_weight = max(1.0, computed_edge_weight);
-    analysis->simplexTimerStop(DevexWtClock);
   }
   return;
 }
 
 void HEkkDual::improveChooseColumnRow(HVector* row_ep) {
   HighsLp& lp = ekk_instance_.lp_;
-  const bool debug_price_report_on = false;
   HighsInt debug_price_report = kDebugReportOff;
-  bool debug_rows_report = false;
-  if (ekk_instance_.debug_iteration_report_) {
-    if (debug_price_report_on) debug_price_report = kDebugReportAll;
-    debug_rows_report = debug_price_report_on;
-    if (debug_price_report != kDebugReportOff)
-      printf("HEkkDual::chooseColumn Check iter = %d\n",
-             (int)ekk_instance_.iteration_count_);
-  }
 
-  analysis->simplexTimerStart(Chuzc5Clock);
   dualRow.deleteFreemove();
-  analysis->simplexTimerStop(Chuzc5Clock);
 
-  if (debug_rows_report)
-    ekk_instance_.simplex_nla_.reportArray("Row e_p.0", lp.num_col_, row_ep,
-                                           true);
   ekk_instance_.unitBtranIterativeRefinement(row_out, *row_ep);
-  if (debug_rows_report)
-    ekk_instance_.simplex_nla_.reportArray("Row e_p.1", lp.num_col_, row_ep,
-                                           true);
 
   const bool quad_precision = true;
   ekk_instance_.tableauRowPrice(quad_precision, *row_ep, row_ap,
                                 debug_price_report);
-  if (debug_rows_report) {
-    ekk_instance_.simplex_nla_.reportArray("Row a_p", 0, &row_ap, true);
-    ekk_instance_.simplex_nla_.reportArray("Row e_p", lp.num_col_, row_ep,
-                                           true);
-  }
-  analysis->simplexTimerStart(Chuzc0Clock);
   dualRow.clear();
   dualRow.workDelta = delta_primal;
   dualRow.createFreemove(row_ep);
-  analysis->simplexTimerStop(Chuzc0Clock);
   //
   // Section 1: Pack row_ap and row_ep
-  analysis->simplexTimerStart(Chuzc1Clock);
   // Pack row_ap into the packIndex/Value of HEkkDualRow
   dualRow.chooseMakepack(&row_ap, 0);
   // Pack row_ep into the packIndex/Value of HEkkDualRow
   dualRow.chooseMakepack(row_ep, solver_num_col);
-  analysis->simplexTimerStop(Chuzc1Clock);
 }
 
 void HEkkDual::chooseColumnSlice(HVector* row_ep) {
@@ -1812,11 +1658,9 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
   // If reinversion is needed then skip this method
   if (rebuild_reason) return;
 
-  analysis->simplexTimerStart(Chuzc0Clock);
   dualRow.clear();
   dualRow.workDelta = delta_primal;
   dualRow.createFreemove(row_ep);
-  analysis->simplexTimerStop(Chuzc0Clock);
 
   //  const HighsInt solver_num_row = ekk_instance_.lp_.num_row_;
   const double local_density = 1.0 * row_ep->count * inv_solver_num_row;
@@ -1826,7 +1670,6 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
   ekk_instance_.choosePriceTechnique(info.price_strategy, local_density,
                                      use_col_price, use_row_price_w_switch);
 
-  analysis->simplexTimerStart(PriceChuzc1Clock);
   // Row_ep:         PACK + CC1
 
   highs::parallel::spawn([&]() {
@@ -1880,7 +1723,6 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
     dualRow.chooseJoinpack(&slice_dualRow[i]);
   }
 
-  analysis->simplexTimerStop(PriceChuzc1Clock);
 
   // Infeasible we created before
   variable_in = -1;
@@ -1911,15 +1753,12 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
       highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kError,
                   "chooseFinal would create %d dual infeasibilities\n",
                   (int)num_infeasibility);
-      analysis->simplexTimerStop(Chuzc4dClock);
       rebuild_reason = kRebuildReasonChooseColumnFail;
       return;
     }
   }
 
-  analysis->simplexTimerStart(Chuzc5Clock);
   dualRow.deleteFreemove();
-  analysis->simplexTimerStop(Chuzc5Clock);
 
   variable_in = dualRow.workPivot;
   alpha_row = dualRow.workAlpha;
@@ -1933,7 +1772,6 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
     // this method, but in PAMI, this method may be called multiple
     // times in minor iterations and the new framework is set up in
     // majorUpdate.
-    analysis->simplexTimerStart(DevexWtClock);
     // Determine the partial sums of the exact Devex weight
     // First the partial sum for row_ep
     dualRow.computeDevexWeight();
@@ -1947,7 +1785,6 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
     for (HighsInt i = 0; i < slice_num; i++)
       computed_edge_weight += slice_dualRow[i].computed_edge_weight;
     computed_edge_weight = max(1.0, computed_edge_weight);
-    analysis->simplexTimerStop(DevexWtClock);
   }
 }
 
@@ -1956,7 +1793,6 @@ void HEkkDual::updateFtran() {
   //
   // If reinversion is needed then skip this method
   if (rebuild_reason) return;
-  analysis->simplexTimerStart(FtranClock);
   // Clear the pivotal column and indicate that its values should be packed
   col_aq.clear();
   col_aq.packFlag = true;
@@ -1964,14 +1800,12 @@ void HEkkDual::updateFtran() {
   // with unit multiplier
   a_matrix->collectAj(col_aq, variable_in, 1);
   // Perform FTRAN
-  simplex_nla->ftran(col_aq, ekk_instance_.info_.col_aq_density,
-                     analysis->pointer_serial_factor_clocks);
+  simplex_nla->ftran(col_aq, ekk_instance_.info_.col_aq_density);
   const double local_col_aq_density = (double)col_aq.count * inv_solver_num_row;
   ekk_instance_.updateOperationResultDensity(
       local_col_aq_density, ekk_instance_.info_.col_aq_density);
   // Save the pivot value computed column-wise - used for numerical checking
   alpha_col = col_aq.array[row_out];
-  analysis->simplexTimerStop(FtranClock);
 }
 
 void HEkkDual::updateFtranBFRT() {
@@ -1986,7 +1820,6 @@ void HEkkDual::updateFtranBFRT() {
   bool time_updateFtranBFRT = dualRow.workCount > 0;
 
   if (time_updateFtranBFRT) {
-    analysis->simplexTimerStart(FtranBfrtClock);
   }
 
   //  debugUpdatedObjectiveValue(ekk_instance_, algorithm, solve_phase, "Before
@@ -1996,11 +1829,9 @@ void HEkkDual::updateFtranBFRT() {
   //  update_flip");
 
   if (col_BFRT.count) {
-    simplex_nla->ftran(col_BFRT, ekk_instance_.info_.col_BFRT_density,
-                       analysis->pointer_serial_factor_clocks);
+    simplex_nla->ftran(col_BFRT, ekk_instance_.info_.col_BFRT_density);
   }
   if (time_updateFtranBFRT) {
-    analysis->simplexTimerStop(FtranBfrtClock);
   }
   const double local_col_BFRT_density =
       (double)col_BFRT.count * inv_solver_num_row;
@@ -2029,15 +1860,12 @@ void HEkkDual::updateFtranDSE(HVector* DSE_Vector) {
   //
   // If reinversion is needed then skip this method
   if (rebuild_reason) return;
-  analysis->simplexTimerStart(FtranDseClock);
   // Apply R{-1}
   simplex_nla->unapplyBasisMatrixRowScale(*DSE_Vector);
 
   // Perform FTRAN DSE
   simplex_nla->ftranInScaledSpace(*DSE_Vector,
-                                  ekk_instance_.info_.row_DSE_density,
-                                  analysis->pointer_serial_factor_clocks);
-  analysis->simplexTimerStop(FtranDseClock);
+                                  ekk_instance_.info_.row_DSE_density);
   const double local_row_DSE_density =
       (double)DSE_Vector->count * inv_solver_num_row;
   ekk_instance_.updateOperationResultDensity(
@@ -2267,7 +2095,6 @@ void HEkkDual::initialiseDevexFramework() {
   HighsSimplexInfo& info = ekk_instance_.info_;
   // Initialise the Devex framework: reference set is all basic
   // variables
-  analysis->simplexTimerStart(DevexIzClock);
   // Resize in case this is the first call
   ekk_instance_.info_.devex_index_.resize(solver_num_tot);
   const vector<int8_t>& nonbasicFlag = ekk_instance_.basis_.nonbasicFlag_;
@@ -2291,7 +2118,6 @@ void HEkkDual::initialiseDevexFramework() {
   num_devex_iterations = 0;
   new_devex_framework = false;
   minor_new_devex_framework = false;
-  analysis->simplexTimerStop(DevexIzClock);
 }
 
 void HEkkDual::interpretDualEdgeWeightStrategy(

@@ -14,8 +14,6 @@
 
 #include "parallel/HighsParallel.h"
 #include "simplex/HighsSimplexAnalysis.h"
-#include "simplex/SimplexTimer.h"
-#include "util/FactorTimer.h"
 
 void HighsSimplexAnalysis::setup(const std::string lp_name, const HighsLp& lp,
                                  const HighsOptions& options) {
@@ -31,9 +29,6 @@ void HighsSimplexAnalysis::setup(const std::string lp_name, const HighsLp& lp,
   highs_run_time = 0;
   last_user_log_time = -kHighsInf;
   delta_user_log_time = 5e0;
-
-  setupSimplexTime(options);
-  setupFactorTime(options);
 
   // Copy tolerances from options
   //  allow_dual_steepest_edge_to_devex_switch =
@@ -93,45 +88,6 @@ void HighsSimplexAnalysis::setup(const std::string lp_name, const HighsLp& lp,
   // set equal to first value
   average_concurrency = -1;
   average_fraction_of_possible_minor_iterations_performed = -1;
-}
-
-void HighsSimplexAnalysis::setupSimplexTime(const HighsOptions& options) {
-  analyse_simplex_time =
-      kHighsAnalysisLevelSolverTime & options.highs_analysis_level;
-  if (analyse_simplex_time) {
-    // Set up the thread clocks
-    HighsInt max_threads = highs::parallel::num_threads();
-    thread_simplex_clocks.clear();
-    for (HighsInt i = 0; i < max_threads; i++) {
-      HighsTimerClock clock;
-      clock.timer_pointer_ = timer_;
-      thread_simplex_clocks.push_back(clock);
-    }
-    SimplexTimer simplex_timer;
-    for (HighsTimerClock& clock : thread_simplex_clocks)
-      simplex_timer.initialiseSimplexClocks(clock);
-  }
-}
-
-void HighsSimplexAnalysis::setupFactorTime(const HighsOptions& options) {
-  analyse_factor_time =
-      kHighsAnalysisLevelNlaTime & options.highs_analysis_level;
-  if (analyse_factor_time) {
-    // Set up the thread clocks
-    HighsInt max_threads = highs::parallel::num_threads();
-    thread_factor_clocks.clear();
-    for (HighsInt i = 0; i < max_threads; i++) {
-      HighsTimerClock clock;
-      clock.timer_pointer_ = timer_;
-      thread_factor_clocks.push_back(clock);
-    }
-    pointer_serial_factor_clocks = thread_factor_clocks.data();
-    FactorTimer factor_timer;
-    for (HighsTimerClock& clock : thread_factor_clocks)
-      factor_timer.initialiseFactorClocks(clock);
-  } else {
-    pointer_serial_factor_clocks = NULL;
-  }
 }
 
 void HighsSimplexAnalysis::messaging(const HighsLogOptions& log_options_) {
@@ -305,97 +261,6 @@ void HighsSimplexAnalysis::dualSteepestEdgeWeightError(
           max_average_log_high_dual_steepest_edge_weight_error,
           max_sum_average_log_extreme_dual_steepest_edge_weight_error);
     }
-  }
-}
-
-void HighsSimplexAnalysis::simplexTimerStart(const HighsInt simplex_clock,
-                                             const HighsInt thread_id) {
-  if (!analyse_simplex_time) return;
-  // assert(analyse_simplex_time);
-  thread_simplex_clocks[thread_id].timer_pointer_->start(
-      thread_simplex_clocks[thread_id].clock_[simplex_clock]);
-}
-
-void HighsSimplexAnalysis::simplexTimerStop(const HighsInt simplex_clock,
-                                            const HighsInt thread_id) {
-  if (!analyse_simplex_time) return;
-  // assert(analyse_simplex_time);
-  thread_simplex_clocks[thread_id].timer_pointer_->stop(
-      thread_simplex_clocks[thread_id].clock_[simplex_clock]);
-}
-
-bool HighsSimplexAnalysis::simplexTimerRunning(const HighsInt simplex_clock,
-                                               const HighsInt thread_id) const {
-  if (!analyse_simplex_time) return false;
-  // assert(analyse_simplex_time);
-  return thread_simplex_clocks[thread_id].timer_pointer_->clock_start
-             [thread_simplex_clocks[thread_id].clock_[simplex_clock]] < 0;
-}
-
-HighsInt HighsSimplexAnalysis::simplexTimerNumCall(
-    const HighsInt simplex_clock, const HighsInt thread_id) const {
-  if (!analyse_simplex_time) return -1;
-  // assert(analyse_simplex_time);
-  return thread_simplex_clocks[thread_id]
-      .timer_pointer_
-      ->clock_num_call[thread_simplex_clocks[thread_id].clock_[simplex_clock]];
-}
-
-double HighsSimplexAnalysis::simplexTimerRead(const HighsInt simplex_clock,
-                                              const HighsInt thread_id) const {
-  if (!analyse_simplex_time) return -1.0;
-  // assert(analyse_simplex_time);
-  return thread_simplex_clocks[thread_id].timer_pointer_->read(
-      thread_simplex_clocks[thread_id].clock_[simplex_clock]);
-}
-
-HighsTimerClock* HighsSimplexAnalysis::getThreadFactorTimerClockPointer() {
-  HighsTimerClock* factor_timer_clock_pointer = NULL;
-  if (analyse_factor_time) {
-    HighsInt thread_id = highs::parallel::thread_num();
-    factor_timer_clock_pointer = &thread_factor_clocks[thread_id];
-  }
-  return factor_timer_clock_pointer;
-}
-
-void HighsSimplexAnalysis::reportSimplexTimer() const {
-  assert(analyse_simplex_time);
-  SimplexTimer simplex_timer;
-  simplex_timer.reportSimplexInnerClock(thread_simplex_clocks[0]);
-}
-
-void HighsSimplexAnalysis::reportFactorTimer() {
-  assert(analyse_factor_time);
-  FactorTimer factor_timer;
-  HighsInt max_threads = highs::parallel::num_threads();
-  for (HighsInt i = 0; i < max_threads; i++) {
-    //  for (HighsTimerClock clock : thread_factor_clocks) {
-    printf("reportFactorTimer: HFactor clocks for thread %" HIGHSINT_FORMAT
-           " / %" HIGHSINT_FORMAT "\n",
-           i, max_threads - 1);
-    factor_timer.reportFactorClock(thread_factor_clocks[i]);
-  }
-  if (max_threads > 1) {
-    HighsTimer* timer_pointer = thread_factor_clocks[0].timer_pointer_;
-    HighsTimerClock all_factor_clocks;
-    all_factor_clocks.timer_pointer_ = timer_pointer;
-    vector<HighsInt>& clock = all_factor_clocks.clock_;
-    factor_timer.initialiseFactorClocks(all_factor_clocks);
-    for (HighsInt i = 0; i < max_threads; i++) {
-      vector<HighsInt>& thread_clock = thread_factor_clocks[i].clock_;
-      for (HighsInt clock_id = 0; clock_id < FactorNumClock; clock_id++) {
-        HighsInt all_factor_iClock = clock[clock_id];
-        HighsInt thread_factor_iClock = thread_clock[clock_id];
-        timer_pointer->clock_num_call[all_factor_iClock] +=
-            timer_pointer->clock_num_call[thread_factor_iClock];
-        timer_pointer->clock_time[all_factor_iClock] +=
-            timer_pointer->clock_time[thread_factor_iClock];
-      }
-    }
-    printf("reportFactorTimer: HFactor clocks for all %" HIGHSINT_FORMAT
-           " threads\n",
-           max_threads);
-    factor_timer.reportFactorClock(all_factor_clocks);
   }
 }
 

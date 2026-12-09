@@ -148,6 +148,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   to false outside the built-in simplex and factorization (reports, dumps and
   asserts of `Highs`, the MIP solver, presolve, postsolve and the MPS reader,
   with `removeRowsOfCountOne`); trees are unchanged (#353).
+- On the upstream ports branch, the built-in simplex's debug reports and its
+  simplex and factor timers (`SimplexTimer`, `FactorTimer`, the clock calls
+  and the factor-timer arguments of `HFactor` and `HSimplexNla`); trees are
+  unchanged (#356).
 
 ### Fixed
 

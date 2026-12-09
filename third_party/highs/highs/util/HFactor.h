@@ -19,7 +19,7 @@
 
 #include "io/HighsIO.h"
 #include "lp_data/HConst.h"
-#include "lp_data/HighsAnalysis.h"
+#include "util/HighsTimer.h"
 #include "util/HVector.h"
 #include "util/HighsSparseMatrix.h"
 
@@ -206,29 +206,27 @@ class HFactor {
    * @return 0 if successful, otherwise rank_deficiency>0
    *
    */
-  HighsInt build(HighsTimerClock* factor_timer_clock_pointer = NULL);
+  HighsInt build();
 
   /**
    * @brief Solve \f$B\mathbf{x}=\mathbf{b}\f$ (FTRAN)
    */
   void ftranCall(
-      HVector& vector,                //!< RHS vector \f$\mathbf{b}\f$
-      const double expected_density,  //!< Expected density of the result
-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+      HVector& vector,               //!< RHS vector \f$\mathbf{b}\f$
+      const double expected_density  //!< Expected density of the result
+      ) const;
 
-  void ftranCall(std::vector<double>& vector,
-                 HighsTimerClock* factor_timer_clock_pointer = NULL);
+  void ftranCall(std::vector<double>& vector);
 
   /**
    * @brief Solve \f$B^T\mathbf{x}=\mathbf{b}\f$ (BTRAN)
    */
   void btranCall(
-      HVector& vector,                //!< RHS vector \f$\mathbf{b}\f$
-      const double expected_density,  //!< Expected density of the result
-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+      HVector& vector,               //!< RHS vector \f$\mathbf{b}\f$
+      const double expected_density  //!< Expected density of the result
+      ) const;
 
-  void btranCall(std::vector<double>& vector,
-                 HighsTimerClock* factor_timer_clock_pointer = NULL);
+  void btranCall(std::vector<double>& vector);
 
   /**
    * @brief Update according to
@@ -466,14 +464,10 @@ class HFactor {
   void reportDoubleVector(const std::string name,
                           const vector<double> entry) const;
 
-  void ftranL(HVector& vector, const double expected_density,
-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
-  void btranL(HVector& vector, const double expected_density,
-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
-  void ftranU(HVector& vector, const double expected_density,
-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
-  void btranU(HVector& vector, const double expected_density,
-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+  void ftranL(HVector& vector, const double expected_density) const;
+  void btranL(HVector& vector, const double expected_density) const;
+  void ftranU(HVector& vector, const double expected_density) const;
+  void btranU(HVector& vector, const double expected_density) const;
 
   void ftranFT(HVector& vector) const;
   void btranFT(HVector& vector) const;

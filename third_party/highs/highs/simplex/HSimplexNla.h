@@ -61,16 +61,12 @@ class HSimplexNla {
                    HighsSimplexAnalysis* analysis = NULL);
   void clear();
   HighsInt invert();
-  void btran(HVector& rhs, const double expected_density,
-             HighsTimerClock* factor_timer_clock_pointer = NULL) const;
-  void ftran(HVector& rhs, const double expected_density,
-             HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+  void btran(HVector& rhs, const double expected_density) const;
+  void ftran(HVector& rhs, const double expected_density) const;
   void btranInScaledSpace(
-      HVector& rhs, const double expected_density,
-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+      HVector& rhs, const double expected_density) const;
   void ftranInScaledSpace(
-      HVector& rhs, const double expected_density,
-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+      HVector& rhs, const double expected_density) const;
   void update(HVector* aq, HVector* ep, HighsInt* iRow, HighsInt* hint);
 
   void putInvert();
@@ -92,10 +88,6 @@ class HSimplexNla {
   void addCols(const HighsLp* updated_lp);
   bool sparseLoopStyle(const HighsInt count, const HighsInt dim,
                        HighsInt& to_entry) const;
-  void reportVector(const std::string message, const HighsInt num_index,
-                    const vector<double> vector_value,
-                    const vector<HighsInt> vector_index,
-                    const bool force) const;
   void reportArray(const std::string message, const HVector* vector,
                    const bool force = false) const;
   void reportArray(const std::string message, const HighsInt offset,

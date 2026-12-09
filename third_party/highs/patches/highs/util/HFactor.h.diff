@@ -1,12 +1,19 @@
 --- a/highs/util/HFactor.h
 +++ b/highs/util/HFactor.h
-@@ -13,6 +13,7 @@
+@@ -13,12 +13,13 @@
  
  #include <algorithm>
  #include <cmath>
 +#include <cstdint>
  #include <memory>
  #include <vector>
+ 
+ #include "io/HighsIO.h"
+ #include "lp_data/HConst.h"
+-#include "lp_data/HighsAnalysis.h"
++#include "util/HighsTimer.h"
+ #include "util/HVector.h"
+ #include "util/HighsSparseMatrix.h"
  
 @@ -27,6 +28,8 @@
  // using std::min;
@@ -35,7 +42,48 @@
          use_original_HFactor_logic(false),
          debug_report_(false),
          basis_matrix_limit_size(0),
-@@ -242,27 +247,18 @@
+@@ -201,29 +206,27 @@
+    * @return 0 if successful, otherwise rank_deficiency>0
+    *
+    */
+-  HighsInt build(HighsTimerClock* factor_timer_clock_pointer = NULL);
++  HighsInt build();
+ 
+   /**
+    * @brief Solve \f$B\mathbf{x}=\mathbf{b}\f$ (FTRAN)
+    */
+   void ftranCall(
+-      HVector& vector,                //!< RHS vector \f$\mathbf{b}\f$
+-      const double expected_density,  //!< Expected density of the result
+-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+-
+-  void ftranCall(std::vector<double>& vector,
+-                 HighsTimerClock* factor_timer_clock_pointer = NULL);
++      HVector& vector,               //!< RHS vector \f$\mathbf{b}\f$
++      const double expected_density  //!< Expected density of the result
++      ) const;
++
++  void ftranCall(std::vector<double>& vector);
+ 
+   /**
+    * @brief Solve \f$B^T\mathbf{x}=\mathbf{b}\f$ (BTRAN)
+    */
+   void btranCall(
+-      HVector& vector,                //!< RHS vector \f$\mathbf{b}\f$
+-      const double expected_density,  //!< Expected density of the result
+-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+-
+-  void btranCall(std::vector<double>& vector,
+-                 HighsTimerClock* factor_timer_clock_pointer = NULL);
++      HVector& vector,               //!< RHS vector \f$\mathbf{b}\f$
++      const double expected_density  //!< Expected density of the result
++      ) const;
++
++  void btranCall(std::vector<double>& vector);
+ 
+   /**
+    * @brief Update according to
+@@ -242,27 +245,18 @@
        const double new_pivot_threshold = kDefaultPivotThreshold);
  
    /**
@@ -71,7 +119,7 @@
  
    /**
     * @brief Wall clock time for INVERT
-@@ -274,6 +270,11 @@
+@@ -274,6 +268,11 @@
     */
    double build_synthetic_tick;
  
@@ -83,7 +131,7 @@
    // Rank deficiency information
  
    /**
-@@ -295,11 +296,6 @@
+@@ -295,11 +294,6 @@
     * @brief Variables not pivoted on
     */
    vector<HighsInt> var_with_no_pivot;
@@ -95,7 +143,7 @@
  
    /**
     * @brief Gets a_start since it is private
-@@ -326,10 +322,6 @@
+@@ -326,10 +320,6 @@
    void setDebugReport(const bool debug_report) {
      this->debug_report_ = debug_report;
    }
@@ -106,7 +154,7 @@
  
    // Properties of data held in HFactor.h
    HighsInt basis_matrix_num_el;
-@@ -358,6 +350,7 @@
+@@ -358,6 +348,7 @@
    double pivot_tolerance;
    HighsInt highs_debug_level;
    double time_limit_;
@@ -114,7 +162,7 @@
  
    struct LogData {
      bool output_flag;
-@@ -462,16 +455,11 @@
+@@ -462,30 +453,21 @@
    //    void buildKernel();
    HighsInt buildKernel();
    void buildHandleRankDeficiency();
@@ -133,7 +181,25 @@
  
    void reportIntVector(const std::string name,
                         const vector<HighsInt> entry) const;
-@@ -521,13 +509,21 @@
+   void reportDoubleVector(const std::string name,
+                           const vector<double> entry) const;
+ 
+-  void ftranL(HVector& vector, const double expected_density,
+-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+-  void btranL(HVector& vector, const double expected_density,
+-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+-  void ftranU(HVector& vector, const double expected_density,
+-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+-  void btranU(HVector& vector, const double expected_density,
+-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
++  void ftranL(HVector& vector, const double expected_density) const;
++  void btranL(HVector& vector, const double expected_density) const;
++  void ftranU(HVector& vector, const double expected_density) const;
++  void btranU(HVector& vector, const double expected_density) const;
+ 
+   void ftranFT(HVector& vector) const;
+   void btranFT(HVector& vector) const;
+@@ -521,13 +503,21 @@
      for (HighsInt k = mc_start[iCol]; k < mc_start[iCol] + mc_count_a[iCol];
           k++)
        max_value = max(max_value, fabs(mc_value[k]));
@@ -159,7 +225,7 @@
      double pivot_multiplier = mc_value[idel];
      mc_index[idel] = mc_index[imov];
      mc_value[idel] = mc_value[imov];
-@@ -539,10 +535,11 @@
+@@ -539,10 +529,11 @@
      mr_index[iput] = iCol;
    }
  

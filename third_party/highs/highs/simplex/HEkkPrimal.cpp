@@ -12,7 +12,6 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "simplex/HEkkDual.h"
-#include "simplex/SimplexTimer.h"
 #include "util/HighsSort.h"
 
 using std::min;
@@ -62,13 +61,6 @@ HighsStatus HEkkPrimal::solve(const bool pass_force_phase2) {
   const bool near_optimal = info.num_dual_infeasibilities < 1000 &&
                             info.max_dual_infeasibility < 1e-3 &&
                             no_simplex_primal_infeasibilities;
-  // For reporting, save primal infeasibility data for the LP without
-  // bound perturbations
-  const HighsInt unperturbed_num_infeasibilities =
-      info.num_primal_infeasibilities;
-  const double unperturbed_max_infeasibility = info.max_primal_infeasibility;
-  const double unperturbed_sum_infeasibilities =
-      info.sum_primal_infeasibilities;
   if (near_optimal)
     highsLogDev(options.log_options, HighsLogType::kDetailed,
                 "Primal feasible and num / max / sum "
@@ -107,21 +99,6 @@ HighsStatus HEkkPrimal::solve(const bool pass_force_phase2) {
     // removed by flips for and fixed variables shifts for the rest
     solve_phase = kSolvePhase2;
     if (!pass_force_phase2) {
-      const bool local_report = false;  // true;
-      if (!primal_feasible_with_unperturbed_bounds && local_report) {
-        printf(
-            "Solve %d: Forcing phase 2 since near primal feasible with "
-            "unperturbed "
-            "costs\n"
-            "num / max / sum primal infeasibilities\n"
-            "%d / %11.4g / %11.4g (  perturbed bounds)\n"
-            "%d / %11.4g / %11.4g (unperturbed bounds)\n",
-            (int)ekk_instance_.debug_solve_call_num_,
-            (int)info.num_primal_infeasibilities, info.max_primal_infeasibility,
-            info.sum_primal_infeasibilities,
-            (int)unperturbed_num_infeasibilities, unperturbed_max_infeasibility,
-            unperturbed_sum_infeasibilities);
-      }
     }
   }
   if (ekk_instance_.debugOkForSolve(algorithm, solve_phase) ==
@@ -134,7 +111,6 @@ HighsStatus HEkkPrimal::solve(const bool pass_force_phase2) {
   //
   // Possibly write out the column header for iteration reports, and
   // initialise records for primal correction reporting
-  localReportIter(true);
   correctPrimal(true);
   while (solve_phase) {
     HighsInt it0 = ekk_instance_.iteration_count_;
@@ -801,17 +777,6 @@ void HEkkPrimal::rebuild() {
 }
 
 void HEkkPrimal::iterate() {
-  const HighsInt from_check_iter = 15;
-  const HighsInt to_check_iter = from_check_iter + 10;
-  if (ekk_instance_.debug_solve_report_) {
-    ekk_instance_.debug_iteration_report_ =
-        ekk_instance_.iteration_count_ >= from_check_iter &&
-        ekk_instance_.iteration_count_ <= to_check_iter;
-    if (ekk_instance_.debug_iteration_report_) {
-      printf("HEkkPrimal::iterate Debug iteration %d\n",
-             (int)ekk_instance_.iteration_count_);
-    }
-  }
 
   if (debugPrimalSimplex("Before iteration") ==
       HighsDebugStatus::kLogicalError) {
@@ -982,7 +947,6 @@ void HEkkPrimal::chooseColumn(const bool hyper_sparse) {
   if (local_use_hyper_chuzc) {
     if (!initialise_hyper_chuzc) hyperChooseColumn();
     if (initialise_hyper_chuzc) {
-      analysis->simplexTimerStart(ChuzcHyperInitialiselClock);
       num_hyper_chuzc_candidates = 0;
       // The heap initialisation scans the nonbasic free columns and then
       // every variable
@@ -1018,24 +982,15 @@ void HEkkPrimal::chooseColumn(const bool hyper_sparse) {
       sortDecreasingHeap(num_hyper_chuzc_candidates, hyper_chuzc_measure,
                          hyper_chuzc_candidate);
       initialise_hyper_chuzc = false;
-      analysis->simplexTimerStop(ChuzcHyperInitialiselClock);
       // Choose the first entry - if there is one
       if (num_hyper_chuzc_candidates) {
         variable_in = hyper_chuzc_candidate[1];
         best_measure = hyper_chuzc_measure[1];
         max_hyper_chuzc_non_candidate_measure =
             hyper_chuzc_measure[num_hyper_chuzc_candidates];
-        if (report_hyper_chuzc)
-          printf(
-              "Full CHUZC: Max         measure is %9.4g for column "
-              "%4" HIGHSINT_FORMAT
-              ", and "
-              "max non-candidate measure of  %9.4g\n",
-              best_measure, variable_in, max_hyper_chuzc_non_candidate_measure);
       }
     }
   } else {
-    analysis->simplexTimerStart(ChuzcPrimalClock);
     // CHUZC scans the nonbasic free columns and then every variable
     ekk_instance_.addScanWork(double(num_nonbasic_free_col) +
                               double(num_tot));
@@ -1066,7 +1021,6 @@ void HEkkPrimal::chooseColumn(const bool hyper_sparse) {
             dual_infeasibility * dual_infeasibility / edge_weight_[iCol];
       }
     }
-    analysis->simplexTimerStop(ChuzcPrimalClock);
   }
   //  printf("ChooseColumn: Iteration %" HIGHSINT_FORMAT ", choose column %"
   //  HIGHSINT_FORMAT " with measure %g\n",
@@ -1142,7 +1096,6 @@ void HEkkPrimal::phase1ChooseRow() {
   const vector<double>& baseLower = info.baseLower_;
   const vector<double>& baseUpper = info.baseUpper_;
   const vector<double>& baseValue = info.baseValue_;
-  analysis->simplexTimerStart(Chuzr1Clock);
   // Collect phase 1 theta lists
   //
 
@@ -1204,7 +1157,6 @@ void HEkkPrimal::phase1ChooseRow() {
     }
   }
 
-  analysis->simplexTimerStop(Chuzr1Clock);
   // When there are no candidates at all, we can leave it here
   if (ph1SorterR.empty()) {
     row_out = kNoRowChosen;
@@ -1216,7 +1168,6 @@ void HEkkPrimal::phase1ChooseRow() {
   // Consider partial sort. Or heapify [O(n)] and then pop k points
   // [kO(log(n))].
 
-  analysis->simplexTimerStart(Chuzr2Clock);
   pdqsort(ph1SorterR.begin(), ph1SorterR.end());
   double dMaxTheta = ph1SorterR[0].first;
   double dGradient = fabs(theta_dual);
@@ -1266,7 +1217,6 @@ void HEkkPrimal::phase1ChooseRow() {
       break;
     }
   }
-  analysis->simplexTimerStop(Chuzr2Clock);
 }
 
 void HEkkPrimal::chooseRow() {
@@ -1274,7 +1224,6 @@ void HEkkPrimal::chooseRow() {
   const vector<double>& baseLower = info.baseLower_;
   const vector<double>& baseUpper = info.baseUpper_;
   const vector<double>& baseValue = info.baseValue_;
-  analysis->simplexTimerStart(Chuzr1Clock);
   // Initialize
   row_out = kNoRowChosen;
 
@@ -1300,9 +1249,7 @@ void HEkkPrimal::chooseRow() {
       if (relaxSpace > relaxTheta * alpha) relaxTheta = relaxSpace / alpha;
     }
   }
-  analysis->simplexTimerStop(Chuzr1Clock);
 
-  analysis->simplexTimerStart(Chuzr2Clock);
   double bestAlpha = 0;
   for (HighsInt i = 0; i < col_aq.count; i++) {
     HighsInt iRow = col_aq.index[i];
@@ -1327,7 +1274,6 @@ void HEkkPrimal::chooseRow() {
       }
     }
   }
-  analysis->simplexTimerStop(Chuzr2Clock);
 }
 
 void HEkkPrimal::considerBoundSwap() {
@@ -1471,7 +1417,6 @@ void HEkkPrimal::update() {
     info.primal_bound_swap++;
     ekk_instance_.invalidateDualInfeasibilityRecord();
     iterationAnalysis();
-    localReportIter();
     num_flip_since_rebuild++;
     // Update the synthetic clock for UPDATE
     ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
@@ -1548,7 +1493,6 @@ void HEkkPrimal::update() {
 
   // Report on the iteration
   iterationAnalysis();
-  localReportIter();
 
   // Update the synthetic clock for UPDATE
   ekk_instance_.total_synthetic_tick_ += col_aq.synthetic_tick;
@@ -1570,15 +1514,9 @@ void HEkkPrimal::update() {
 void HEkkPrimal::hyperChooseColumn() {
   if (!use_hyper_chuzc) return;
   if (initialise_hyper_chuzc) return;
-  analysis->simplexTimerStart(ChuzcHyperClock);
   const vector<int8_t>& nonbasicMove = ekk_instance_.basis_.nonbasicMove_;
   const vector<int8_t>& nonbasicFlag = ekk_instance_.basis_.nonbasicFlag_;
   const vector<double>& workDual = ekk_instance_.info_.workDual_;
-  if (report_hyper_chuzc)
-    printf(
-        "H-S  CHUZC: Max changed measure is %9.4g for column %4" HIGHSINT_FORMAT
-        "",
-        max_changed_measure_value, max_changed_measure_column);
   double best_measure = max_changed_measure_value;
   variable_in = -1;
   if (max_changed_measure_column >= 0) {
@@ -1613,31 +1551,19 @@ void HEkkPrimal::hyperChooseColumn() {
     }
   }
   if (variable_in != max_changed_measure_column) {
-    if (report_hyper_chuzc)
-      printf(
-          ", and after HS CHUZC set it is now %9.4g for column "
-          "%4" HIGHSINT_FORMAT "",
-          best_measure, variable_in);
     max_hyper_chuzc_non_candidate_measure =
         max(max_changed_measure_value, max_hyper_chuzc_non_candidate_measure);
   }
   if (best_measure >= max_hyper_chuzc_non_candidate_measure) {
     // Candidate is at least as good as any unknown column, so accept it
     done_next_chuzc = true;
-    if (report_hyper_chuzc)
-      printf(", and no       has  measure >  %9.4g\n",
-             max_hyper_chuzc_non_candidate_measure);
   } else {
     // Candidate isn't as good as best unknown column, so do a full CHUZC
     // Shouldn't claim to have done the next CHUZC
     assert(!done_next_chuzc);
     done_next_chuzc = false;
     initialise_hyper_chuzc = true;
-    if (report_hyper_chuzc)
-      printf(", but some may have measure >= %9.4g\n",
-             max_hyper_chuzc_non_candidate_measure);
   }
-  analysis->simplexTimerStop(ChuzcHyperClock);
 }
 
 void HEkkPrimal::hyperChooseColumnStart() {
@@ -1670,7 +1596,6 @@ void HEkkPrimal::hyperChooseColumnChangedInfeasibility(
 
 void HEkkPrimal::hyperChooseColumnBasicFeasibilityChange() {
   if (!use_hyper_chuzc) return;
-  analysis->simplexTimerStart(ChuzcHyperBasicFeasibilityChangeClock);
   const vector<double>& workDual = ekk_instance_.info_.workDual_;
   const vector<int8_t>& nonbasicMove = ekk_instance_.basis_.nonbasicMove_;
   HighsInt to_entry;
@@ -1707,12 +1632,10 @@ void HEkkPrimal::hyperChooseColumnBasicFeasibilityChange() {
         hyperChooseColumnChangedInfeasibility(dual_infeasibility, iCol);
     }
   }
-  analysis->simplexTimerStop(ChuzcHyperBasicFeasibilityChangeClock);
 }
 
 void HEkkPrimal::hyperChooseColumnDualChange() {
   if (!use_hyper_chuzc) return;
-  analysis->simplexTimerStart(ChuzcHyperDualClock);
   const vector<double>& workDual = ekk_instance_.info_.workDual_;
   const vector<int8_t>& nonbasicMove = ekk_instance_.basis_.nonbasicMove_;
   HighsInt to_entry;
@@ -1725,10 +1648,6 @@ void HEkkPrimal::hyperChooseColumnDualChange() {
     if (iCol == check_column && ekk_instance_.iteration_count_ >= check_iter) {
       double measure =
           dual_infeasibility * dual_infeasibility / edge_weight_[iCol];
-      if (report_hyper_chuzc) {
-        printf("Changing column %" HIGHSINT_FORMAT ": measure = %g \n",
-               check_column, measure);
-      }
     }
     if (dual_infeasibility > dual_feasibility_tolerance)
       hyperChooseColumnChangedInfeasibility(dual_infeasibility, iCol);
@@ -1743,10 +1662,6 @@ void HEkkPrimal::hyperChooseColumnDualChange() {
     if (iCol == check_column && ekk_instance_.iteration_count_ >= check_iter) {
       double measure =
           dual_infeasibility * dual_infeasibility / edge_weight_[iCol];
-      if (report_hyper_chuzc) {
-        printf("Changing column %" HIGHSINT_FORMAT ": measure = %g \n",
-               check_column, measure);
-      }
     }
     if (dual_infeasibility > dual_feasibility_tolerance)
       hyperChooseColumnChangedInfeasibility(dual_infeasibility, iCol);
@@ -1773,11 +1688,9 @@ void HEkkPrimal::hyperChooseColumnDualChange() {
     assert(dual_infeasibility <= dual_feasibility_tolerance);
     hyperChooseColumnChangedInfeasibility(dual_infeasibility, iCol);
   }
-  analysis->simplexTimerStop(ChuzcHyperDualClock);
 }
 
 void HEkkPrimal::updateDual() {
-  analysis->simplexTimerStart(UpdateDualClock);
   assert(alpha_col);
   assert(row_out >= 0);
   vector<double>& workDual = ekk_instance_.info_.workDual_;
@@ -1801,7 +1714,6 @@ void HEkkPrimal::updateDual() {
   ekk_instance_.invalidateDualInfeasibilityRecord();
   // After dual update in primal simplex the dual objective value is not known
   ekk_instance_.status_.has_dual_objective_value = false;
-  analysis->simplexTimerStop(UpdateDualClock);
 }
 
 void HEkkPrimal::phase1ComputeDual() {
@@ -1860,7 +1772,6 @@ void HEkkPrimal::phase1ComputeDual() {
 }
 
 void HEkkPrimal::phase1UpdatePrimal() {
-  analysis->simplexTimerStart(UpdatePrimalClock);
   HighsSimplexInfo& info = ekk_instance_.info_;
   col_basic_feasibility_change.clear();
   //
@@ -1905,7 +1816,6 @@ void HEkkPrimal::phase1UpdatePrimal() {
   // Don't set baseValue[row_out] yet so that dual update due to
   // feasibility changes is done correctly
   ekk_instance_.invalidatePrimalMaxSumInfeasibilityRecord();
-  analysis->simplexTimerStop(UpdatePrimalClock);
 }
 
 void HEkkPrimal::considerInfeasibleValueIn() {
@@ -1974,7 +1884,6 @@ void HEkkPrimal::phase2UpdatePrimal(const bool initialise) {
     max_max_ignored_violation_ = 0;
     return;
   }
-  analysis->simplexTimerStart(UpdatePrimalClock);
   HighsSimplexInfo& info = ekk_instance_.info_;
   bool primal_infeasible = false;
   double max_local_primal_infeasibility = 0;
@@ -2074,7 +1983,6 @@ void HEkkPrimal::phase2UpdatePrimal(const bool initialise) {
   info.updated_primal_objective_value +=
       info.workDual_[variable_in] * theta_primal;
 
-  analysis->simplexTimerStop(UpdatePrimalClock);
 }
 
 bool HEkkPrimal::correctPrimal(const bool initialise) {
@@ -2156,7 +2064,6 @@ bool HEkkPrimal::correctPrimal(const bool initialise) {
 }
 
 void HEkkPrimal::basicFeasibilityChangeUpdateDual() {
-  analysis->simplexTimerStart(UpdateDualBasicFeasibilityChangeClock);
   HighsSimplexInfo& info = ekk_instance_.info_;
   // For basic logicals, the change in the basic cost will be a
   // component in col_basic_feasibility_change. This will lead to it being
@@ -2192,7 +2099,6 @@ void HEkkPrimal::basicFeasibilityChangeUpdateDual() {
     info.workDual_[iCol] -= col_basic_feasibility_change.array[iRow];
   }
   ekk_instance_.invalidateDualInfeasibilityRecord();
-  analysis->simplexTimerStop(UpdateDualBasicFeasibilityChangeClock);
 }
 
 void HEkkPrimal::basicFeasibilityChangeBtran() {
@@ -2200,23 +2106,19 @@ void HEkkPrimal::basicFeasibilityChangeBtran() {
   // col_basic_feasibility_change.count is large (>lp_.num_row_ to be
   // sure) rather than 0 if the indices of the RHS (and true value of
   // col_basic_feasibility_change.count) isn't known.
-  analysis->simplexTimerStart(BtranBasicFeasibilityChangeClock);
   const HighsInt solver_num_row = ekk_instance_.lp_.num_row_;
   ekk_instance_.simplex_nla_.btran(
       col_basic_feasibility_change,
-      ekk_instance_.info_.col_basic_feasibility_change_density,
-      analysis->pointer_serial_factor_clocks);
+      ekk_instance_.info_.col_basic_feasibility_change_density);
 
   const double local_col_basic_feasibility_change_density =
       (double)col_basic_feasibility_change.count / solver_num_row;
   ekk_instance_.updateOperationResultDensity(
       local_col_basic_feasibility_change_density,
       ekk_instance_.info_.col_basic_feasibility_change_density);
-  analysis->simplexTimerStop(BtranBasicFeasibilityChangeClock);
 }
 
 void HEkkPrimal::basicFeasibilityChangePrice() {
-  analysis->simplexTimerStart(PriceBasicFeasibilityChangeClock);
   const HighsSimplexInfo& info = ekk_instance_.info_;
   const double local_density =
       1.0 * col_basic_feasibility_change.count / num_row;
@@ -2265,7 +2167,6 @@ void HEkkPrimal::basicFeasibilityChangePrice() {
   ekk_instance_.updateOperationResultDensity(
       local_row_basic_feasibility_change_density,
       ekk_instance_.info_.row_basic_feasibility_change_density);
-  analysis->simplexTimerStop(PriceBasicFeasibilityChangeClock);
 }
 
 void HEkkPrimal::initialiseDevexFramework() {
@@ -2277,12 +2178,10 @@ void HEkkPrimal::initialiseDevexFramework() {
   }
   num_devex_iterations_ = 0;
   num_bad_devex_weight_ = 0;
-  if (report_hyper_chuzc) printf("initialiseDevexFramework\n");
   hyperChooseColumnClear();
 }
 
 void HEkkPrimal::updateDevex() {
-  analysis->simplexTimerStart(DevexUpdateWeightClock);
   // Compute the pivot weight from the reference set
   double dPivotWeight = 0.0;
   HighsInt to_entry;
@@ -2327,7 +2226,6 @@ void HEkkPrimal::updateDevex() {
   edge_weight_[variable_out] = max(1.0, dPivotWeight);
   edge_weight_[variable_in] = 1.0;
   num_devex_iterations_++;
-  analysis->simplexTimerStop(DevexUpdateWeightClock);
 }
 
 void HEkkPrimal::computePrimalSteepestEdgeWeights() {
@@ -2366,8 +2264,7 @@ double HEkkPrimal::computePrimalSteepestEdgeWeight(const HighsInt iVar,
   ekk_instance_.lp_.a_matrix_.collectAj(local_col_aq, iVar, 1);
   local_col_aq.packFlag = false;
   ekk_instance_.simplex_nla_.ftran(
-      local_col_aq, ekk_instance_.info_.col_aq_density,
-      ekk_instance_.analysis_.pointer_serial_factor_clocks);
+      local_col_aq, ekk_instance_.info_.col_aq_density);
   const double local_col_aq_density =
       (1.0 * local_col_aq.count) / ekk_instance_.lp_.num_row_;
   ekk_instance_.updateOperationResultDensity(
@@ -2397,18 +2294,6 @@ void HEkkPrimal::updatePrimalSteepestEdgeWeights() {
   col_steepest_edge.copy(&col_aq);
   updateBtranPSE(col_steepest_edge);
   const double col_aq_squared_2norm = col_aq.norm2();
-  const bool report_col_aq = false;
-  if (report_col_aq) {
-    printf(
-        "updatePrimalSteepestEdgeWeights: in = %d; out = %d; ||col_aq||^2 = "
-        "%g\n",
-        (int)variable_in, (int)variable_out, col_aq_squared_2norm);
-    printf("Pivotal column %d\nRow       Value\n", (int)variable_in);
-    for (HighsInt iRow = 0; iRow < num_row; iRow++) {
-      if (col_aq.array[iRow])
-        printf("%3d  %10.7g\n", (int)iRow, col_aq.array[iRow]);
-    }
-  }
   assert(ekk_instance_.basis_.nonbasicFlag_[variable_in]);
   HighsInt iVar;
   double pivotal_row_value;
@@ -2489,15 +2374,12 @@ void HEkkPrimal::updateDualSteepestEdgeWeights() {
 
 void HEkkPrimal::updateFtranDSE(HVector& col_steepest_edge) {
   // For comments on scaling actions, see HEkkDual::updateFtranDSE
-  analysis->simplexTimerStart(FtranDseClock);
   // Apply R{-1}
   ekk_instance_.simplex_nla_.unapplyBasisMatrixRowScale(col_steepest_edge);
 
   // Perform FTRAN DSE
   ekk_instance_.simplex_nla_.ftranInScaledSpace(
-      col_steepest_edge, ekk_instance_.info_.row_DSE_density,
-      analysis->pointer_serial_factor_clocks);
-  analysis->simplexTimerStop(FtranDseClock);
+      col_steepest_edge, ekk_instance_.info_.row_DSE_density);
   const double local_row_DSE_density =
       (1.0 * col_steepest_edge.count) / num_row;
   ekk_instance_.updateOperationResultDensity(
@@ -2505,12 +2387,9 @@ void HEkkPrimal::updateFtranDSE(HVector& col_steepest_edge) {
 }
 
 void HEkkPrimal::updateBtranPSE(HVector& col_steepest_edge) {
-  analysis->simplexTimerStart(BtranPseClock);
   // Perform BTRAN PSE
   ekk_instance_.simplex_nla_.btran(
-      col_steepest_edge, ekk_instance_.info_.col_steepest_edge_density,
-      analysis->pointer_serial_factor_clocks);
-  analysis->simplexTimerStop(BtranPseClock);
+      col_steepest_edge, ekk_instance_.info_.col_steepest_edge_density);
   const double local_col_steepest_edge_density =
       (1.0 * col_steepest_edge.count) / num_row;
   ekk_instance_.updateOperationResultDensity(
@@ -2607,72 +2486,12 @@ void HEkkPrimal::iterationAnalysis() {
   analysis->iterationReport();
 }
 
-void HEkkPrimal::localReportIterHeader() {
-  printf(" Iter ColIn Row_Out ColOut\n");
-}
-
-void HEkkPrimal::localReportIter(const bool header) {
-  if (!report_hyper_chuzc) return;
-  const HighsSimplexInfo& info = ekk_instance_.info_;
-  HighsInt iteration_count = ekk_instance_.iteration_count_;
-  if (header) {
-    localReportIterHeader();
-    last_header_iteration_count_ = iteration_count;
-  } else {
-    if (ekk_instance_.iteration_count_ > last_header_iteration_count_ + 10) {
-      localReportIterHeader();
-      last_header_iteration_count_ = iteration_count;
-    }
-    if (row_out >= 0) {
-      printf("%5" HIGHSINT_FORMAT " %5" HIGHSINT_FORMAT "  %5" HIGHSINT_FORMAT
-             "  %5" HIGHSINT_FORMAT "",
-             iteration_count, variable_in, row_out, variable_out);
-    } else {
-      printf("%5" HIGHSINT_FORMAT " %5" HIGHSINT_FORMAT " Bound flip   ",
-             iteration_count, variable_in);
-    }
-    if (check_column >= 0 && iteration_count >= check_iter) {
-      HighsInt flag = ekk_instance_.basis_.nonbasicFlag_[check_column];
-      HighsInt move = ekk_instance_.basis_.nonbasicMove_[check_column];
-      double lower = info.workLower_[check_column];
-      double upper = info.workUpper_[check_column];
-      double value;
-      if (flag == kNonbasicFlagTrue) {
-        value = info.workValue_[check_column];
-      } else {
-        HighsInt iRow;
-        for (iRow = 0; iRow < num_row; iRow++) {
-          if (ekk_instance_.basis_.basicIndex_[iRow] == check_column) break;
-        }
-        assert(iRow < num_row);
-        value = info.baseValue_[iRow];
-      }
-      printf(": Var %2" HIGHSINT_FORMAT " (%1" HIGHSINT_FORMAT
-             ", %2" HIGHSINT_FORMAT ") [%9.4g, %9.4g, %9.4g]",
-             check_column, flag, move, lower, value, upper);
-      if (flag == kNonbasicFlagTrue) {
-        double dual = info.workDual_[check_column];
-        double weight = edge_weight_[check_column];
-        double infeasibility = -move * dual;
-        if (lower == -kHighsInf && upper == kHighsInf)
-          infeasibility = fabs(dual);
-        if (infeasibility < dual_feasibility_tolerance) infeasibility = 0;
-        double measure = infeasibility * infeasibility / weight;
-        printf(" Du = %9.4g; Wt = %9.4g; Ms = %9.4g", dual, weight, measure);
-      }
-    }
-    printf("\n");
-  }
-}
-
 void HEkkPrimal::reportRebuild(const HighsInt reason_for_rebuild) {
-  analysis->simplexTimerStart(ReportRebuildClock);
   iterationAnalysisData();
   analysis->rebuild_reason = reason_for_rebuild;
   analysis->rebuild_reason_string =
       ekk_instance_.rebuildReason(reason_for_rebuild);
   if (ekk_instance_.options_->output_flag) analysis->invertReport();
-  analysis->simplexTimerStop(ReportRebuildClock);
 }
 
 void HEkkPrimal::getNonbasicFreeColumnSet() {
@@ -2739,7 +2558,6 @@ void HEkkPrimal::adjustPerturbedEquationOut() {
 
 void HEkkPrimal::getBasicPrimalInfeasibility() {
   // Gets the num/max/sum of basic primal infeasibilities,
-  analysis->simplexTimerStart(ComputePrIfsClock);
   const double primal_feasibility_tolerance =
       ekk_instance_.options_->primal_feasibility_tolerance;
   HighsSimplexInfo& info = ekk_instance_.info_;
@@ -2785,7 +2603,6 @@ void HEkkPrimal::getBasicPrimalInfeasibility() {
 
     assert(num_primal_infeasibility_ok);
   }
-  analysis->simplexTimerStop(ComputePrIfsClock);
 }
 
 void HEkkPrimal::shiftBound(const bool lower, const HighsInt iVar,
@@ -2870,10 +2687,7 @@ HighsDebugStatus HEkkPrimal::debugPrimalSteepestEdgeWeights(
   // Possibly force the expensive check for development work
   const bool check_primal_edge_weights = true;
   if (check_primal_edge_weights) {
-    const bool check_all_primal_edge_weights = false;
-    const HighsInt alt_debug_level = check_all_primal_edge_weights
-                                         ? (HighsInt)kHighsDebugLevelExpensive
-                                         : (HighsInt)kHighsDebugLevelCostly;
+    const HighsInt alt_debug_level = (HighsInt)kHighsDebugLevelCostly;
     //    printf("\nPerforming level %1d check %s for primal steepest edge
     //    weights\n", (int)alt_debug_level, message.c_str());
     return debugPrimalSteepestEdgeWeights(alt_debug_level);
