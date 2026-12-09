@@ -299,31 +299,6 @@ HighsStatus Highs::releaseMemory() {
   basis_.clear();
   basis_.col_status.shrink_to_fit();
   basis_.row_status.shrink_to_fit();
-  ranging_.clear();
-  ranging_.col_cost_up.value_.shrink_to_fit();
-  ranging_.col_cost_up.objective_.shrink_to_fit();
-  ranging_.col_cost_up.in_var_.shrink_to_fit();
-  ranging_.col_cost_up.ou_var_.shrink_to_fit();
-  ranging_.col_cost_dn.value_.shrink_to_fit();
-  ranging_.col_cost_dn.objective_.shrink_to_fit();
-  ranging_.col_cost_dn.in_var_.shrink_to_fit();
-  ranging_.col_cost_dn.ou_var_.shrink_to_fit();
-  ranging_.col_bound_up.value_.shrink_to_fit();
-  ranging_.col_bound_up.objective_.shrink_to_fit();
-  ranging_.col_bound_up.in_var_.shrink_to_fit();
-  ranging_.col_bound_up.ou_var_.shrink_to_fit();
-  ranging_.col_bound_dn.value_.shrink_to_fit();
-  ranging_.col_bound_dn.objective_.shrink_to_fit();
-  ranging_.col_bound_dn.in_var_.shrink_to_fit();
-  ranging_.col_bound_dn.ou_var_.shrink_to_fit();
-  ranging_.row_bound_up.value_.shrink_to_fit();
-  ranging_.row_bound_up.objective_.shrink_to_fit();
-  ranging_.row_bound_up.in_var_.shrink_to_fit();
-  ranging_.row_bound_up.ou_var_.shrink_to_fit();
-  ranging_.row_bound_dn.value_.shrink_to_fit();
-  ranging_.row_bound_dn.objective_.shrink_to_fit();
-  ranging_.row_bound_dn.in_var_.shrink_to_fit();
-  ranging_.row_bound_dn.ou_var_.shrink_to_fit();
 
   // 3. Reset timer clocks (accumulated timing data).
   timer_.zeroAllClocks();
@@ -2327,30 +2302,6 @@ HighsStatus Highs::getPrimalRay(bool& has_primal_ray,
   return getPrimalRayInterface(has_primal_ray, primal_ray_value);
 }
 
-HighsStatus Highs::getRanging(HighsRanging& ranging) {
-  HighsProfiling profiling;
-  const bool already_profiling = this->profiling_;
-  if (!already_profiling) this->initializeSingleThreadedProfiling(&profiling);
-  HighsStatus return_status = getRangingInterface();
-  if (!already_profiling) this->clearProfiling();
-  ranging = this->ranging_;
-  return return_status;
-}
-
-HighsStatus Highs::getIllConditioning(HighsIllConditioning& ill_conditioning,
-                                      const bool constraint,
-                                      const HighsInt method,
-                                      const double ill_conditioning_bound) {
-  materialiseSimplexAnswer(kBeersSimplexPartBasis);
-  if (!basis_.valid) {
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "Cannot get ill-conditioning without a valid basis\n");
-    return HighsStatus::kError;
-  }
-  return computeIllConditioning(ill_conditioning, constraint, method,
-                                ill_conditioning_bound);
-}
-
 HighsStatus Highs::getObjectiveBoundScaling(HighsInt& suggested_objective_scale,
                                             HighsInt& suggested_bound_scale) {
   this->logHeader();
@@ -3960,28 +3911,6 @@ HighsStatus Highs::writeSolution(const std::string& filename,
     fprintf(file, "\n# Basis\n");
     writeBasisFile(file, options_, model_.lp_, basis_);
   }
-  if (options_.ranging == kHighsOnString) {
-    if (model_.isMip() || model_.isQp()) {
-      highsLogUser(options_.log_options, HighsLogType::kError,
-                   "Cannot determine ranging information for MIP or QP\n");
-      return_status = HighsStatus::kError;
-      return returnFromWriteSolution(file, return_status);
-    }
-    // The ranging's solver object takes the profiling record, which exists
-    // only within a run: set one up for this call, as getRanging does
-    HighsProfiling profiling;
-    const bool already_profiling = this->profiling_;
-    if (!already_profiling) this->initializeSingleThreadedProfiling(&profiling);
-    const HighsStatus ranging_status = this->getRangingInterface();
-    if (!already_profiling) this->clearProfiling();
-    return_status = interpretCallStatus(options_.log_options, ranging_status,
-                                        return_status, "getRangingInterface");
-    if (return_status == HighsStatus::kError)
-      return returnFromWriteSolution(file, return_status);
-    fprintf(file, "\n# Ranging\n");
-    writeRangingFile(file, model_.lp_, info_.objective_function_value, basis_,
-                     solution_, ranging_, style);
-  }
   return returnFromWriteSolution(file, return_status);
 }
 
@@ -4237,7 +4166,6 @@ void Highs::invalidateSolverData() {
 
 void Highs::invalidateSolverDualData() {
   invalidateModelStatus();
-  invalidateRanging();
   invalidateInfo();
   invalidateRunData();
 }
@@ -4249,7 +4177,6 @@ void Highs::invalidateModelStatusSolutionAndInfo() {
 
 void Highs::invalidateModelStatusAndInfo() {
   invalidateModelStatus();
-  invalidateRanging();
   invalidateInfo();
   invalidateRunData();
 }
@@ -4279,7 +4206,6 @@ void Highs::invalidateInfo() { info_.invalidate(); }
 
 void Highs::invalidateRunData() { run_data_.invalidate(); }
 
-void Highs::invalidateRanging() { ranging_.invalidate(); }
 
 void Highs::invalidateEkk() { simplex_->invalidate(); }
 

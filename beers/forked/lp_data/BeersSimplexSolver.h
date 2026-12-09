@@ -33,7 +33,6 @@ struct HighsBasis;
 struct HighsCallback;
 struct HighsSolution;
 struct HighsIndexCollection;
-struct HighsRanging;
 struct HighsRayRecord;
 struct HighsSimplexStats;
 class HighsSparseMatrix;
@@ -307,7 +306,7 @@ class BeersSimplexSolver {
   // basis_, solution_ and highs_info_ are set as the built-in simplex
   // sets them.
   //
-  // Built-in-shaped for now: solve, formBasisAndFactor and ranging take
+  // Built-in-shaped for now: solve and formBasisAndFactor take
   // the HighsLpSolverObject, which still carries the built-in's
   // instance (ekk_instance_, read by solveLpSimplex). That field is to
   // be removed when the second implementation arrives.
@@ -381,7 +380,7 @@ class BeersSimplexSolver {
   // Everything else stays the object's, for every implementation: the
   // options, the model and its edits (with the hooks and the
   // invalidations of model status, info and solution they cause),
-  // ranging and presolve data, and the materialisation rules
+  // presolve data, and the materialisation rules
   // below.
   virtual HighsStatus resolve(BeersSimplexResolveState& state,
                               const BeersSimplexRequest& request) = 0;
@@ -593,11 +592,6 @@ class BeersSimplexSolver {
   // Warm data of the last solve: dual edge weights in the order of the
   // basic variables (nullptr when there are none)
   virtual const double* dualEdgeWeights() const = 0;
-
-  // Ranging of the optimal solution of the last solve of
-  // solver_object.lp_
-  virtual HighsStatus ranging(HighsLpSolverObject& solver_object,
-                              HighsRanging& ranging) = 0;
 
   // Work clocks (cumulative over the object's life) and statistics
   // (HighsSimplexStats is the built-in's structure)

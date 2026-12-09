@@ -172,7 +172,6 @@ set(highs_sources
     ../third_party/highs/highs/lp_data/HighsLpUtils.cpp
     ../third_party/highs/highs/lp_data/HighsModelUtils.cpp
     ../beers/forked/lp_data/HighsOptions.cpp
-    ../third_party/highs/highs/lp_data/HighsRanging.cpp
     ../third_party/highs/highs/lp_data/HighsRunData.cpp
     ../beers/forked/lp_data/HighsSimplex.cpp
     ../third_party/highs/highs/lp_data/HighsSolution.cpp
@@ -346,7 +345,6 @@ set(highs_headers
     ../third_party/highs/highs/lp_data/HighsLpUtils.h
     ../third_party/highs/highs/lp_data/HighsModelUtils.h
     ../beers/forked/lp_data/HighsOptions.h
-    ../third_party/highs/highs/lp_data/HighsRanging.h
     ../third_party/highs/highs/lp_data/HighsRunData.h
     ../beers/forked/lp_data/HighsSimplex.h
     ../third_party/highs/highs/lp_data/HighsSolution.h

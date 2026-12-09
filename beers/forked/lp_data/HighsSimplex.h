@@ -84,9 +84,6 @@ class HighsSimplex : public BeersSimplexSolver {
   HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) override;
   const double* dualEdgeWeights() const override;
 
-  HighsStatus ranging(HighsLpSolverObject& solver_object,
-                      HighsRanging& ranging) override;
-
   double cumulativeSyntheticTick() const override;
   double cumulativeBuildSyntheticTick() const override;
   double cumulativeScanWork() const override;

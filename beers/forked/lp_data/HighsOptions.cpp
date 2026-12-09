@@ -68,16 +68,6 @@ bool optionOffChooseOnOk(const HighsLogOptions& report_log_options,
   return false;
 }
 
-bool optionOffOnOk(const HighsLogOptions& report_log_options,
-                   const string& name, const string& value) {
-  if (value == kHighsOffString || value == kHighsOnString) return true;
-  highsLogUser(report_log_options, HighsLogType::kError,
-               "Value \"%s\" for %s option is not one of \"%s\" or \"%s\"\n",
-               value.c_str(), name.c_str(), kHighsOffString.c_str(),
-               kHighsOnString.c_str());
-  return false;
-}
-
 bool optionSolverOk(const HighsLogOptions& report_log_options,
                     const string& value) {
   if (value == kHighsChooseString || value == kSimplexString ||
@@ -381,9 +371,6 @@ OptionStatus checkOptionValue(const HighsLogOptions& report_log_options,
       return OptionStatus::kIllegalValue;
   } else if (option.name == kRunCrossoverString) {
     if (!optionOffChooseOnOk(report_log_options, option.name, value))
-      return OptionStatus::kIllegalValue;
-  } else if (option.name == kRangingString) {
-    if (!optionOffOnOk(report_log_options, option.name, value))
       return OptionStatus::kIllegalValue;
   } else if (const beers::core::FeatureControl* control =
                  beers::core::find_feature_control(option.name)) {

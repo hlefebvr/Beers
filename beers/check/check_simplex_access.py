@@ -14,7 +14,7 @@ beers/docs/simplex_interface.md). The built-in simplex instance
   - third_party/highs/highs/lp_data/HighsLpSolverObject.h: the field `HEkk& ekk_instance_;`
     and its binding `ekk_instance_(ekk_instance)`
   - the object's constructions `HighsLpSolverObject name(..., ekk_instance_,
-    ...)` with ekk_instance_ as a whole argument: two in Highs.cpp, two in
+    ...)` with ekk_instance_ as a whole argument: two in Highs.cpp, one in
     HighsInterface.cpp (solveLpSimplex in third_party/highs/highs/simplex/HApp.h reads the
     instance from that field).
 
@@ -41,7 +41,7 @@ EXPECTED = {
     ("third_party/highs/highs/lp_data/HighsLpSolverObject.h", "field"): 1,
     ("third_party/highs/highs/lp_data/HighsLpSolverObject.h", "binding"): 1,
     ("beers/forked/lp_data/Highs.cpp", "solver-object"): 2,
-    ("beers/forked/lp_data/HighsInterface.cpp", "solver-object"): 2,
+    ("beers/forked/lp_data/HighsInterface.cpp", "solver-object"): 1,
 }
 
 

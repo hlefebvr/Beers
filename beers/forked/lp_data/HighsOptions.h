@@ -131,8 +131,6 @@ void highsOpenLogFile(HighsLogOptions& log_options,
 
 bool optionOffChooseOnOk(const HighsLogOptions& report_log_options,
                          const string& name, const string& value);
-bool optionOffOnOk(const HighsLogOptions& report_log_options,
-                   const string& name, const string& value);
 bool optionSolverOk(const HighsLogOptions& report_log_options,
                     const string& value);
 bool optionMipLpSolverOk(const HighsLogOptions& report_log_options,
@@ -285,7 +283,6 @@ const string kTimeLimitString = "time_limit";
 const string kOptionsFileString = "options_file";
 const string kRandomSeedString = "random_seed";
 const string kWriteSolutionFileString = "solution_file";
-const string kRangingString = "ranging";
 const string kVersionString = "version";
 const string kWriteModelFileString = "write_model_file";
 const string kReadSolutionFileString = "read_solution_file";
@@ -316,7 +313,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   std::string solution_file;
   std::string write_basis_file;
   HighsInt random_seed;
-  std::string ranging;
 
   // Options read from the file
   double infinite_cost;
@@ -466,7 +462,6 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         solution_file(""),
         write_basis_file(""),
         random_seed(0),
-        ranging(""),
         infinite_cost(0.0),
         infinite_bound(0.0),
         small_matrix_value(0.0),
@@ -672,12 +667,6 @@ class HighsOptions : public HighsOptionsStruct {
                                advanced, &time_limit, 0, kHighsInf, kHighsInf);
     records.push_back(record_double);
 
-    record_string =
-        new OptionRecordString(kRangingString,
-                               "Compute cost, bound, RHS and basic solution "
-                               "ranging: \"off\" or \"on\"",
-                               advanced, &ranging, kHighsOffString);
-    records.push_back(record_string);
     //
     // Options read from the file
     record_double = new OptionRecordDouble(

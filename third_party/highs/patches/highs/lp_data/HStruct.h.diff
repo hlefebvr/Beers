@@ -32,10 +32,20 @@
  };
  
  struct HighsNameHash {
-@@ -153,16 +135,6 @@
+@@ -143,26 +125,6 @@
  
- struct HighsIllConditioning {
-   std::vector<HighsIllConditioningRecord> record;
+ struct HighsPresolveLog {
+   std::vector<HighsPresolveRuleLog> rule;
+-  void clear();
+-};
+-
+-struct HighsIllConditioningRecord {
+-  HighsInt index;
+-  double multiplier;
+-};
+-
+-struct HighsIllConditioning {
+-  std::vector<HighsIllConditioningRecord> record;
 -  void clear();
 -};
 -

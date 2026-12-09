@@ -1242,54 +1242,6 @@ void HEkk::deleteRows(const HighsIndexCollection& index_collection) {
   this->updateStatus(LpAction::kDelRows);
 }
 
-void HEkk::unscaleSimplex(const HighsLp& incumbent_lp) {
-  if (!this->simplex_in_scaled_space_) return;
-  assert(incumbent_lp.scale_.has_scaling);
-  const HighsInt num_col = incumbent_lp.num_col_;
-  const HighsInt num_row = incumbent_lp.num_row_;
-  const vector<double>& col_scale = incumbent_lp.scale_.col;
-  const vector<double>& row_scale = incumbent_lp.scale_.row;
-  for (HighsInt iCol = 0; iCol < num_col; iCol++) {
-    const HighsInt iVar = iCol;
-    const double factor = col_scale[iCol];
-    this->info_.workCost_[iVar] /= factor;
-    this->info_.workDual_[iVar] /= factor;
-    this->info_.workShift_[iVar] /= factor;
-    this->info_.workLower_[iVar] *= factor;
-    this->info_.workUpper_[iVar] *= factor;
-    this->info_.workRange_[iVar] *= factor;
-    this->info_.workValue_[iVar] *= factor;
-    this->info_.workLowerShift_[iVar] *= factor;
-    this->info_.workUpperShift_[iVar] *= factor;
-  }
-  for (HighsInt iRow = 0; iRow < num_row; iRow++) {
-    const HighsInt iVar = num_col + iRow;
-    const double factor = row_scale[iRow];
-    this->info_.workCost_[iVar] *= factor;
-    this->info_.workDual_[iVar] *= factor;
-    this->info_.workShift_[iVar] *= factor;
-    this->info_.workLower_[iVar] /= factor;
-    this->info_.workUpper_[iVar] /= factor;
-    this->info_.workRange_[iVar] /= factor;
-    this->info_.workValue_[iVar] /= factor;
-    this->info_.workLowerShift_[iVar] /= factor;
-    this->info_.workUpperShift_[iVar] /= factor;
-  }
-  for (HighsInt iRow = 0; iRow < num_row; iRow++) {
-    double factor;
-    const HighsInt iVar = this->basis_.basicIndex_[iRow];
-    if (iVar < num_col) {
-      factor = col_scale[iVar];
-    } else {
-      factor = 1.0 / row_scale[iVar - num_col];
-    }
-    this->info_.baseLower_[iRow] *= factor;
-    this->info_.baseUpper_[iRow] *= factor;
-    this->info_.baseValue_[iRow] *= factor;
-  }
-  this->simplex_in_scaled_space_ = false;
-}
-
 HighsSolution HEkk::getSolution() {
   HighsSolution solution;
   // Scatter the basic primal values

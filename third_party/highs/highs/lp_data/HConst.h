@@ -369,7 +369,6 @@ const HighsInt kHashIsDuplicate = -1;
 
 // Tolerance values for highsDoubleToString
 const double kModelValueToStringTolerance = 1e-15;
-const double kRangingValueToStringTolerance = 1e-13;
 const double kHighsSolutionValueToStringTolerance = 1e-13;
 const double kGlpsolSolutionValueToStringTolerance = 1e-12;
 

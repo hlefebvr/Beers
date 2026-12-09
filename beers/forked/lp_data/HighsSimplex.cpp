@@ -4,7 +4,6 @@
 
 #include "Highs.h"
 #include "beers/lp_iface/LpRouteTally.h"
-#include "lp_data/HighsRanging.h"
 #include "lp_data/HighsSolution.h"
 #include "simplex/HApp.h"
 #include "util/HighsUtils.h"
@@ -386,11 +385,6 @@ const double* HighsSimplex::dualEdgeWeights() const {
   return ekk_instance_.status_.has_dual_steepest_edge_weights
              ? ekk_instance_.dual_edge_weight_.data()
              : nullptr;
-}
-
-HighsStatus HighsSimplex::ranging(HighsLpSolverObject& solver_object,
-                                  HighsRanging& ranging) {
-  return getRangingData(ranging, solver_object, ekk_instance_);
 }
 
 double HighsSimplex::cumulativeSyntheticTick() const {

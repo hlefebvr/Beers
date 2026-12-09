@@ -322,16 +322,6 @@ class SpecialLps {
     optimal_objective = -2850;
   }
 
-  void blendingMaxLp(HighsLp& lp, HighsModelStatus& require_model_status,
-                     double& optimal_objective) {
-    blendingLp(lp, require_model_status, optimal_objective);
-    lp.model_name_ = "blendingMax";
-    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-      lp.col_cost_[iCol] = -lp.col_cost_[iCol];
-    lp.sense_ = ObjSense::kMaximize;
-    optimal_objective = -optimal_objective;
-  }
-
   void ThreeDLp(HighsLp& lp, HighsModelStatus& require_model_status,
                 double& optimal_objective) {
     lp.model_name_ = "3-d LP";

@@ -38,7 +38,15 @@
  
    void initialiseEkk();
    HighsStatus dualize();
-@@ -126,7 +117,6 @@
+@@ -109,7 +100,6 @@
+   void addRows(const HighsLp& lp, const HighsSparseMatrix& scaled_ar_matrix);
+   void deleteCols(const HighsIndexCollection& index_collection);
+   void deleteRows(const HighsIndexCollection& index_collection);
+-  void unscaleSimplex(const HighsLp& incumbent_lp);
+   double factorSolveError();
+ 
+   bool proofOfPrimalInfeasibility();
+@@ -126,7 +116,6 @@
    HighsSolution getSolution();
    HighsBasis getHighsBasis(HighsLp& use_lp) const;
  
@@ -46,7 +54,7 @@
    double computeBasisCondition(const HighsLp& lp, const bool exact = false,
                                 const bool report = false) const;
    double computeBasisCondition() const {
-@@ -143,16 +133,23 @@
+@@ -143,16 +132,23 @@
  
    void zeroBasicDuals();
  
@@ -79,7 +87,7 @@
    void initialiseSimplexStats() { simplex_stats_.initialise(iteration_count_); }
    void reportSimplexStats(FILE* file, const std::string message = "") const {
      simplex_stats_.report(file, message);
-@@ -163,11 +160,6 @@
+@@ -163,11 +159,6 @@
                                      HighsSimplexInfo& info);
    // Debug methods
    void debugInitialise();
@@ -91,7 +99,7 @@
    HighsDebugStatus debugRetainedDataOk(const HighsLp& lp) const;
    HighsDebugStatus debugNlaCheckInvert(
        const std::string message, const HighsInt alt_debug_level = -1) const;
-@@ -194,10 +186,6 @@
+@@ -194,10 +185,6 @@
    HighsSparseMatrix ar_matrix_;
    HighsSparseMatrix scaled_a_matrix_;
    HSimplexNla simplex_nla_;
@@ -102,7 +110,7 @@
  
    double cost_scale_;
    double cost_perturbation_base_;
-@@ -247,18 +235,23 @@
+@@ -247,18 +234,23 @@
  
    double build_synthetic_tick_;
    double total_synthetic_tick_;
@@ -131,7 +139,7 @@
  
    HighsSimplexStats simplex_stats_;
  
-@@ -328,8 +321,7 @@
+@@ -328,8 +320,7 @@
  
    void updatePivots(const HighsInt variable_in, const HighsInt row_out,
                      const HighsInt move_out);
@@ -141,7 +149,7 @@
                          const HighsInt rebuild_reason);
    void updateMatrix(const HighsInt variable_in, const HighsInt variable_out);
  
-@@ -402,13 +394,9 @@
+@@ -402,13 +393,9 @@
  
    HighsDebugStatus debugNonbasicFreeColumnSet(
        const HighsInt num_free_col, const HSet nonbasic_free_col_set) const;

@@ -100,7 +100,6 @@ class HEkk {
   void addRows(const HighsLp& lp, const HighsSparseMatrix& scaled_ar_matrix);
   void deleteCols(const HighsIndexCollection& index_collection);
   void deleteRows(const HighsIndexCollection& index_collection);
-  void unscaleSimplex(const HighsLp& incumbent_lp);
   double factorSolveError();
 
   bool proofOfPrimalInfeasibility();

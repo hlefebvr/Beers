@@ -155,7 +155,7 @@ postsolve, in `optimizeModel` and `callRunPostsolve`), `kIpmCleanup`
 `kPrimalSettle` (the primal solve that settles presolve's
 unbounded-or-infeasible verdict). The built-in ignores the kind.
 
-### Services: factor, rays, iterate, ranging, clocks, checks
+### Services: factor, rays, iterate, clocks, checks
 
 | family | method | object caller | built-in |
 |---|---|---|---|
@@ -169,7 +169,6 @@ unbounded-or-infeasible verdict). The built-in ignores the kind.
 | rays | `dualRayRecord()`, `primalRayRecord()` (records by reference), `clearRayRecords()` | `getDualRaySparse`, `getDualRayInterface`, `getPrimalRayInterface`, `clearRayRecords` | `dual_ray_record_`, `primal_ray_record_` |
 | iterate and warm data | `hasIterateToGet()`, `putIterate()`, `getIterate(lp, basis)` | `putIterate`, `getIterate` | `initialised_for_new_lp`, `putIterate`, `getIterate` + `getHighsBasis` |
 | | `dualEdgeWeights()` | `getDualEdgeWeights` | as before |
-| ranging | `ranging(solver_object, ranging)` | `getRangingInterface` (`getRanging`, `writeSolution` with `ranging = on`) | `getRangingData`, which takes the built-in's `HEkk` as an argument and hands its basis to the shared computation `computeRangingData` (`HighsRanging.h`: the basis as `BeersRangingBasis`, in the built-in's variable convention, with an FTRAN callback) |
 | clocks and statistics | `cumulativeSyntheticTick()`, `cumulativeBuildSyntheticTick()`, `cumulativeScanWork()`, `stats()`, `reportStats(file)` | the `Highs` getters of the same names | HEkk's counters |
 | consistency checks | `retainedDataOk(lp)`, `factorRowCompatible(num_row)` | `optimizeModel` (assert), `returnFromHighs` | `debugRetainedDataOk`; `lpFactorRowCompatible` when a factor is held (true otherwise) |
 
@@ -178,7 +177,7 @@ the unit-vector row solves the built-in's own estimate.
 
 Still built-in-shaped, for the second implementation to honour or change:
 
-- `solve`, `formBasisAndFactor` and `ranging` take the
+- `solve` and `formBasisAndFactor` take the
   `HighsLpSolverObject`, which still carries the built-in's instance
   (`ekk_instance_`, read by `solveLpSimplex`); that field is to be removed
   when the second implementation arrives.
@@ -300,7 +299,7 @@ edit, the large-value result dropped by a matrix edit or a change of
 | limits | the wrapper: those of the completed request |
 | callbacks and work | the wrapper polls the object's callback at `kCallbackSimplexInterrupt` once per simplex iteration (as the built-in's `bailout`, with `data_out.simplex_iteration_count`), with `cumulativeSyntheticTick`, `cumulativeBuildSyntheticTick` and `cumulativeScanWork` current at each poll; the caller's work stop and interrupt flag act there |
 | run data (invalidated; valid after `kRun`), `called_return_from_optimize_model`, `returnFromHighs` (sizes, consistency and retained-data checks, run clock stopped) | the object, after the call; after an answer by the implementation's retained states (answer note `kOwn` or `kUnanswered`) `returnFromHighs` without its debug basis check and its retained-data check (such an answer leaves the basis statuses pending and the incumbent LP untouched): the sizes, the run clock, the LP's dimensions and the factor's row count (a clear when it differs) |
-| options, model, edits and their invalidations, ranging, presolve data, the materialisation rules | the object, for every implementation |
+| options, model, edits and their invalidations, presolve data, the materialisation rules | the object, for every implementation |
 
 ### Held-back parts and when they are exported
 
@@ -380,17 +379,17 @@ contract change.
 
 ### Reader list (`Highs` members that touch `solution_` or `basis_`)
 
-49 functions: 47 out of line (`Highs.cpp`, `HighsInterface.cpp`) and the inline getters `getSolution` and `getBasis`.
+45 functions: 43 out of line (`Highs.cpp`, `HighsInterface.cpp`) and the inline getters `getSolution` and `getBasis`.
 
 | class | functions | hook |
 |---|---|---|
-| getters and exports (10) | `getSolution`, `getBasis`, `getFixedLp`, `getDualObjectiveValue`, `assessPrimalSolution`, `writeSolution`, `writeBasis`, `getBasicVariablesInterface`, `getRangingInterface`, `getIllConditioning` | export the parts read |
+| getters and exports (8) | `getSolution`, `getBasis`, `getFixedLp`, `getDualObjectiveValue`, `assessPrimalSolution`, `writeSolution`, `writeBasis`, `getBasicVariablesInterface` | export the parts read |
 | in-place edits (10) | `addColsInterface`, `addRowsInterface`, `deleteColsInterface`, `deleteRowsInterface` (all parts), `changeColBoundsInterface`, `changeRowBoundsInterface`, `changeCoefficientInterface`, `scaleColInterface`, `scaleRowInterface` (basis), plus `feasibleWrtBounds` (primal) | export first |
 | set / replace (6) | `setSolution`, `readSolution`, `crossover` (export all), `readBasis` (export the basis), `setBasis`, `getIterate` (drop the basis) | as listed |
 | skeleton entry (1) | `calledOptimizeModel` (also `run`, `presolve`, `postsolve`, which touch the parts only through it) | export all |
 | return checks (2) | `forceHighsSolutionBasisSize` (leaves pending parts alone), `returnFromHighs` (exports the basis before its debug consistency check; everything before `clear()`) | as listed |
 | inside an entry (12) | `runPresolve`, `completeSolutionFromDiscreteAssignment`, `basisForSolution`, `callSolveLp`, `callSolveQp`, `callSolveMip`, `callRunPostsolve`, `returnFromOptimizeModel`, `reportSolvedLpQpStats`, `callLpKktCheck`, `restoreInfCost`, `userScaleSolution` | none: their entry exported everything |
-| through a hooked caller (6) | `setNonbasicStatusInterface` (bound edits), `appendNonbasicColsToBasisInterface`, `appendBasicRowsToBasisInterface` (adds), `formIllConditioningLp0`, `formIllConditioningLp1` (`getIllConditioning`), `releaseMemory` (`clearModel` drops first) | none |
+| through a hooked caller (4) | `setNonbasicStatusInterface` (bound edits), `appendNonbasicColsToBasisInterface`, `appendBasicRowsToBasisInterface` (adds), `releaseMemory` (`clearModel` drops first) | none |
 | flags only (2) | `invalidateSolution`, `invalidateBasis` | none |
 
 `clearModel` (drop) and `clearSolver` (export before `clear()`) carry a
@@ -703,8 +702,7 @@ its options (`BeersObjectLp::setUpRouted`, the auxiliary-LP factories, the
 SD root probe and extended formulation, the root race and recovery lanes,
 the repair LP) give the object the host's value
 (`BeersObjectLp::selectSimplexSolver`); so do the object's own helper objects (the
-ill-conditioning LP, the `repairSolution` clone of the callback, the
-analytic centre's object). The route tally checks it: under `highs` the LP routes
+`repairSolution` clone of the callback, the analytic centre's object). The route tally checks it: under `highs` the LP routes
 block shows no engine solve in a solver object (ctests
 `beers_lp_builtin_simplex_*_highs_bnb`, which forbid the block), under
 `beers-lp` no built-in solve (`beers_simplex_never_builtin_*`).
@@ -715,13 +713,13 @@ option set of its process to `highs` through
 `beers::core::set_simplex_solver_process_default`. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
-of the 273 cases of `unit_tests`, 265 conform (the 15 ray cases: 12). The
+of the 268 cases of `unit_tests`, 260 conform (the 15 ray cases: 12). The
 project's own Catch cases (the object-LP cases, the engine's services and
 implementation-neutral forms, `[beers_simplex_services]`,
-`[beers_simplex_neutral]`) are the 105 cases of `beers-unit-tests`
+`[beers_simplex_neutral]`) are the 100 cases of `beers-unit-tests`
 (`beers/check/`), whose runner `beers/check/BeersTestMain.cpp` pins the
 simplex solver the same way; ctest `beers_unit_tests` runs them under
-`highs`, `beers_unit_tests_beers_lp` (label `beers_lp_conformance`) 103 of
+`highs`, `beers_unit_tests_beers_lp` (label `beers_lp_conformance`) 98 of
 them under the engine. The 10 left out of the two engine runs assert what
 only the built-in does, each with the assertion that fails under the
 engine:
@@ -768,7 +766,6 @@ the built-in's work clocks) pin their process the same way.
 | `formBasisAndFactor` | installs the object's basis in the engine; an alien basis (any statuses of the LP's dimensions, also one without a basic variable or a singular one) is completed and repaired by the engine's factor and written back; an exact basis must factor as it is |
 | `hasInvert`, `basicIndex`, `isNonbasic` | from the engine's live state |
 | `basisSolve`, `basisInverseRow` | the engine's solves in original units, mapped to the object's basis matrix (logical column `+e_i` against the engine's `-e_i`: the entries of basic logicals change sign) |
-| `ranging` | the object's own computation (`computeRangingData`) on the object's optimal basis and solution: nonbasic values placed exactly at the bound their status names, basic values and all duals from the solution, `B^-1` from the engine's factor (its own state when that has the basis's basic set, else the basis installed as a start the factor completes; a basic set the factor changes is an error). On the same basis the ranges equal the built-in's within rounding (relative 3e-10 at most on 20 LPs of `third_party/highs/check/instances`, both senses, `beers-simplex-ranging-agrees-with-builtin`); where a ratio test of the ranging ties, the entering or leaving variable, and in a dual-degenerate tie the range itself, follows the last bits of the factor solves (avgas, israel, stair: the engine's ranges pass the HiGHS re-solve check, `beers-simplex-ranging-check`). Errors as the built-in's: no optimal solution and a basis that cannot be factored. Ranging of a routed LP (the routes hold the live state) installs the object's basis in the engine's own state; the LP goes on solving through the routes (`beers-simplex-ranging-routed`) |
 | `basisCondition` | Hager's estimate of `||B^-1||_1` times `||B||_1` (exact: one solve per column), as the built-in computes it, on the unscaled basis matrix; on the same basis the exact value equals the built-in's (afiro, avgas, israel, shell: equal to 10 digits, the estimates too; `beers-simplex-basis-condition`). While the routes hold the live factor (a routed LP after a hinted solve), both are the exact value from every row of `B^-1`, which is what the routes serve |
 | rays | both records are cleared at the start of every `solve` and `resolve`; an Infeasible answer records the engine's verified Farkas ray as the dual ray's values (the object's convention: the engine's multipliers negated), an Unbounded answer the engine's certified primal ray. The object reads the dual ray through `dualRaySparse` (never through `basisInverseRow`, which always gives a row of `B^-1`) and the values. The rays are not a row of `B^-1` of the final basis |
 | `putIterate` / `getIterate` | an engine checkpoint of the live state; restored as the live state when the LP is unchanged in structure, else its basis is the start of the next solve |
@@ -790,9 +787,9 @@ Unavailable, answered as such:
 |---|---|
 | solve entry | `solveLp` (`HighsSolve.cpp`): the simplex path and the interior point clean-up |
 | retained-data lifecycle around the presolved LP | `Highs::optimizeModel`: the LP names, `clear` before the presolved LP and when no postsolve follows, the pivot threshold handed to the clean-up solve, `invalidate` before the clean-up solve and when the caller finishes an interior point solve; `Highs::callRunPostsolve`: `invalidate` and the LP name |
-| solver object | the four `HighsLpSolverObject` constructions (`callSolveLp`, alien `setBasis`, `getBasicVariablesInterface`, `getRangingInterface`) |
+| solver object | the three `HighsLpSolverObject` constructions (`callSolveLp`, alien `setBasis`, `getBasicVariablesInterface`) |
 | model edits and the simplex basis | every edit in `HighsInterface.cpp` (adds, deletes, costs, bounds, coefficient, scaling), `clearSolver`, `invalidateEkk`, `newHighsBasis` |
-| factor, rays, iterate, ranging, clocks, checks | every remaining use, see the services table |
+| factor, rays, iterate, clocks, checks | every remaining use, see the services table |
 
 Outside `third_party/highs/highs/simplex/`, `ekk_instance_` is now named only where the
 built-in needs it: the member of `Highs`, the built-in's construction and

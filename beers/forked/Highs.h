@@ -16,7 +16,6 @@
 
 #include "lp_data/HighsCallback.h"
 #include "lp_data/HighsLpUtils.h"
-#include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
 #include "lp_data/BeersSimplexSolver.h"
 #include "lp_data/HighsSolutionDebug.h"
@@ -714,19 +713,6 @@ class Highs {
    */
   HighsStatus getPrimalRay(bool& has_primal_ray,
                            double* primal_ray_value = nullptr);
-
-  /**
-   * @brief Get the ranging information for the current LP
-   */
-  HighsStatus getRanging(HighsRanging& ranging);
-
-  /**
-   * @brief Get the ill-conditioning information for the current basis
-   */
-  HighsStatus getIllConditioning(HighsIllConditioning& ill_conditioning,
-                                 const bool constraint,
-                                 const HighsInt method = 0,
-                                 const double ill_conditioning_bound = 1e-4);
 
   /**
    * @brief Get the suggested objective and bound scaling for the incumbent
@@ -1649,7 +1635,6 @@ class Highs {
   HighsOptions options_;
   HighsInfo info_;
   HighsRunData run_data_;
-  HighsRanging ranging_;
   std::vector<HighsObjectiveSolution> saved_objective_and_solution_;
 
   HighsPresolveStatus model_presolve_status_ =
@@ -1808,12 +1793,11 @@ class Highs {
   //
   // Invalidates all solver data in Highs class members by calling
   // invalidateModelStatus(), invalidateSolution(), invalidateBasis(),
-  // invalidateRanging(), invalidateInfo(), invalidateRunData(),
-  // and invalidateEkk()
+  // invalidateInfo(), invalidateRunData() and invalidateEkk()
   void invalidateSolverData();
 
   // Invalidates all solver dual data in Highs class members by calling
-  // invalidateModelStatus(), invalidateRanging(), and invalidateInfo()
+  // invalidateModelStatus() and invalidateInfo()
   //
   // Used when only the objective changes
   void invalidateSolverDualData();
@@ -1838,9 +1822,6 @@ class Highs {
   //
   // Invalidates run_data_ and resets the values of its members
   void invalidateRunData();
-  //
-  // Invalidates ranging_
-  void invalidateRanging();
 
   // Invalidates the simplex solver's retained data
   void invalidateEkk();
@@ -1925,7 +1906,6 @@ class Highs {
 
   HighsStatus getPrimalRayInterface(bool& has_primal_ray,
                                     double* primal_ray_value);
-  HighsStatus getRangingInterface();
 
   bool aFormatOk(const HighsInt num_nz, const HighsInt format);
   bool qFormatOk(const HighsInt num_nz, const HighsInt format);
@@ -1942,18 +1922,6 @@ class Highs {
   HighsStatus userScaleModel(HighsUserScaleData& data);
   HighsStatus userScaleSolution(HighsUserScaleData& data,
                                 bool update_kkt = false);
-
-  HighsStatus computeIllConditioning(HighsIllConditioning& ill_conditioning,
-                                     const bool constraint,
-                                     const HighsInt method,
-                                     const double ill_conditioning_bound);
-  void formIllConditioningLp0(HighsLp& ill_conditioning_lp,
-                              std::vector<HighsInt>& basic_var,
-                              const bool constraint);
-  void formIllConditioningLp1(HighsLp& ill_conditioning_lp,
-                              std::vector<HighsInt>& basic_var,
-                              const bool constraint,
-                              const double ill_conditioning_bound);
   bool infeasibleBoundsOk();
 };
 

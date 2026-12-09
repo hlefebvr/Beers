@@ -128,16 +128,6 @@ struct HighsPresolveLog {
   void clear();
 };
 
-struct HighsIllConditioningRecord {
-  HighsInt index;
-  double multiplier;
-};
-
-struct HighsIllConditioning {
-  std::vector<HighsIllConditioningRecord> record;
-  void clear();
-};
-
 struct HighsProfilingRecord {
   std::vector<HighsInt> num_call;
   std::vector<double> run_time;

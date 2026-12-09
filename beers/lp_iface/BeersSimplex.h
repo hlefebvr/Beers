@@ -30,8 +30,8 @@
 //    answer back, exported on demand), else the object's skeleton.
 //  - basis install and repair (an alien or inexact basis is repaired by
 //    the engine's factor), basis solves, rows of B^-1, the basis
-//    condition, Farkas and primal rays, the saved iterate, work clocks,
-//    ranging of the optimal basis (BeersSimplexServices.cpp).
+//    condition, Farkas and primal rays, the saved iterate, work clocks
+//    (BeersSimplexServices.cpp).
 //  - the statistics record of the last solve (its iterations, factor
 //    builds, last fill and basis matrix entries; densities are not
 //    measured).
@@ -124,9 +124,6 @@ class BeersSimplex : public BeersSimplexSolver {
   // the engine's own), by basis position, in the engine's scaled units
   // (BeersSimplexServices.cpp)
   const double* dualEdgeWeights() const override;
-
-  HighsStatus ranging(HighsLpSolverObject& solver_object,
-                      HighsRanging& ranging) override;
 
   double cumulativeSyntheticTick() const override {
     return ticks_ + route_ticks_;

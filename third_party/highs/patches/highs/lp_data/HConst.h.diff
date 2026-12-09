@@ -132,7 +132,14 @@
  
  // Default and max allowed power-of-two matrix scale factor
  const HighsInt kDefaultAllowedMatrixPow2Scale = 20;
-@@ -400,52 +376,4 @@
+@@ -393,59 +369,10 @@
+ 
+ // Tolerance values for highsDoubleToString
+ const double kModelValueToStringTolerance = 1e-15;
+-const double kRangingValueToStringTolerance = 1e-13;
+ const double kHighsSolutionValueToStringTolerance = 1e-13;
+ const double kGlpsolSolutionValueToStringTolerance = 1e-12;
+ 
  // Termination link in linked lists
  const HighsInt kNoLink = -1;
  

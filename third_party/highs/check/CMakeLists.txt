@@ -53,12 +53,10 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestLpValidation.cpp
       TestMain.cpp
       TestMipSolver.cpp
-      TestModelProperties.cpp
       TestNames.cpp
       TestOptions.cpp
       TestPresolve.cpp
       TestPresolveRules.cpp
-      TestRanging.cpp
       TestRays.cpp
       TestRunData.cpp
       TestSemiVariables.cpp
