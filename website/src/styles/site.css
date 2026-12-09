@@ -229,6 +229,9 @@ td.num { font-variant-numeric: tabular-nums; font-family: var(--f-mono); }
 .batch ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
 .batch .group { font-size: 0.8rem; font-weight: 600; margin-top: 8px; }
 .batch .group:first-child { margin-top: 0; }
+.batch summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
+.batch details[open] summary { margin-bottom: 8px; }
+.batch details .group:first-of-type { margin-top: 0; }
 .card-title { font-size: 1.2rem; }
 .compare-title { font-size: 1.5rem; margin-right: auto; }
 .bench-set { display: grid; gap: 18px; }
