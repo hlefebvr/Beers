@@ -49,7 +49,7 @@ These are inclusive, overlapping phase timers from one local diagnostic run,
 not stable aggregate performance estimates. Raw source/replay logs, version-5
 trace, immutable pin manifest and native-record analysis are retained under
 `scratchpad/node-lp-pilot-20261014/reconstruction-profile/` in the evaluation
-repository. Builds and measurements are local; motherbase is untouched.
+repository. Builds and measurements are local; the reference machine is untouched.
 
 ## Reuse contract
 

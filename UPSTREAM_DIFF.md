@@ -90,26 +90,13 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    and much of `data/`, including `instance_loader`, `model_builder`, `solution_handler` and
    the container types — and `padm/padm_heuristic.cpp:374` returns the string
    `"(c) Martin Schmidt, Thomas Kleinert"`, a copyright assertion rather than an authorship
-   note. Publication needs sign-off covering all of that, and `AUTHORS` lists only upstream's
-   five authors.
-2. **The CI file misstates the project's intent for an open repo.** `.github/workflows/ci.yml`
-   reads "This is a private fork … not for upstream contribution". Branches do get CI when they
-   open a PR — `ci.yml`'s `pull_request:` trigger is unrestricted by branch, though
-   `paths-ignore` skips documentation-only changes; only push-time coverage is limited to
-   `main`.
-3. **There is no contribution guidance of the fork's own.** `CONTRIBUTING.md` and
-   `FEATURES.md` were deleted rather than left misleading: both were byte-identical to the
-   baseline, so every link in them pointed at `ERGO-Code/HiGHS`, the PR instruction named a
-   `latest` branch this repository does not have, and the policy paragraph — "open source for
-   distribution rather than contribution" — was upstream's stance on upstream's code, read
-   here as a refusal of contributions to the bilevel solver itself. `FEATURES.md` likewise
-   documented v1.15.1's LP/QP/MIP release notes and nothing of the fork.
-
-   What a published repo still needs, written fresh: whether outside contributions to the
-   bilevel solver are wanted at all, a position on AI-generated PRs, which branch a PR targets
-   (`main`; there is no `latest` or `master`), what CI runs (push builds only on `main`,
-   PRs from any branch), and the fork-specific entry conditions — that `beers/` bodies
-   link into `libhighs`, that `ctest -R beers` is the suite, that
+   note. `LICENSE.txt` and `AUTHORS` name Thomas Kleinert, Henri Lefebvre and Martin Schmidt;
+   the HiGHS notice and upstream's five authors are in `THIRD_PARTY_NOTICES.md`.
+2. **Contribution guidance.** `CONTRIBUTING.md` covers building and testing, branching off
+   `develop`, commit and pull request conventions, the `CHANGELOG.md` line, bug reports and the
+   private contact address; upstream's `CONTRIBUTING.md` and `FEATURES.md` are not part of the
+   fork. Open: a position on AI-generated PRs, what CI runs, and the fork-specific entry
+   conditions — that `beers/` bodies link into `libhighs`, that
    `docs/presolve_raw_index_contract.md` is required reading before `HPresolve.cpp`, that
    `docs/measured_negatives.md` and the documented negatives in `solver_options.md` must be
    read first, and that a performance claim needs a measurement.
@@ -118,14 +105,14 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 
 **Important**
 
-4. **The environment-variable configuration surface was the main barrier to contribution.**
+3. **The environment-variable configuration surface was the main barrier to contribution.**
    Around 207 distinct `BEERS_*` / `HIGHS_*` names used to be read from the environment, not
    discoverable, not validated and not settable by a library user. Since 2026-11-19 every
    feature switch is a `HighsOptions` record named `bilevel_<feature>` (`-o`, options files,
    the C++ API), and a retired variable stops the run with an error. About eighty variables
    remain, all diagnostics, test hooks or determinism controls, documented in
    `beers/docs/solver_options.md`; a misspelled one is still silently ignored.
-5. **Some docs reference a layout that no longer exists.** The bulk case is fixed: 189
+4. **Some docs reference a layout that no longer exists.** The bulk case is fixed: 189
    mentions across 20 docs named a bilevel module as `*.hpp` when the header-only tree became
    `.h`/`.cpp` pairs, and those are now corrected. The same staleness remains in **source
    comments** — roughly 200 further `*.hpp` mentions under `highs/`, `check/` and `app/`,
@@ -143,7 +130,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    repository), `beers/docs/env_knob_audit.md` and `beers/core/bilevel_fj.hpp`
    (both deleted), plus `highs/mip/HighsProductMcCormickCuts.cpp` (deleted, cited by
    `presolve_raw_index_contract.md` and `propagation_hardening.md`).
-6. **The lab-notebook docs are gone, and their evidence was kept.** The publication roadmap,
+5. **The lab-notebook docs are gone, and their evidence was kept.** The publication roadmap,
    the experiment wishlist, the TODO list, the open-problems note, the two dated triage records
    and the deleted-branch index are deleted: a reader would have taken the first two for
    commitments, and the rest carried internal severity ratings and branch archaeology that mean
@@ -153,10 +140,10 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    `beers/docs/measured_negatives.md`, dateless and without severities, and the
    bilevel README now points proposers there. What remains of this item: several design docs
    still interleave normative contracts with dated measurement logs.
-7. **No CI coverage for the non-bilevel MIP changes.** The LP agreement tests cover the LP
+6. **No CI coverage for the non-bilevel MIP changes.** The LP agreement tests cover the LP
    solver; a regression job against upstream on a MIPLIB subset would turn the MIP layer's
    result-preserving argument into a check.
-8. **CMake is the only supported build system.** The inherited Bazel and Meson builds,
+7. **CMake is the only supported build system.** The inherited Bazel and Meson builds,
    their configuration templates and the Meson-only dependency wrap have been removed.
    Python packaging continues to use CMake through scikit-build-core.
 

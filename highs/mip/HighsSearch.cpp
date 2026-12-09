@@ -852,7 +852,7 @@ double HighsSearch::openNodesToQueue(HighsNodeQueue& nodequeue,
 // degenerate pivot on a flat bound, so a dive runs ~1000 levels before the
 // bound reaches the cutoff, every level leaving an open sibling; queueing
 // such a stack re-propagates all 21k pairs per level and took 10+ s past -t
-// on the Mac (40 s on motherbase at -t 300).  On a limit stop those
+// on a development machine (40 s on the reference machine at -t 300).  On a limit stop those
 // nodes are never processed, so only their bound matters: every open subtree
 // hangs below a stack entry whose lower bound it inherits, and the minimum
 // over those entries is a valid (if slightly weaker) dual bound.

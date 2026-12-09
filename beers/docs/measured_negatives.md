@@ -107,7 +107,7 @@ At `-j >= 2` the guessed-cutoff sub-MIP runs on worker 0 while its allowance is 
 LP work of all workers, so a call lasts about k/10 of the elapsed time, during which worker 0
 holds no pause and nothing syncs (up to 134 s of calls in a 300 s run of interKP-400-100-4-3 at
 `-j 4`). Dividing the allowance by the number of workers keeps the call's wall time at the
-one-thread share. Measured against the shipped allowance under `-r mip-lp` on metalgearray
+one-thread share. Measured against the shipped allowance under `-r mip-lp` on a 48-core machine
 (report `guessed-cutoff-threads-20261207.md`):
 
 * `-j 4`, 9 instances, seeds 0-7: 1.018 in shifted geometric mean, 72 = 72 solved; mod010-0.100000
@@ -125,7 +125,7 @@ that miss anyway, and with the calls on worker 0 the other workers keep plunging
 With the candidate one-opt (heuristics.md) on, general20-30-10-20-20-7 (`-r mip-lp -j 1`) takes
 1.56M-1.82M nodes on every seed; with the option off 0.74M-1.54M, and the incumbent trigger
 (restart_policy.md) fires on 7 of 10 seeds. Two rules that would give the trigger a restart there
-were built with temporary switches and measured on metalgearray against develop 2f7c12a2b5
+were built with temporary switches and measured on a 48-core machine against develop 2f7c12a2b5
 (time: shifted geometric mean, shift 1 s, a time limit counted as 300 s).
 
 general20-30-10-20-20-7, seeds 0-9:
@@ -236,7 +236,7 @@ cost.
 **Decision: the check of the incumbent's cutoff runs once a rebuild has come
 back byte-identical and while the global domain has tightened fewer than a
 tenth of the column bounds past the model's; a declined check keeps the
-pass's column decisions (restart_policy.md).**  metalgearray, `-r mip-lp
+pass's column decisions (restart_policy.md).**  A 48-core machine, `-r mip-lp
 -j 1 -t 300`, develop a70aae8bcd against each variant; time is the shifted
 geometric mean, shift 1 s, a time limit counted as 300 s.
 
@@ -356,7 +356,7 @@ on 10 of 18 seeds (11 with the hold), so the flag would block it there.
   pure-pair incumbent restart resolves nothing; l152lav `-r lp-lp` was 5 of 6
   solved on develop, with times 192-281 s.
 
-Logs: motherbase `~/run/issue87-scratch/{screen1,screen2,screen3,full,ext,tip,tri}`.
+Logs: runs `issue87-scratch/{screen1,screen2,screen3,full,ext,tip,tri}` on the reference machine.
 
 ### The pure-pair incumbent restart in the asynchronous tree (2026-11-27)
 
@@ -368,7 +368,7 @@ the stock huge-tree restart; the pure-pair incumbent trigger
 The prototype checked the trigger, with its serial constants, after every
 round of the asynchronous tree's single-worker pre-phase and at every pause
 of the fanned-out tree (a buffered solution always brings a pause, and the
-trigger's only input is the accepted incumbent).  Panel on motherbase, one
+trigger's only input is the accepted incumbent).  Panel on the reference machine, one
 solver process at a time, `-r lp-lp -t 300`, `-j 2` and `-j 4`, seeds 1-3,
 `origin/main` 9e4f19843b against the prototype, on the six instances whose
 `-j 1` run restarts through the trigger at 60 s:
@@ -388,8 +388,8 @@ xuLarge500-4, OR10x100-0.50_10) it never fired and the runs matched `main`
 within seed noise.  Two more solves on l152lav against three runs that ended
 with a worse incumbent is no consistent benefit; the serial certification
 (five time-limit instances at `-j 1`, restart_policy.md) does not carry over
-to the asynchronous tree on this evidence.  Logs: motherbase
-`~/run/issue82-scratch/panel`.
+to the asynchronous tree on this evidence.  Logs: run
+`issue82-scratch/panel` on the reference machine.
 
 ### Tree-node declines: last resorts of the recovery's standalone step (2026-11-24)
 
@@ -534,7 +534,7 @@ plain-LP probe found the SD block satisfied at its optimum. The latter gate
 does not imply that corner rows are redundant elsewhere in the tree. The
 guarded arm also left repeat derivation off when `bilevel_sd_root_ef=off`.
 
-On motherbase, the three arms ran sequentially on the curated 434, seeds
+On the reference machine, the three arms ran sequentially on the curated 434, seeds
 0–2, `-r mip-lp -j 1 -t 60 -V`, with three jobs. Executables and libraries
 were pinned separately. Four instances in every arm and seed were externally
 stopped at 180 seconds without a solver report; all four stopped before any
@@ -581,19 +581,16 @@ SD rows or reached a restart. The quiet candidate also had lower median load
 (4.07 vs 4.37), so this single-seed check does not settle the default choice.
 The nine selected extras are diagnostic, not a representative sample.
 
-Raw logs, pins, exact commands and analysis are retained on motherbase in
-`/home/tkleinert/issue76-curated434-60s-3seeds-20261121`,
-`/home/tkleinert/issue76-vacuity-full434`,
-`/home/tkleinert/issue76-first-restart-study`,
-`/home/tkleinert/issue76-vacuity-study`, and
-`/home/tkleinert/issue76-quiet-check`. The prototype and its tests remain
+Raw logs, pins, exact commands and analysis are retained on the reference machine
+for the runs `issue76-curated434-60s-3seeds-20261121`, `issue76-vacuity-full434`,
+`issue76-first-restart-study`, `issue76-vacuity-study` and `issue76-quiet-check`. The prototype and its tests remain
 experimental; they are not solver defaults.
 
 ### Auxiliary-LP clock leftovers: what the follow-up measured and did not ship (2026-11-16)
 
 Report: pin-node-lp report on the auxiliary-LP clock leftovers (census: 32 cells + 190 root-only DVS
-cells, seed 0; panels P1-P4 `-t 300 -j 1`, seeds 0-4, metalgearray CPUs
-6-11).
+cells, seed 0; panels P1-P4 `-t 300 -j 1`, seeds 0-4, CPUs 6-11 of a
+48-core machine).
 
 - *A load term priced on the backend's own load wall* (`passModel`,
   `addRows`, `addCols`: 11-33 ns per entry on whole-model loads): the
@@ -687,7 +684,7 @@ clock". Measured and left:
 ### Root completion: a pool clamp costs two only incumbents; the follower presolve is uncounted (2026-11-16)
 
 Report: pin-node-lp report on the root greedy completion and the heuristic pool. Panel `-t 300 -j 1 -r lp-lp`, seeds 0-4,
-paired (metalgearray, CPUs 0-5), base `a3fc440b8` against the greedy
+paired (a 48-core machine, CPUs 0-5), base `a3fc440b8` against the greedy
 completion tick-clamped at what is left of the 15 s root pool (the 2026-11-15 root-PADM
 rule applied to `greedy_compute_root`).
 
@@ -1073,7 +1070,7 @@ Data: pin-node-lp report on the λ-probe's work unit (2026-11-15).
 
 Same-code layout shifts (+16 / +32 / +48 / +64 bytes through an inert pad
 object linked first) against the reference binary, 12 cells x seeds 0-3,
-paired inside one L3 group of metalgearray: B&B moves by a median 1.3 % per
+paired inside one L3 group of a 48-core machine: B&B moves by a median 1.3 % per
 cell (max 3.9 %, sp97ar), while the same binary against itself moves 0.6 %
 (max 4.2 %, again sp97ar). Every tree was identical. The large same-code
 swings reported by earlier rounds (the 2026-11-14 B&B anatomy's anat-vs-base
@@ -1580,7 +1577,7 @@ measurements do not establish an aggregate solver speedup. See the
 default-off gates from the persistent-HEkk branch were measured seed-paired
 on 2026-10-16 (set50: 50 curated-espresso instances stratified by family,
 120 s, `-j 1`, seeds 1-3, each seed against a same-binary control, #20 stack
-`e394cf995f`; campaign `highs-bilevel-evaluation/scratchpad/stack-eval-20261016/` (REPORT.md, an-set50-seeds.txt; motherbase `results/se16-s50-*`, unfinalized)).
+`e394cf995f`; campaign `scratchpad/stack-eval-20261016/` of the evaluation repository (REPORT.md, an-set50-seeds.txt; runs `se16-s50-*` on the reference machine, unfinalized)).
 Perturbed-dual reuse (reuse or update the previous final rebuild's
 perturbed duals) gave a pooled time ratio of 1.001 with **identical trees on
 40 of 40 solved instances in every seed** and time-limit node rates of
@@ -1609,7 +1606,7 @@ backstop off for that solver, which kept the tree frozen on cap6000 and ic97.
 It changes tie-breaking, so trees differ. set50 (2026-10-16, 50
 curated-espresso instances, 120 s, `-j 1`, seeds 1-3, seed-paired against a
 same-binary control; campaign
-`highs-bilevel-evaluation/scratchpad/stack-eval-20261016/REPORT.md`): solved
+`scratchpad/stack-eval-20261016/REPORT.md` of the evaluation repository): solved
 time 1.001, pooled time-limit node rate 1.078, but driven by ic97 (+15-23% on
 every seed), while neos-950242 was 5-16% slower on every seed (its warm
 solves take ~100 iterations, so both arms latch; the knob latches after 16
@@ -2548,7 +2545,7 @@ family under 0.95) -- NEGATIVE at scale, both knobs stay off
 lungo 264 (same pin): total 0.990, TL nodes 1.028, gap 5 better / 1 worse --
 mixed, not a default.
 Measured and dropped (pin-node-lp report on the λ-probe's propagation levers;
-metalgearray, seed 0 anatomy pairs or 5-seed panels as stated):
+a 48-core machine, seed 0 anatomy pairs or 5-seed panels as stated):
 **Fixpoint by own deductions only** (a side's record stays valid while every
 change since its scan was one of its own applied deductions; exact without
 any monotonicity argument): would-skip 2-15 % of the sides (OR30x100-0.50_10
@@ -3303,11 +3300,11 @@ size guard: primal only if n+m < 3000 or nnz >= 1.9(n+m)), and restarting
 from the basis stored for the current path prefix (`PATH_BASIS`, 16 MiB per
 worker, deepest-first eviction). Both change the λ vertex and so the tree.
 set50 (2026-10-16, pre-interface build, 120 s, `-j 1`, seeds 1-3, against a
-same-binary control; `highs-bilevel-evaluation/scratchpad/followup-20261016/`):
+same-binary control; `scratchpad/followup-20261016/` of the evaluation repository):
 both on gave solved time 0.985, time-limit node rate 1.22, cleanup 0.82x
 ms/call and 0.75x iterations/call; espresso (1 seed) 1.003/1.011 with
 time-limit node rate 1.07, and some trees moved a lot (air04 10.6 -> 20.3 s).
-Lungo on the LP interface (2026-10-18, metalgearray, 264 instances, 300 s,
+Lungo on the LP interface (2026-10-18, a 48-core machine, 264 instances, 300 s,
 1 seed, re-port 422771f547 vs #25 c6e59b4ffd;
 `scratchpad/pr25-pr24-lungo-20261018/reports/RESULTS.md`): 238 vs 239 solved
 (ic97_potential_50_50 lost after its tree grew from 108k to over 519k nodes),
@@ -3324,7 +3321,7 @@ cleanup calls alone did not convert into solved-time gains.
 primal snapshots on top of the zero-RHS snapshot saving (`c85cad3dc0`, PR #29).
 The finite-publication invariant and bitwise input comparisons preserved the
 reported search work, but the extra optimization did not consistently pay.
-On metalgearray, 264 Lungo instances, 300 s, four single-threaded jobs pinned
+On a 48-core machine, 264 Lungo instances, 300 s, four single-threaded jobs pinned
 to separate L3 domains, the combined candidate reduced common-solved SGM10
 by only 0.20% versus unchanged PR #23; the simpler candidate reduced it by
 0.44%. Both retained 239 optimal / 25 time-limit results and identical

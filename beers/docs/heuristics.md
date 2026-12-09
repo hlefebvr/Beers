@@ -1538,7 +1538,7 @@ candidate LP ends the walk as "move-infeasible"/"gap-lp-fail" rather than
 "time".
 
 **Runtime budget pass (2026-09-26, branch root-primal-budget).**  On the
-full curated set (motherbase, 434, `-j 1`) the stack took root_opt 200 ->
+full curated set (the reference machine, 434, `-j 1`) the stack took root_opt 200 ->
 265 and no_primal 21 -> 18 at 352 = 352 solved, but common-solved sgeo(1)
 1.34 -> 1.50 (+12%), all of it on instances solved in 0.1-10 s.  On those
 279 instances (primal-lab `easy.txt`) the regression is exactly the stack's

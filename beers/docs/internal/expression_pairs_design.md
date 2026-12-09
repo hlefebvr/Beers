@@ -18,8 +18,8 @@ what presolve is allowed to do to the pairs:
 | root LP | 0.06 s, 519 iters | **60.08 s, 66,174 iters** (95% of wall) |
 | total | 9.4 s | 63.5 s |
 
-Logs: `/home/tkleinert/repositories/bilevel-benchmarks/results/sos1kkt-v2-300/sorrell3_0_100.log`
-(CPLEX) and `.../results/sweep2-defaults-300/sorrell3_0_100.log` (ours; the
+Logs: run `sos1kkt-v2-300`, instance sorrell3_0_100
+(CPLEX) and run `sweep2-defaults-300`, instance sorrell3_0_100 (ours; the
 Complementarity-presolve table shows `row pairs 126684 kept 126684`).
 
 CPLEX can aggregate because its SOS1 objects are defined over *variables whose

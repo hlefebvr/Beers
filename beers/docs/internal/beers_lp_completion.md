@@ -1297,7 +1297,7 @@ LPs), are round reports of the evaluation repository.
 ### Campaign `e27aef395` / `977280876` (2026-10-23): the audit campaign
 
 
-Campaign of 2026-10-23 on metalgearray, 300 s, `-j 1`, single pinned binary
+Campaign of 2026-10-23 on a 48-core machine, 300 s, `-j 1`, single pinned binary
 per family, arms differing only by environment. Espresso (155 instances, 12
 affined slots) ran the pin of `e27aef395`; lungo (264 instances, 4 affined
 slots) ran the pin of `977280876`. The five commits between the two pins are
