@@ -83,19 +83,13 @@ enum HighsAnalysisLevel {
   kHighsAnalysisLevelNone = 0,
   kHighsAnalysisLevelSolverSummaryData = 2,
   kHighsAnalysisLevelSolverRuntimeData = 4,
-  kHighsAnalysisLevelSolverTime = 8,
   kHighsAnalysisLevelNlaData = 16,
-  kHighsAnalysisLevelNlaTime = 32,
-  kHighsAnalysisLevelMipData = 64,
   kHighsAnalysisLevelMipTime = 128,
-  kHighsAnalysisLevelPresolveTime = 256,
   kHighsAnalysisLevelMin = kHighsAnalysisLevelNone,
   kHighsAnalysisLevelMax =
       kHighsAnalysisLevelSolverSummaryData +
-      kHighsAnalysisLevelSolverRuntimeData + kHighsAnalysisLevelSolverTime +
-      kHighsAnalysisLevelNlaData + kHighsAnalysisLevelNlaTime +
-      kHighsAnalysisLevelMipData + kHighsAnalysisLevelMipTime +
-      kHighsAnalysisLevelPresolveTime
+      kHighsAnalysisLevelSolverRuntimeData + kHighsAnalysisLevelNlaData +
+      kHighsAnalysisLevelMipTime
 };
 
 enum class HighsVarType : uint8_t {

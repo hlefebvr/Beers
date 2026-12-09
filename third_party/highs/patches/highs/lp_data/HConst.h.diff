@@ -17,24 +17,33 @@
  
  enum class HighsLogType { kInfo = 1, kDetailed, kVerbose, kWarning, kError };
  
-@@ -80,7 +81,6 @@
+@@ -80,22 +81,15 @@
  
  enum HighsAnalysisLevel {
    kHighsAnalysisLevelNone = 0,
 -  kHighsAnalysisLevelModelData = 1,
    kHighsAnalysisLevelSolverSummaryData = 2,
    kHighsAnalysisLevelSolverRuntimeData = 4,
-   kHighsAnalysisLevelSolverTime = 8,
-@@ -91,7 +91,7 @@
-   kHighsAnalysisLevelPresolveTime = 256,
+-  kHighsAnalysisLevelSolverTime = 8,
+   kHighsAnalysisLevelNlaData = 16,
+-  kHighsAnalysisLevelNlaTime = 32,
+-  kHighsAnalysisLevelMipData = 64,
+   kHighsAnalysisLevelMipTime = 128,
+-  kHighsAnalysisLevelPresolveTime = 256,
    kHighsAnalysisLevelMin = kHighsAnalysisLevelNone,
    kHighsAnalysisLevelMax =
 -      kHighsAnalysisLevelModelData + kHighsAnalysisLevelSolverSummaryData +
+-      kHighsAnalysisLevelSolverRuntimeData + kHighsAnalysisLevelSolverTime +
+-      kHighsAnalysisLevelNlaData + kHighsAnalysisLevelNlaTime +
+-      kHighsAnalysisLevelMipData + kHighsAnalysisLevelMipTime +
+-      kHighsAnalysisLevelPresolveTime
 +      kHighsAnalysisLevelSolverSummaryData +
-       kHighsAnalysisLevelSolverRuntimeData + kHighsAnalysisLevelSolverTime +
-       kHighsAnalysisLevelNlaData + kHighsAnalysisLevelNlaTime +
-       kHighsAnalysisLevelMipData + kHighsAnalysisLevelMipTime +
-@@ -148,6 +148,14 @@
++      kHighsAnalysisLevelSolverRuntimeData + kHighsAnalysisLevelNlaData +
++      kHighsAnalysisLevelMipTime
+ };
+ 
+ enum class HighsVarType : uint8_t {
+@@ -148,6 +142,14 @@
    kBasisValidityValid,
    kBasisValidityMin = kBasisValidityInvalid,
    kBasisValidityMax = kBasisValidityValid
@@ -49,7 +58,7 @@
  };
  
  const std::string kHighsBasisFileV1 = "v1";  // Deprecated
-@@ -218,15 +226,18 @@
+@@ -218,15 +220,18 @@
    kTimeLimit,
    kIterationLimit,
    // V2.0: put kUnknown after kSolutionLimit and kInterrupt - and then
@@ -71,7 +80,7 @@
  };
  
  enum HighsCallbackType : int {
-@@ -287,28 +298,6 @@
+@@ -287,28 +292,6 @@
    kPresolveRuleCount
  };
  
@@ -100,7 +109,7 @@
  enum MipChooseSubMipRecord : int {
    kMipRecord = -1,
    kChooseRecord,
-@@ -329,12 +318,8 @@
+@@ -329,12 +312,8 @@
    kSubSolverDuSimplexNoBasis,
    kSubSolverPrSimplexBasis,
    kSubSolverPrSimplexNoBasis,
@@ -113,7 +122,7 @@
    kSubSolverSubMip,
    kLastSubSolver = kSubSolverSubMip,
    kToSubSolver = kLastSubSolver + 1
-@@ -351,9 +336,6 @@
+@@ -351,9 +330,6 @@
  // Minimum and default IPM optimality tolerance
  const double kMinimumIpmTolerance = 1e-12;
  const double kDefaultIpmTolerance = 1e-1 * kDefaultKktTolerance;
@@ -123,7 +132,7 @@
  
  // Default and max allowed power-of-two matrix scale factor
  const HighsInt kDefaultAllowedMatrixPow2Scale = 20;
-@@ -400,52 +382,4 @@
+@@ -400,52 +376,4 @@
  // Termination link in linked lists
  const HighsInt kNoLink = -1;
  

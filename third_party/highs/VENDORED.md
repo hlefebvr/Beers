@@ -119,7 +119,7 @@ path.  The exceptions, kept by the check:
 | `highs/ipm/ipx/lu_update.h` | 4 | 0 | equal to v1.16.0 (port) |
 | `highs/ipm/ipx/splitted_normal_matrix.cc` | 63 | 0 | equal to v1.16.0 (port) |
 | `highs/ipm/ipx/splitted_normal_matrix.h` | 8 | 2 | equal to v1.16.0 (port) |
-| `highs/lp_data/HConst.h` | 17 | 83 | kHighsInvMacheps, centring status enum, memory-stop model status; removed the PDLP, HiPO, QP, IIS, refactor-pivot and model-analysis constants |
+| `highs/lp_data/HConst.h` | 19 | 91 | kHighsInvMacheps, centring status enum, memory-stop model status; removed the PDLP, HiPO, QP, IIS, refactor-pivot and model-analysis constants; removed the analysis-level bits for solver time, NLA time, MIP data and presolve time, which nothing reads |
 | `highs/lp_data/HStruct.h` | 0 | 28 | removed RefactorInfo, HotStart and HighsLinearObjective (refactor reuse, hot start, multiple objectives); removed HighsLpMods::isClear (no caller) |
 | `highs/lp_data/HighsCallback.cpp` | 37 | 0 | resets the Beers callback fields; trySolution through the user-solution certifier; a cloned solver keeps the host's simplex solver |
 | `highs/lp_data/HighsCallback.h` | 96 | 1 | Beers callback fields: MIP solution query origins for dives and root rounds, the heuristic hook, synthetic ticks, the alternative root point, effective bounds, node depth, user-solution certification |
