@@ -31,6 +31,16 @@
 // separation rounds happen, and where do they actually lift the node LP
 // bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
 namespace {
+// Do the generic MIP separators (tableau, path aggregation, mod-k, implied
+// bounds, cliques) run on this model?  Always without complementarity pairs;
+// with pairs only under the exact strong-duality rows of a declared-binary
+// leader (HighsBilevelAnnotations::sd_exact_rows).
+bool genericSeparation(const HighsMipSolver& mipsolver) {
+  const bool compl_mode = !mipsolver.model_->bilevel_.pairs.empty() ||
+                          !mipsolver.model_->bilevel_.row_pairs.empty();
+  return !compl_mode || mipsolver.orig_model_->bilevel_.sd_exact_rows;
+}
+
 int depthBucket(HighsInt d) {
   if (d <= 0) return 0;
   int b = 1;
@@ -102,15 +112,25 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // separator that knows about the disjunctions; the generic MIP separators
   // target integrality structure that is absent (or subordinate) here and
   // only burn time, so they are not registered.
+  //
+  // Under the exact strong-duality rows of a declared-binary leader
+  // (HighsBilevelAnnotations::sd_exact_rows) the integrality structure is
+  // the formulation, so the generic separators are registered next to the
+  // complementarity cuts.  A generic cut is derived from the model rows,
+  // the integrality of the integer columns and globally valid bounds
+  // (HighsLpRelaxation::slackLower/slackUpper read the global domain's row
+  // bounds), so it holds at every point of the row model and with that at
+  // every point of the pair model.
   const bool compl_mode = !mipsolver.model_->bilevel_.pairs.empty() ||
                           !mipsolver.model_->bilevel_.row_pairs.empty();
-  if (!compl_mode) {
+  if (genericSeparation(mipsolver)) {
     separators.emplace_back(new HighsTableauSeparator(mipsolver));
     separators.emplace_back(new HighsPathSeparator(mipsolver));
     separators.emplace_back(new HighsModkSeparator(mipsolver));
-  } else if (beers::core::compl_cuts_enabled(
-                 *mipsolver.options_mip_) &&
-             mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
+  }
+  if (compl_mode &&
+      beers::core::compl_cuts_enabled(*mipsolver.options_mip_) &&
+      mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
     separators.emplace_back(new HighsComplementarityCuts(mipsolver));
   }
   // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires
@@ -204,10 +224,13 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   // Implied-bound and clique separation derive from integrality structure;
   // with complementarity pairs present they are switched off along with the
   // generic separators (only the complementarity cuts remain).
+  // Under the exact strong-duality rows both run again (see the
+  // constructor).
   const bool compl_mode =
       !lp->getMipSolver().model_->bilevel_.pairs.empty() ||
       !lp->getMipSolver().model_->bilevel_.row_pairs.empty();
-  if (!compl_mode) {
+  const bool generic_sepa = genericSeparation(lp->getMipSolver());
+  if (generic_sepa) {
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->start(implBoundClock);
     mipdata.implications.separateImpliedBounds(
@@ -267,7 +290,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
     }
   };
 
-  if (!compl_mode) {
+  if (generic_sepa) {
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->start(cliqueClock);
     mipdata.cliquetable.separateCliques(

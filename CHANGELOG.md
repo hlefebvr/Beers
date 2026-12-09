@@ -63,10 +63,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 - Under `-r mip-lp`, an instance whose linking leader variables are all
   declared binary and whose linked follower duals are all bounded after the
-  bilevel presolve is solved with the exact strong-duality formulation: one
-  product column per leader entry of a follower row, no complementarity
-  pairs. No structural certificate is needed there. `-r lp-lp` is unchanged.
-  Controlled by `bilevel_sd_exact_row`, as before.
+  bilevel presolve gets the exact strong-duality rows: one product column
+  per leader entry of a follower row. The complementarity pairs stay, so
+  presolve, propagation, probing and restarts work as before; the tree
+  branches on the leader, and the generic MIP cuts and primal heuristics run
+  as well. No structural certificate is needed there. `-r lp-lp` is
+  unchanged. Controlled by `bilevel_sd_exact_row`, as before.
 - Under `-r mip-lp`, a candidate point is offered first with every costed
   integer column outside the complementarity pairs moved to its cheaper bound
   as far as its rows allow; on the generalized-interdiction family the point

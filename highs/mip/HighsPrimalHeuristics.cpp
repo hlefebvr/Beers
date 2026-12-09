@@ -36,7 +36,15 @@
 // complementarity-feasible point (addIncumbent rejects violators), so every
 // heuristic is disabled wholesale: the only incumbent source is node
 // evaluation in the B&B search.
+//
+// Except under the exact strong-duality rows of a declared-binary leader
+// (HighsBilevelAnnotations::sd_exact_rows): there a point with an integral
+// leader that satisfies the rows satisfies strong duality, hence
+// complementary slackness, so a heuristic's point is complementarity-
+// feasible up to tolerance and the heuristics run as in a plain MIP.
+// addIncumbent still checks every candidate.
 static bool complementarityPresent(const HighsMipSolver& mipsolver) {
+  if (mipsolver.orig_model_->bilevel_.sd_exact_rows) return false;
   return !mipsolver.model_->bilevel_.pairs.empty() ||
          !mipsolver.model_->bilevel_.row_pairs.empty();
 }

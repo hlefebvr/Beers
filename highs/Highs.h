@@ -1407,6 +1407,13 @@ class Highs {
   HighsStatus setBilevelDriverModel(const bool from_driver);
 
   /**
+   * @brief Mark this model as carrying the exact strong-duality rows of a
+   * declared-binary leader next to its complementarity pairs.  See
+   * HighsBilevelAnnotations::sd_exact_rows.
+   */
+  HighsStatus setSdExactRows(const bool sd_exact_rows);
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` from one of its own bounds is complementary
    * to dual column `lam_col`.  Branching forces the row active at that bound

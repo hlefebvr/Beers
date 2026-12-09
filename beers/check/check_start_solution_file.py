@@ -27,10 +27,7 @@ NOT_USED = ("WARNING: User-supplied solution is infeasible and is not used: "
 
 
 def run(relaxation, *options):
-    # The pair model's start-point path is under test (under -r mip-lp the
-    # instance would otherwise get the exact strong-duality formulation).
-    cmd = [solver, "-i", instance, "-r", relaxation, "-t", "60",
-           "-o", "bilevel_sd_exact_row=off"]
+    cmd = [solver, "-i", instance, "-r", relaxation, "-t", "60"]
     for o in options:
         cmd += ["-o", o]
     p = subprocess.run(cmd, env=ENV, text=True, stdout=subprocess.PIPE,

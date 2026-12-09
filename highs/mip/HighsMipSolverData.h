@@ -939,6 +939,12 @@ struct HighsMipSolverData {
   std::atomic<int64_t> rejected_leaves_rescued_{0};
   std::atomic<int64_t> rejected_leaves_branched_{0};
   std::atomic<int64_t> rejected_leaves_pruned_{0};
+  // Tree nodes branched on a complementarity pair (heuristic dives not
+  // counted).  Diagnostic, printed under BEERS_PAIR_BRANCH_STATS: under the
+  // exact strong-duality rows of a declared-binary leader a pair is only
+  // branched on at a node whose leader is integral, where the rows imply
+  // complementarity up to tolerance, so this counts tolerance cases.
+  std::atomic<int64_t> pair_branchings_{0};
   // The search rules that only a node relaxation other than the default
   // reaches (beers/node/node_relaxation.h): leaf points whose lambda the
   // search completed (or failed to), nodes re-evaluated with a temporary

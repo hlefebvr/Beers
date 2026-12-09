@@ -605,7 +605,7 @@ int childKkt(const std::string& mask, const std::string& path,
   options.threads(threads);
   // The seam belongs to the pair tree: without this a mip-lp instance with a
   // declared-binary leader and bounded duals gets the exact strong-duality
-  // formulation, which has no pairs.
+  // rows, and its tree ends before the seam's rules are reached.
   options.add_highs_option("bilevel_sd_exact_row", "off");
   // The leaf-recovery scenario is pinned on the tree that follows the
   // solver object's root vertex.

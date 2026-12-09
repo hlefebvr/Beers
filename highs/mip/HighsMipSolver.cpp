@@ -782,6 +782,13 @@ if (!submip && std::getenv("BEERS_NODE_PROFILE") && mipdata_->node_eval_count_) 
               << "  infeas-prune=" << mipdata_->compl_prop_infeas_
               << " calls\n";
 }
+// BEERS_PAIR_BRANCH_STATS: how many tree nodes were branched on a
+// complementarity pair, against the node count.
+if (!submip && std::getenv("BEERS_PAIR_BRANCH_STATS"))
+  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
+               "[pair-branch] %lld of %lld nodes branched on a pair\n",
+               (long long)mipdata_->pair_branchings_.load(),
+               (long long)mipdata_->num_nodes);
 // BEERS_FACE_CANON_STATS: the branching-point strategies' face LPs and what
 // the engine did with their points, summed over the searches of this solve.
 if (!submip && std::getenv("BEERS_FACE_CANON_STATS")) {

@@ -3780,6 +3780,7 @@ void HighsMipSolverData::init() {
   rejected_leaves_rescued_ = 0;
   rejected_leaves_branched_ = 0;
   rejected_leaves_pruned_ = 0;
+  pair_branchings_ = 0;
   node_lambda_completions_ = 0;
   node_lambda_completion_failures_ = 0;
   node_recoveries_ = 0;
@@ -5442,6 +5443,9 @@ void HighsMipSolverData::performRestart() {
   // this one would flip the log back to stock HiGHS shape mid-run on exactly
   // the models that restart most -- the binarized exact-SD ones.
   const bool from_driver = presolvedModel.bilevel_.from_driver;
+  // Likewise the exact strong-duality marker: a sub-MIP that is handed the
+  // solving model reads it from there.
+  const bool sd_exact_rows = presolvedModel.bilevel_.sd_exact_rows;
   double offset = presolvedModel.offset_;
   {
     // The LP relaxation with its cuts, as the HighsLp it was loaded from.
@@ -5466,6 +5470,7 @@ void HighsMipSolverData::performRestart() {
   // harmless.
   presolvedModel.bilevel_.sd_template = std::move(sd_template);
   presolvedModel.bilevel_.from_driver = from_driver;
+  presolvedModel.bilevel_.sd_exact_rows = sd_exact_rows;
   // A restart re-evaluates the root, so the Root block opens again: its rows
   // would otherwise arrive under the title of the pass before the rebuild.
   bnb_block_open_ = false;

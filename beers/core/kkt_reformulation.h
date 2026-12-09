@@ -802,6 +802,10 @@ namespace beers
       // exact SD row present). Guards add_complementarity_pairs()'s
       // registration and assemble_kkt_solution()'s solution-filling branch.
       bool sd_exact_mode_ = false;
+      // The declared-binary exact mode keeps the complementarity pairs: the
+      // exact rows are added to the pair model instead of replacing it
+      // (the structural mode drops the pairs).
+      bool sd_exact_keeps_pairs_ = false;
       // See derived_dual_bounds_forced().
       bool derived_dual_bounds_forced_ = false;
       bool bilevel_presolve_done_ = false;

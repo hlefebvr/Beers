@@ -651,11 +651,23 @@ KktReformulation::enable_sd_exact_mode_declared_binary()
             model_, (int) sd_idx.size(), sd_idx, sd_val,
             ::beers::util::hgs_greater_equal(), Real(0), "sd_exact_row");
         sd_exact_mode_ = true;
+        // The pairs stay registered (add_complementarity_pairs), so the
+        // whole pair machinery keeps working on this model: complementarity
+        // presolve and propagation, probing, the pair restarts, the
+        // complementarity cuts.  The rows change what the tree branches on:
+        // integer columns are branched first (HighsSearch::branch), and at
+        // an integral leader the rows give strong duality, hence
+        // complementary slackness, so no pair is left to branch on beyond
+        // tolerance.  The annotation lets the generic MIP separators and
+        // the stock primal heuristics run next to the pairs
+        // (HighsBilevelAnnotations::sd_exact_rows).
+        sd_exact_keeps_pairs_ = true;
+        model_.setSdExactRows(true);
         std::cout << "Detected declared-binary leader with bounded follower "
-                     "duals: using the exact strong-duality formulation ("
+                     "duals: adding the exact strong-duality rows ("
                   << data_.num_linking_variables << " linking vars, "
                   << sd_exact_products_.size()
-                  << " products, complementarity dropped)\n\n";
+                  << " products, complementarity kept)\n\n";
       }
 
 void
@@ -898,7 +910,7 @@ KktReformulation::add_complementarity_pairs()
         // skip entirely rather than register-but-deprioritize.
         // compl_pairs_/compl_row_pairs_ stay empty (assemble_kkt_solution
         // guards on sd_exact_mode_ for exactly this reason).
-        if (sd_exact_mode_) return;
+        if (sd_exact_mode_ && !sd_exact_keeps_pairs_) return;
 
         // ---- LL primal constraints: row-based complementarity, no slack -----
         for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)

@@ -387,7 +387,8 @@ if(BUILD_BEERS)
   # The tests of the pair tree under -r mip-lp below run with
   # bilevel_sd_exact_row=off: on these instances every linking leader column
   # is declared binary and every linked follower dual is bounded, so the
-  # default is the exact strong-duality formulation, which has no pairs.
+  # default adds the exact strong-duality rows.  The tree then closes at or
+  # near the root, before the mechanism under test is reached.
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 10
             "_miplp_sd_restart"
             --relaxation mip-lp --threads 1
@@ -1393,8 +1394,8 @@ if(BUILD_BEERS)
   # The exact formulation from declared types (KktReformulation::
   # enable_sd_exact_mode_declared_binary), under -r mip-lp only: every
   # linking leader column of K5050W12.KNP is declared binary and the closed
-  # form bounds every linked follower dual, so the exact row is built from
-  # one product column per leader entry and no pair is registered.  4562 is
+  # form bounds every linked follower dual, so the exact rows are built from
+  # one product column per leader entry.  The pairs stay registered.  4562 is
   # the -r mip-lp optimum, which the pair tree reaches too (the _off
   # control, about 9 500 nodes against 1).  Under -r lp-lp the leader is
   # relaxed and the gate must not fire.  general20-20-10-20-20-4 is the
@@ -1404,7 +1405,7 @@ if(BUILD_BEERS)
             "_miplp_sd_exact_declared_binary"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4562
-            --require "^Detected declared-binary leader with bounded follower duals: using the exact strong-duality formulation [(]50 linking vars, 50 products, complementarity dropped[)]$"
+            --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]50 linking vars, 50 products, complementarity kept[)]$"
             --forbid "^  SD root block ")
   _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 30
             "_miplp_sd_exact_declared_binary_off"
@@ -1512,13 +1513,17 @@ if(BUILD_BEERS)
   # MIP: its root re-solves run on the engine and hand the basis over to
   # the integer tree) and tree-25_1-3-3_001 (binarized leader, RINS / RENS
   # sub-MIPs: their roots' re-solves).
+  # (bilevel_sd_exact_row=off on hp1.dat-100: with the exact strong-duality
+  # rows of its declared-binary leader the run ends at the root, before the
+  # hand-over under test.)
   # (hp1.dat-100, not interdiction55-10: from the cold route's root vertex
   # the root of interdiction55-10 separates no cut and has no re-solve.)
   add_test(NAME beers_lp_root_resolves_integer_hp1.dat-100
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
             --solver "$<TARGET_FILE:beers>"
             --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
-            -r mip-lp --time-limit 60 --integer-root)
+            -r mip-lp --time-limit 60 --integer-root
+            -o bilevel_sd_exact_row=off)
   add_test(NAME beers_lp_root_resolves_submip_tree-25_1-3-3_001
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
             --solver "$<TARGET_FILE:beers>"
