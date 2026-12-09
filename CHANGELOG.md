@@ -75,6 +75,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- The documentation counts the options and `BEERS_*` environment variables
+  the code reads, documents `BEERS_PADM_NODE_TRACE` and the test programs'
+  `BEERS_TEST_LP_*` variables, and lists every setting of the literature
+  preset, including the built-in HiGHS simplex
+  (`bilevel_simplex_solver=highs`), on the website as well.
 - A start solution given through `read_solution_file` no longer crashes a
   bilevel solve: a complete point that satisfies the bounds, rows and
   integrality is the MIP start, judged on the pairs as well; any other point
