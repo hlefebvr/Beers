@@ -15,6 +15,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Changed
+
+- `RELEASING.md` adds a hard-instance criterion to the acceptance campaign:
+  on the instances one release needs 10 s or more for, the shifted-geomean
+  ratio is at most 1.05 and no instance is more than twice as slow, judged
+  on a five-seed panel when the single-seed campaign misses it; 0.5.0
+  measured 1.069 there against 0.3.0, with core2536-691_0_100 0.7 s ->
+  16.8 s, while the total ratio was 1.005.
+
 ### Fixed
 
 - Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
