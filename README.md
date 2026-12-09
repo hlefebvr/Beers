@@ -82,7 +82,7 @@ document when a variable appears to do nothing.
 ctest --test-dir build -R beers
 ```
 
-Every bilevel case is named `beers_*`. The suite is about fifty unit-test binaries (presolve
+Every bilevel case is named `beers_*`. The suite is about sixty unit-test binaries (presolve
 sign conventions and rules, strong-duality certificates and their refusals, cut validity and
 rounding, root aggregate delivery, complementarity branching policies, user-defined heuristics,
 Beers LP, the parallel tree) plus end-to-end solves checked against
