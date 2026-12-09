@@ -1967,6 +1967,18 @@ if(BUILD_BEERS)
     UNITY_BUILD OFF)
   add_test(NAME beers_unit_cut_rhs_rounding
     COMMAND beers-test-cut-rhs-rounding)
+  # A strong-duality link form that presolve composes into coefficients
+  # that are not doubles: the template keeps the link in double-double, and
+  # the corner rows built from it are implied by their exact rows over the
+  # column box (TestSdLinkFormRemap.cpp, a constructed model).
+  add_executable(beers-test-sd-link-form-remap TestSdLinkFormRemap.cpp)
+  target_link_libraries(beers-test-sd-link-form-remap PRIVATE
+    ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-sd-link-form-remap PRIVATE cxx_std_17)
+  set_target_properties(beers-test-sd-link-form-remap PROPERTIES
+    UNITY_BUILD OFF)
+  add_test(NAME beers_unit_sd_link_form_remap
+    COMMAND beers-test-sd-link-form-remap)
   # End-to-end twin: the same instance through the ordinary reference-optimum
   # driver.  Catches a wrong optimum / false Infeasible from a row delivered
   # onto the wrong columns, which is the in-range variant of the same defect.

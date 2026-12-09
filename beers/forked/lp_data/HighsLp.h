@@ -15,6 +15,7 @@
 #include <string>
 
 #include "lp_data/HStruct.h"
+#include "util/HighsCDouble.h"
 #include "util/HighsSparseMatrix.h"
 
 class HighsLp {
@@ -144,8 +145,14 @@ class HighsLp {
   // read it is deleted.
   struct HighsSdLink {
     HighsInt u_col;                 // the multiplier column (lambda_i)
+    // expr_i = a'x.  The expr and expr2 forms and their shifts are kept in
+    // double-double: presolve's affine map composes them into sums of
+    // products that need not be doubles, and a link form is an identity
+    // that every facet multiplies by a different bound, so it is never
+    // rounded itself.  Each facet rounds its own coefficients once and pays
+    // the residuals over the column box.
     std::vector<HighsInt> expr_index;
-    std::vector<double> expr_value; // expr_i = a'x (legacy column-list mode)
+    std::vector<HighsCDouble> expr_value;
     double expr_lb = -kHighsInf;    // valid bounds on ORIGINAL expr_i
     double expr_ub = kHighsInf;
     // Valid bounds on u_i from the dual-feasibility relaxation (e.g. root
@@ -159,7 +166,7 @@ class HighsLp {
     // The affine map's constant for this expression, set by
     // SdTemplateRemapper::transformForm as sum_k val[k] * constant_k:
     //   original expr value = presolved form value + expr_shift.
-    double expr_shift = 0.0;
+    HighsCDouble expr_shift = 0.0;
     // Mapped templates: the original multiplier recovers as
     // lambda = u_scale * z[u_col] + u_shift.  Keeping the affine constant
     // ON the link (instead of folding c*expr into the base) means u IS the
@@ -192,10 +199,10 @@ class HighsLp {
     bool has_compl_form = false;
     double compl_b = 0.0;
     std::vector<HighsInt> expr2_index;
-    std::vector<double> expr2_value;
+    std::vector<HighsCDouble> expr2_value;
     double expr2_lb = -kHighsInf;
     double expr2_ub = kHighsInf;
-    double expr2_shift = 0.0;
+    HighsCDouble expr2_shift = 0.0;
   };
   struct HighsSdTemplate {
     std::vector<HighsInt> base_index;  // base linear form (legacy col mode)

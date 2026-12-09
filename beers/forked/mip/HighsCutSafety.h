@@ -177,25 +177,30 @@ inline double highsRoundQuotient(double num, double den, HighsCutSense sense) {
 }
 
 /// Interval of an affine form shift + sum_k a_k x_k over boxes x_k in
-/// [l_k, u_k], rounded outward: the exact products and the shift are summed
-/// in double-double, the lower end is rounded down and the upper end up, so
+/// [l_k, u_k], rounded outward: the products and the shift are summed in
+/// double-double (a coefficient and the shift may be double-double
+/// themselves), the lower end is rounded down and the upper end up, so
 /// [lower(), upper()] encloses the form's exact range.  A side is infinite
 /// as soon as one term is unbounded on it; a zero coefficient adds nothing.
 class HighsBoxInterval {
  public:
-  explicit HighsBoxInterval(double shift = 0.0) : lo_(shift), hi_(shift) {}
-  void add(double a, double l, double u) {
-    if (a == 0.0) return;
-    const double at_lo = a > 0 ? l : u;
-    const double at_hi = a > 0 ? u : l;
+  explicit HighsBoxInterval(HighsCDouble shift = 0.0)
+      : lo_(shift), hi_(shift) {}
+  void add(HighsCDouble a, double l, double u) {
+    // Renormalized, the high word carries the sign of the value.
+    a.renormalize();
+    const double ad = double(a);
+    if (ad == 0.0) return;
+    const double at_lo = ad > 0 ? l : u;
+    const double at_hi = ad > 0 ? u : l;
     if (std::abs(at_lo) >= kHighsInf)
       lo_inf_ = true;
     else
-      lo_ += HighsCDouble(a) * at_lo;
+      lo_ += a * at_lo;
     if (std::abs(at_hi) >= kHighsInf)
       hi_inf_ = true;
     else
-      hi_ += HighsCDouble(a) * at_hi;
+      hi_ += a * at_hi;
   }
   double lower() const {
     return lo_inf_ ? -kHighsInf : highsRoundCutRhs(lo_, HighsCutSense::kGe);

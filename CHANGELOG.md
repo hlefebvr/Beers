@@ -279,6 +279,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   whose residual no bound can pay is not built; merged strong-duality links
   require exact proportionality instead of a 1e-9 relative window, and the
   closed-form dual bound is rounded up (#316).
+- The strong-duality template keeps a link whose form presolve composes into
+  coefficients that are not doubles: the link forms are carried in
+  double-double, and each facet, corner and fold rounds its coefficients once
+  and pays the residuals over the column box (#316).
 - Under `-r mip-lp` at `-j >= 2`, the guessed-cutoff sub-MIP runs on worker 0 only, so no
   pause parks the other workers while a call runs, and a call ends when the tree stops (#278).
 - At `-j >= 2` the tree workers test the free-memory floor (`mip_min_free_memory`) after

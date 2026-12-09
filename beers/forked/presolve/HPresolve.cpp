@@ -11196,13 +11196,17 @@ void HPresolve::ensureSdTplVetoIndex() {
         sdTemplateCoveredOnStoredBoxes(t)) {
       sdTplVetoActive = true;
       HighsInt form = 0;
+      // The original template's forms are built from model rows, so their
+      // double-double link coefficients are doubles.
       auto addForm = [&](const std::vector<HighsInt>& idx,
-                         const std::vector<double>& val) {
+                         const std::vector<HighsCDouble>& val) {
         for (size_t k = 0; k < idx.size(); ++k)
-          if (val[k] != 0.0) sdTplCoef[idx[k]][form] += val[k];
+          if (double(val[k]) != 0.0)
+            sdTplCoef[idx[k]][form] += double(val[k]);
         ++form;
       };
-      addForm(t.base_index, t.base_value);
+      addForm(t.base_index, std::vector<HighsCDouble>(t.base_value.begin(),
+                                                      t.base_value.end()));
       for (size_t li = 0; li < t.links.size(); ++li) {
         addForm(t.links[li].expr_index, t.links[li].expr_value);
         addForm(t.links[li].expr2_index, t.links[li].expr2_value);
@@ -11285,9 +11289,9 @@ bool HPresolve::sdTemplateVetoesMerge(
     const HighsLp::HighsSdLink& lq_ = t.links[sdTplUcolLink[od]];
     std::map<HighsInt, double> r1, r2;
     for (size_t k = 0; k < lp_.expr_index.size(); ++k)
-      r1[lp_.expr_index[k]] += lp_.expr_value[k];
+      r1[lp_.expr_index[k]] += double(lp_.expr_value[k]);
     for (size_t k = 0; k < lq_.expr_index.size(); ++k)
-      r2[lq_.expr_index[k]] += lq_.expr_value[k];
+      r2[lq_.expr_index[k]] += double(lq_.expr_value[k]);
     bool prop = true;
     for (const auto& kv1 : r1) {
       const HighsInt c = kv1.first;

@@ -75,9 +75,9 @@ struct SdAggDerivation {
 // Interval of the affine form val'x + shift over the current column boxes,
 // rounded outward (HighsBoxInterval): it encloses the form's exact range.
 void formInterval(const std::vector<HighsInt>& idx,
-                  const std::vector<double>& val,
+                  const std::vector<HighsCDouble>& val,
                   const std::vector<double>& cl, const std::vector<double>& cu,
-                  double shift, double& lo, double& hi) {
+                  const HighsCDouble& shift, double& lo, double& hi) {
   HighsBoxInterval box(shift);
   for (size_t k = 0; k < idx.size(); ++k)
     box.add(val[k], cl[idx[k]], cu[idx[k]]);
@@ -250,18 +250,18 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
 void sdLinkBoxes(const HighsLp& base, const HighsLp::HighsSdLink& lk,
                  double& u_lo, double& u_hi, double& e_lo, double& e_hi,
                  double& v_lo, double& v_hi) {
-  const double s = lk.u_scale, h = lk.u_shift;
-  double ul, uh;
+  HighsBoxInterval ubox(lk.u_shift);
   if (!lk.u_form_index.empty()) {
     // Multi-column affine recovery: u = u_form'w + u_shift (u_col is the
     // -1 sentinel).  Interval of the form over the live boxes.
-    formInterval(lk.u_form_index, lk.u_form_value, base.col_lower_,
-                 base.col_upper_, h, ul, uh);
+    for (size_t k = 0; k < lk.u_form_index.size(); ++k)
+      ubox.add(lk.u_form_value[k], base.col_lower_[lk.u_form_index[k]],
+               base.col_upper_[lk.u_form_index[k]]);
   } else {
-    formInterval({lk.u_col}, {s}, base.col_lower_, base.col_upper_, h, ul,
-                 uh);
+    ubox.add(lk.u_scale, base.col_lower_[lk.u_col],
+             base.col_upper_[lk.u_col]);
   }
-  intersectBox(ul, uh, lk.u_lb, lk.u_ub, u_lo, u_hi);
+  intersectBox(ubox.lower(), ubox.upper(), lk.u_lb, lk.u_ub, u_lo, u_hi);
 
   double fl, fh;
   formInterval(lk.expr_index, lk.expr_value, base.col_lower_,
@@ -491,7 +491,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   for (HighsInt p = 0; p < nl; ++p) {
     const HighsLp::HighsSdLink& lk = tmpl.links[p];
     const double h = lk.u_shift;
-    const double g = lk.expr_shift;
+    const HighsCDouble g = lk.expr_shift;
     // OE1:  z <= Eu*u + Ul*expr - Ul*Eu   (family 1)
     if (e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf) {
       const double Eu = e_hi[p], Ul = u_lo[p];
@@ -521,7 +521,8 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
       }
     }
     if (!lk.has_compl_form) continue;
-    const double b = lk.compl_b, g2 = lk.expr2_shift;
+    const double b = lk.compl_b;
+    const HighsCDouble g2 = lk.expr2_shift;
     // C1:  z <= (b - Vl)*u - Ul*v + Ul*Vl   (family 3), with the mode-1
     // dominance merge: at Ul == 0 it collapses to z <= (b - Vl)*u, which
     // the OE1 coefficient Eu implies whenever (b - Vl) >= Eu (u >= 0).  The
