@@ -2081,8 +2081,8 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
   or a hit more than 64 records old, 4). Measured access pattern (M4d): DFS
   backtracks re-request at LRU distance <= 128 (mostly <= 32); every
   evicted miss was a plunge start re-requested after a 130-250-record dive.
-- Byte bound max(64 MiB, min(1 GiB, 256 x the largest entry's bytes))
-  (`BEERS_LP_CACHE_MB` fixes it), on the honest bytes of the entries;
+- Byte bound max(64 MiB, min(1 GiB, 256 x the largest entry's bytes)),
+  on the honest bytes of the entries;
   eviction order recent, frequent, plunge, root.
 
 ### 5.2 Parent start for queued nodes
@@ -2445,7 +2445,7 @@ Removed options with their numbers. By kind:
 | kind | names | contract |
 |---|---|---|
 | route controls (options) | `bilevel_simplex_solver` (every route: `beers-lp` / `highs`), `bilevel_node_lp_cold_solves` (the cold route), `bilevel_node_lp_padm_blocks` (the PADM block route) | select the native path (section 1.3); default `beers-lp` and on |
-| memory and size bounds | `BEERS_LP_CACHE_MB` (scaled by default), `BEERS_LP_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | sections 2.3, 5.1 |
+| size bound | `BEERS_LP_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | section 2.3 |
 | diagnostics | `BEERS_LP_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `BEERS_LP_SLOW_LOG` | print or capture only; never change a result |
 
 The trace variables of the other subsystems that the engine's reports sit

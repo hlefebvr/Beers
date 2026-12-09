@@ -103,9 +103,6 @@ class BeersLpStartStore {
   BeersLpStartStore& operator=(const BeersLpStartStore&) = delete;
 
   const Stats& stats() const { return stats_; }
-  // BEERS_LP_CACHE_MB (a fixed byte bound instead of the scaled one; 0 =
-  // scaled).
-  void configure(size_t fixed_bytes) { bytes_fixed_ = fixed_bytes; }
 
   // ---- Cache ----
   // Drops every cache entry and kept state.
@@ -225,9 +222,9 @@ class BeersLpStartStore {
   static const int64_t kFar =
       64;  // restore of a checkpoint this many records old
   // Byte bound: max(kCacheBytes, min(kCacheMaxBytes, kCacheScale x the
-  // largest entry's bytes)); BEERS_LP_CACHE_MB fixes it.  The bound applies
-  // to the honest bytes of the entries, recounted every kMemRecount
-  // records (amortized: the count bound alone acts between recounts).
+  // largest entry's bytes)).  The bound applies to the honest bytes of the
+  // entries, recounted every kMemRecount records (amortized: the count
+  // bound alone acts between recounts).
   static const size_t kCacheBytes = size_t(64) << 20;
   static const size_t kCacheMaxBytes = size_t(1) << 30;
   static const size_t kCacheScale = 256;
@@ -327,7 +324,6 @@ class BeersLpStartStore {
   int64_t records_ = 0;            // insertions so far
   bool plunge_next_ = false;       // the next record starts a plunge
   uint64_t cache_generation_ = 0;  // generation of the last root entry
-  size_t bytes_fixed_ = 0;
   int64_t mem_next_ = 0, keeps_ = 0;
   beers::lp::MemoryTally tally_;
   std::atomic<size_t> retained_published_{0};

@@ -702,7 +702,6 @@ void BeersLpStartStore::memCheck(bool force) {
 }
 
 size_t BeersLpStartStore::cacheByteLimit(size_t largest) const {
-  if (bytes_fixed_) return bytes_fixed_;
   // Scaled with the LP: room for kCacheScale checkpoints of the largest
   // entry's size (a live entry charges no copy yet), at least kCacheBytes,
   // at most kCacheMaxBytes.

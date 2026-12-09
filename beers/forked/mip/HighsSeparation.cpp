@@ -14,7 +14,6 @@
 #include <cassert>
 #include <queue>
 
-#include "beers/data/env_flag.hpp"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
@@ -239,13 +238,10 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
       cutuse_measure ? lp->getObjective() : -kHighsInf;
   auto recordCutRound = [&](bool forceImproved) {
     if (!cutuse_measure) return;
-    static const HighsInt window = [] {
-      return (HighsInt)std::max(
-          1, beers::util::beers_env_integer("BEERS_CUTUSE_WINDOW", 50));
-    }();
-    static const double minfrac = [] {
-      return beers::util::beers_env_number("BEERS_CUTUSE_MINFRAC", 0.15);
-    }();
+    // The detector decides after this many rounds: node cuts stop when
+    // fewer than this fraction of them lifted the bound.
+    const HighsInt window = 50;
+    const double minfrac = 0.15;
     const double tol =
         100.0 * mipdata.feastol * std::max(1.0, std::fabs(cutuse_obj_before));
     const bool improved =
