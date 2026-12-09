@@ -13,8 +13,6 @@ operating procedure. Later explicit user instructions take precedence.
   experiments already tried; read the relevant entry before proposing one.
 - The evaluation repository owns benchmark operations and current baselines.
   Host names, checkout locations and machine access live there.
-- [Reconciled notes](beers/docs/internal/agent_guidance_reconciliation.md)
-  explains which older instructions were superseded.
 
 ## Branches and shared work
 

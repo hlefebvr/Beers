@@ -9,9 +9,8 @@ presolve -- with its total -- then extended formulation, and so the EF
 solve is no longer charged to the presolve figure printed above it; the
 restart rebuild and the presolve-only API path call it themselves), and the
 `HighsSdTemplate` carrier in `beers/forked/lp_data/HighsLp.h`.  Measurement
-history and per-arm numbers live in `sd_aggregation.md`; the mechanism of
-the retired model-resident z-block is in `internal/sd_lazy_modes.md` and the
-`why the -R block hurts` record referenced there; the capacity-bound
+history and per-arm numbers live in `sd_aggregation.md`, which also covers
+the retired model-resident z-block; the capacity-bound
 sibling is `sd_capacity_bound.md`.  This file states WHY the architecture
 has its current shape, not the sweep tables.
 
