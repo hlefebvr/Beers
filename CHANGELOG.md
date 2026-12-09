@@ -41,6 +41,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- `LICENSE.txt` and `AUTHORS` name the Beers authors, `THIRD_PARTY_NOTICES.md`
+  carries the HiGHS licence notice and authors, `CONTRIBUTING.md` describes how to
+  contribute, and the documentation names no private paths or machines.
 - Complementarity RINS takes its pins from the root LP optimum before the
   root cuts instead of the cut-strengthened point, so the cuts no longer
   shrink its agreement with the incumbent; under `-r mip-lp` with root cuts on,

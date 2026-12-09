@@ -178,7 +178,7 @@ and correctness flags separately; use paired seeds where trajectories move.
 Benchmark operations and current baselines belong to the evaluation
 repository. Follow its current `AGENTS.md` and curated-benchmark skill, use
 immutable executable/library pins, and query its live database. Do not add
-timing load while another campaign is active on motherbase. Local development
+timing load while another campaign is active on the reference machine. Local development
 and functional replay validation can proceed independently.
 
 ## Responsibilities and deliverables

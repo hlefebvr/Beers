@@ -211,7 +211,7 @@ incumbent capture; develop solves interdiction45-3 on 5 of 10 seeds.
 * The rule keeps the decisions, tests the flag at a tenth of the columns,
   and closes the tree on a proof.
 
-**Panel of the shipped rule** (metalgearray, `-r mip-lp -j 1 -t 300`, at
+**Panel of the shipped rule** (a 48-core machine, `-r mip-lp -j 1 -t 300`, at
 most eleven solver threads of these runs on the machine, develop
 a70aae8bcd against the branch; time is the shifted geometric mean, shift
 1 s, a time limit counted as 300 s):
@@ -256,7 +256,7 @@ a70aae8bcd against the branch; time is the shifted geometric mean, shift
 **Domain sync after a check.**  The check runs after the round's
 global-domain sync, so its decisions (or an incumbent its probe LP accepts)
 are followed by a second sync; and only a check's own proof closes the
-tree.  Measured on motherbase (`-r mip-lp -j 1 -t 300`, the 75 cells of
+tree.  Measured on the reference machine (`-r mip-lp -j 1 -t 300`, the 75 cells of
 the five instances above and the 20 controls at seeds 0-2, develop, the
 rule without the second sync and the rule with it, all three on one
 machine): solved 126 / 131 / 131 of 132, time ratio against develop 0.887
@@ -266,7 +266,7 @@ tree-identical to develop and to the rule without the second sync (the
 interKP-400-100-4-4, weish11.dat-50 and K5050W15.KNP at `-j 3` (16 runs,
 checks at pauses on 7, two tree closes at a pause) and five `-j 1` runs
 without a failed assertion, every run Optimal at the known optimum; on
-metalgearray the same build ran 16 cells at `-j 4` (checks at pauses on 4,
+a 48-core machine the same build ran 16 cells at `-j 4` (checks at pauses on 4,
 one tree close at a pause) and the restart tests, the two four-thread ones
 included, again without a failed assertion.
 

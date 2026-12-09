@@ -12,8 +12,7 @@ operating procedure. Later explicit user instructions take precedence.
 - [Measured negatives](beers/docs/measured_negatives.md) records
   experiments already tried; read the relevant entry before proposing one.
 - The evaluation repository owns benchmark operations and current baselines.
-  Its local name is `highs-bilevel-evaluation`; on `ssh motherbase` it is
-  `/home/tkleinert/repositories/bilevel-benchmarks`.
+  Host names, checkout locations and machine access live there.
 - [Reconciled notes](beers/docs/internal/agent_guidance_reconciliation.md)
   explains which older instructions were superseded.
 
@@ -75,9 +74,10 @@ Documentation-only edits need link/content checks, not a solver rebuild or
 a new benchmark.
 
 Before benchmark work, read the evaluation repo's `AGENTS.md` and
-`.agents/skills/curated-benchmark/SKILL.md`. Check load and active processes
-on motherbase. During a timing run, do exploration and builds locally;
-do not launch competing runs or builds on motherbase. At most three
+`.agents/skills/curated-benchmark/SKILL.md`; it names the benchmark host.
+Check load and active processes on the benchmark host. During a timing run,
+do exploration and builds on another machine; do not launch competing runs
+or builds on the benchmark host. At most three
 concurrent single-threaded solver jobs are allowed for timing comparisons.
 Multi-threaded solver experiments require their own matched configuration.
 Never interrupt another tmux pane or kill solvers by a bare-name pattern;

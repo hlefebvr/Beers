@@ -543,7 +543,7 @@ void checkTimeLimit() {
         "at the time limit the partition is the trivial one");
 
   // A limit that runs out after the routine has started: a long chain (0.45
-  // s on metalgearray, most of it building the index), a limit kLimitSeconds
+  // s on a 48-core machine, most of it building the index), a limit kLimitSeconds
   // after the start, and a control with a limit far away that finishes it
   // and must take several times kLimitSeconds.
   const HighsInt longN = 2000000;

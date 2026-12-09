@@ -1,7 +1,7 @@
 # Reconciliation of agent notes
 
 Reviewed 2026-10-09 against `origin/bilevel`, the tracked documentation,
-and the Claude notes on the Mac and motherbase. These resolutions cover
+and the private Claude notes of two development machines. These resolutions cover
 standing development and measurement instructions, not a re-evaluation of
 every historical research result. Private notes remain historical evidence;
 `AGENTS.md`, the development skill, and the evaluation repo's benchmark
@@ -23,9 +23,8 @@ skill now own the operating instructions.
 | A HiPO build adds a root LP race lane | The repository has no HiPO solver: IPX is the only interior point solver and the one race lane | `hipo-build-requirement.md`; `root_lp_racing.md` |
 | Background probe/FJ should be removed because an old cleanup list says so | Historical proposals do not authorize changes; check the current tree and the owner's later decisions | `root-lp-racing-findings.md`, `parallel-cleanup-branch.md`; current option docs |
 
-The note filenames above are provenance, not required files to install.
-Mac notes came from `~/.claude/projects/-Users-work-Development-Repositories-highs-bilevel/memory/`;
-remote notes came from `~/.claude/projects/-home-tkleinert-repositories-highs-bilevel/memory/`.
+The note filenames above are provenance, not required files to install;
+they name files in the private Claude memory stores of the two machines.
 No machine-private memory or running Claude/tmux session is rewritten by
 this migration. Keeping the resolutions in git makes them reviewable and
 available without access to either Claude memory store.
