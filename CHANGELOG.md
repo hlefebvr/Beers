@@ -15,6 +15,25 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Changed
+
+- `LICENSE.txt` and `AUTHORS` name the Beers authors, `THIRD_PARTY_NOTICES.md`
+  carries the HiGHS licence notice and authors, `CONTRIBUTING.md` describes how to
+  contribute, and the documentation names no private paths or machines.
+
+### Removed
+
+- The environment variables `BEERS_CUTUSE_WINDOW`, `BEERS_CUTUSE_MINFRAC`,
+  `BEERS_PADM_DUAL_RESOLVE`, `BEERS_HEUR_COMPLETION_UNCAPPED` and
+  `BEERS_LP_CACHE_MB` (#339): their default values are fixed in the code,
+  and setting one stops the run with an error. Default behaviour is
+  unchanged.
+- Nineteen internal working notes under `beers/docs/internal/` that hold
+  plans, briefs and investigation records without value for an outside
+  reader; the references to them are repaired.
+
+## beers-v0.5.0 - 2026-12-09
+
 ### Added
 
 - Under `-r mip-lp`, a candidate point is offered first with every costed
@@ -34,9 +53,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- `LICENSE.txt` and `AUTHORS` name the Beers authors, `THIRD_PARTY_NOTICES.md`
-  carries the HiGHS licence notice and authors, `CONTRIBUTING.md` describes how to
-  contribute, and the documentation names no private paths or machines.
 - Complementarity RINS takes its pins from the root LP optimum before the
   root cuts instead of the cut-strengthened point, so the cuts no longer
   shrink its agreement with the incumbent; under `-r mip-lp` with root cuts on,
@@ -78,6 +94,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- The documentation counts the options and `BEERS_*` environment variables
+  the code reads, documents `BEERS_PADM_NODE_TRACE` and the test programs'
+  `BEERS_TEST_LP_*` variables, and lists every setting of the literature
+  preset, including the built-in HiGHS simplex
+  (`bilevel_simplex_solver=highs`), on the website as well.
 - A start solution given through `read_solution_file` no longer crashes a
   bilevel solve: a complete point that satisfies the bounds, rows and
   integrality is the MIP start, judged on the pairs as well; any other point
@@ -155,17 +176,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   on two points handed to the tree, and the refuted guessed-cutoff test and
   its controls run on weish13.dat-50 up to the second call or a count of LP
   iterations; each shows its mechanism at all of seeds 0 to 39 (#317).
-
-### Removed
-
-- The environment variables `BEERS_CUTUSE_WINDOW`, `BEERS_CUTUSE_MINFRAC`,
-  `BEERS_PADM_DUAL_RESOLVE`, `BEERS_HEUR_COMPLETION_UNCAPPED` and
-  `BEERS_LP_CACHE_MB` (#339): their default values are fixed in the code,
-  and setting one stops the run with an error. Default behaviour is
-  unchanged.
-- Nineteen internal working notes under `beers/docs/internal/` that hold
-  plans, briefs and investigation records without value for an outside
-  reader; the references to them are repaired.
 
 ## beers-v0.4.0 - 2026-12-04
 
