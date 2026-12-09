@@ -330,6 +330,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   run on a constructed model or hand the tree a known point, and show
   their mechanism at 38 to 40 of seeds 0 to 39, where the seed-pinned
   benchmark runs showed it at 1 to 19 (#317).
+- On the upstream ports branch the refuted guessed-cutoff test runs on
+  weish13.dat-50 from its optimum: there the root closes
+  interKP-400-100-4-4 under the optimum's cutoff at every seed of 0 to 39
+  before any call, while seeds 0 to 9 of weish13.dat-50 refute the first
+  guess and make a second call (#329).
 
 ## beers-v0.4.0 - 2026-12-04
 

@@ -560,35 +560,35 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=6
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=50000
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. guessed-cutoff check at node [0-9]+: incumbent 4755, the probe proves no better solution. tree closed$")
-  # A refuted guess is not repeated (check_guessed_cutoff_refuted.py): the
-  # run starts from the optimum 4 755 (read_solution_file) and without
-  # restarts, so the tree keeps its dual bound of about 4 598 past the
-  # second work milestone (200 000 LP iterations, node 178 000 at seed 0).
-  # The first call guesses about 4 676, below the optimum, and its sub-MIP
-  # ends Infeasible; the next call must guess halfway between that guess
-  # and the cutoff (about 4 715.6), not halfway from the dual bound (about
-  # 4 676.5 again), and no call may guess a refuted value.  The tree does
-  # not prove the optimum without restarts, and with them the run closes
-  # before the first milestone, so the run stops at a node limit: its
-  # primal bound there must be the optimum 4 755, and it must not claim
-  # Infeasible.  The test runs seed 0 (about 60 s); seeds 0 to 39 show the
-  # mechanism at 38, and the test fails at the other two, seeds 12 and 15,
-  # where the root closes the gap under the optimum's cutoff before the
-  # first call.
-  add_test(NAME beers_interKP-400-100-4-4_miplp_guessed_cutoff_refuted_highs_bnb
+  # A refuted guess is not repeated (check_guessed_cutoff_refuted.py), on
+  # weish13.dat-50 (vendored from BOBILib): the run starts from the optimum
+  # 759.423076923 (read_solution_file, a point of a full -r mip-lp solve)
+  # and without restarts, so the tree keeps a dual bound well below it.  At
+  # seed 0 the first call, at the first work milestone (node 16 792), guesses
+  # 666.260, halfway between the dual bound 573.098 and the cutoff, below
+  # the optimum, and its sub-MIP ends Infeasible.  The second call (node
+  # 65 973, dual bound 632.565) must guess halfway between the refuted guess
+  # and the cutoff (712.842), not halfway from the dual bound (696.0), and
+  # no call may guess a refuted value.  The node limit ends the run after
+  # the second call, in about 12 s; its primal bound there must be the
+  # optimum, and it must not claim Infeasible.  On interKP-400-100-4-4 the
+  # root closes under the optimum's cutoff at node 1 at seeds 0 to 39, so no
+  # call is made; seeds 0 to 9 of weish13.dat-50 each refute the first guess
+  # and make a second call.
+  add_test(NAME beers_weish13.dat-50_miplp_guessed_cutoff_refuted_highs_bnb
     COMMAND ${Python3_EXECUTABLE}
       "${CMAKE_CURRENT_SOURCE_DIR}/check_guessed_cutoff_refuted.py"
       --kkt-solver "$<TARGET_FILE:beers>"
-      --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-4-4"
+      --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/weish13.dat-50"
       --time-limit 240 --relaxation mip-lp --threads 1
-      --reference-optimum 4755
+      --reference-optimum 759.423076923
       --solver-arg=--seed --solver-arg=0 --solver-arg=-V
       --solver-arg=-o
-      --solver-arg=read_solution_file=${BEERS_INSTANCE_ROOT}/points/interKP-400-100-4-4_optimum.sol
+      --solver-arg=read_solution_file=${BEERS_INSTANCE_ROOT}/points/weish13.dat-50_optimum.sol
       --solver-arg=--highs-option --solver-arg=mip_allow_restart=false
-      --solver-arg=--highs-option --solver-arg=mip_max_nodes=210000
-      --require "^MIP start solution is feasible, objective value is 4755$")
-  set_tests_properties(beers_interKP-400-100-4-4_miplp_guessed_cutoff_refuted_highs_bnb
+      --solver-arg=--highs-option --solver-arg=mip_max_nodes=80000
+      --require "^MIP start solution is feasible, objective value is 759[.]423076923$")
+  set_tests_properties(beers_weish13.dat-50_miplp_guessed_cutoff_refuted_highs_bnb
     PROPERTIES TIMEOUT 300)
   # Its controls: with bilevel_guessed_cutoff_submip off, and under the
   # literature preset (which sets it off), the run at seed 3 makes no call.
@@ -672,7 +672,7 @@ if(BUILD_BEERS)
     beers_weish11.dat-50_miplp_incumbent_check_probe_highs_bnb
     beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_highs_bnb
-    beers_interKP-400-100-4-4_miplp_guessed_cutoff_refuted_highs_bnb
+    beers_weish13.dat-50_miplp_guessed_cutoff_refuted_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_off_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_literature_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
