@@ -1,0 +1,14 @@
+--- a/highs/simplex/HSimplex.cpp
++++ b/highs/simplex/HSimplex.cpp
+@@ -312,11 +312,6 @@
+                max_nonzero_cost);
+ }
+ 
+-void unscaleSimplexCost(HighsLp& lp, double cost_scale) {
+-  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+-    lp.col_cost_[iCol] *= cost_scale;
+-}
+-
+ bool isBasisRightSize(const HighsLp& lp, const SimplexBasis& basis) {
+   bool right_size = true;
+   right_size =

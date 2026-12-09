@@ -1485,7 +1485,6 @@ struct HighsMipSolverData {
   HighsInt terminatorMyInstance() const;
   void terminatorTerminate();
   bool terminatorTerminated() const;
-  void terminatorReport() const;
 
   bool parallelLockActive() const {
     return (parallel_lock && hasMultipleWorkers());

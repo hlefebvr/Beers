@@ -1027,14 +1027,6 @@ bool getComplementarityViolations(const HighsLp& lp,
   return true;
 }
 
-void lpNoBasisKktCheck(HighsModelStatus& model_status, HighsInfo& info,
-                       const HighsLp& lp, const HighsSolution& solution,
-                       const HighsOptions& options,
-                       const std::string& message) {
-  HighsBasis basis;
-  lpKktCheck(model_status, info, lp, solution, basis, options, message);
-}
-
 void lpKktCheck(HighsModelStatus& model_status, HighsInfo& info,
                 const HighsLp& lp, const HighsSolution& solution,
                 const HighsBasis& basis, const HighsOptions& options,

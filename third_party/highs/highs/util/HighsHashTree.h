@@ -60,12 +60,6 @@ class HighsHashTree {
     return chunks >> (16 - kBitsPerLevel);
   }
 
-  static void set_hash_chunk(uint64_t& hash, uint64_t chunk, int chunkPos) {
-    const int shiftAmount = (60 - kBitsPerLevel - chunkPos * kBitsPerLevel);
-    chunk ^= (hash >> shiftAmount) & (kBranchFactor - 1);
-    hash ^= chunk << shiftAmount;
-  }
-
   struct Occupation {
     uint64_t occupation;
 
@@ -125,8 +119,6 @@ class HighsHashTree {
       std::move(other.entries.begin(), std::next(other.entries.begin(), size),
                 entries.begin());
     }
-
-    int get_num_entries() const { return size; }
 
     std::pair<ValueType*, bool> insert_entry(uint64_t fullHash, int hashPos,
                                              Entry& entry) {

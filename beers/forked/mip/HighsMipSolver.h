@@ -152,11 +152,6 @@ class HighsMipSolver {
 
   ~HighsMipSolver();
 
-  void setModel(const HighsLp& model) {
-    model_ = &model;
-    solution_objective_ = kHighsInf;
-  }
-
   mutable HighsTimer timer_;
   HighsProfiling* profiling_ = nullptr;
 
@@ -191,8 +186,6 @@ class HighsMipSolver {
                         double& complementarity_violation,
                         HighsCDouble& obj) const;
 
-  std::vector<HighsModelStatus> initialiseTerminatorRecord(
-      HighsInt num_instance) const;
   void initialiseTerminator(HighsInt num_instance_ = 0,
                             HighsInt my_instance_ = kNoThreadInstance,
                             HighsModelStatus* record_ = nullptr);

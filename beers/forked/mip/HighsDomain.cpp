@@ -4434,14 +4434,6 @@ double HighsDomain::getMinCutActivity(const HighsCutPool& cutpool,
   return -kHighsInf;
 }
 
-bool HighsDomain::isFixing(const HighsDomainChange& domchg) const {
-  double otherbound = domchg.boundtype == HighsBoundType::kUpper
-                          ? col_lower_[domchg.column]
-                          : col_upper_[domchg.column];
-  return std::fabs(domchg.boundval - otherbound) <=
-         mipsolver->mipdata_->epsilon;
-}
-
 HighsDomainChange HighsDomain::flip(const HighsDomainChange& domchg) const {
   if (domchg.boundtype == HighsBoundType::kLower) {
     HighsDomainChange flipped{domchg.boundval - mipsolver->mipdata_->feastol,

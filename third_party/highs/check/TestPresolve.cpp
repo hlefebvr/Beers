@@ -63,8 +63,6 @@ TEST_CASE("postsolve-no-basis", "[highs_test_presolve]") {
     // Compare the primal solution for the reduced and original problem
     HighsSolution postsolve_solution = highs.getSolution();
     const HighsInt* original_col_indices = highs.getPresolveOrigColsIndex();
-    //    const HighsInt* original_row_indices =
-    //    highs.getPresolveOrigRowsIndex();
     if (dev_run)
       printf(
           "Presolved model   Original model\n"

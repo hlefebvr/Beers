@@ -252,7 +252,6 @@ class HighsSymmetryDetection {
   HighsInt getOrbit(HighsInt vertex);
 
   void initializeHashValues();
-  bool isomorphicToFirstLeave();
   bool partitionRefinement();
   bool checkStoredAutomorphism(HighsInt vertex) const;
   u32 getVertexHash(HighsInt vertex);
@@ -284,9 +283,6 @@ class HighsSymmetryDetection {
     std::vector<HighsInt> firstUnfixed;
     std::vector<HighsInt> numUnfixed;
 
-    HighsInt getComponentByIndex(HighsInt compIndex) const {
-      return componentNumber[compIndex];
-    }
     HighsInt numComponents() const {
       return static_cast<HighsInt>(componentStarts.size()) - 1;
     }
@@ -294,13 +290,6 @@ class HighsSymmetryDetection {
       return componentStarts[component + 1] - componentStarts[component];
     }
 
-    HighsInt getVertexComponent(HighsInt vertexPosition) {
-      return components.getSet(vertexPosition);
-    }
-
-    HighsInt getPermuationComponent(HighsInt permIndex) {
-      return components.getSet(firstUnfixed[permIndex]);
-    }
   };
 
   ComponentData computeComponentData(const HighsSymmetries& symmetries);

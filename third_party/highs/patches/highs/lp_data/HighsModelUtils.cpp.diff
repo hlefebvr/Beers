@@ -74,17 +74,61 @@
  
  std::string statusToString(const HighsBasisStatus status, const double lower,
                             const double upper) {
-@@ -1471,6 +1404,9 @@
+@@ -1323,43 +1256,6 @@
+   }
+ }
+ 
+-HighsBasisStatus checkedVarHighsNonbasicStatus(
+-    const HighsBasisStatus ideal_status, const double lower,
+-    const double upper) {
+-  HighsBasisStatus checked_status;
+-  if (ideal_status == HighsBasisStatus::kLower ||
+-      ideal_status == HighsBasisStatus::kZero) {
+-    // Looking to give status LOWER or ZERO
+-    if (highs_isInfinity(-lower)) {
+-      // Lower bound is infinite
+-      if (highs_isInfinity(upper)) {
+-        // Upper bound is infinite
+-        checked_status = HighsBasisStatus::kZero;
+-      } else {
+-        // Upper bound is finite
+-        checked_status = HighsBasisStatus::kUpper;
+-      }
+-    } else {
+-      checked_status = HighsBasisStatus::kLower;
+-    }
+-  } else {
+-    // Looking to give status UPPER
+-    if (highs_isInfinity(upper)) {
+-      // Upper bound is infinite
+-      if (highs_isInfinity(-lower)) {
+-        // Lower bound is infinite
+-        checked_status = HighsBasisStatus::kZero;
+-      } else {
+-        // Upper bound is finite
+-        checked_status = HighsBasisStatus::kLower;
+-      }
+-    } else {
+-      checked_status = HighsBasisStatus::kUpper;
+-    }
+-  }
+-  return checked_status;
+-}
+-
+ // Return a string representation of SolutionStatus
+ std::string utilSolutionStatusToString(const HighsInt solution_status) {
+   switch (solution_status) {
+@@ -1470,6 +1366,9 @@
+       break;
      case HighsModelStatus::kHighsInterrupt:
        return "Interrupted by HiGHS";
-       break;
++      break;
 +    case HighsModelStatus::kMemoryStop:
 +      return "Memory limit reached";
-+      break;
+       break;
      case HighsModelStatus::kUnknown:
        return "Unknown";
-       break;
-@@ -1567,6 +1503,8 @@
+@@ -1567,6 +1466,8 @@
        return HighsStatus::kWarning;
      case HighsModelStatus::kHighsInterrupt:
        return HighsStatus::kWarning;

@@ -620,14 +620,6 @@ void HEkkDualRow::computeDevexWeight(const HighsInt slice) {
   }
 }
 
-HighsInt HEkkDualRow::debugFindInWorkData(
-    const HighsInt iCol, const HighsInt count,
-    const std::vector<std::pair<HighsInt, double>>& workData_) const {
-  for (HighsInt Ix = 0; Ix < count; Ix++)
-    if (workData_[Ix].first == iCol) return Ix;
-  return -1;
-}
-
 HighsInt HEkkDualRow::debugChooseColumnInfeasibilities() const {
   HighsInt num_infeasibility = 0;
   if (ekk_instance_.options_->highs_debug_level < kHighsDebugLevelCheap)

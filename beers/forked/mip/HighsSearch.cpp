@@ -125,49 +125,6 @@ double HighsSearch::getCutoffBound() const {
   return std::min(getUpperLimit(), upper_limit);
 }
 
-void HighsSearch::setRINSNeighbourhood(const std::vector<double>& basesol,
-                                       const std::vector<double>& relaxsol) {
-  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-    if (!mipsolver.isColInteger(i)) continue;
-    if (localdom.col_lower_[i] == localdom.col_upper_[i]) continue;
-
-    double intval = std::floor(basesol[i] + 0.5);
-    if (std::abs(relaxsol[i] - intval) < getFeasTol()) {
-      if (localdom.col_lower_[i] < intval)
-        localdom.changeBound(HighsBoundType::kLower, i,
-                             std::min(intval, localdom.col_upper_[i]),
-                             HighsDomain::Reason::unspecified());
-      if (localdom.col_upper_[i] > intval)
-        localdom.changeBound(HighsBoundType::kUpper, i,
-                             std::max(intval, localdom.col_lower_[i]),
-                             HighsDomain::Reason::unspecified());
-    }
-  }
-}
-
-void HighsSearch::setRENSNeighbourhood(const std::vector<double>& lpsol) {
-  for (HighsInt i = 0; i != mipsolver.numCol(); ++i) {
-    if (!mipsolver.isColInteger(i)) continue;
-    if (localdom.col_lower_[i] == localdom.col_upper_[i]) continue;
-
-    double downval = std::floor(lpsol[i] + getFeasTol());
-    double upval = std::ceil(lpsol[i] - getFeasTol());
-
-    if (localdom.col_lower_[i] < downval) {
-      localdom.changeBound(HighsBoundType::kLower, i,
-                           std::min(downval, localdom.col_upper_[i]),
-                           HighsDomain::Reason::unspecified());
-      if (localdom.infeasible()) return;
-    }
-    if (localdom.col_upper_[i] > upval) {
-      localdom.changeBound(HighsBoundType::kUpper, i,
-                           std::max(upval, localdom.col_lower_[i]),
-                           HighsDomain::Reason::unspecified());
-      if (localdom.infeasible()) return;
-    }
-  }
-}
-
 void HighsSearch::createNewNode() {
   nodestack.emplace_back();
   nodestack.back().domgchgStackPos = localdom.getDomainChangeStack().size();

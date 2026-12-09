@@ -44,7 +44,7 @@ separators do, which exposed lifetime gaps:
 
 - **Node-local cuts — REMOVED.** `addLocalCut` / `removeLocalCutsAfter` installed cuts owned by
   a subtree and unwound them on backtrack; the mechanism was deleted after measuring parity with
-  it switched off. `removePoolCuts` survives.
+  it switched off.
 - **Deferred retraction** (`HighsCutPool`). A separator may retract a cut that is still in the
   LP. An in-LP cut has age `-1` and is never selected, so marking it takes it out of
   circulation immediately; the actual deletion is deferred to `lpCutRemoved` or

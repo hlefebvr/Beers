@@ -42,7 +42,6 @@ class HPresolveAnalysis {
              const bool silent);
   void resetNumDeleted();
 
-  std::string presolveReductionTypeToString(const HighsInt reduction_type);
   void startPresolveRuleLog(const HighsInt rule_type);
   void stopPresolveRuleLog(const HighsInt rule_type);
   bool analysePresolveRuleLog(const bool report = false);

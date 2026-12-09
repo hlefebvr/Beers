@@ -286,13 +286,6 @@ bool doubleUserDataNotNull(const HighsLogOptions& log_options,
   return null_data;
 }
 
-double getNorm2(const std::vector<double>& values) {
-  double sum = 0;
-  HighsInt values_size = values.size();
-  for (HighsInt i = 0; i < values_size; i++) sum += values[i] * values[i];
-  return sum;
-}
-
 bool highs_isInfinity(double val) {
   if (val >= kHighsInf) return true;
   return false;

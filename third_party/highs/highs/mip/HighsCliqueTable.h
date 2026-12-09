@@ -194,8 +194,6 @@ class HighsCliqueTable {
 
   void setPresolveFlag(bool inPresolve) { this->inPresolve = inPresolve; }
 
-  bool getPresolveFlag() const { return inPresolve; }
-
   HighsInt getNumEntries() const { return numEntries; }
 
   HighsRandom& getRandgen() { return randgen; }
@@ -263,8 +261,6 @@ class HighsCliqueTable {
   }
 
   bool isFull() const { return numEntries >= maxEntries; }
-
-  HighsInt getNumFixings() const { return nfixings; }
 
   void cliquePartition(std::vector<CliqueVar>& clqVars,
                        std::vector<HighsInt>& partitionStart);

@@ -106,7 +106,6 @@ struct HighsLpMods {
   std::vector<double> save_inf_cost_variable_upper;
 
   void clear();
-  bool isClear();
 };
 
 struct HighsNameHash {

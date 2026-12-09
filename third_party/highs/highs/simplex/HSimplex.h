@@ -35,7 +35,6 @@ void setSolutionStatus(HighsInfo& highs_info);
 
 void scaleSimplexCost(const HighsOptions& options, HighsLp& lp,
                       double& cost_scale);
-void unscaleSimplexCost(HighsLp& lp, double cost_scale);
 
 bool isBasisRightSize(const HighsLp& lp, const SimplexBasis& basis);
 

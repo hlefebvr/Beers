@@ -639,14 +639,6 @@ class Highs {
   }
 
   /**
-   * @brief Return a const pointer to the original row indices for the
-   * presolved model
-   */
-  const HighsInt* getPresolveOrigRowsIndex() const {
-    return presolve_.data_.postSolveStack.getOrigRowsIndex();
-  }
-
-  /**
    * @brief Return an LP associated with a MIP and its solution, with
    * each integer variable fixed to the value it takes in the MIP
    * solution. If no solution is available, an error is returned.
@@ -1237,13 +1229,6 @@ class Highs {
    */
   HighsStatus addComplementarityPair(HighsInt s_col, HighsInt lam_col,
                                      bool at_upper = false);
-
-  /**
-   * @brief Clears all complementarity metadata (column and row pairs)
-   * from the incumbent model.  Use on model
-   * copies that must solve as plain LPs (side/bounding models).
-   */
-  HighsStatus clearComplementarityData();
 
   /**
    * @brief Install a strong-duality projected-cut template (see
@@ -1907,8 +1892,6 @@ class Highs {
   void getCoefficientInterface(const HighsInt ext_row, const HighsInt ext_col,
                                double& value) const;
 
-  HighsStatus changeObjectiveSenseInterface(const ObjSense ext_sense);
-  HighsStatus changeObjectiveOffsetInterface(const double ext_offset);
   HighsStatus changeIntegralityInterface(HighsIndexCollection& index_collection,
                                          const HighsVarType* usr_integrality);
   // order: the caller's set in its own order when the edit came as a set
@@ -1953,7 +1936,6 @@ class Highs {
 
   bool aFormatOk(const HighsInt num_nz, const HighsInt format);
   bool qFormatOk(const HighsInt num_nz, const HighsInt format);
-  void clearZeroHessian();
   HighsStatus checkOptimality(const std::string& solver_type);
   void callLpKktCheck(const HighsLp& lp, const std::string& message = "");
   HighsStatus invertRequirementError(std::string method_name) const;

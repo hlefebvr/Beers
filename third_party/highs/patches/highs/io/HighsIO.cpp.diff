@@ -25,3 +25,25 @@
  }
  
  std::array<char, 32> highsDoubleToString(const double val,
+@@ -276,21 +271,6 @@
+   highsOpenLogFile(options.log_options, options.records, log_file);
+ }
+ 
+-void highsReportLogOptions(const HighsLogOptions& log_options_) {
+-  printf("\nHighs log options\n");
+-  if (log_options_.log_stream == NULL) {
+-    printf("   log_stream = NULL\n");
+-  } else {
+-    printf("   log_stream = Not NULL\n");
+-  }
+-  printf("   output_flag = %s\n",
+-         highsBoolToString(*log_options_.output_flag).c_str());
+-  printf("   log_to_console = %s\n",
+-         highsBoolToString(*log_options_.log_to_console).c_str());
+-  printf("   log_dev_level = %" HIGHSINT_FORMAT "\n\n",
+-         *log_options_.log_dev_level);
+-}
+-
+ std::string highsFormatToString(const char* format, ...) {
+   va_list argptr;
+   va_start(argptr, format);

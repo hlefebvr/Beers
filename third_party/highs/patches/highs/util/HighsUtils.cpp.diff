@@ -9,7 +9,21 @@
    ARindex.resize(AcountX);
    ARvalue.resize(AcountX);
    for (HighsInt k = 0; k < AcountX; k++) {
-@@ -558,656 +558,6 @@
+@@ -284,13 +284,6 @@
+   }
+   assert(!null_data);
+   return null_data;
+-}
+-
+-double getNorm2(const std::vector<double>& values) {
+-  double sum = 0;
+-  HighsInt values_size = values.size();
+-  for (HighsInt i = 0; i < values_size; i++) sum += values[i] * values[i];
+-  return sum;
+ }
+ 
+ bool highs_isInfinity(double val) {
+@@ -558,656 +551,6 @@
    */
  }
  
@@ -666,7 +680,7 @@
  double nearestPowerOfTwoScale(const double value) {
    int exp_scale;
    // Decompose value into a normalized fraction and an integral power
-@@ -1231,6 +581,14 @@
+@@ -1231,6 +574,14 @@
    return scale;
  }
  

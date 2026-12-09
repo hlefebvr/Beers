@@ -1,6 +1,41 @@
 --- a/highs/util/stringutil.h
 +++ b/highs/util/stringutil.h
-@@ -145,5 +145,9 @@
+@@ -35,17 +35,6 @@
+                    const std::string& chars = default_non_chars);
+ std::string& trim(std::string& str,
+                   const std::string& chars = default_non_chars);
+-
+-template <class Iterator>
+-std::string joinString(Iterator begin, Iterator end,
+-                       const std::string& separator) {
+-  std::string joined;
+-  for (Iterator it = begin; it != end; ++it) {
+-    if (!joined.empty()) joined += separator;
+-    joined += *it;
+-  }
+-  return joined;
+-}
+ 
+ // simple class for rendering aligned text table
+ template <size_t NumCols>
+@@ -94,16 +83,7 @@
+     return rendered_table;
+   }
+ 
+-  size_t numColumns() const { return NumCols; }
+   size_t numRows() const { return rows_.size(); }
+-
+-  template <size_t Column>
+-  void sortRows() {
+-    static_assert(Column < NumCols, "Column out of range");
+-    std::sort(rows_.begin(), rows_.end(), [](const Row& lhs, const Row& rhs) {
+-      return lhs[Column] < rhs[Column];
+-    });
+-  }
+ 
+  private:
+   void resetWidths() {
+@@ -145,5 +125,9 @@
  // copy and also using function below. or do it properly with iterators.
  std::string first_word(std::string& str, size_t start);
  size_t first_word_end(std::string& str, size_t start);

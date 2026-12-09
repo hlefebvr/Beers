@@ -399,9 +399,6 @@ class HPresolve {
 
   HighsInt countFillin(HighsInt row);
 
-  bool checkFillin(HighsHashTable<HighsInt, HighsInt>& fillinCache,
-                   HighsInt row, HighsInt col);
-
   void reinsertEquation(HighsInt row);
 
   // Apply every queued re-key (see pendingEqReinsert).
@@ -440,9 +437,6 @@ class HPresolve {
 
   void toCSC(std::vector<double>& Aval, std::vector<HighsInt>& Aindex,
              std::vector<HighsInt>& Astart);
-
-  void toCSR(std::vector<double>& ARval, std::vector<HighsInt>& ARindex,
-             std::vector<HighsInt>& ARstart);
 
   void getRowPositions(HighsInt row,
                        std::vector<HighsInt>& myrowpositions) const;
@@ -851,10 +845,6 @@ class HPresolve {
   bool okSetInput(HighsMipSolver& mipsolver,
                   const HighsInt presolve_reduction_limit);
 
-  void setReductionLimit(size_t reductionLimit) {
-    this->reductionLimit = reductionLimit;
-  }
-
   HighsInt numNonzeros() const { return int(Avalue.size() - freeslots.size()); }
 
   Result shrinkProblem(HighsPostsolveStack& postsolve_stack);
@@ -927,10 +917,6 @@ class HPresolve {
   Result initialRowAndColPresolve(HighsPostsolveStack& postsolve_stack);
 
   HighsModelStatus run(HighsPostsolveStack& postsolve_stack);
-
-  void computeIntermediateMatrix(std::vector<HighsInt>& flagRow,
-                                 std::vector<HighsInt>& flagCol,
-                                 size_t& numreductions);
 
   void substitute(HighsInt substcol, HighsInt staycol, double offset,
                   double scale);

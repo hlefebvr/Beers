@@ -36,17 +36,6 @@ std::string& rtrim(std::string& str,
 std::string& trim(std::string& str,
                   const std::string& chars = default_non_chars);
 
-template <class Iterator>
-std::string joinString(Iterator begin, Iterator end,
-                       const std::string& separator) {
-  std::string joined;
-  for (Iterator it = begin; it != end; ++it) {
-    if (!joined.empty()) joined += separator;
-    joined += *it;
-  }
-  return joined;
-}
-
 // simple class for rendering aligned text table
 template <size_t NumCols>
 class HighsTextTable {
@@ -94,16 +83,7 @@ class HighsTextTable {
     return rendered_table;
   }
 
-  size_t numColumns() const { return NumCols; }
   size_t numRows() const { return rows_.size(); }
-
-  template <size_t Column>
-  void sortRows() {
-    static_assert(Column < NumCols, "Column out of range");
-    std::sort(rows_.begin(), rows_.end(), [](const Row& lhs, const Row& rhs) {
-      return lhs[Column] < rhs[Column];
-    });
-  }
 
  private:
   void resetWidths() {

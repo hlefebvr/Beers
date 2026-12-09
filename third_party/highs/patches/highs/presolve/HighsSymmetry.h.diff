@@ -35,11 +35,10 @@
      if (columnToOrbitope.size() == 0) return col;
      const HighsInt* orbitope = columnToOrbitope.find(col);
      if (!orbitope || orbitopes[*orbitope].numSetPackingRows == 0) return col;
-@@ -219,6 +220,18 @@
-   };
+@@ -220,6 +221,18 @@
  
    std::vector<Node> nodeStack;
-+
+ 
 +  // Optional stop (the MIP solver's time limit, issue #127): asked once per
 +  // kStopCheckWork units of work (vertices and edges the refinement visits,
 +  // columns and edges a leaf of the search compares), so the clock is read
@@ -51,10 +50,43 @@
 +  int64_t stopWork = 0;
 +  bool stopped = false;
 +  bool checkStop(int64_t work);
- 
++
    HighsInt getCellStart(HighsInt pos);
  
-@@ -298,6 +311,16 @@
+   void backtrack(HighsInt backtrackStackNewEnd, HighsInt backtrackStackEnd);
+@@ -239,7 +252,6 @@
+   HighsInt getOrbit(HighsInt vertex);
+ 
+   void initializeHashValues();
+-  bool isomorphicToFirstLeave();
+   bool partitionRefinement();
+   bool checkStoredAutomorphism(HighsInt vertex) const;
+   u32 getVertexHash(HighsInt vertex);
+@@ -271,9 +283,6 @@
+     std::vector<HighsInt> firstUnfixed;
+     std::vector<HighsInt> numUnfixed;
+ 
+-    HighsInt getComponentByIndex(HighsInt compIndex) const {
+-      return componentNumber[compIndex];
+-    }
+     HighsInt numComponents() const {
+       return static_cast<HighsInt>(componentStarts.size()) - 1;
+     }
+@@ -281,13 +290,6 @@
+       return componentStarts[component + 1] - componentStarts[component];
+     }
+ 
+-    HighsInt getVertexComponent(HighsInt vertexPosition) {
+-      return components.getSet(vertexPosition);
+-    }
+-
+-    HighsInt getPermuationComponent(HighsInt permIndex) {
+-      return components.getSet(firstUnfixed[permIndex]);
+-    }
+   };
+ 
+   ComponentData computeComponentData(const HighsSymmetries& symmetries);
+@@ -298,6 +300,16 @@
   public:
    void loadModelAsGraph(const HighsLp& model, double epsilon);
  

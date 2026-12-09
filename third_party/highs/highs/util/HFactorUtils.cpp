@@ -10,10 +10,6 @@
  */
 #include "util/HFactor.h"
 
-void HFactor::invalidAMatrixAction() {
-  this->a_matrix_valid = false;
-}
-
 void HFactor::reportLu(const HighsInt l_u_or_both, const bool full) const {
   if (l_u_or_both < kReportLuJustL || l_u_or_both > kReportLuBoth) return;
   if (l_u_or_both & 1) {

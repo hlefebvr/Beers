@@ -122,8 +122,6 @@ class HMpsFF {
   bool has_obj_entry_;
   std::vector<bool> has_row_entry_;
 
-  /// load LP from MPS file as transposed triplet matrix
-  HighsInt parseFile(std::string filename);
   HighsInt fillMatrix(const HighsLogOptions& log_options);
   HighsInt fillHessian(const HighsLogOptions& log_options);
 
@@ -239,7 +237,6 @@ class HMpsFF {
 
   bool cannotParseSection(const HighsLogOptions& log_options,
                           const HMpsFF::Parsekey keyword);
-  bool allZeroed(const std::vector<double>& value);
   double getValue(const std::string& word, bool& is_nan,
                   const HighsInt id = -1) const;
 };

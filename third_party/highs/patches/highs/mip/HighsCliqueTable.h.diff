@@ -28,7 +28,16 @@
  
    void queryNeighbourhood(std::vector<HighsInt>& neighbourhoodInds,
                            int64_t& numNeighbourhoodqueries, CliqueVar v,
-@@ -210,6 +224,8 @@
+@@ -180,8 +194,6 @@
+ 
+   void setPresolveFlag(bool inPresolve) { this->inPresolve = inPresolve; }
+ 
+-  bool getPresolveFlag() const { return inPresolve; }
+-
+   HighsInt getNumEntries() const { return numEntries; }
+ 
+   HighsRandom& getRandgen() { return randgen; }
+@@ -210,6 +222,8 @@
  
    void removeClique(HighsInt cliqueid);
  
@@ -37,7 +46,12 @@
    void resolveSubstitution(CliqueVar& v) const;
  
    void resolveSubstitution(HighsInt& col, double& val, double& rhs) const;
-@@ -253,9 +269,20 @@
+@@ -248,14 +262,23 @@
+ 
+   bool isFull() const { return numEntries >= maxEntries; }
+ 
+-  HighsInt getNumFixings() const { return nfixings; }
+-
    void cliquePartition(std::vector<CliqueVar>& clqVars,
                         std::vector<HighsInt>& partitionStart);
  

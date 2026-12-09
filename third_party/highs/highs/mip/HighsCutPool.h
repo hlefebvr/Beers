@@ -224,10 +224,6 @@ class HighsCutPool {
 
   double getMaxAbsCutCoef(HighsInt cut) const { return maxabscoef_[cut]; }
 
-  double getRowNormalization(HighsInt cut) const {
-    return rownormalization_[cut];
-  }
-
   // Add a cut derived as (Rindex, Rvalue, Rlen, rhs) read in `sense`.  The
   // pool stores every cut as a'x <= rhs, so a kGe caller's coefficients and
   // rhs are negated IN PLACE here; the caller must not negate by hand.

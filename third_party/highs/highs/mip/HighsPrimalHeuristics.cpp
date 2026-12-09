@@ -1892,30 +1892,6 @@ bool HighsPrimalHeuristics::trySolution(const std::vector<double>& solution,
   }
 }
 
-HighsInt HighsPrimalHeuristics::getNumSuccessObservations(
-    HighsMipWorker& worker) const {
-  std::lock_guard<std::mutex> lock(observationsMutex);
-  return numSuccessObservations + worker.getHeurNumSuccessObservations();
-}
-
-HighsInt HighsPrimalHeuristics::getNumInfeasObservations(
-    HighsMipWorker& worker) const {
-  std::lock_guard<std::mutex> lock(observationsMutex);
-  return numInfeasObservations + worker.getHeurNumInfeasObservations();
-}
-
-double HighsPrimalHeuristics::getSuccessObservations(
-    HighsMipWorker& worker) const {
-  std::lock_guard<std::mutex> lock(observationsMutex);
-  return successObservations + worker.getHeurSuccessObservations();
-}
-
-double HighsPrimalHeuristics::getInfeasObservations(
-    HighsMipWorker& worker) const {
-  std::lock_guard<std::mutex> lock(observationsMutex);
-  return infeasObservations + worker.getHeurInfeasObservations();
-}
-
 void HighsPrimalHeuristics::flushStatistics(HighsMipSolver& mipsolver,
                                             HighsMipWorker& worker) {
   int64_t total_repair_lp;

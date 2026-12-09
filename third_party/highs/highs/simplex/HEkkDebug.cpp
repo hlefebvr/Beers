@@ -1587,32 +1587,6 @@ HighsDebugStatus HEkk::debugDualSteepestEdgeWeights(
   return HighsDebugStatus::kOk;
 }
 
-HighsDebugStatus HEkk::debugRowMatrix() const {
-  /*
-  printf("Checking row-wise matrix\n");
-  for (HighsInt row = 0; row < numRow; row++) {
-    for (HighsInt el = ARstart[row]; el < AR_Nend[row]; el++) {
-      HighsInt col = ARindex[el];
-      if (!nonbasicFlag_[col]) {
-        printf("Row-wise matrix error: col %" HIGHSINT_FORMAT ", (el = %"
-  HIGHSINT_FORMAT " for row %" HIGHSINT_FORMAT ") is basic\n", col, el, row);
-        return false;
-      }
-    }
-    for (HighsInt el = AR_Nend[row]; el < ARstart[row + 1]; el++) {
-      HighsInt col = ARindex[el];
-      if (nonbasicFlag_[col]) {
-        printf(
-            "Row-wise matrix error: col %" HIGHSINT_FORMAT ", (el = %"
-  HIGHSINT_FORMAT " for row %" HIGHSINT_FORMAT ") is nonbasic\n", col, el, row);
-        return false;
-      }
-    }
-  }
-  */
-  return HighsDebugStatus::kOk;
-}
-
 HighsDebugStatus HEkk::debugComputeDual(const bool initialise) const {
   static vector<double> previous_dual;
   const HighsSimplexInfo& info = this->info_;

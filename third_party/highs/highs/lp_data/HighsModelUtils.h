@@ -97,10 +97,6 @@ void writeOldRawSolution(FILE* file, const HighsLogOptions& log_options,
                          const HighsLp& lp, const HighsBasis& basis,
                          const HighsSolution& solution);
 
-HighsBasisStatus checkedVarHighsNonbasicStatus(
-    const HighsBasisStatus ideal_status, const double lower,
-    const double upper);
-
 std::string utilModelStatusToString(const HighsModelStatus model_status);
 
 std::string utilSolutionStatusToString(const HighsInt solution_status);

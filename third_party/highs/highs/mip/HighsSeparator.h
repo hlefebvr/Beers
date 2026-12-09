@@ -67,8 +67,6 @@ class HighsSeparator {
 
   HighsInt getNumCalls() const { return numCalls; }
 
-  HighsInt getClockIndex() const { return clockIndex; }
-
   const std::string& getName() const { return name_; }
 
   // Optional split of this separator's output into named sub-families.

@@ -1,0 +1,10 @@
+--- a/highs/simplex/HSimplex.h
++++ b/highs/simplex/HSimplex.h
+@@ -35,7 +35,6 @@
+ 
+ void scaleSimplexCost(const HighsOptions& options, HighsLp& lp,
+                       double& cost_scale);
+-void unscaleSimplexCost(HighsLp& lp, double cost_scale);
+ 
+ bool isBasisRightSize(const HighsLp& lp, const SimplexBasis& basis);
+ 

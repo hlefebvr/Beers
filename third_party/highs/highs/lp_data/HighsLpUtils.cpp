@@ -1860,27 +1860,6 @@ HighsInt getNumInt(const HighsLp& lp) {
   return num_int;
 }
 
-void getLpCosts(const HighsLp& lp, const HighsInt from_col,
-                const HighsInt to_col, double* XcolCost) {
-  assert(0 <= from_col && from_col < lp.num_col_);
-  assert(0 <= to_col && to_col < lp.num_col_);
-  if (from_col > to_col) return;
-  for (HighsInt col = from_col; col < to_col + 1; col++)
-    XcolCost[col - from_col] = lp.col_cost_[col];
-}
-
-void getLpColBounds(const HighsLp& lp, const HighsInt from_col,
-                    const HighsInt to_col, double* XcolLower,
-                    double* XcolUpper) {
-  assert(0 <= from_col && from_col < lp.num_col_);
-  assert(0 <= to_col && to_col < lp.num_col_);
-  if (from_col > to_col) return;
-  for (HighsInt col = from_col; col < to_col + 1; col++) {
-    if (XcolLower != nullptr) XcolLower[col - from_col] = lp.col_lower_[col];
-    if (XcolUpper != nullptr) XcolUpper[col - from_col] = lp.col_upper_[col];
-  }
-}
-
 void getLpRowBounds(const HighsLp& lp, const HighsInt from_row,
                     const HighsInt to_row, double* XrowLower,
                     double* XrowUpper) {
@@ -1890,27 +1869,6 @@ void getLpRowBounds(const HighsLp& lp, const HighsInt from_row,
   for (HighsInt row = from_row; row < to_row + 1; row++) {
     if (XrowLower != nullptr) XrowLower[row - from_row] = lp.row_lower_[row];
     if (XrowUpper != nullptr) XrowUpper[row - from_row] = lp.row_upper_[row];
-  }
-}
-
-// Get a single coefficient from the matrix
-void getLpMatrixCoefficient(const HighsLp& lp, const HighsInt Xrow,
-                            const HighsInt Xcol, double* val) {
-  assert(0 <= Xrow && Xrow < lp.num_row_);
-  assert(0 <= Xcol && Xcol < lp.num_col_);
-
-  HighsInt get_el = -1;
-  for (HighsInt el = lp.a_matrix_.start_[Xcol];
-       el < lp.a_matrix_.start_[Xcol + 1]; el++) {
-    if (lp.a_matrix_.index_[el] == Xrow) {
-      get_el = el;
-      break;
-    }
-  }
-  if (get_el < 0) {
-    *val = 0;
-  } else {
-    *val = lp.a_matrix_.value_[get_el];
   }
 }
 

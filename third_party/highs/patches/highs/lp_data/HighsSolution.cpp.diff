@@ -34,7 +34,22 @@
    // according to relative tolerances. This will be cleaned up in
    // Highs::callLpKktCheck, when the existence of a basis determines
    // whether absolute or relative measures are used.
-@@ -1519,7 +1514,7 @@
+@@ -1032,14 +1027,6 @@
+   return true;
+ }
+ 
+-void lpNoBasisKktCheck(HighsModelStatus& model_status, HighsInfo& info,
+-                       const HighsLp& lp, const HighsSolution& solution,
+-                       const HighsOptions& options,
+-                       const std::string& message) {
+-  HighsBasis basis;
+-  lpKktCheck(model_status, info, lp, solution, basis, options, message);
+-}
+-
+ void lpKktCheck(HighsModelStatus& model_status, HighsInfo& info,
+                 const HighsLp& lp, const HighsSolution& solution,
+                 const HighsBasis& basis, const HighsOptions& options,
+@@ -1519,7 +1506,7 @@
    const bool get_row_activities = ipx_num_row < lp.num_row_;
    if (get_row_activities) row_activity.assign(lp.num_row_, 0);
    HighsInt ipx_slack = lp.num_col_;
@@ -43,7 +58,7 @@
    HighsInt dual_infeasibility_count = 0;
    double primal_infeasibility;
    double relative_primal_infeasibility;
-@@ -1839,78 +1834,6 @@
+@@ -1839,78 +1826,6 @@
    return HighsStatus::kOk;
  }
  

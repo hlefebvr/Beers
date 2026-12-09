@@ -260,7 +260,6 @@ class HighsSimplexAnalysis {
   //  void reportCondition(const bool header);
   void reportIterationData(const bool header);
   void reportRunTime(const bool header, const double run_time);
-  void reportFreeListSize(const bool header);
   HighsInt intLog10(const double v) const;
   bool dualAlgorithm() const;
 

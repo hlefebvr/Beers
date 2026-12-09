@@ -1256,43 +1256,6 @@ void writeOldRawSolution(FILE* file, const HighsLogOptions& log_options,
   }
 }
 
-HighsBasisStatus checkedVarHighsNonbasicStatus(
-    const HighsBasisStatus ideal_status, const double lower,
-    const double upper) {
-  HighsBasisStatus checked_status;
-  if (ideal_status == HighsBasisStatus::kLower ||
-      ideal_status == HighsBasisStatus::kZero) {
-    // Looking to give status LOWER or ZERO
-    if (highs_isInfinity(-lower)) {
-      // Lower bound is infinite
-      if (highs_isInfinity(upper)) {
-        // Upper bound is infinite
-        checked_status = HighsBasisStatus::kZero;
-      } else {
-        // Upper bound is finite
-        checked_status = HighsBasisStatus::kUpper;
-      }
-    } else {
-      checked_status = HighsBasisStatus::kLower;
-    }
-  } else {
-    // Looking to give status UPPER
-    if (highs_isInfinity(upper)) {
-      // Upper bound is infinite
-      if (highs_isInfinity(-lower)) {
-        // Lower bound is infinite
-        checked_status = HighsBasisStatus::kZero;
-      } else {
-        // Upper bound is finite
-        checked_status = HighsBasisStatus::kLower;
-      }
-    } else {
-      checked_status = HighsBasisStatus::kUpper;
-    }
-  }
-  return checked_status;
-}
-
 // Return a string representation of SolutionStatus
 std::string utilSolutionStatusToString(const HighsInt solution_status) {
   switch (solution_status) {

@@ -71,19 +71,31 @@
  
    /**
     * @brief Wall clock time for INVERT
-@@ -273,6 +269,11 @@
-    * @brief The synthetic clock for INVERT
+@@ -274,6 +270,11 @@
     */
    double build_synthetic_tick;
-+
+ 
 +  /**
 +   * @brief Work of the last build's kernel, in matrix entries visited
 +   */
 +  double build_kernel_work;
- 
++
    // Rank deficiency information
  
-@@ -326,10 +327,6 @@
+   /**
+@@ -295,11 +296,6 @@
+    * @brief Variables not pivoted on
+    */
+   vector<HighsInt> var_with_no_pivot;
+-
+-  /**
+-   * @brief Gets basic_index since it is private
+-   */
+-  const HighsInt* getBaseIndex() const { return basic_index; }
+ 
+   /**
+    * @brief Gets a_start since it is private
+@@ -326,10 +322,6 @@
    void setDebugReport(const bool debug_report) {
      this->debug_report_ = debug_report;
    }
@@ -94,7 +106,7 @@
  
    // Properties of data held in HFactor.h
    HighsInt basis_matrix_num_el;
-@@ -358,6 +355,7 @@
+@@ -358,6 +350,7 @@
    double pivot_tolerance;
    HighsInt highs_debug_level;
    double time_limit_;
@@ -102,8 +114,11 @@
  
    struct LogData {
      bool output_flag;
-@@ -465,10 +463,9 @@
-   void buildReportRankDeficiency();
+@@ -462,16 +455,11 @@
+   //    void buildKernel();
+   HighsInt buildKernel();
+   void buildHandleRankDeficiency();
+-  void buildReportRankDeficiency();
    void buildMarkSingC();
    void buildFinish();
 -  void zeroCol(const HighsInt iCol);
@@ -112,10 +127,13 @@
    void luClear();
 -  // Rebuild using refactor information
 -  HighsInt rebuild(HighsTimerClock* factor_timer_clock_pointer);
+-
+-  // Action to take when pointers to the A matrix are no longer valid
+-  void invalidAMatrixAction();
  
-   // Action to take when pointers to the A matrix are no longer valid
-   void invalidAMatrixAction();
-@@ -521,13 +518,21 @@
+   void reportIntVector(const std::string name,
+                        const vector<HighsInt> entry) const;
+@@ -521,13 +509,21 @@
      for (HighsInt k = mc_start[iCol]; k < mc_start[iCol] + mc_count_a[iCol];
           k++)
        max_value = max(max_value, fabs(mc_value[k]));
@@ -141,7 +159,7 @@
      double pivot_multiplier = mc_value[idel];
      mc_index[idel] = mc_index[imov];
      mc_value[idel] = mc_value[imov];
-@@ -539,10 +544,11 @@
+@@ -539,10 +535,11 @@
      mr_index[iput] = iCol;
    }
  

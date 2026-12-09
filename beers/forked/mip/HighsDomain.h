@@ -1053,10 +1053,6 @@ class HighsDomain {
            (kScanWorkPerPair - 1) * prop_pair_work_;
   }
 
-  bool colBoundsAreGlobal(HighsInt col) const {
-    return colLowerPos_[col] == -1 && colUpperPos_[col] == -1;
-  }
-
   HighsInt getBranchDepth() const { return branchPos_.size(); }
 
   std::vector<HighsDomainChange> getReducedDomainChangeStack(
@@ -1175,8 +1171,6 @@ class HighsDomain {
     return col_lower_[col] == col_upper_[col];
   }
 
-  bool isFixing(const HighsDomainChange& domchg) const;
-
   HighsDomainChange flip(const HighsDomainChange& domchg) const;
 
   double feastol() const;
@@ -1205,8 +1199,6 @@ class HighsDomain {
                                 HighsInt numUnweakenedLeading = 0) const;
 
   HighsInt numModelNonzeros() const { return mipsolver->numNonzero(); }
-
-  bool inSubmip() const { return mipsolver->submip; }
 
   void clearRedundantRows() { redundantRows_.clear(); };
 

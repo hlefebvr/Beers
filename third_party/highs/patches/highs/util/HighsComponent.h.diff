@@ -1,0 +1,13 @@
+--- a/highs/util/HighsComponent.h
++++ b/highs/util/HighsComponent.h
+@@ -34,10 +34,8 @@
+  public:
+   virtual void clear() = 0;
+   HighsStatus run();
+-  HighsStatus setOptions(const HighsOptions& options);
+ 
+   const HighsComponentInfo& getInfo() { return info_; }
+-  const HighsComponentData& getData() { return data_; }
+   const HighsComponentOptions& getOptions() { return options_; }
+ 
+   virtual ~HighsComponent() = default;

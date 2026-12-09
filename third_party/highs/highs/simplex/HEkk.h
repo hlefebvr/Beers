@@ -67,8 +67,6 @@ class HEkk {
   void clearEkkDualEdgeWeightData();
   void clearEkkPointers();
   void clearEkkDataInfo();
-  void clearEkkControlInfo();
-  void clearEkkNlaInfo();
   void clearEkkAllStatus();
   void clearEkkDataStatus();
   void clearNlaStatus();
@@ -82,7 +80,6 @@ class HEkk {
 
   void updateStatus(LpAction action);
   void setNlaPointersForLpAndScale(const HighsLp& lp);
-  void setNlaPointersForTrans(const HighsLp& lp);
   void btran(HVector& rhs, const double expected_density);
   void ftran(HVector& rhs, const double expected_density);
 
@@ -90,7 +87,6 @@ class HEkk {
   void setPointers(HighsCallback* callback, HighsOptions* options,
                    HighsTimer* timer);
   HighsSparseMatrix* getScaledAMatrixPointer();
-  HighsScale* getScalePointer();
 
   void initialiseEkk();
   HighsStatus dualize();
@@ -125,7 +121,6 @@ class HEkk {
   HighsSolution getSolution();
   HighsBasis getHighsBasis(HighsLp& use_lp) const;
 
-  const SimplexBasis& getSimplexBasis() { return basis_; }
   double computeBasisCondition(const HighsLp& lp, const bool exact = false,
                                const bool report = false) const;
   double computeBasisCondition() const {
@@ -141,15 +136,6 @@ class HEkk {
   std::string simplexStrategyToString(const HighsInt simplex_strategy) const;
 
   void zeroBasicDuals();
-
-  // Interface methods
-  void appendColsToVectors(const HighsInt num_new_col,
-                           const vector<double>& colCost,
-                           const vector<double>& colLower,
-                           const vector<double>& colUpper);
-  void appendRowsToVectors(const HighsInt num_new_row,
-                           const vector<double>& rowLower,
-                           const vector<double>& rowUpper);
 
   const HighsSimplexStats& getSimplexStats() const { return simplex_stats_; }
   // Fork (work counters the solver reads): cumulative
@@ -421,7 +407,6 @@ class HEkk {
 
   HighsDebugStatus debugNonbasicFreeColumnSet(
       const HighsInt num_free_col, const HSet nonbasic_free_col_set) const;
-  HighsDebugStatus debugRowMatrix() const;
   HighsDebugStatus devDebugDualSteepestEdgeWeights(const std::string message);
   HighsDebugStatus debugDualSteepestEdgeWeights(
       const HighsInt alt_debug_level = -1);

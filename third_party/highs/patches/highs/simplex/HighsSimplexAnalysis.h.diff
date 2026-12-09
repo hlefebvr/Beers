@@ -218,7 +218,7 @@
  
    std::unique_ptr<std::stringstream> analysis_log;
  
-@@ -400,7 +255,6 @@
+@@ -400,18 +255,13 @@
    void reportThreads(const bool header);
    void reportMulti(const bool header);
    void reportOneDensity(const double density);
@@ -226,8 +226,9 @@
    void reportDensity(const bool header);
    void reportInvert(const bool header);
    //  void reportCondition(const bool header);
-@@ -409,9 +263,6 @@
-   void reportFreeListSize(const bool header);
+   void reportIterationData(const bool header);
+   void reportRunTime(const bool header, const double run_time);
+-  void reportFreeListSize(const bool header);
    HighsInt intLog10(const double v) const;
    bool dualAlgorithm() const;
 -
@@ -236,7 +237,7 @@
  
    HighsInt num_dual_steepest_edge_weight_check;
    HighsInt num_dual_steepest_edge_weight_reject;
-@@ -437,64 +288,6 @@
+@@ -437,64 +287,6 @@
  
    double average_concurrency;
    double average_fraction_of_possible_minor_iterations_performed;

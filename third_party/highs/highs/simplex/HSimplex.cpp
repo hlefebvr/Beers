@@ -312,11 +312,6 @@ void scaleSimplexCost(const HighsOptions& options, HighsLp& lp,
                max_nonzero_cost);
 }
 
-void unscaleSimplexCost(HighsLp& lp, double cost_scale) {
-  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-    lp.col_cost_[iCol] *= cost_scale;
-}
-
 bool isBasisRightSize(const HighsLp& lp, const SimplexBasis& basis) {
   bool right_size = true;
   right_size =

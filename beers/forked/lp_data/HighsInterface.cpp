@@ -1731,20 +1731,6 @@ bool Highs::qFormatOk(const HighsInt num_nz, const HighsInt format) {
   return ok_format;
 }
 
-void Highs::clearZeroHessian() {
-  HighsHessian& hessian = model_.hessian_;
-  if (hessian.dim_) {
-    // Clear any zero Hessian
-    if (hessian.numNz() == 0) {
-      highsLogUser(options_.log_options, HighsLogType::kInfo,
-                   "Hessian has dimension %" HIGHSINT_FORMAT
-                   " but no nonzeros, so is ignored\n",
-                   hessian.dim_);
-      hessian.clear();
-    }
-  }
-}
-
 HighsStatus Highs::checkOptimality(const std::string& solver_type) {
   // Check for infeasibility measures incompatible with optimality
   assert(model_status_ == HighsModelStatus::kOptimal);

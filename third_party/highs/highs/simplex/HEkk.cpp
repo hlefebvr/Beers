@@ -246,32 +246,6 @@ void HEkk::clearEkkDataInfo() {
   info.num_basic_logicals = 0;
 }
 
-void HEkk::clearEkkControlInfo() {
-  HighsSimplexInfo& info = this->info_;
-  info.control_iteration_count0 = 0;
-  info.col_aq_density = 0.0;
-  info.row_ep_density = 0.0;
-  info.row_ap_density = 0.0;
-  info.row_DSE_density = 0.0;
-  info.col_steepest_edge_density = 0.0;
-  info.col_basic_feasibility_change_density = 0.0;
-  info.row_basic_feasibility_change_density = 0.0;
-  info.col_BFRT_density = 0.0;
-  info.primal_col_density = 0.0;
-  info.dual_col_density = 0.0;
-  info.costly_DSE_frequency = 0;
-  info.num_costly_DSE_iteration = 0;
-  info.costly_DSE_measure = 0;
-  info.average_log_low_DSE_weight_error = 0;
-  info.average_log_high_DSE_weight_error = 0;
-}
-
-void HEkk::clearEkkNlaInfo() {
-  HighsSimplexInfo& info = this->info_;
-  info.factor_pivot_threshold = 0;
-  info.update_limit = 0;
-}
-
 void HEkk::invalidate() {
   this->status_.initialised_for_new_lp = false;
   assert(!this->status_.is_dualized);
@@ -372,13 +346,6 @@ void HEkk::updateStatus(LpAction action) {
 void HEkk::setNlaPointersForLpAndScale(const HighsLp& lp) {
   assert(status_.has_nla);
   simplex_nla_.setLpAndScalePointers(&lp);
-}
-
-void HEkk::setNlaPointersForTrans(const HighsLp& lp) {
-  assert(status_.has_nla);
-  assert(status_.has_basis);
-  simplex_nla_.setLpAndScalePointers(&lp);
-  simplex_nla_.basic_index_ = basis_.basicIndex_.data();
 }
 
 void HEkk::btran(HVector& rhs, const double expected_density) {

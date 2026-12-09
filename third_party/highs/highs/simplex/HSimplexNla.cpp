@@ -47,11 +47,6 @@ void HSimplexNla::setLpAndScalePointers(const HighsLp* for_lp) {
     this->scale_ = &(for_lp->scale_);
 }
 
-void HSimplexNla::setBasicIndexPointers(HighsInt* basic_index) {
-  this->basic_index_ = basic_index;
-  this->factor_.basic_index = basic_index;
-}
-
 void HSimplexNla::setPointers(const HighsLp* for_lp,
                               const HighsSparseMatrix* factor_a_matrix,
                               HighsInt* basic_index,

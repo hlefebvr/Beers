@@ -1,0 +1,13 @@
+--- a/highs/mip/HighsConflictPool.h
++++ b/highs/mip/HighsConflictPool.h
+@@ -90,10 +90,6 @@
+     ageDistribution_.resize(agelim_ + 1);
+   }
+ 
+-  unsigned getModificationCount(HighsInt cut) const {
+-    return modification_[cut];
+-  }
+-
+   void addPropagationDomain(HighsDomain::ConflictPoolPropagation* domain) {
+     propagationDomains.push_back(domain);
+   }

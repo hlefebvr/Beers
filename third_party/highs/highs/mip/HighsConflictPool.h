@@ -90,10 +90,6 @@ class HighsConflictPool {
     ageDistribution_.resize(agelim_ + 1);
   }
 
-  unsigned getModificationCount(HighsInt cut) const {
-    return modification_[cut];
-  }
-
   void addPropagationDomain(HighsDomain::ConflictPoolPropagation* domain) {
     propagationDomains.push_back(domain);
   }

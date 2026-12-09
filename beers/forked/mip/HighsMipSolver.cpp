@@ -2082,12 +2082,6 @@ bool HighsMipSolver::solutionFeasible(const HighsLp* lp,
   return feasible;
 }
 
-std::vector<HighsModelStatus> HighsMipSolver::initialiseTerminatorRecord(
-    HighsInt num_instance) const {
-  std::vector<HighsModelStatus> record(num_instance, HighsModelStatus::kNotset);
-  return record;
-}
-
 void HighsMipSolver::initialiseTerminator(HighsInt num_instance_,
                                           HighsInt my_instance_,
                                           HighsModelStatus* record_) {

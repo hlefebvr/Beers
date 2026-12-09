@@ -1603,30 +1603,6 @@ void HighsLpRelaxation::removeObsoleteRows(bool notifyPool) {
   removeCuts(ndelcuts, deletemask);
 }
 
-HighsInt HighsLpRelaxation::removePoolCuts(
-    const HighsCutPool& pool, const std::vector<HighsInt>& poolIdx) {
-  if (poolIdx.empty()) return 0;
-  const std::set<HighsInt> wanted(poolIdx.begin(), poolIdx.end());
-  HighsInt nlprows = numRows();
-  HighsInt nummodelrows = getNumModelRows();
-  std::vector<HighsInt> deletemask;
-
-  HighsInt ndelcuts = 0;
-  for (HighsInt i = nummodelrows; i != nlprows; ++i) {
-    if (lprows[i].origin != LpRow::Origin::kCutPool) continue;
-    if (lprows[i].cutpoolindex != pool.index_) continue;
-    if (!wanted.count(lprows[i].index)) continue;
-    if (ndelcuts == 0) deletemask.resize(nlprows);
-    ++ndelcuts;
-    deletemask[i] = 1;
-    mipsolver.mipdata_->cutpools[lprows[i].cutpoolindex].lpCutRemoved(
-        lprows[i].index, mipsolver.mipdata_->parallelLockActive());
-  }
-
-  removeCuts(ndelcuts, deletemask);
-  return ndelcuts;
-}
-
 void HighsLpRelaxation::removeWorkerSpecificRows() {
   HighsInt nlprows = numRows();
   HighsInt nummodelrows = getNumModelRows();
@@ -1760,28 +1736,6 @@ void HighsLpRelaxation::performAging(bool deleteRows) {
   }
 
   removeCuts(ndelcuts, deletemask);
-}
-
-void HighsLpRelaxation::resetAges() {
-  {
-    LpSolveResult state;
-    lp_object_.solveState(state);
-    if (!state.basis_valid ||
-        state.max_dual_infeasibility > mipsolver.mipdata_->feastol ||
-        !lpsolver.dualValuesValid())
-      return;
-  }
-
-  HighsInt nlprows = numRows();
-  HighsInt nummodelrows = getNumModelRows();
-  const double dual_feasibility_tolerance = dualFeasibilityTolerance();
-
-  for (HighsInt i = nummodelrows; i != nlprows; ++i) {
-    assert(lprows[i].origin == LpRow::Origin::kCutPool);
-    if (rowBasisStatus(i) != LpBasisStatus::kBasic &&
-        std::abs(rowDuals()[i]) > dual_feasibility_tolerance)
-      lprows[i].age = 0;
-  }
 }
 
 void HighsLpRelaxation::notifyCutPoolsLpCopied(HighsInt n) {
@@ -2456,32 +2410,6 @@ void HighsLpRelaxation::recordCouplingStats() const {
     ++S.khist_active[k_active];
     if (k_active > S.max_k_active) S.max_k_active = k_active;
   }
-}
-
-bool HighsLpRelaxation::hasCouplingCut(
-    const std::vector<char>& isLambda) const {
-  const HighsInt ncol = lpsolver.getNumCol();
-  const HighsInt nrows = (HighsInt)lprows.size();
-  for (HighsInt r = 0; r < nrows; ++r) {
-    // Scan ALL rows, not only cuts: some instances (e.g. neos-1109824) carry a
-    // MODEL row that already ties lambda to an objective-bearing variable, so a
-    // lambda=0 force moves the objective with no cut and no domain change.  The
-    // gate must see those, else it wrongly declares the objective frozen.
-    HighsInt len;
-    const HighsInt* inds;
-    const double* vals;
-    getRow(r, len, inds, vals);
-    bool hasL = false, hasP = false;
-    for (HighsInt t = 0; t < len; ++t) {
-      const HighsInt c = inds[t];
-      if (c >= 0 && c < ncol && c < (HighsInt)isLambda.size() && isLambda[c])
-        hasL = true;
-      else
-        hasP = true;
-      if (hasL && hasP) return true;
-    }
-  }
-  return false;
 }
 
 HighsLpRelaxation::~HighsLpRelaxation() = default;

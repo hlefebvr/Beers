@@ -11,3 +11,14 @@
  bool hasNamesWithSpaces(const HighsLogOptions& log_options, const HighsLp& lp);
  bool hasNamesWithSpaces(const HighsLogOptions& log_options, const bool col,
                          const std::vector<std::string>& names);
+@@ -101,10 +97,6 @@
+                          const HighsLp& lp, const HighsBasis& basis,
+                          const HighsSolution& solution);
+ 
+-HighsBasisStatus checkedVarHighsNonbasicStatus(
+-    const HighsBasisStatus ideal_status, const double lower,
+-    const double upper);
+-
+ std::string utilModelStatusToString(const HighsModelStatus model_status);
+ 
+ std::string utilSolutionStatusToString(const HighsInt solution_status);

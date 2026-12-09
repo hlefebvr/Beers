@@ -62,8 +62,6 @@ class HighsSparseMatrix {
               double* value) const;
   void deleteCols(const HighsIndexCollection& index_collection);
   void deleteRows(const HighsIndexCollection& index_collection);
-  HighsStatus assessDimensions(const HighsLogOptions& log_options,
-                               const std::string matrix_name);
   HighsStatus assessStart(const HighsLogOptions& log_options);
   HighsStatus assessIndexBounds(const HighsLogOptions& log_options);
 
@@ -86,7 +84,6 @@ class HighsSparseMatrix {
   void unapplyScale(const HighsScale& scale);
   void createSlice(const HighsSparseMatrix& matrix, const HighsInt from_col,
                    const HighsInt to_col);
-  void createColwise(const HighsSparseMatrix& matrix);
   void createRowwise(const HighsSparseMatrix& matrix);
   void alphaProductPlusY(const double alpha, const std::vector<double>& x,
                          std::vector<double>& y,

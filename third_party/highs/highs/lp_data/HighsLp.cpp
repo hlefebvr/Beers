@@ -511,21 +511,6 @@ void HighsLpMods::clear() {
   this->save_inf_cost_variable_upper.clear();
 }
 
-bool HighsLpMods::isClear() {
-  if (this->save_non_semi_variable_index.size()) return false;
-  if (this->save_inconsistent_semi_variable_index.size()) return false;
-  if (this->save_inconsistent_semi_variable_lower_bound_value.size())
-    return false;
-  if (this->save_inconsistent_semi_variable_upper_bound_value.size())
-    return false;
-  if (this->save_inconsistent_semi_variable_type.size()) return false;
-  if (this->save_relaxed_semi_variable_lower_bound_index.size()) return false;
-  if (this->save_relaxed_semi_variable_lower_bound_value.size()) return false;
-  if (this->save_tightened_semi_variable_upper_bound_index.size()) return false;
-  if (this->save_tightened_semi_variable_upper_bound_value.size()) return false;
-  return true;
-}
-
 void HighsNameHash::form(const std::vector<std::string>& name) {
   this->clear();
   for (size_t index = 0; index < name.size(); index++) {

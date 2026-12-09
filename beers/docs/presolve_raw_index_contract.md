@@ -223,8 +223,7 @@ Commit `1dbcac2b3` closed the immediate exposure while the branch still existed:
   cleared only `integrality_` and the complementarity pairs, so `bilevel_` leaked
   into sub-MIPs and into `presolvedModel` at restart. It now clears `bilevel_`
   too — which is what makes `bilevel_` the safe home for new annotations.
-* Neither `HighsLp::clear()` nor `Highs::clearComplementarityData()` cleared
-  `bilevel_`. Both fixed.
+* `HighsLp::clear()` did not clear `bilevel_`. Fixed.
 
 ## Where to look
 

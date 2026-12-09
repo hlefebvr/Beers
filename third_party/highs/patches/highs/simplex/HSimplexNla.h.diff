@@ -1,6 +1,22 @@
 --- a/highs/simplex/HSimplexNla.h
 +++ b/highs/simplex/HSimplexNla.h
-@@ -93,8 +93,6 @@
+@@ -54,7 +54,6 @@
+              const double factor_pivot_threshold);
+ 
+   void setLpAndScalePointers(const HighsLp* lp);
+-  void setBasicIndexPointers(HighsInt* basic_index);
+   void setPointers(const HighsLp* for_lp,
+                    const HighsSparseMatrix* factor_a_matrix = NULL,
+                    HighsInt* basic_index = NULL,
+@@ -85,16 +84,12 @@
+                             const HighsInt row_out) const;
+   void setPivotThreshold(const double new_pivot_threshold);
+ 
+-  void passLpPointer(const HighsLp* lp);
+-  void passScalePointer(const HighsScale* scale);
+   void applyBasisMatrixColScale(HVector& rhs) const;
+   void applyBasisMatrixRowScale(HVector& rhs) const;
+   void unapplyBasisMatrixRowScale(HVector& rhs) const;
    double rowEp2NormInScaledSpace(const HighsInt iRow,
                                   const HVector& row_ep) const;
    void addCols(const HighsLp* updated_lp);

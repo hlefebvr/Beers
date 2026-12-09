@@ -331,7 +331,6 @@ class HighsLpRelaxation {
   // solve, cap-out miss run) off.
   bool beersLpProbeEnabled() const;
   void setBeersLpProbeContext(bool on) { beers_lp_probe_context_ = on; }
-  bool beersLpProbeContext() const { return beers_lp_probe_context_; }
   // Every forced side starts from the engine checkpoint of the pass base
   // (taken by beersLpProbeCheckpoint after the warm solve, seeding the engine
   // from that native optimum if none is loaded); beersLpProbeRestore reinstalls
@@ -420,12 +419,6 @@ class HighsLpRelaxation {
   // structure of the KKT relaxation.  Aggregated into a per-process histogram
   // dumped at exit.  No-op unless the env var is set.
   void recordCouplingStats() const;
-
-  // True if any CUT row currently in the LP has support on both a dual-block
-  // (lambda) column and a non-lambda column -- i.e. a cut that re-couples the
-  // primal/dual blocks.  Used by the probe dual-skip gate: when the probe LP
-  // is coupling-free, forcing lambda=0 cannot move the objective through a cut.
-  bool hasCouplingCut(const std::vector<char>& isLambda) const;
 
   void getRow(HighsInt row, HighsInt& len, const HighsInt*& inds,
               const double*& vals) const {
@@ -682,11 +675,6 @@ class HighsLpRelaxation {
     const HighsInt num_col = lpsolver.getNumCol();
     return col < num_col ? mipsolver.isColIntegral(col)
                          : isRowIntegral(col - num_col);
-  }
-
-  double solutionValue(HighsInt col) const {
-    const HighsInt num_col = lpsolver.getNumCol();
-    return col < num_col ? colValues()[col] : rowValues()[col - num_col];
   }
 
   Status getStatus() const { return status; }
@@ -977,19 +965,9 @@ class HighsLpRelaxation {
 
   void performAging(bool deleteRows = false);
 
-  void resetAges();
-
   void notifyCutPoolsLpCopied(HighsInt n);
 
   void removeObsoleteRows(bool notifyPool = true);
-
-  // Remove specific cut-pool rows from the LP (used by retraction: a
-  // separator withdrawing bound-neutral cuts it added earlier).  poolIdx
-  // holds pool cut indices of `pool`; rows of other pools are untouched.
-  // Notifies lpCutRemoved and re-optimizes if anything was removed.
-  // Returns the number of rows removed.
-  HighsInt removePoolCuts(const HighsCutPool& pool,
-                          const std::vector<HighsInt>& poolIdx);
 
   void removeWorkerSpecificRows();
 
@@ -1135,8 +1113,6 @@ class HighsLpRelaxation {
   }
 
   double getObjective() const { return objective; }
-  // The LP solver's objective of its last solve (diagnostics).
-  double lastLpObjective() const { return lp_object_.objectiveValue(); }
 
   HighsInt iterationLimit() const {
     return lp_settings_.iteration_limit >= kLpCountInf

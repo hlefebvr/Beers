@@ -306,7 +306,6 @@ set(highs_sources
     ../third_party/highs/highs/util/HFactor.cpp
     ../third_party/highs/highs/util/HFactorDebug.cpp
     ../third_party/highs/highs/util/HFactorUtils.cpp
-    ../third_party/highs/highs/util/HighsDynamicLibrary.cpp
     ../third_party/highs/highs/util/HighsHash.cpp
     ../third_party/highs/highs/util/HighsLinearSumBounds.cpp
     ../third_party/highs/highs/util/HighsMatrixPic.cpp
@@ -465,7 +464,6 @@ set(highs_headers
     ../third_party/highs/highs/parallel/HighsCombinable.h
     ../third_party/highs/highs/parallel/HighsMutex.h
     ../third_party/highs/highs/parallel/HighsParallel.h
-    ../third_party/highs/highs/parallel/HighsRaceTimer.h
     ../third_party/highs/highs/parallel/HighsSchedulerConstants.h
     ../third_party/highs/highs/parallel/HighsSpinMutex.h
     ../third_party/highs/highs/parallel/HighsSplitDeque.h
@@ -500,7 +498,6 @@ set(highs_headers
     ../third_party/highs/highs/util/HighsCondVarWait.h
     ../third_party/highs/highs/util/HighsDataStack.h
     ../third_party/highs/highs/util/HighsDisjointSets.h
-    ../third_party/highs/highs/util/HighsDynamicLibrary.h
     ../third_party/highs/highs/util/HighsHash.h
     ../third_party/highs/highs/util/HighsHashTree.h
     ../third_party/highs/highs/util/HighsInt.h

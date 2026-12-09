@@ -77,6 +77,7 @@ path.  The exceptions, kept by the check:
 | `check/TestMain.cpp` | 30 | 5 | test runner pins the simplex solver and can select the Beers LP engine |
 | `check/TestMipSolver.cpp` | 7 | 47 | removed the PDLP and HiPO cases and the mip_ipm_solver option checks |
 | `check/TestOptions.cpp` | 2 | 8 | removed the PDLP and HiPO option tests |
+| `check/TestPresolve.cpp` | 0 | 2 | removed a commented-out call of getPresolveOrigRowsIndex |
 | `check/TestPresolveRules.cpp` | 2 | 5 | removed the HiPDLP solve of the presolve-rules loop |
 | `check/TestRays.cpp` | 0 | 50 | removed the infeasible-QP ray test |
 | `check/TestSpecialLps.cpp` | 2 | 21 | removed HiPO and PDLP cases from special LP tests |
@@ -85,9 +86,10 @@ path.  The exceptions, kept by the check:
 | `extern/README.md` | 5 | 184 | rewritten for the remaining third-party code: dropped the app, highs_extras and GPU entries, names the users of Catch |
 | `highs/HConfig.h.in` | 0 | 4 | removed the PDLP, HiPO and extras-library configuration macros |
 | `highs/HighsRun.md` | 6 | 26 | describes the run actions without the removed `highs` executable, IIS writing and multiple objectives |
-| `highs/io/HMpsFF.cpp` | 108 | 62 | speedup of the free-format MPS reader; reads the clock only every 1024th timeout check |
-| `highs/io/HMpsFF.h` | 3 | 0 | speedup of the free-format MPS reader: clock-read counter member |
-| `highs/io/HighsIO.cpp` | 3 | 8 | removed external-API and BLAS banner; plain third-party notice line |
+| `highs/io/HMpsFF.cpp` | 108 | 68 | speedup of the free-format MPS reader; reads the clock only every 1024th timeout check; removed allZeroed (no caller) |
+| `highs/io/HMpsFF.h` | 3 | 3 | speedup of the free-format MPS reader: clock-read counter member; removed allZeroed (no caller) and the declaration of parseFile, which has no definition |
+| `highs/io/HighsIO.cpp` | 3 | 23 | removed external-API and BLAS banner; plain third-party notice line; removed highsReportLogOptions (no caller) |
+| `highs/io/HighsIO.h` | 0 | 2 | removed highsReportLogOptions (no caller) |
 | `highs/ipm/IpxWrapper.cpp` | 10 | 406 | removed the HiPO wrapper; records the IPX centring status; 1.16 port: free-row index bound check and slack columns on the reduced row indices |
 | `highs/ipm/IpxWrapper.h` | 0 | 26 | removed the HiPO wrapper declarations |
 | `highs/ipm/basiclu/basiclu.h` | 10 | 0 | equal to v1.16.0 (port) |
@@ -117,30 +119,32 @@ path.  The exceptions, kept by the check:
 | `highs/ipm/ipx/splitted_normal_matrix.cc` | 63 | 0 | equal to v1.16.0 (port) |
 | `highs/ipm/ipx/splitted_normal_matrix.h` | 8 | 2 | equal to v1.16.0 (port) |
 | `highs/lp_data/HConst.h` | 17 | 83 | kHighsInvMacheps, centring status enum, memory-stop model status; removed the PDLP, HiPO, QP, IIS, refactor-pivot and model-analysis constants |
-| `highs/lp_data/HStruct.h` | 0 | 27 | removed RefactorInfo, HotStart and HighsLinearObjective (refactor reuse, hot start, multiple objectives) |
+| `highs/lp_data/HStruct.h` | 0 | 28 | removed RefactorInfo, HotStart and HighsLinearObjective (refactor reuse, hot start, multiple objectives); removed HighsLpMods::isClear (no caller) |
 | `highs/lp_data/HighsCallback.cpp` | 37 | 0 | resets the Beers callback fields; trySolution through the user-solution certifier; a cloned solver keeps the host's simplex solver |
 | `highs/lp_data/HighsCallback.h` | 96 | 1 | Beers callback fields: MIP solution query origins for dives and root rounds, the heuristic hook, synthetic ticks, the alternative root point, effective bounds, node depth, user-solution certification |
 | `highs/lp_data/HighsInfo.cpp` | 2 | 0 | IPM centring status info field |
 | `highs/lp_data/HighsInfo.h` | 8 | 1 | IPM centring status info record; initialises valid flag |
 | `highs/lp_data/HighsInfoDebug.cpp` | 1 | 0 | handles the memory-stop model status |
-| `highs/lp_data/HighsLp.cpp` | 3 | 0 | bilevel pair data counted in emptiness and cleared with the LP |
+| `highs/lp_data/HighsLp.cpp` | 3 | 15 | bilevel pair data counted in emptiness and cleared with the LP; removed HighsLpMods::isClear (no caller) |
 | `highs/lp_data/HighsLpSolverObject.h` | 13 | 2 | solver object carries the Beers simplex solver, the solve kind and the IPM basis clean-up flag |
-| `highs/lp_data/HighsLpUtils.cpp` | 11 | 70 | accepts all-continuous integrality with complementarity pairs; no presolve reduction summary for bilevel models; removed the LP analysis (analyseLp) |
-| `highs/lp_data/HighsLpUtils.h` | 0 | 1 | removed analyseLp |
-| `highs/lp_data/HighsModelUtils.cpp` | 5 | 67 | memory-stop model status text and return status; removed analyseModelBounds |
-| `highs/lp_data/HighsModelUtils.h` | 0 | 4 | removed analyseModelBounds |
+| `highs/lp_data/HighsLpUtils.cpp` | 11 | 112 | accepts all-continuous integrality with complementarity pairs; no presolve reduction summary for bilevel models; removed the LP analysis (analyseLp); removed getLpCosts, getLpColBounds and getLpMatrixCoefficient (no caller) |
+| `highs/lp_data/HighsLpUtils.h` | 0 | 12 | removed analyseLp; removed getLpCosts, getLpColBounds and getLpMatrixCoefficient (no caller) |
+| `highs/lp_data/HighsModelUtils.cpp` | 5 | 104 | memory-stop model status text and return status; removed analyseModelBounds; removed checkedVarHighsNonbasicStatus (no caller) |
+| `highs/lp_data/HighsModelUtils.h` | 0 | 8 | removed analyseModelBounds; removed checkedVarHighsNonbasicStatus (no caller) |
 | `highs/lp_data/HighsRanging.cpp` | 46 | 23 | ranging computed from a basis the caller gives (computeRangingData on BeersRangingBasis), so the Beers LP engine can range; the built-in passes its simplex instance |
 | `highs/lp_data/HighsRanging.h` | 38 | 1 | BeersRangingBasis and computeRangingData: ranging of an optimal basis the caller gives |
-| `highs/lp_data/HighsSolution.cpp` | 5 | 82 | removed the PDLP wording of the solution checks; IPX may solve fewer rows than the LP (assert); formSimplexLpBasisAndFactor lives with the built-in simplex adapter (HighsSimplex.cpp) |
+| `highs/lp_data/HighsSolution.cpp` | 5 | 90 | removed the PDLP wording of the solution checks; IPX may solve fewer rows than the LP (assert); formSimplexLpBasisAndFactor lives with the built-in simplex adapter (HighsSimplex.cpp); removed lpNoBasisKktCheck (no caller) |
+| `highs/lp_data/HighsSolution.h` | 0 | 4 | removed lpNoBasisKktCheck (no caller) |
 | `highs/lp_data/HighsSolve.cpp` | 22 | 101 | removed the PDLP and HiPO dispatch; simplex solves go through the object's simplex solver with a solve kind; the IPM clean-up honours the object's clean-up flag |
 | `highs/lp_data/HighsSolve.h` | 0 | 4 | removed usePdlp and useHipo |
 | `highs/mip/HighsCliqueTable.cpp` | 317 | 122 | several size-two cliques per edge in linked lists; the last active member of an equality clique is fixed before the clique is removed; clique extraction in compensated arithmetic with a scaled bound tolerance; cut rows recognised through the postsolve stack; row-bound changes on the domain stack skipped; clique partition through a neighbourhood index with work accounting and a time-limit stop; no open-node pruning on a new edge (the forked node queue keeps no per-column node lists); cuts carry their sense; a probe-thread note |
-| `highs/mip/HighsCliqueTable.h` | 28 | 1 | size-two clique lists; clique partition with a clique index and a time-limit stop |
+| `highs/mip/HighsCliqueTable.h` | 28 | 5 | size-two clique lists; clique partition with a clique index and a time-limit stop; removed getPresolveFlag and getNumFixings (no caller) |
 | `highs/mip/HighsConflictPool.cpp` | 49 | 1 | conflicts with row entries are not stored or synchronised; debugCheckStoredConflict hook on every stored conflict |
+| `highs/mip/HighsConflictPool.h` | 0 | 4 | removed getModificationCount (no caller) |
 | `highs/mip/HighsCutGeneration.cpp` | 73 | 65 | exact cut right-hand side (compensated products, transformed right-hand side in HighsCDouble, huge bound products rejected); tiny coefficients dropped through highsSafeDropTinyCoefficients, optionally skipped; cuts carry their sense |
 | `highs/mip/HighsCutGeneration.h` | 21 | 3 | skipTinyDrop option for cut postprocessing and the finalized cut |
 | `highs/mip/HighsCutPool.cpp` | 67 | 3 | deferred cut retraction and slot generations; addCut takes the cut's sense (a >= cut is negated); counts of a cut family's additions and deletions |
-| `highs/mip/HighsCutPool.h` | 64 | 4 | cut retraction, slot generations and cut-family counters; addCut takes the cut's sense (HighsCutSense); agelim clamped to at least 1 in the ageDistribution resize |
+| `highs/mip/HighsCutPool.h` | 64 | 8 | cut retraction, slot generations and cut-family counters; addCut takes the cut's sense (HighsCutSense); agelim clamped to at least 1 in the ageDistribution resize; removed getRowNormalization (no caller) |
 | `highs/mip/HighsDomainChange.h` | 22 | 2 | domain change can refer to a row (complementarity row branching) |
 | `highs/mip/HighsFeasibilityJump.cpp` | 5 | 0 | skips feasibility jump when complementarity pairs exist |
 | `highs/mip/HighsImplications.cpp` | 95 | 18 | debug-solution check of probing implications; row entries skipped when harvesting implications; best variable bounds from plain LP value and dual vectors; cuts carry their sense |
@@ -151,49 +155,62 @@ path.  The exceptions, kept by the check:
 | `highs/mip/HighsObjectiveFunction.cpp` | 3 | 2 | objective function passes the MIP solver to the clique partition (its time-limit stop) |
 | `highs/mip/HighsObjectiveFunction.h` | 1 | 0 | objective function stores the MIP solver pointer |
 | `highs/mip/HighsPathSeparator.cpp` | 61 | 53 | path separator reads the LP through the relaxation's views; exact cut right-hand sides (HighsCDouble path right-hand sides, multi-row transform, a cut whose untransform fails is dropped) |
-| `highs/mip/HighsPrimalHeuristics.cpp` | 147 | 52 | the LP-based heuristics return at once on models with complementarity pairs; the sub-MIP takes its LP by value and an optional guessed cutoff with an LP iteration limit and a stop flag, and keeps pair lineage; heuristic LPs set their bounds in one range call and use the Beers LP heuristic and dive contexts; fixing-rate observations under a mutex; row entries on the domain stack skipped |
-| `highs/mip/HighsPrimalHeuristics.h` | 26 | 2 | mutex for the shared fixing-rate observations; sub-MIP signature with the guessed cutoff, LP iteration limit and stop flag; declaration of the complementarity LNS |
-| `highs/mip/HighsPseudocost.h` | 29 | 0 | pseudocost estimate for pushing a column down by a given distance |
+| `highs/mip/HighsPrimalHeuristics.cpp` | 143 | 72 | the LP-based heuristics return at once on models with complementarity pairs; the sub-MIP takes its LP by value and an optional guessed cutoff with an LP iteration limit and a stop flag, and keeps pair lineage; heuristic LPs set their bounds in one range call and use the Beers LP heuristic and dive contexts; fixing-rate observations under a mutex; row entries on the domain stack skipped; removed the fixing-rate observation getters (no caller) |
+| `highs/mip/HighsPrimalHeuristics.h` | 26 | 13 | mutex for the shared fixing-rate observations; sub-MIP signature with the guessed cutoff, LP iteration limit and stop flag; declaration of the complementarity LNS; removed the fixing-rate observation getters and getHeuristicRandom (no caller) |
+| `highs/mip/HighsPseudocost.h` | 27 | 24 | pseudocost estimate for pushing a column down by a given distance; removed the observation-count, one-sided reliability and conflict-score getters (no caller) |
 | `highs/mip/HighsRedcostFixing.cpp` | 37 | 31 | equal to v1.16.0 (port) |
 | `highs/mip/HighsSeparator.cpp` | 2 | 1 | separator stores its name |
-| `highs/mip/HighsSeparator.h` | 36 | 0 | separator name, node depth pointer, per-kind cut breakdown and counter reset for the solving report |
+| `highs/mip/HighsSeparator.h` | 35 | 1 | separator name, node depth pointer, per-kind cut breakdown and counter reset for the solving report; removed getClockIndex (no caller) |
 | `highs/mip/HighsTableauSeparator.cpp` | 8 | 10 | tableau separator reads the factorization, basis and edge weights through the relaxation's interface |
 | `highs/mip/HighsTransformedLp.cpp` | 104 | 27 | exact right-hand side: transform and untransform carry it in HighsCDouble; a redundant variable bound falls back to the simple bound; same-bound option for the multi-row transform of the path separator; negligible terms by termIsZero; LP point and slack bounds read through the relaxation |
 | `highs/mip/HighsTransformedLp.h` | 21 | 1 | exact cut right-hand side (HighsCDouble overloads of transform and untransform); unused bound type and multi-row transform start for the path separator |
 | `highs/mip/MipTimer.h` | 0 | 426 | removed the HiPO clocks and the MipTimer class (MIP clock set-up and reports) |
 | `highs/mip/feasibilityjump.hh` | 21 | 9 | the v1.16.0 file apart from callbacks passed by value: valid-range bounds for negative coefficients, score-sign fixes, a UINT_MAX loop exit, integer variable index in the row check, equality rows kept |
+| `highs/model/HighsHessian.cpp` | 0 | 23 | removed scaleOk and isDiagonal (no caller) |
+| `highs/model/HighsHessian.h` | 0 | 3 | removed scaleOk and isDiagonal (no caller) |
+| `highs/model/HighsHessianUtils.cpp` | 0 | 66 | removed triangularToSquareHessian (no caller) |
+| `highs/model/HighsHessianUtils.h` | 0 | 3 | removed triangularToSquareHessian (no caller) |
 | `highs/parallel/HighsBinarySemaphore.h` | 8 | 4 | memory-ordering correctness fix in binary semaphore |
 | `highs/parallel/HighsParallel.h` | 22 | 7 | cached default thread count (HIGHS_NO_DEFAULT_THREADS gives one); thread count of the executor the calling thread is attached to |
 | `highs/parallel/HighsTaskExecutor.h` | 8 | 0 | query whether the calling thread has an executor |
+| `highs/presolve/HPresolveAnalysis.h` | 0 | 1 | removed the declaration of presolveReductionTypeToString, which has no definition |
 | `highs/presolve/HighsSymmetry.cpp` | 54 | 4 | symmetry detection counts its work and stops on a stop check (empty result, stacks unwound); orbitope branching column on raw-pointer bounds |
-| `highs/presolve/HighsSymmetry.h` | 29 | 6 | stop-check callback and raw-pointer bounds for symmetry detection |
+| `highs/presolve/HighsSymmetry.h` | 29 | 17 | stop-check callback and raw-pointer bounds for symmetry detection; removed the component getters and the declaration of isomorphicToFirstLeave, which has no definition |
 | `highs/presolve/ICrashX.cpp` | 1 | 0 | crash passes the options time limit |
 | `highs/presolve/PresolveComponent.cpp` | 4 | 7 | matrix edit limit and count; removed unused dual negation |
 | `highs/presolve/PresolveComponent.h` | 4 | 2 | matrix edit counters; removed unused dual negation |
-| `highs/simplex/HEkk.cpp` | 46 | 98 | work counters for the deterministic work clock (factor build ticks, price scan work); removed the row-extension option, the refactor-info hot start, the primal phase-1 dual store, the simplex analysis records and the algorithm argument of isBadBasisChange; an added row's basis status may be nonbasic (assert) |
-| `highs/simplex/HEkk.h` | 27 | 8 | work counters for the deterministic work clock; removed the refactor-info hot start, the primal phase-1 dual store and the algorithm argument of isBadBasisChange |
+| `highs/simplex/HEkk.cpp` | 46 | 131 | work counters for the deterministic work clock (factor build ticks, price scan work); removed the row-extension option, the refactor-info hot start, the primal phase-1 dual store, the simplex analysis records and the algorithm argument of isBadBasisChange; an added row's basis status may be nonbasic (assert); removed clearEkkControlInfo, clearEkkNlaInfo and setNlaPointersForTrans (no caller) |
+| `highs/simplex/HEkk.h` | 27 | 23 | work counters for the deterministic work clock; removed the refactor-info hot start, the primal phase-1 dual store and the algorithm argument of isBadBasisChange; removed clearEkkControlInfo, clearEkkNlaInfo, setNlaPointersForTrans, appendColsToVectors, appendRowsToVectors, getSimplexBasis and debugRowMatrix (no caller) and the declaration of getScalePointer, which has no definition |
+| `highs/simplex/HEkkDebug.cpp` | 0 | 26 | removed debugRowMatrix (no caller) |
 | `highs/simplex/HEkkDual.cpp` | 57 | 71 | work counters for the deterministic work clock; dual phase 1 clears the free list; CHUZC stops at the time limit; removed the simplex analysis records |
 | `highs/simplex/HEkkDualMulti.cpp` | 3 | 33 | work counters for the deterministic work clock; removed the simplex analysis records |
-| `highs/simplex/HEkkDualRow.cpp` | 0 | 11 | removed the CHUZC analysis counters |
+| `highs/simplex/HEkkDualRow.cpp` | 0 | 19 | removed the CHUZC analysis counters; removed debugFindInWorkData (no caller) |
+| `highs/simplex/HEkkDualRow.h` | 0 | 9 | removed debugFindInWorkData (no caller) and the declarations of reportWorkDataAndGroup and compareWorkDataAndGroup, which have no definition |
+| `highs/simplex/HEkkInterface.cpp` | 0 | 13 | removed appendColsToVectors and appendRowsToVectors (no caller) |
 | `highs/simplex/HEkkPrimal.cpp` | 30 | 49 | work counters for the deterministic work clock; removed the primal phase-1 dual store and the simplex analysis records |
-| `highs/simplex/HSimplexNla.cpp` | 7 | 15 | the per-solve LP check runs only at debug level cheap or higher; removed adding rows to the factorization and the refactor_info_.clear() call |
-| `highs/simplex/HSimplexNla.h` | 0 | 2 | removed addRows |
+| `highs/simplex/HSimplex.cpp` | 0 | 5 | removed unscaleSimplexCost (no caller) |
+| `highs/simplex/HSimplex.h` | 0 | 1 | removed unscaleSimplexCost (no caller) |
+| `highs/simplex/HSimplexNla.cpp` | 7 | 20 | the per-solve LP check runs only at debug level cheap or higher; removed adding rows to the factorization and the refactor_info_.clear() call; removed setBasicIndexPointers (no caller) |
+| `highs/simplex/HSimplexNla.h` | 0 | 5 | removed addRows; removed setBasicIndexPointers (no caller) and the declarations of passLpPointer and passScalePointer, which have no definition |
 | `highs/simplex/HighsSimplexAnalysis.cpp` | 2 | 881 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records) |
-| `highs/simplex/HighsSimplexAnalysis.h` | 2 | 209 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records) |
+| `highs/simplex/HighsSimplexAnalysis.h` | 2 | 210 | removed the simplex analysis and reporting (operation, iteration and transformation-stage records); removed the declaration of reportFreeListSize, which has no definition |
 | `highs/simplex/SimplexConst.h` | 0 | 31 | removed the crash-strategy and NLA-operation enums |
 | `highs/util/HFactor.cpp` | 74 | 99 | work limit and kernel work counter in the factorization build, with the time check by pivot count or work; synthetic tick of the update; basic_index permuted through a buffer; removed the refactor-info reuse |
-| `highs/util/HFactor.h` | 36 | 30 | work limit, time limit and kernel work counter in the factorization; a column's minimum pivot respects the absolute pivot tolerance; removed addCols, deleteNonbasicCols, addRows, the refactor info and rebuild |
-| `highs/util/HFactorUtils.cpp` | 0 | 1 | removed refactor-info reuse |
+| `highs/util/HFactor.h` | 36 | 39 | work limit, time limit and kernel work counter in the factorization; a column's minimum pivot respects the absolute pivot tolerance; removed addCols, deleteNonbasicCols, addRows, the refactor info and rebuild; removed getBaseIndex and invalidAMatrixAction (no caller) and the declaration of buildReportRankDeficiency, which has no definition |
+| `highs/util/HFactorUtils.cpp` | 0 | 5 | removed refactor-info reuse; removed invalidAMatrixAction (no caller) |
 | `highs/util/HVectorBase.h` | 1 | 1 | initialises packFlag |
 | `highs/util/HighsCDouble.h` | 8 | 0 | equal to v1.16.0 (port) |
-| `highs/util/HighsHash.h` | 25 | 0 | precomputable sparse hash index factor |
-| `highs/util/HighsHashTree.h` | 26 | 17 | common-element search compares every entry with the same 16-bit hash (collision fix); copying a list leaf with one node no longer reads past it |
+| `highs/util/HighsComponent.h` | 0 | 2 | removed getData (no caller) and the declaration of setOptions, which has no definition |
+| `highs/util/HighsHash.h` | 25 | 25 | precomputable sparse hash index factor; removed sparse_inverse_combine32 (no caller) |
+| `highs/util/HighsHashTree.h` | 26 | 25 | common-element search compares every entry with the same 16-bit hash (collision fix); copying a list leaf with one node no longer reads past it; removed set_hash_chunk and get_num_entries (no caller) |
+| `highs/util/HighsSparseMatrix.cpp` | 0 | 49 | removed createColwise (no caller) |
+| `highs/util/HighsSparseMatrix.h` | 0 | 3 | removed createColwise (no caller) and the declaration of assessDimensions, which has no definition |
 | `highs/util/HighsSparseVectorSum.h` | 4 | 1 | templated value accessor for exact sums |
 | `highs/util/HighsTimer.h` | 3 | 6 | removed the HiPO analytic-centre clock (the IPX one takes its number) |
-| `highs/util/HighsUtils.cpp` | 9 | 651 | termIsZero (negligible-term test over the column's bounds); the matrix nonzero count read from the column starts (correctness fix); removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis |
-| `highs/util/HighsUtils.h` | 5 | 81 | termIsZero declaration; removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis |
+| `highs/util/HighsUtils.cpp` | 9 | 658 | termIsZero (negligible-term test over the column's bounds); the matrix nonzero count read from the column starts (correctness fix); removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis; removed getNorm2 (no caller) |
+| `highs/util/HighsUtils.h` | 5 | 83 | termIsZero declaration; removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis; removed getNorm2 (no caller) |
 | `highs/util/stringutil.cpp` | 110 | 17 | speedup of the free-format MPS reader: character-set table scanning |
-| `highs/util/stringutil.h` | 4 | 0 | first_word helper for single-pass scanning |
+| `highs/util/stringutil.h` | 4 | 20 | first_word helper for single-pass scanning; removed joinString and the text table's numColumns and sortRows (no caller) |
 
 ## Files written for Beers
 
@@ -237,10 +254,11 @@ Files of v1.15.1 under `highs/`, `check/`, `extern/` and `examples/` that the fo
 | `highs/interfaces/` | 4 |
 | `highs/ipm/hipo/` | 67 |
 | `highs/lp_data/` | 4 |
+| `highs/parallel/` | 1 |
 | `highs/pdlp/` | 5 |
 | `highs/pdlp/cupdlp/` | 30 |
 | `highs/pdlp/hipdlp/` | 15 |
 | `highs/presolve/` | 4 |
 | `highs/qpsolver/` | 34 |
 | `highs/test_kkt/` | 4 |
-| `highs/util/` | 2 |
+| `highs/util/` | 4 |

@@ -2125,12 +2125,6 @@ typename HMpsFF::Parsekey HMpsFF::parseSos(const HighsLogOptions& log_options,
   return HMpsFF::Parsekey::kFail;
 }
 
-bool HMpsFF::allZeroed(const std::vector<double>& value) {
-  for (HighsInt iRow = 0; iRow < num_row; iRow++)
-    if (value[iRow]) return false;
-  return true;
-}
-
 double HMpsFF::getValue(const std::string& word, bool& is_nan,
                         const HighsInt id) const {
   // Lambda to replace any d or D by E

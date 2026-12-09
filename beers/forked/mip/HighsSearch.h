@@ -224,13 +224,6 @@ class HighsSearch {
     return *it;
   }
 
-  bool branchingVarReliableAtNode(HighsInt col) const {
-    auto it = reliableatnode.find(col);
-    if (it == nullptr || *it != kReliable) return false;
-
-    return true;
-  }
-
   void markBranchingVarUpReliableAtNode(HighsInt col) {
     reliableatnode[col] |= kUpReliable;
   }
@@ -243,11 +236,6 @@ class HighsSearch {
 
  public:
   HighsSearch(HighsMipWorker& mipworker, HighsPseudocost& pseudocost);
-
-  void setRINSNeighbourhood(const std::vector<double>& basesol,
-                            const std::vector<double>& relaxsol);
-
-  void setRENSNeighbourhood(const std::vector<double>& lpsol);
 
   double getCutoffBound() const;
 
@@ -282,7 +270,6 @@ class HighsSearch {
   // so the tree table and log parsers can attribute the point.  Only read on
   // the inheuristic branches -- a tree search keeps Branching/EvaluateNode.
   void setHeuristicSource(int source) { heuristic_source = source; }
-  int getHeuristicSource() const { return heuristic_source; }
 
   void addBoundExceedingConflict();
 
@@ -352,8 +339,6 @@ class HighsSearch {
 
   HighsInt selectBranchingCandidate(int64_t maxSbIters, double& downNodeLb,
                                     double& upNodeLb);
-
-  void evalUnreliableBranchCands();
 
   const NodeData* getParentNodeData() const;
 

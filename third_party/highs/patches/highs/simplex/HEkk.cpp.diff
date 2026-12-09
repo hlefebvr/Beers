@@ -9,7 +9,40 @@
  }
  
  void HEkk::clearEkkDataInfo() {
-@@ -335,13 +333,7 @@
+@@ -248,32 +246,6 @@
+   info.num_basic_logicals = 0;
+ }
+ 
+-void HEkk::clearEkkControlInfo() {
+-  HighsSimplexInfo& info = this->info_;
+-  info.control_iteration_count0 = 0;
+-  info.col_aq_density = 0.0;
+-  info.row_ep_density = 0.0;
+-  info.row_ap_density = 0.0;
+-  info.row_DSE_density = 0.0;
+-  info.col_steepest_edge_density = 0.0;
+-  info.col_basic_feasibility_change_density = 0.0;
+-  info.row_basic_feasibility_change_density = 0.0;
+-  info.col_BFRT_density = 0.0;
+-  info.primal_col_density = 0.0;
+-  info.dual_col_density = 0.0;
+-  info.costly_DSE_frequency = 0;
+-  info.num_costly_DSE_iteration = 0;
+-  info.costly_DSE_measure = 0;
+-  info.average_log_low_DSE_weight_error = 0;
+-  info.average_log_high_DSE_weight_error = 0;
+-}
+-
+-void HEkk::clearEkkNlaInfo() {
+-  HighsSimplexInfo& info = this->info_;
+-  info.factor_pivot_threshold = 0;
+-  info.update_limit = 0;
+-}
+-
+ void HEkk::invalidate() {
+   this->status_.initialised_for_new_lp = false;
+   assert(!this->status_.is_dualized);
+@@ -335,13 +307,7 @@
        //    this->invalidateBasisArtifacts();
        break;
      case LpAction::kNewRows:
@@ -24,10 +57,17 @@
        //    this->invalidateBasisArtifacts();
        break;
      case LpAction::kDelCols:
-@@ -387,11 +379,6 @@
-   assert(status_.has_basis);
+@@ -380,18 +346,6 @@
+ void HEkk::setNlaPointersForLpAndScale(const HighsLp& lp) {
+   assert(status_.has_nla);
    simplex_nla_.setLpAndScalePointers(&lp);
-   simplex_nla_.basic_index_ = basis_.basicIndex_.data();
+-}
+-
+-void HEkk::setNlaPointersForTrans(const HighsLp& lp) {
+-  assert(status_.has_nla);
+-  assert(status_.has_basis);
+-  simplex_nla_.setLpAndScalePointers(&lp);
+-  simplex_nla_.basic_index_ = basis_.basicIndex_.data();
 -}
 -
 -void HEkk::setNlaRefactorInfo() {
@@ -36,7 +76,7 @@
  }
  
  void HEkk::btran(HVector& rhs, const double expected_density) {
-@@ -1113,8 +1100,6 @@
+@@ -1113,8 +1067,6 @@
    // Can model_status_ = HighsModelStatus::kNotset be returned?
    assert(model_status_ != HighsModelStatus::kNotset);
  
@@ -45,7 +85,7 @@
    if (analysis_.analyse_factor_time) analysis_.reportFactorTimer();
    return returnFromEkkSolve(return_status);
  }
-@@ -1217,7 +1202,14 @@
+@@ -1217,7 +1169,14 @@
        } else if (highs_basis.col_status[iCol] == HighsBasisStatus::kUpper) {
          basis_.nonbasicMove_[iVar] = kNonbasicMoveDn;
        } else {
@@ -61,7 +101,7 @@
          basis_.nonbasicMove_[iVar] = kNonbasicMoveZe;
        }
      }
-@@ -1240,7 +1232,10 @@
+@@ -1240,7 +1199,10 @@
        } else if (highs_basis.row_status[iRow] == HighsBasisStatus::kUpper) {
          basis_.nonbasicMove_[iVar] = kNonbasicMoveUp;
        } else {
@@ -73,7 +113,7 @@
          basis_.nonbasicMove_[iVar] = kNonbasicMoveZe;
        }
      }
-@@ -1277,13 +1272,6 @@
+@@ -1277,13 +1239,6 @@
    //  }
    //  if (valid_simplex_lp)
    //    assert(ekk_instance_.lp_.dimensionsOk("addRows - simplex"));
@@ -87,7 +127,7 @@
    // Update the number of rows in the simplex LP so that it's
    // consistent with simplex basis information
    this->lp_.num_row_ = lp.num_row_;
-@@ -2019,15 +2007,8 @@
+@@ -2019,15 +1974,8 @@
    // Perform INVERT
    analysis_.simplexTimerStart(InvertClock);
    const HighsInt rank_deficiency = simplex_nla_.invert();
@@ -104,7 +144,7 @@
  
    HighsInt alt_debug_level = -1;
    if (rank_deficiency) alt_debug_level = kHighsDebugLevelCostly;
-@@ -2446,7 +2427,6 @@
+@@ -2446,7 +2394,6 @@
    initialiseLpRowCost();
    info_.costs_shifted = false;
    info_.costs_perturbed = false;
@@ -112,7 +152,7 @@
    // Primal simplex costs are either from the LP or set specially in phase 1
    if (algorithm == SimplexAlgorithm::kPrimal) return;
    // Dual simplex costs are either from the LP or perturbed
-@@ -2542,12 +2522,6 @@
+@@ -2542,12 +2489,6 @@
      } else {
        // Fixed - no perturb
      }
@@ -125,7 +165,7 @@
    }
    const double row_cost_perturbation_base_ =
        info_.dual_simplex_cost_perturbation_multiplier * 1e-12;
-@@ -2559,11 +2533,6 @@
+@@ -2559,11 +2500,6 @@
      double perturbation2 =
          (0.5 - info_.numTotRandomValue_[i]) * row_cost_perturbation_base_;
      info_.workCost_[i] += perturbation2;
@@ -137,7 +177,7 @@
    }
    info_.costs_perturbed = true;
  }
-@@ -2776,13 +2745,8 @@
+@@ -2776,13 +2712,8 @@
    col_aq.clear();
    col_aq.packFlag = true;
    lp_.a_matrix_.collectAj(col_aq, iCol, 1);
@@ -151,7 +191,7 @@
    HighsInt num_row = lp_.num_row_;
    const double local_col_aq_density = (double)col_aq.count / num_row;
    updateOperationResultDensity(local_col_aq_density, info_.col_aq_density);
-@@ -2796,13 +2760,8 @@
+@@ -2796,13 +2727,8 @@
    row_ep.index[0] = iRow;
    row_ep.array[iRow] = 1;
    row_ep.packFlag = true;
@@ -165,7 +205,7 @@
    HighsInt num_row = lp_.num_row_;
    const double local_row_ep_density = (double)row_ep.count / num_row;
    updateOperationResultDensity(local_row_ep_density, info_.row_ep_density);
-@@ -2815,13 +2774,8 @@
+@@ -2815,13 +2741,8 @@
    // than 0 if the indices of the RHS (and true value of buffer.count)
    // isn't known.
    analysis_.simplexTimerStart(BtranFullClock);
@@ -179,7 +219,7 @@
    const double local_dual_col_density = (double)buffer.count / lp_.num_row_;
    updateOperationResultDensity(local_dual_col_density, info_.dual_col_density);
    analysis_.simplexTimerStop(BtranFullClock);
-@@ -2852,22 +2806,6 @@
+@@ -2852,22 +2773,6 @@
    bool use_row_price_w_switch;
    choosePriceTechnique(info_.price_strategy, local_density, use_col_price,
                         use_row_price_w_switch);
@@ -202,7 +242,7 @@
    row_ap.clear();
    if (use_col_price) {
      // Perform column-wise PRICE
-@@ -2891,26 +2829,46 @@
+@@ -2891,26 +2796,46 @@
      for (HighsInt iCol = 0; iCol < solver_num_col; iCol++)
        row_ap.array[iCol] *= nonbasicFlag[iCol];
    }
@@ -258,7 +298,7 @@
    analysis_.simplexTimerStop(PriceFullClock);
  }
  
-@@ -2927,6 +2885,7 @@
+@@ -2927,6 +2852,7 @@
        lp_.a_matrix_.collectAj(primal_col, i, info_.workValue_[i]);
      }
    }
@@ -266,7 +306,7 @@
    // It's possible that the buffer has no nonzeros, so performing
    // FTRAN is unnecessary. Not much of a saving, but the zero density
    // looks odd in the analysis!
-@@ -3149,8 +3108,7 @@
+@@ -3149,8 +3075,7 @@
    analysis_.simplexTimerStop(UpdatePivotsClock);
  }
  
@@ -276,7 +316,7 @@
                              const HighsInt rebuild_reason) {
    if (rebuild_reason) return false;
    if (variable_in == -1 || row_out == -1) return false;
-@@ -3165,22 +3123,12 @@
+@@ -3165,22 +3090,12 @@
    if (posible_cycling) {
      if (iteration_count_ == previous_iteration_cycling_detected + 1) {
        // Cycling detected on successive iterations suggests infinite cycling
@@ -299,7 +339,7 @@
      highsLogDev(options_->log_options, HighsLogType::kWarning,
                  " basis change (%d out; %d in) is bad\n", (int)variable_out,
                  (int)variable_in);
-@@ -3774,7 +3722,7 @@
+@@ -3774,7 +3689,7 @@
  }
  
  void HEkk::initialiseAnalysis() {

@@ -214,28 +214,8 @@ class HighsBoxInterval {
   bool lo_inf_ = false, hi_inf_ = false;
 };
 
-/// Inf-guarded accumulation of one term a * x, x in [lo, up], into a running
-/// interval [acc_lo, acc_hi] enclosing a'x over a box.  Extracted from the
-/// hand-rolled loops in the SD projected-cut separator (since deleted) with
-/// their exact guard semantics:
-///  - a == 0 contributes nothing (evaluating 0 * inf bound would be NaN);
-///  - a side saturates to -/+kHighsInf as soon as the term's contribution on
-///    that side is infinite, or the accumulator already is.
-inline void highsIntervalAddBoxedTerm(double a, double lo, double up,
-                                      double& acc_lo, double& acc_hi) {
-  if (a == 0.0) return;  // 0 * inf bound would be NaN
-  const double lo_t = a > 0 ? a * lo : a * up;
-  const double hi_t = a > 0 ? a * up : a * lo;
-  acc_lo = (std::abs(lo_t) >= kHighsInf || std::abs(acc_lo) >= kHighsInf)
-               ? -kHighsInf
-               : acc_lo + lo_t;
-  acc_hi = (std::abs(hi_t) >= kHighsInf || std::abs(acc_hi) >= kHighsInf)
-               ? kHighsInf
-               : acc_hi + hi_t;
-}
-
-/// One-sided exact counterpart (HighsComplementarityCuts's
-/// rowResidualUpperBound): adds to acc the term's minimum (want_min == true)
+/// One-sided exact accumulation of one term a * x, x in [lo, up], over a box
+/// (HighsComplementarityCuts's rowResidualUpperBound): adds to acc the term's minimum (want_min == true)
 /// or maximum over x in [lo, up] in exact HighsCDouble arithmetic.  Returns
 /// false when the selected bound is infinite -- the side is unbounded and the
 /// caller must give up on the accumulation.  Deliberately NO a == 0

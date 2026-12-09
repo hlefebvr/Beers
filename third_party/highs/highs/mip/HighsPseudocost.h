@@ -162,16 +162,6 @@ class HighsPseudocost {
 
   HighsInt getMinReliable() const { return minreliable; }
 
-  HighsInt getNumObservations(HighsInt col) const {
-    return nsamplesup[col] + nsamplesdown[col];
-  }
-
-  HighsInt getNumObservationsUp(HighsInt col) const { return nsamplesup[col]; }
-
-  HighsInt getNumObservationsDown(HighsInt col) const {
-    return nsamplesdown[col];
-  }
-
   void addCutoffObservation(HighsInt col, bool upbranch) {
     HighsPseudocostDelta& delta = markChanged(col);
     ++ncutoffstotal;
@@ -242,14 +232,6 @@ class HighsPseudocost {
 
   bool isReliable(HighsInt col) const {
     return std::min(nsamplesup[col], nsamplesdown[col]) >= minreliable;
-  }
-
-  bool isReliableUp(HighsInt col) const {
-    return nsamplesup[col] >= minreliable;
-  }
-
-  bool isReliableDown(HighsInt col) const {
-    return nsamplesdown[col] >= minreliable;
   }
 
   double getAvgPseudocost() const { return cost_total; }
@@ -326,14 +308,6 @@ class HighsPseudocost {
       return delta * (w * pseudocostup[col] + (1.0 - w) * cost_total);
     }
     return delta * pseudocostup[col];
-  }
-
-  double getConflictScoreUp(HighsInt col) const {
-    return conflictscoreup[col] / conflict_weight;
-  }
-
-  double getConflictScoreDown(HighsInt col) const {
-    return conflictscoredown[col] / conflict_weight;
   }
 
   double getScore(HighsInt col, double upcost, double downcost) const {

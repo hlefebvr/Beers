@@ -1,0 +1,14 @@
+--- a/highs/model/HighsHessian.h
++++ b/highs/model/HighsHessian.h
+@@ -41,11 +41,8 @@
+     return (this->format_ == HessianFormat::kTriangular ||
+             this->format_ == HessianFormat::kSquare);
+   };
+-  bool scaleOk(const HighsInt cost_scale, const double small_matrix_value,
+-               const double large_matrix_value) const;
+   HighsInt numNz() const;
+   bool empty() const;
+-  bool isDiagonal() const;
+   double diag(HighsInt i) const;
+   HighsHessian toSquare() const;
+   void print(const std::string& message = "") const;

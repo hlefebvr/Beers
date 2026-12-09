@@ -203,22 +203,11 @@ void reportMatrix(const HighsLogOptions& log_options,
 // Get the number of integer-valued columns in the LP
 HighsInt getNumInt(const HighsLp& lp);
 
-// Get the costs for a contiguous set of columns
-void getLpCosts(const HighsLp& lp, const HighsInt from_col,
-                const HighsInt to_col, double* XcolCost);
-
-// Get the bounds for a contiguous set of columns
-void getLpColBounds(const HighsLp& lp, const HighsInt from_col,
-                    const HighsInt to_col, double* XcolLower,
-                    double* XcolUpper);
-
 // Get the bounds for a contiguous set of rows
 void getLpRowBounds(const HighsLp& lp, const HighsInt from_row,
                     const HighsInt to_row, double* XrowLower,
                     double* XrowUpper);
 
-void getLpMatrixCoefficient(const HighsLp& lp, const HighsInt row,
-                            const HighsInt col, double* val);
 // Analyse the data in an LP problem
 
 HighsStatus readSolutionFile(const std::string& filename,

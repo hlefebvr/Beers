@@ -1,6 +1,18 @@
 --- a/highs/simplex/HSimplexNla.cpp
 +++ b/highs/simplex/HSimplexNla.cpp
-@@ -123,7 +123,6 @@
+@@ -47,11 +47,6 @@
+     this->scale_ = &(for_lp->scale_);
+ }
+ 
+-void HSimplexNla::setBasicIndexPointers(HighsInt* basic_index) {
+-  this->basic_index_ = basic_index;
+-  this->factor_.basic_index = basic_index;
+-}
+-
+ void HSimplexNla::setPointers(const HighsLp* for_lp,
+                               const HighsSparseMatrix* factor_a_matrix,
+                               HighsInt* basic_index,
+@@ -123,7 +118,6 @@
                           HighsInt* hint) {
    reportPackValue("  pack: aq Bf ", aq);
    reportPackValue("  pack: ep Bf ", ep);
@@ -8,7 +20,7 @@
    if (!update_.valid_) {
      factor_.update(aq, ep, iRow, hint);
    } else {
-@@ -292,18 +291,6 @@
+@@ -292,18 +286,6 @@
    // resized. The HFactor matrix isn't needed until reinversion has to
    // be performed
    setLpAndScalePointers(updated_lp);
@@ -27,7 +39,7 @@
  }
  
  bool HSimplexNla::sparseLoopStyle(const HighsInt count, const HighsInt dim,
-@@ -428,8 +415,13 @@
+@@ -428,8 +410,13 @@
    } else {
      scale_status = "non-NULL";
    }

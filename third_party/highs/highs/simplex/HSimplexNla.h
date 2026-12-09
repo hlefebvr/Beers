@@ -54,7 +54,6 @@ class HSimplexNla {
              const double factor_pivot_threshold);
 
   void setLpAndScalePointers(const HighsLp* lp);
-  void setBasicIndexPointers(HighsInt* basic_index);
   void setPointers(const HighsLp* for_lp,
                    const HighsSparseMatrix* factor_a_matrix = NULL,
                    HighsInt* basic_index = NULL,
@@ -85,8 +84,6 @@ class HSimplexNla {
                             const HighsInt row_out) const;
   void setPivotThreshold(const double new_pivot_threshold);
 
-  void passLpPointer(const HighsLp* lp);
-  void passScalePointer(const HighsScale* scale);
   void applyBasisMatrixColScale(HVector& rhs) const;
   void applyBasisMatrixRowScale(HVector& rhs) const;
   void unapplyBasisMatrixRowScale(HVector& rhs) const;

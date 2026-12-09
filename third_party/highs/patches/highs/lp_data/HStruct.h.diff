@@ -24,7 +24,15 @@
  };
  
  struct HighsBasis {
-@@ -153,16 +136,6 @@
+@@ -123,7 +106,6 @@
+   std::vector<double> save_inf_cost_variable_upper;
+ 
+   void clear();
+-  bool isClear();
+ };
+ 
+ struct HighsNameHash {
+@@ -153,16 +135,6 @@
  
  struct HighsIllConditioning {
    std::vector<HighsIllConditioningRecord> record;

@@ -9338,11 +9338,6 @@ bool HighsMipSolverData::terminatorTerminated() const {
   return mipsolver.termination_status_ != HighsModelStatus::kNotset;
 }
 
-void HighsMipSolverData::terminatorReport() const {
-  if (this->terminatorActive())
-    mipsolver.terminator_.report(mipsolver.options_mip_->log_options);
-}
-
 static double possInfRelDiff(const double v0, const double v1,
                              const double den) {
   double rel_diff;

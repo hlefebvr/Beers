@@ -1097,55 +1097,6 @@ void HighsSparseMatrix::createRowwise(const HighsSparseMatrix& matrix) {
   this->num_row_ = num_row;
 }
 
-void HighsSparseMatrix::createColwise(const HighsSparseMatrix& matrix) {
-  assert(matrix.formatOk());
-  assert(matrix.isRowwise());
-  assert(this->formatOk());
-
-  HighsInt num_col = matrix.num_col_;
-  HighsInt num_row = matrix.num_row_;
-  HighsInt num_nz = matrix.numNz();
-  const vector<HighsInt>& ar_start = matrix.start_;
-  const vector<HighsInt>& ar_index = matrix.index_;
-  const vector<double>& ar_value = matrix.value_;
-  vector<HighsInt>& a_start = this->start_;
-  vector<HighsInt>& a_index = this->index_;
-  vector<double>& a_value = this->value_;
-
-  // Use a_end to compute lengths, which are then transformed into
-  // the ends of the inserted entries
-  std::vector<HighsInt> a_end;
-  a_start.resize(num_col + 1);
-  a_end.assign(num_col, 0);
-  // Count the nonzeros in each col
-  for (HighsInt iRow = 0; iRow < num_row; iRow++) {
-    for (HighsInt iEl = ar_start[iRow]; iEl < ar_start[iRow + 1]; iEl++) {
-      HighsInt iCol = ar_index[iEl];
-      a_end[iCol]++;
-    }
-  }
-  // Compute the starts and turn the lengths into ends
-  a_start[0] = 0;
-  for (HighsInt iCol = 0; iCol < num_col; iCol++) {
-    a_start[iCol + 1] = a_start[iCol] + a_end[iCol];
-    a_end[iCol] = a_start[iCol];
-  }
-  a_index.resize(num_nz);
-  a_value.resize(num_nz);
-  // Insert the entries
-  for (HighsInt iRow = 0; iRow < num_row; iRow++) {
-    for (HighsInt iEl = ar_start[iRow]; iEl < ar_start[iRow + 1]; iEl++) {
-      HighsInt iCol = ar_index[iEl];
-      HighsInt iToEl = a_end[iCol]++;
-      a_index[iToEl] = iRow;
-      a_value[iToEl] = ar_value[iEl];
-    }
-  }
-  this->format_ = MatrixFormat::kColwise;
-  this->num_col_ = num_col;
-  this->num_row_ = num_row;
-}
-
 void HighsSparseMatrix::alphaProductPlusY(const double alpha,
                                           const std::vector<double>& x,
                                           std::vector<double>& y,

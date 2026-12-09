@@ -333,3 +333,16 @@
  
        if (coeff_name == "") {
          trim(row_name);
+@@ -2079,12 +2125,6 @@
+   return HMpsFF::Parsekey::kFail;
+ }
+ 
+-bool HMpsFF::allZeroed(const std::vector<double>& value) {
+-  for (HighsInt iRow = 0; iRow < num_row; iRow++)
+-    if (value[iRow]) return false;
+-  return true;
+-}
+-
+ double HMpsFF::getValue(const std::string& word, bool& is_nan,
+                         const HighsInt id) const {
+   // Lambda to replace any d or D by E

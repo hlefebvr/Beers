@@ -74,8 +74,6 @@ bool intUserDataNotNull(const HighsLogOptions& log_options,
 bool doubleUserDataNotNull(const HighsLogOptions& log_options,
                            const double* user_data, const std::string& name);
 
-double getNorm2(const std::vector<double>& values);
-
 /**
  * @brief Logical check of double being +Infinity
  */

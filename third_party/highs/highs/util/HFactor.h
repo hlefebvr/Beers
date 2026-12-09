@@ -298,11 +298,6 @@ class HFactor {
   vector<HighsInt> var_with_no_pivot;
 
   /**
-   * @brief Gets basic_index since it is private
-   */
-  const HighsInt* getBaseIndex() const { return basic_index; }
-
-  /**
    * @brief Gets a_start since it is private
    */
   const HighsInt* getAstart() const { return a_start; }
@@ -460,15 +455,11 @@ class HFactor {
   //    void buildKernel();
   HighsInt buildKernel();
   void buildHandleRankDeficiency();
-  void buildReportRankDeficiency();
   void buildMarkSingC();
   void buildFinish();
   void zeroCol(const HighsInt iCol, const double pivot_multiplier,
                int64_t& work);
   void luClear();
-
-  // Action to take when pointers to the A matrix are no longer valid
-  void invalidAMatrixAction();
 
   void reportIntVector(const std::string name,
                        const vector<HighsInt> entry) const;

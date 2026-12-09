@@ -3175,11 +3175,6 @@ HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
   return HighsStatus::kOk;
 }
 
-HighsStatus Highs::clearComplementarityData() {
-  model_.lp_.bilevel_.clear();
-  return HighsStatus::kOk;
-}
-
 HighsStatus Highs::setSdTemplate(const HighsLp::HighsSdTemplate& tmpl) {
   model_.lp_.bilevel_.sd_template = tmpl;
   return HighsStatus::kOk;

@@ -1,10 +1,9 @@
 --- a/highs/util/HighsUtils.h
 +++ b/highs/util/HighsUtils.h
-@@ -43,47 +43,6 @@
-   bool is_mask_ = false;
+@@ -44,47 +44,6 @@
    std::vector<HighsInt> mask_;
  };
--
+ 
 -struct HighsValueDistribution {
 -  std::string distribution_name_;
 -  std::string value_name_;
@@ -45,10 +44,20 @@
 -const double awful_regression_error = 2.0;
 -const double bad_regression_error = 0.2;
 -const double fair_regression_error = 0.02;
- 
+-
  HighsInt create(HighsIndexCollection& index_collection, const HighsInt from_col,
                  const HighsInt to_col, const HighsInt dimension);
-@@ -156,47 +115,12 @@
+ 
+@@ -114,8 +73,6 @@
+                         const HighsInt* user_data, const std::string& name);
+ bool doubleUserDataNotNull(const HighsLogOptions& log_options,
+                            const double* user_data, const std::string& name);
+-
+-double getNorm2(const std::vector<double>& values);
+ 
+ /**
+  * @brief Logical check of double being +Infinity
+@@ -156,47 +113,12 @@
                     //!< different values in the vector
  );
  

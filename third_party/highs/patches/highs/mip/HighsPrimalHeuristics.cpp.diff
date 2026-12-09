@@ -443,33 +443,34 @@
    if (mipsolver.mipdata_->analyticCenter.size() !=
        static_cast<size_t>(mipsolver.numCol()))
      return;
-@@ -1806,21 +1894,25 @@
- 
- HighsInt HighsPrimalHeuristics::getNumSuccessObservations(
-     HighsMipWorker& worker) const {
-+  std::lock_guard<std::mutex> lock(observationsMutex);
-   return numSuccessObservations + worker.getHeurNumSuccessObservations();
+@@ -1802,26 +1890,6 @@
+   } else {
+     return mipsolver.mipdata_->trySolution(solution, solution_source);
+   }
+-}
+-
+-HighsInt HighsPrimalHeuristics::getNumSuccessObservations(
+-    HighsMipWorker& worker) const {
+-  return numSuccessObservations + worker.getHeurNumSuccessObservations();
+-}
+-
+-HighsInt HighsPrimalHeuristics::getNumInfeasObservations(
+-    HighsMipWorker& worker) const {
+-  return numInfeasObservations + worker.getHeurNumInfeasObservations();
+-}
+-
+-double HighsPrimalHeuristics::getSuccessObservations(
+-    HighsMipWorker& worker) const {
+-  return successObservations + worker.getHeurSuccessObservations();
+-}
+-
+-double HighsPrimalHeuristics::getInfeasObservations(
+-    HighsMipWorker& worker) const {
+-  return infeasObservations + worker.getHeurInfeasObservations();
  }
  
- HighsInt HighsPrimalHeuristics::getNumInfeasObservations(
-     HighsMipWorker& worker) const {
-+  std::lock_guard<std::mutex> lock(observationsMutex);
-   return numInfeasObservations + worker.getHeurNumInfeasObservations();
- }
- 
- double HighsPrimalHeuristics::getSuccessObservations(
-     HighsMipWorker& worker) const {
-+  std::lock_guard<std::mutex> lock(observationsMutex);
-   return successObservations + worker.getHeurSuccessObservations();
- }
- 
- double HighsPrimalHeuristics::getInfeasObservations(
-     HighsMipWorker& worker) const {
-+  std::lock_guard<std::mutex> lock(observationsMutex);
-   return infeasObservations + worker.getHeurInfeasObservations();
- }
- 
-@@ -1853,9 +1945,12 @@
+ void HighsPrimalHeuristics::flushStatistics(HighsMipSolver& mipsolver,
+@@ -1853,9 +1921,12 @@
        mipsolver.termination_status_ == HighsModelStatus::kNotset) {
      mipsolver.termination_status_ = termination_status;
    }
