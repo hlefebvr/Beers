@@ -165,6 +165,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- On the upstream ports branch, the tests `beers_floor_during_submip` and
+  `beers_floor_during_submip_root` run at seed 9, whose tree finds its first
+  incumbent before it goes parallel, so the first guessed-cutoff call no
+  longer races the process's own growth to 1 GB under load, and the script
+  checks that order (#348).
 - On the upstream ports branch, when the strong-duality root block appends
   rows, the rebuilt global domain propagates the cut pool and the conflict
   pool again, including the cuts and conflicts the pools already hold when

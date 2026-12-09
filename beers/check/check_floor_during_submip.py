@@ -16,19 +16,29 @@ trips while the call runs:
   * the run stops with "Memory limit reached" and the floor warning;
   * the call ends through the tree's stop flag: it reports fewer sub-MIP LP
     iterations than its limit (allowance minus setup), and neither a better
-    point nor a refuted guess (on mod010-0.500000 the first call runs to its
-    limit, about 18 000 iterations in 5 s at four threads, and finds
-    nothing);
+    point nor a refuted guess (on mod010-0.500000 at seed 9 the first call
+    runs to its limit, about 4 000 to 5 000 iterations in 4 s at four
+    threads, and finds nothing);
   * no further call starts.
 
 The trigger is a log line, not a time, so the outcome depends on machine
 speed only through two margins.  The stop has to reach the call within its
 run, which takes the ballast's page faults, at most 0.25 s to the next floor
-reading and the call's next limit check (measured: under 0.5 s of a 5 s
-call).  And the solver must not reach 1 GB on its own before the call: it
-holds about 450 MB at the call's start (node 3 200) and grows past 1 GB
-only during the call, both counted in nodes, not seconds.  The ctest entry
-reserves four processors, so on a smaller machine it runs alone.
+reading and the call's next limit check (measured: under 0.9 s of a 4 s
+call).  And the solver must not reach 1 GB on its own before the call.  Its
+resident set grows with the nodes (the workers' LP start caches), past 1 GB
+somewhere between 5 000 and 10 500 nodes, so the call has to start well
+before that.  A call needs an incumbent, and on this instance only the tree
+finds one: once the tree runs on four workers the node of the first
+incumbent depends on their interleaving (at seed 0, from 1 200 to past
+10 500 nodes, the later ones under load or after pair restarts).  So the run
+uses seed 9, whose tree finds its first incumbent at node 72 while it still
+runs serially (the tree goes parallel once 32 nodes are open, at node 104):
+that incumbent does not depend on the workers, and the call then starts at
+worker 0's first plunge after 50 000 LP iterations, near node 750, with
+about 330 MB resident.  The script checks that the first incumbent comes
+before the tree goes parallel.  The ctest entry reserves four processors,
+so on a smaller machine it runs alone.
 
 With a fourth argument, a bound in seconds, the script also bounds the stop
 delay: the time from the moment the ballast has raised the resident set
@@ -38,8 +48,9 @@ solve at the next reading (at most 0.25 s of solve time later) by a worker
 at the top of its loop; the call then has to see the stop.  On mod010 the
 stop comes while the sub-MIP is in its complementarity root probe, which
 takes about 1.8 s of the call and polls the tree's stop flag (issue #325):
-the delay is about 0.1 s, against 1.6 to 1.7 s for a probe that runs to its
-end.
+the delay is 0.1 to 0.3 s on an idle machine and stayed under 0.9 s with
+the solver's four threads and two busy loops on two processors, against
+1.6 to 1.7 s for a probe that runs to its end.
 
 usage: check_floor_during_submip.py <beers> <instance-root> <rss_ballast.so>
                                     [max-stop-delay-seconds]
@@ -74,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
     env["LD_PRELOAD"] = ":".join(
         p for p in (env.get("LD_PRELOAD", ""), ballast) if p)
     args = [solver, "-i", str(INSTANCE), "-r", "mip-lp", "-j", "4",
-            "-t", "300", "-V",
+            "-t", "300", "-V", "--seed", "9",
             "--highs-option", "mip_min_free_memory=1e12"]
     p = subprocess.Popen(args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT)
@@ -97,6 +108,15 @@ with tempfile.TemporaryDirectory() as tmp:
         t_done = float(Path(done).read_text())
 
 out = "\n".join(lines)
+# The first incumbent (a row of the node table with a source letter) comes
+# while the tree is serial: the node it is found at stays below the node at
+# which the first asynchronous tree went parallel.
+first_inc = re.search(r"^ [A-Za-z] +([0-9]+) ", out, re.M)
+armed = re.search(r"^\[async-tree\] .* armed-at-node=(-?[0-9]+) ", out, re.M)
+assert first_inc and armed and \
+    0 <= int(first_inc.group(1)) < int(armed.group(1)), (
+        "the first incumbent did not come before the tree went parallel",
+        first_inc and first_inc.group(1), armed and armed.group(1), out)
 assert start, ("no guessed-cutoff call started", out)
 report = out.rsplit("Solving report", 1)[-1]
 assert re.search(r"^  Tree search +parallel, asynchronous, 4 workers$",

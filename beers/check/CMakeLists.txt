@@ -1199,8 +1199,8 @@ if(BUILD_BEERS)
     # The same run with a bound on the stop delay (issue #325): the stop
     # comes while the call's sub-MIP is in its complementarity root probe,
     # which polls the tree's stop flag, so the call ends within 1 s of the
-    # moment the floor can trip (measured about 0.1 s; 1.6 to 1.7 s for a
-    # probe that runs to its end).
+    # moment the floor can trip (measured 0.1 to 0.3 s on an idle machine;
+    # 1.6 to 1.7 s for a probe that runs to its end).
     add_test(NAME beers_floor_during_submip_root
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_floor_during_submip.py"
                      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
