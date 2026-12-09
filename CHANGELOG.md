@@ -15,6 +15,25 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+## beers-v0.5.1 - 2026-12-09
+
+### Changed
+
+- `LICENSE.txt` and `AUTHORS` name the Beers authors, `THIRD_PARTY_NOTICES.md`
+  carries the HiGHS licence notice and authors, `CONTRIBUTING.md` describes how to
+  contribute, and the documentation names no private paths or machines.
+
+### Removed
+
+- The environment variables `BEERS_CUTUSE_WINDOW`, `BEERS_CUTUSE_MINFRAC`,
+  `BEERS_PADM_DUAL_RESOLVE`, `BEERS_HEUR_COMPLETION_UNCAPPED` and
+  `BEERS_LP_CACHE_MB` (#339): their default values are fixed in the code,
+  and setting one stops the run with an error. Default behaviour is
+  unchanged.
+- Nineteen internal working notes under `beers/docs/internal/` that hold
+  plans, briefs and investigation records without value for an outside
+  reader; the references to them are repaired.
+
 ## beers-v0.5.0 - 2026-12-09
 
 ### Added

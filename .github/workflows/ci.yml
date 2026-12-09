@@ -1,19 +1,14 @@
 name: ci
 
-# Minimal CI for the bilevel HiGHS fork.
+# CI for Beers: one Linux build and a ctest run.
 #
-# This is a private fork maintained solely as the HiGHS dependency of the
-# bilevel-solvers project (complementarity branching / cuts / presolve), not
-# for upstream contribution.  The full upstream HiGHS CI matrix (cross-platform
-# builds, Python wheels, nuget, julia, sanitizers, valgrind, clang-format, ...)
-# was removed; a single Linux build + ctest run is kept as a safety net to
-# catch breakage of the fork's own build.
+# The upstream HiGHS CI matrix (cross-platform builds, Python wheels, nuget,
+# julia, sanitizers, valgrind, clang-format, ...) is not part of this
+# repository; a single Linux build + ctest run catches breakage of the build
+# and of the test suite.
 #
-# BUDGET.  Private-repo Actions minutes are billed, and this workflow exhausted
-# a month's allowance once.  The spend was never the tests -- ctest is ~4 s --
-# it was rebuilding 150 unchanged translation units from scratch on every push
-# to every branch, including 33 docs-only commits in one 30-day window.  These
-# rules address that:
+# BUDGET.  The cost of a run is not the tests but rebuilding every unchanged
+# translation unit from scratch.  These rules keep that down:
 #
 #   1. push builds only on `develop` and `main`.  Feature branches are
 #      covered when they open a PR or land on develop.  TRADE-OFF, accepted deliberately: a

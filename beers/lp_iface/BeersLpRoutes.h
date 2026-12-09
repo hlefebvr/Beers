@@ -116,8 +116,8 @@ class BeersLpRouteHost {
 
 class BeersLpRoutes {
  public:
-  // Both routes start on; the report and cache settings come from the
-  // environment (BeersLpAdapterConfig).
+  // Both routes start on; the report setting comes from the environment
+  // (BeersLpAdapterConfig).
   explicit BeersLpRoutes(BeersLpRouteHost& host);
   ~BeersLpRoutes();
   BeersLpRoutes(const BeersLpRoutes&) = delete;

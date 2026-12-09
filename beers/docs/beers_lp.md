@@ -26,8 +26,7 @@ own); this document's
 block's row `engine simplex in solver objects` counts the object's own
 engine solves.
 
-Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`;
-record in [beers_lp_completion.md, section 6](internal/beers_lp_completion.md#6-campaign-record)):
+Whole-solver effect, last accepted campaign `f90c65149` (300 s, `-j 1`):
 HiGHS simplex / Beers LP total 1.214 espresso (155 instances), 1.277 lungo (264);
 B&B 1.202 / 1.252; solved 140 / 155 and 244 / 264; 0 wrong results. The
 later rounds kept every tree of their identity panels, except that the
@@ -50,7 +49,6 @@ Where the rest lives:
 | neutral surface the routes use (hints, route tag, hinted checkpoints, start tags, retained bytes) | [simplex_interface.md](simplex_interface.md#object-methods) |
 | every knob with its default, its contract and its evidence | [solver_options.md](solver_options.md#node-lp-engine-beers_lp_) |
 | every rejected idea with its numbers | [measured_negatives.md](measured_negatives.md) |
-| the audit plan's status and the campaign record | [beers_lp_completion.md](internal/beers_lp_completion.md) |
 
 This document is the adapter's design and contract, the reasons for the
 engine's design choices, and the invariants with the tests that pin them.
@@ -2081,8 +2079,8 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
   or a hit more than 64 records old, 4). Measured access pattern (M4d): DFS
   backtracks re-request at LRU distance <= 128 (mostly <= 32); every
   evicted miss was a plunge start re-requested after a 130-250-record dive.
-- Byte bound max(64 MiB, min(1 GiB, 256 x the largest entry's bytes))
-  (`BEERS_LP_CACHE_MB` fixes it), on the honest bytes of the entries;
+- Byte bound max(64 MiB, min(1 GiB, 256 x the largest entry's bytes)),
+  on the honest bytes of the entries;
   eviction order recent, frequent, plunge, root.
 
 ### 5.2 Parent start for queued nodes
@@ -2177,7 +2175,7 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
     1.102 (live evictions 40603 -> 0), _7 1.029, OR30x100 cells 0.97-1.00,
     sento1-50 and pb6-50 neutral; honest retained peak up to 1974 MB
     (neos-1337307), the cells without parent triggers 300-1000 MB lower
-    than before the growth rule (`internal/beers_lp_completion.md` section 6).
+    than before the growth rule.
 - **Eviction gate** (2026-11-15; arms 512 MiB cap / 1024 MiB cap / gate, run
   together in one L3 group, seeds 0-4, 300 s, node caps on the
   time-limited cells): the cap opens at the first live eviction
@@ -2446,7 +2444,7 @@ Removed options with their numbers. By kind:
 | kind | names | contract |
 |---|---|---|
 | route controls (options) | `bilevel_simplex_solver` (every route: `beers-lp` / `highs`), `bilevel_node_lp_cold_solves` (the cold route), `bilevel_node_lp_padm_blocks` (the PADM block route) | select the native path (section 1.3); default `beers-lp` and on |
-| memory and size bounds | `BEERS_LP_CACHE_MB` (scaled by default), `BEERS_LP_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | sections 2.3, 5.1 |
+| size bound | `BEERS_LP_PERTURB_MAX_ROWS` 5000 (a ctest sets it) | section 2.3 |
 | diagnostics | `BEERS_LP_NODE_LP_REPORT`, `_TIMERS`, `_SOLVE_LOG`, `_ITLOG`, `_ITLOG_VARS`, `_DRIFT_LOG`, `_PERTURB_LOG`, `_PROBE_LOG`, `BEERS_LP_DUMP`, `BEERS_LP_SLOW_LOG` | print or capture only; never change a result |
 
 The trace variables of the other subsystems that the engine's reports sit

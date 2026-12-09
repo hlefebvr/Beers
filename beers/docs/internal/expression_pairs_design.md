@@ -18,8 +18,8 @@ what presolve is allowed to do to the pairs:
 | root LP | 0.06 s, 519 iters | **60.08 s, 66,174 iters** (95% of wall) |
 | total | 9.4 s | 63.5 s |
 
-Logs: `/home/tkleinert/repositories/bilevel-benchmarks/results/sos1kkt-v2-300/sorrell3_0_100.log`
-(CPLEX) and `.../results/sweep2-defaults-300/sorrell3_0_100.log` (ours; the
+Logs: run `sos1kkt-v2-300`, instance sorrell3_0_100
+(CPLEX) and run `sweep2-defaults-300`, instance sorrell3_0_100 (ours; the
 Complementarity-presolve table shows `row pairs 126684 kept 126684`).
 
 CPLEX can aggregate because its SOS1 objects are defined over *variables whose
@@ -495,8 +495,8 @@ limitations become load-bearing and must be finished first:
    (the merged column carries the summed contribution), and under the
    carrier-row design pair soundness depends only on row activities. The
    piecewise-recovery poison (`AffinePrimalMap` flags both merge members,
-   `HighsPostsolveStack.cpp:1643-1648`; the separation-model incident in
-   `docs/internal/separation_model_presolve.md`) is a *recovery* problem, which pairs
+   `HighsPostsolveStack.cpp:1643-1648`; the separation-model incident, where a
+   merged parallel column could not recover its directional objective) is a *recovery* problem, which pairs
    under encoding (iii) never perform. Today these merges are blocked
    whenever a member is involved (`:3492`, `:7362`); after repointing there
    is no column member to block.

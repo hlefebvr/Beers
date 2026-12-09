@@ -144,6 +144,17 @@ namespace beers::core
       // The budgeted arm of the root candidate polish: the polish runs
       // outside the root-heuristic budget.
       "BEERS_HEUR_ROUND_BUDGETED",
+      // The window and the threshold of the cut-usefulness detector.
+      "BEERS_CUTUSE_WINDOW", "BEERS_CUTUSE_MINFRAC",
+      // The simplex choice of PADM's warm re-solves: they run the primal
+      // simplex.
+      "BEERS_PADM_DUAL_RESOLVE",
+      // A fixed byte bound of the node route's checkpoint cache: the bound
+      // scales with the largest entry.
+      "BEERS_LP_CACHE_MB",
+      // The pool draw of the root completion: the completion is bounded by
+      // the wall deadline and the effort left.
+      "BEERS_HEUR_COMPLETION_UNCAPPED",
     };
 
     // What the retired-variable error adds for a variable whose value meant

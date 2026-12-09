@@ -128,7 +128,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 > `padm_heuristic.cpp` returns `"(c) Martin Schmidt, Thomas Kleinert"` as its citation
 > string. He is credited in 22 files in this tree in total — `padm/` and much of `data/`,
 > including `instance_loader`, `model_builder`, `solution_handler` and the container types.
-> `AUTHORS` lists only upstream's five authors; see `../UPSTREAM_DIFF.md`.
+> `AUTHORS` and `LICENSE.txt` name him with Thomas Kleinert and Henri Lefebvre.
 
 ---
 
@@ -295,8 +295,8 @@ Tests live in [`check`](check), every case named `beers_*`:
 - **Leader rows never enter a follower certificate** (the regime rule). Leader variable
   *boxes* are admissible; leader *rows* are not.
 - **Configuration is solver options, plus environment variables for diagnostics.** Every
-  feature switch is a solver option (`-o bilevel_*=...`, 55 of them); the solver reads 90
-  `BEERS_*` environment variables: 65 diagnostics, 19 settings (among them the determinism
+  feature switch is a solver option (`-o bilevel_*=...`, 55 of them); the solver reads 85
+  `BEERS_*` environment variables: 65 diagnostics, 14 settings (among them the determinism
   controls), 4 test hooks and 2 that it sets for itself.
   Both are documented in `solver_options.md`. An unknown option name stops the run with an
   error, but a misspelled environment variable is silently ignored, so check its spelling

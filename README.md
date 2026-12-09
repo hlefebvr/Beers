@@ -65,8 +65,8 @@ version (from the `beers-vX.Y.Z` and `beers-vX.Y.Z-rcN` git tags, falling back t
 Every feature switch is a solver option named `bilevel_<feature>`, set with `-o name=value`,
 an `--options-file` or a `--preset`; they are documented with their defaults and measured
 evidence in [`beers/docs/solver_options.md`](beers/docs/solver_options.md).
-The solver reads 90 `BEERS_*` environment variables: 65 diagnostics and reports, 19 settings
-(the determinism controls, heuristic budgets and a few search and Beers LP numbers), 4 test
+The solver reads 85 `BEERS_*` environment variables: 65 diagnostics and reports, 14 settings
+(the determinism controls, heuristic budgets and a few search numbers and one Beers LP size bound), 4 test
 hooks and 2 that the solver sets for itself; the test programs read 36 more. A retired
 variable stops the run with an error that names its replacement option or says it was removed,
 and so does any variable under an old name (`HBS_*`, `HIGHS_COMPL_*`, <!-- rename-to-beers: keep -->
@@ -151,11 +151,17 @@ The full list, with the tests that pin each one, is in
 Beer gone flat? [Report an issue](https://github.com/thkleinert/Beers/issues/new/choose). For
 anything that should not be public, write to cheers@beers-solver.com.
 
+## Contributing
+
+Contributions are welcome; [`CONTRIBUTING.md`](CONTRIBUTING.md) covers building, testing,
+branches, commits and pull requests.
+
 ## Licence and attribution
 
-MIT, as upstream HiGHS. Beers is by Thomas Kleinert, Henri Lefebvre and Martin Schmidt.
-Upstream HiGHS is by Julian Hall, Ivet Galabova, Qi Huangfu, Leona
-Gottwald, Michael Feldmeier and contributors — see [`AUTHORS`](AUTHORS) and
+MIT, as upstream HiGHS — see [`LICENSE.txt`](LICENSE.txt). Beers is by Thomas Kleinert,
+Henri Lefebvre and Martin Schmidt ([`AUTHORS`](AUTHORS)). Upstream HiGHS is by Julian Hall,
+Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors; its licence
+notice and authors are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), its README in
 [`README_HiGHS.md`](README_HiGHS.md). Parts of the bilevel solver, notably the PADM heuristic
 and several instance and container types, carry Martin Schmidt as co-author in their file
 headers.

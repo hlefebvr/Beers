@@ -19,21 +19,12 @@
 #include <cstring>
 #include <limits>
 
-#include "beers/data/env_flag.hpp"
 #include "beers/lp_iface/LpRouteTally.h"
 
 const BeersLpAdapterConfig& BeersLpAdapterConfig::get() {
   static const BeersLpAdapterConfig config = [] {
     BeersLpAdapterConfig c;
     c.report = std::getenv("BEERS_LP_NODE_LP_REPORT") != nullptr;
-    // A number of MB, parsed strictly (env_flag.hpp); a value that is not
-    // a number warns and keeps the scaled bound.
-    if (std::getenv("BEERS_LP_CACHE_MB")) {
-      const double mb = beers::util::beers_env_number(
-          "BEERS_LP_CACHE_MB", std::numeric_limits<double>::quiet_NaN());
-      if (!std::isnan(mb))
-        c.cache_bytes = size_t(std::max(1.0, mb) * 1048576.0);
-    }
     return c;
   }();
   return config;
