@@ -64,8 +64,9 @@ version (from the `beers-vX.Y.Z` and `beers-vX.Y.Z-rcN` git tags, falling back t
 Every feature switch is a solver option named `bilevel_<feature>`, set with `-o name=value`,
 an `--options-file` or a `--preset`; they are documented with their defaults and measured
 evidence in [`beers/docs/solver_options.md`](beers/docs/solver_options.md).
-The environment variables that remain — `BEERS_*` in the bilevel tree, `BEERS_COMPL_*` in the
-MIP layer, about eighty — are diagnostics, test hooks and the determinism controls. A retired
+The solver reads 85 `BEERS_*` environment variables: 65 diagnostics and reports, 14 settings
+(the determinism controls, heuristic budgets and a few search numbers and one Beers LP size bound), 4 test
+hooks and 2 that the solver sets for itself; the test programs read 36 more. A retired
 variable stops the run with an error that names its replacement option or says it was removed,
 and so does any variable under an old name (`HBS_*`, `HIGHS_COMPL_*`, <!-- rename-to-beers: keep -->
 `HIGHS_USERSOL_NODE_FREQ`, `PADM_DUAL_RESOLVE`, `PADM_SOLVER_LOG`), naming its `BEERS_` <!-- rename-to-beers: keep -->
@@ -81,12 +82,14 @@ document when a variable appears to do nothing.
 ctest --test-dir build -R beers
 ```
 
-Every bilevel case is named `beers_*`. The suite is eight unit-test binaries (presolve sign
-conventions and rules, strong-duality certificates and their refusals, cut validity, root
-aggregate delivery, complementarity branching policies, user-defined heuristics) plus end-to-end solves checked against
-[`beers/check/reference_optima.txt`](beers/check/reference_optima.txt): 21 instances — 10
+Every bilevel case is named `beers_*`. The suite is about sixty unit-test binaries (presolve
+sign conventions and rules, strong-duality certificates and their refusals, cut validity and
+rounding, root aggregate delivery, complementarity branching policies, user-defined heuristics,
+Beers LP, the parallel tree) plus end-to-end solves checked against
+[`beers/check/reference_optima.txt`](beers/check/reference_optima.txt): 30 instances — 11
 from four benchmark families (interdiction, network interdiction, pure-integer, mixed-integer)
-and 11 hand-built synthetic ones whose optima are *derived* in the test's own comments. Plus
+and 19 hand-built synthetic ones whose optima are *derived* in that file's and the tests'
+comments. Plus
 malformed `.aux` files that must be *refused* rather than silently reinterpreted. Most cases
 run a second arm with the reduction under test switched off, so a reduction is proven to change
 no optimum rather than merely not to crash.
@@ -96,7 +99,7 @@ no optimum rather than merely not to crash.
 |  |  |
 |---|---|
 | **How the solver works** | [`beers/docs/solver_flow.md`](beers/docs/solver_flow.md) — the flow through the solver, in the order it runs. Start here |
-| **Module map and documentation index** | [`beers/README.md`](beers/README.md) — one line per module, plus the index of the ~35 design and specification documents |
+| **Module map and documentation index** | [`beers/README.md`](beers/README.md) — one line per module, plus the index of the 30 design and specification documents |
 | **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the fork's relationship to upstream, what is bilevel-gated and what is not |
 | **Changes below the MIP layer** | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |
 | **Upstream HiGHS itself** | [`third_party/highs/README.md`](third_party/highs/README.md) — LP/MIP usage, installation |
@@ -115,7 +118,9 @@ with `cmake/`, `beers/CMakeLists.txt` (the library) and `beers/app/CMakeLists.tx
 | Path | Contents |
 |---|---|
 | `beers/core/`, `beers/data/`, `beers/padm/` | The bilevel solver: instance loading, KKT reformulation, bilevel presolve, λ bounds, strong-duality machinery, heuristics, PADM. Its bodies compile into `libhighs` |
-| `beers/mip/` | The fork's own MIP-layer units: complementarity branching and cuts, λ-cleanup and λ-probe, the root aggregate, the tree-search driver |
+| `beers/mip/` | The fork's own MIP-layer units: complementarity branching and cuts, λ-cleanup and λ-probe, the root aggregate, the root primal heuristics, the tree-search driver |
+| `beers/lp/` | Beers LP, the project's own dual simplex and the default simplex solver |
+| `beers/node/` | The node relaxation of the tree search |
 | `beers/lp_iface/`, `beers/util/` | The solver-neutral LP interface; small utilities |
 | `beers/app/` | The `beers` driver (`RunBeers.cpp`) and the presets |
 | `beers/check/` | The bilevel test suite and its vendored instances |

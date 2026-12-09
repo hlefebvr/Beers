@@ -17,20 +17,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
-- Under `-r mip-lp`, a candidate point is offered first with every costed
-  integer column outside the complementarity pairs moved to its cheaper bound
-  as far as its rows allow; on the generalized-interdiction family the point
-  one relaxed row lower arrives earlier (nine seed-swing instances, ten seeds:
-  81 of 90 solved against 76, 0.955 of develop's time; general20-30-10-20-20-7
-  1.67). New option `bilevel_candidate_one_opt` (default on, off in the
-  literature preset).
-- Under `-r mip-lp`, pair models with integer columns run a sub-MIP under a
-  guessed cutoff halfway between the dual bound and the incumbent, scheduled
-  on the solve's LP work, and restart on a point it finds; seeds whose tree
-  found no incumbent below the collapse threshold no longer run for millions
-  of nodes (interKP-400-100-4-4, K5050W15.KNP). New option
-  `bilevel_guessed_cutoff_submip` (default on, off in the literature
-  preset) (#275).
 - On the upstream ports branch, `beers/tools/standalone_split.py` and its
   generated manifest `beers/tools/split-manifest.tsv` say which files form
   the vendored HiGHS block and which Beers owns; `third_party/highs/VENDORED.md`
@@ -41,21 +27,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- `LICENSE.txt` and `AUTHORS` name the Beers authors, `THIRD_PARTY_NOTICES.md`
-  carries the HiGHS licence notice and authors, `CONTRIBUTING.md` describes how to
-  contribute, and the documentation names no private paths or machines.
-- Complementarity RINS takes its pins from the root LP optimum before the
-  root cuts instead of the cut-strengthened point, so the cuts no longer
-  shrink its agreement with the incumbent; under `-r mip-lp` with root cuts on,
-  eight generalized-interdiction instances at five seeds run in 0.71 of the
-  time (shifted geomean; median 44 s against 93 s), 40 = 40 solved.
-- `measured_negatives.md` records a gate on the root complementarity cuts
-  that takes back the root loop's cuts when the loop leaves the root bound
-  unmoved: 0.961 of default-on under `-r lp-lp` (121 instances, 5 seeds) and
-  1.018 under `-r mip-lp` (96 instances, 3 seeds), with neos-950242_0_100,
-  interdiction40-2 and BCPIns_10_9_1.txt_trad.txt_K10 losing what the
-  unmoved cuts give them in the tree; it does not ship. The option row of
-  `bilevel_compl_root_cuts` cites the 434 census of the cuts on against off.
 - On the upstream ports branch, the MIP presolve gives a continuous column
   with an infinite bound an infinite capacity-threshold range, as the tree
   does: presolve derives the bounds the tree's propagation derives (on
@@ -67,9 +38,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   general30-30-30-20-20-5 solve 1 of 10 each, against 7 and 2, and
   reach develop's tree size when the optimum is known from the start),
   knapsack interdiction 0.948 and 196 solved against 195 (#274).
-- The solver flow page and the website describe when and how the strategy-value
-  cuts are separated, and the website describes the strong-duality rows in the
-  order the root solves them.
 - On the upstream ports branch, the LP relaxation of a pair model keeps the
   model's free sides of pair duals and of continuous columns outside every
   pair until the first restart (from then on it uses the domain's bounds),
@@ -98,33 +66,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   keeps a column's minimum pivot at the absolute pivot tolerance (upstream
   HiGHS #3353, #3352, #3354); two solve errors of upstream's regression
   models are gone, `beers-lp` trees are unchanged (#220).
-- `bilevel_strategy_value_cuts` is off by default (the literature preset keeps
-  it off): on the 72 instances of network-interdiction/inter-fire (`tree-*`,
-  `rndgraph-*`), the family the cuts fire on, the exact strong-duality
-  formulation reaches about the same root bound without them; 144 of 144 runs
-  solve either way with equal objectives, off/on 0.885 (`tree-*`) and 0.877
-  (`rndgraph-*`) in shifted geometric mean (`-r lp-lp` and `-r mip-lp`,
-  `-j 1`).
-- Under `-r mip-lp`, a guessed-cutoff sub-MIP that ends Infeasible moves the
-  next guess above its own, so a refuted guess is not repeated while the
-  incumbent and the dual bound stay put; interKP-400-100-4-4 seeds whose
-  first guess lies below the optimum solve instead of running into the time
-  limit (#296).
-- `measured_negatives.md` records two restart rules for the point the
-  candidate one-opt improves at node 0 on general20-30-10-20-20-7 (the
-  trigger's reference taken before the move, a restart at the end of the
-  first root): the cutoff decides nothing new there, the tree size follows
-  when a dive finds a point below 300 000, and on 13 trigger instances the
-  rules measure 0.985 and 1.062; neither ships.
-- Under `-r mip-lp`, once a rebuild has come back unchanged, the incumbent
-  restart and the guessed-cutoff restart of a pair model with integer
-  columns go ahead only when the better incumbent's cutoff decides
-  something (a tenth of the open pairs resolved, counted with one probe
-  pass) or the global domain has moved past the model's bounds; otherwise
-  the tree keeps the pass's column fixings, and a pass that proves the
-  incumbent optimal ends the solve (interdiction45-3 solves 10 of 10 seeds
-  instead of 5) (#282).
-
 - On the upstream ports branch, upstream HiGHS lives in `third_party/highs/`
   in upstream's own layout: the verbatim and patched sources, upstream's unit
   tests and instances, `extern/`, the C++ example, and upstream's README,
@@ -148,6 +89,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
   forked MIP files; the vendored files that use them include them as forked
   headers (#327).
+
 ### Removed
 
 - On the upstream ports branch, upstream parts without a bilevel use: the
@@ -195,31 +137,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   INVERT form analysis, and the model-data analysis of `highs_analysis_level`,
   with the statistics only their reports read; the debug-level checks stay;
   trees are unchanged (#306).
-- The environment variables `BEERS_CUTUSE_WINDOW`, `BEERS_CUTUSE_MINFRAC`,
-  `BEERS_PADM_DUAL_RESOLVE`, `BEERS_HEUR_COMPLETION_UNCAPPED` and
-  `BEERS_LP_CACHE_MB` (#339): their default values are fixed in the code,
-  and setting one stops the run with an error. Default behaviour is
-  unchanged.
-- Nineteen internal working notes under `beers/docs/internal/` that hold
-  plans, briefs and investigation records without value for an outside
-  reader; the references to them are repaired.
 
 ### Fixed
 
-- A start solution given through `read_solution_file` no longer crashes a
-  bilevel solve: a complete point that satisfies the bounds, rows and
-  integrality is the MIP start, judged on the pairs as well; any other point
-  is reported as not used instead of being completed by fixing its discrete
-  columns and solving the rest as an LP, which with pairs it is not (#273).
-- The complementarity cuts and the strong-duality root rows (aggregated row,
-  corners, single-facet projection, McCormick facet sides) sum their
-  right-hand sides in double-double with exact bound products and round them
-  once, on the side that keeps the row valid; the aggregated row's side also
-  pays for the rounding of its coefficients, intersection cuts are scaled by a
-  power of two, and the strong-duality link boxes, live and stored, are
-  rounded outward. The coefficients of the intersection, bound-product,
-  corner and projection rows and of the McCormick facets are rounded to
-  nearest (#264).
 - On the upstream ports branch, when the strong-duality root block appends
   rows, the rebuilt global domain propagates the cut pool and the conflict
   pool again, including the cuts and conflicts the pools already hold when
@@ -288,6 +208,106 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   detection in row presolve (off on models with complementarity pairs); no
   measured tree changes (#227).
 
+## beers-v0.5.1 - 2026-12-09
+
+### Changed
+
+- `LICENSE.txt` and `AUTHORS` name the Beers authors, `THIRD_PARTY_NOTICES.md`
+  carries the HiGHS licence notice and authors, `CONTRIBUTING.md` describes how to
+  contribute, and the documentation names no private paths or machines.
+
+### Removed
+
+- The environment variables `BEERS_CUTUSE_WINDOW`, `BEERS_CUTUSE_MINFRAC`,
+  `BEERS_PADM_DUAL_RESOLVE`, `BEERS_HEUR_COMPLETION_UNCAPPED` and
+  `BEERS_LP_CACHE_MB` (#339): their default values are fixed in the code,
+  and setting one stops the run with an error. Default behaviour is
+  unchanged.
+- Nineteen internal working notes under `beers/docs/internal/` that hold
+  plans, briefs and investigation records without value for an outside
+  reader; the references to them are repaired.
+
+## beers-v0.5.0 - 2026-12-09
+
+### Added
+
+- Under `-r mip-lp`, a candidate point is offered first with every costed
+  integer column outside the complementarity pairs moved to its cheaper bound
+  as far as its rows allow; on the generalized-interdiction family the point
+  one relaxed row lower arrives earlier (nine seed-swing instances, ten seeds:
+  81 of 90 solved against 76, 0.955 of develop's time; general20-30-10-20-20-7
+  1.67). New option `bilevel_candidate_one_opt` (default on, off in the
+  literature preset).
+- Under `-r mip-lp`, pair models with integer columns run a sub-MIP under a
+  guessed cutoff halfway between the dual bound and the incumbent, scheduled
+  on the solve's LP work, and restart on a point it finds; seeds whose tree
+  found no incumbent below the collapse threshold no longer run for millions
+  of nodes (interKP-400-100-4-4, K5050W15.KNP). New option
+  `bilevel_guessed_cutoff_submip` (default on, off in the literature
+  preset) (#275).
+
+### Changed
+
+- Complementarity RINS takes its pins from the root LP optimum before the
+  root cuts instead of the cut-strengthened point, so the cuts no longer
+  shrink its agreement with the incumbent; under `-r mip-lp` with root cuts on,
+  eight generalized-interdiction instances at five seeds run in 0.71 of the
+  time (shifted geomean; median 44 s against 93 s), 40 = 40 solved.
+- `measured_negatives.md` records a gate on the root complementarity cuts
+  that takes back the root loop's cuts when the loop leaves the root bound
+  unmoved: 0.961 of default-on under `-r lp-lp` (121 instances, 5 seeds) and
+  1.018 under `-r mip-lp` (96 instances, 3 seeds), with neos-950242_0_100,
+  interdiction40-2 and BCPIns_10_9_1.txt_trad.txt_K10 losing what the
+  unmoved cuts give them in the tree; it does not ship. The option row of
+  `bilevel_compl_root_cuts` cites the 434 census of the cuts on against off.
+- `bilevel_strategy_value_cuts` is off by default (the literature preset keeps
+  it off): on the 72 instances of network-interdiction/inter-fire (`tree-*`,
+  `rndgraph-*`), the family the cuts fire on, the exact strong-duality
+  formulation reaches about the same root bound without them; 144 of 144 runs
+  solve either way with equal objectives, off/on 0.885 (`tree-*`) and 0.877
+  (`rndgraph-*`) in shifted geometric mean (`-r lp-lp` and `-r mip-lp`,
+  `-j 1`).
+- Under `-r mip-lp`, a guessed-cutoff sub-MIP that ends Infeasible moves the
+  next guess above its own, so a refuted guess is not repeated while the
+  incumbent and the dual bound stay put; interKP-400-100-4-4 seeds whose
+  first guess lies below the optimum solve instead of running into the time
+  limit (#296).
+- `measured_negatives.md` records two restart rules for the point the
+  candidate one-opt improves at node 0 on general20-30-10-20-20-7 (the
+  trigger's reference taken before the move, a restart at the end of the
+  first root): the cutoff decides nothing new there, the tree size follows
+  when a dive finds a point below 300 000, and on 13 trigger instances the
+  rules measure 0.985 and 1.062; neither ships.
+- Under `-r mip-lp`, once a rebuild has come back unchanged, the incumbent
+  restart and the guessed-cutoff restart of a pair model with integer
+  columns go ahead only when the better incumbent's cutoff decides
+  something (a tenth of the open pairs resolved, counted with one probe
+  pass) or the global domain has moved past the model's bounds; otherwise
+  the tree keeps the pass's column fixings, and a pass that proves the
+  incumbent optimal ends the solve (interdiction45-3 solves 10 of 10 seeds
+  instead of 5) (#282).
+
+### Fixed
+
+- The documentation counts the options and `BEERS_*` environment variables
+  the code reads, documents `BEERS_PADM_NODE_TRACE` and the test programs'
+  `BEERS_TEST_LP_*` variables, and lists every setting of the literature
+  preset, including the built-in HiGHS simplex
+  (`bilevel_simplex_solver=highs`), on the website as well.
+- A start solution given through `read_solution_file` no longer crashes a
+  bilevel solve: a complete point that satisfies the bounds, rows and
+  integrality is the MIP start, judged on the pairs as well; any other point
+  is reported as not used instead of being completed by fixing its discrete
+  columns and solving the rest as an LP, which with pairs it is not (#273).
+- The complementarity cuts and the strong-duality root rows (aggregated row,
+  corners, single-facet projection, McCormick facet sides) sum their
+  right-hand sides in double-double with exact bound products and round them
+  once, on the side that keeps the row valid; the aggregated row's side also
+  pays for the rounding of its coefficients, intersection cuts are scaled by a
+  power of two, and the strong-duality link boxes, live and stored, are
+  rounded outward. The coefficients of the intersection, bound-product,
+  corner and projection rows and of the McCormick facets are rounded to
+  nearest (#264).
 - The coefficients of the complementarity and strong-duality cuts, of the
   strong-duality template and of coefficient tightening are rounded so the
   row stays valid: each rounding residual is paid on the side over the
