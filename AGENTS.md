@@ -71,6 +71,12 @@ also needs `mip-lp` validation: the registered end-to-end suite uses `lp-lp`.
 Documentation-only edits need link/content checks, not a solver rebuild or
 a new benchmark.
 
+A performance claim needs an A/B run of one build with only the change
+switched, on a benchmark subset, with wrong answers checked against known
+optima; on noisy trees (pure-pair models) judge on several seeds, not one.
+Record the ratios and the instance set in the pull request
+([CONTRIBUTING.md](CONTRIBUTING.md), "Performance changes").
+
 Before benchmark work, read the evaluation repo's `AGENTS.md` and
 `.agents/skills/curated-benchmark/SKILL.md`; it names the benchmark host.
 Check load and active processes on the benchmark host. During a timing run,
