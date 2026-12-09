@@ -1647,9 +1647,15 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
             mipsolver.model_->bilevel_.row_pairs.size(),
             share ? " (parallel worker)" : "");
   // Wall-clock stop for the pass (see the header comment): checked at the
-  // same granularity as `cancel`, i.e. between forced-LP evaluations.
+  // same granularity as `cancel`, i.e. between forced-LP evaluations.  In a
+  // sub-MIP that the asynchronous tree runs inline (a guessed-cutoff call),
+  // the tree's stop flag ends the pass as well: the pass is where such a
+  // call spends its root (on mod010 about 1.8 s of a call), and no limit
+  // check of the sub-MIP runs inside it.  The main MIP has no stop flag.
   auto pastDeadline = [&]() {
-    return deadline < kHighsInf && mipsolver.timer_.read() >= deadline;
+    return (deadline < kHighsInf && mipsolver.timer_.read() >= deadline) ||
+           (mipsolver.tree_stop &&
+            mipsolver.tree_stop->load(std::memory_order_relaxed));
   };
   // Cap on harvested dual proofs per pass (memory bound for the bg queue;
   // each proof is one FBBT row on the main thread, so the cap is generous).
@@ -7790,6 +7796,19 @@ void HighsMipSolverData::remapCapBoundLinks() {
 }
 
 namespace {
+// True when the double-double value is exactly zero.
+bool cdoubleIsZero(HighsCDouble x) {
+  x.renormalize();
+  return double(x) == 0.0;
+}
+
+// The double equal to the double-double value; false when it is not one.
+bool cdoubleToDouble(HighsCDouble x, double& out) {
+  x.renormalize();
+  out = double(x);
+  return double(x - out) == 0.0;
+}
+
 // Composition state for the mapped column-list branch of
 // HighsMipSolverData::remapSdTemplate: the affine postsolve map `amap`, the
 // disable diagnostics `fail`, the accumulating base form (base_acc/base_cst)
@@ -7820,8 +7839,10 @@ struct SdTemplateRemapper {
   } fail;
 
   HighsLp::HighsSdTemplate out;
-  double base_cst = 0.0;
-  std::map<HighsInt, double> base_acc;
+  // The base form's coefficients and constant in double-double: publish()
+  // rounds each coefficient once and pays its residual on base_const.
+  HighsCDouble base_cst = 0.0;
+  std::map<HighsInt, HighsCDouble> base_acc;
   HighsInt links_kept = 0, links_zero = 0, links_folded = 0, links_merged = 0;
   // Folded because the EXPR factor was constant (the mirror of
   // links_folded, which counts a constant LAMBDA factor).  Counted
@@ -7834,13 +7855,18 @@ struct SdTemplateRemapper {
   }
 
   bool buildAffineMap(presolve::HighsPostsolveStack& postSolveStack);
+  bool composeForm(const std::vector<HighsInt>& idx,
+                   const std::vector<HighsCDouble>& val,
+                   std::map<HighsInt, HighsCDouble>& acc, HighsCDouble& cst);
   bool transformForm(const std::vector<HighsInt>& idx,
-                     const std::vector<double>& val,
+                     const std::vector<HighsCDouble>& val,
                      std::vector<HighsInt>& out_idx,
-                     std::vector<double>& out_val, double& out_const);
+                     std::vector<HighsCDouble>& out_val,
+                     HighsCDouble& out_const);
   void mapBaseForm();
   void mapRowChannel();
-  void publish(HighsLp::HighsSdTemplate& dst);
+  void publish(HighsLp::HighsSdTemplate& dst, const std::vector<double>& lower,
+               const std::vector<double>& upper);
   void report(const HighsLogOptions& log_options,
               const HighsLp::HighsSdTemplate& dst) const;
 };
@@ -7860,7 +7886,8 @@ bool SdTemplateRemapper::buildAffineMap(
 }
 
 // Compose a linear form; returns false if any support column is
-// poisoned.  Result written as (index, value) lists + constant.
+// poisoned.  The composed coefficients and constant are added to acc / cst,
+// exact in double-double (products of doubles, and sums).
 //
 // DUPLICATE-COLUMN PAIR REWRITE: a merged pair's individual recoveries
 // are piecewise (poisoned), but when the FORM contains both members
@@ -7868,22 +7895,19 @@ bool SdTemplateRemapper::buildAffineMap(
 //   c_col*x_col + c_dup*x_dup = c_col*(x_col + scale*x_dup) = c_col*z
 // is an exact identity at every feasible point, and z (the merged
 // variable) recovers affinely -- substitute c_col * z-expression.
-// The proportionality is CHECKED per form, never assumed: template
+// The proportionality is CHECKED per form, exactly, never assumed: template
 // forms drawn from model rows satisfy it automatically (that is what
 // made the columns mergeable), while forms with private coefficients
 // (the base form's d_l on follower duplicates with differing costs)
 // fail the check and correctly keep the form unmappable.  Single-
 // column uses (u_col, pair/col channels) never see this path: they
 // read amap.expr directly and stay disabled on poisoned entries.
-bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
-                                       const std::vector<double>& val,
-                                       std::vector<HighsInt>& out_idx,
-                                       std::vector<double>& out_val,
-                                       double& out_const) {
-  std::map<HighsInt, double> acc;
-  double cst = 0.0;
+bool SdTemplateRemapper::composeForm(const std::vector<HighsInt>& idx,
+                                     const std::vector<HighsCDouble>& val,
+                                     std::map<HighsInt, HighsCDouble>& acc,
+                                     HighsCDouble& cst) {
   // Pass A: raw per-original-column coefficients (a column may repeat).
-  std::map<HighsInt, double> raw;
+  std::map<HighsInt, HighsCDouble> raw;
   for (size_t k = 0; k < idx.size(); ++k) raw[idx[k]] += val[k];
   // Per-form failure slots; call sites decide whether the form failure
   // disables anything before promoting them into `fail`.
@@ -7891,7 +7915,7 @@ bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
   fail.col = -1;
   for (const auto& kv : raw) {
     const HighsInt oc = kv.first;
-    const double c = kv.second;
+    const HighsCDouble c = kv.second;
     auto it = amap.expr.find(oc);
     if (it == amap.expr.end()) {
       fail.kind = "no-amap-entry";
@@ -7944,58 +7968,65 @@ bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
       fail.col = oc;
       return false;
     }
-    const double c_col = c;
-    const double c_dup = pit->second;
-    // Proportionality check: c_dup == scale * c_col, relative tol.
-    const double ref =
-        std::max({std::abs(c_dup), std::abs(di.scale * c_col), 1.0});
-    if (std::abs(c_dup - di.scale * c_col) > 1e-9 * ref) {
+    // Proportionality check: c_dup == scale * c_col exactly; the rewrite is
+    // an identity only then.  Both coefficients must be doubles, so the
+    // product is a two-product and the test exact.
+    double c_col = 0.0, c_dup = 0.0;
+    if (!cdoubleToDouble(c, c_col) || !cdoubleToDouble(pit->second, c_dup) ||
+        !cdoubleIsZero(HighsCDouble(c_col) * di.scale - c_dup)) {
       fail.kind = "dup-nonproportional-coeffs";
       fail.col = oc;
       return false;
     }
-    cst += c_col * di.zconst;
-    for (const auto& t : di.zlin) acc[t.first] += c_col * t.second;
+    cst += HighsCDouble(c_col) * di.zconst;
+    for (const auto& t : di.zlin)
+      acc[t.first] += HighsCDouble(c_col) * t.second;
   }
+  return true;
+}
+
+// composeForm into sparse lists, in double-double.  A link form is an
+// identity that every facet multiplies by a different bound, so a rounding of
+// it could not be paid on one side; it stays unrounded, and each facet rounds
+// its own coefficients once and pays the residuals over the column box.
+bool SdTemplateRemapper::transformForm(const std::vector<HighsInt>& idx,
+                                       const std::vector<HighsCDouble>& val,
+                                       std::vector<HighsInt>& out_idx,
+                                       std::vector<HighsCDouble>& out_val,
+                                       HighsCDouble& out_const) {
+  std::map<HighsInt, HighsCDouble> acc;
+  HighsCDouble cst = 0.0;
+  if (!composeForm(idx, val, acc, cst)) return false;
   out_idx.clear();
   out_val.clear();
-  for (const auto& t : acc) {
+  for (auto& t : acc) {
     // Keep every nonzero: the composed form is an exact affine identity
     // used for both cut assembly and box computation, and dropping even
     // cancellation noise without bound-aware rhs compensation breaks
     // exactness.  (The separator's assembly does the sound, compensated
     // drop of tiny coefficients.)
-    if (t.second == 0.0) continue;
+    t.second.renormalize();
+    if (double(t.second) == 0.0) continue;
     out_idx.push_back(t.first);
     out_val.push_back(t.second);
   }
+  cst.renormalize();
   out_const = cst;
   return true;
 }
 
-// form2 == s * form1, per aggregated original coefficient over the
-// union of supports (same relative tolerance as the pair rewrite).
+// form2 == s * form1 exactly, per aggregated original coefficient over the
+// union of supports: the merged bilinear term is an identity only then.
 bool formsProportional(const std::vector<HighsInt>& i1,
-                       const std::vector<double>& v1,
+                       const std::vector<HighsCDouble>& v1,
                        const std::vector<HighsInt>& i2,
-                       const std::vector<double>& v2, double s) {
-  std::map<HighsInt, double> r1, r2;
-  for (size_t k = 0; k < i1.size(); ++k) r1[i1[k]] += v1[k];
-  for (size_t k = 0; k < i2.size(); ++k) r2[i2[k]] += v2[k];
-  for (const auto& kv1 : r1) {
-    const HighsInt c = kv1.first;
-    const double a1 = kv1.second;
-    auto it2 = r2.find(c);
-    const double a2 = it2 == r2.end() ? 0.0 : it2->second;
-    const double ref = std::max({std::abs(a2), std::abs(s * a1), 1.0});
-    if (std::abs(a2 - s * a1) > 1e-9 * ref) return false;
-  }
-  for (const auto& kv2 : r2) {
-    const HighsInt c = kv2.first;
-    const double a2 = kv2.second;
-    if (r1.count(c)) continue;  // checked above
-    if (std::abs(a2) > 1e-9 * std::max(std::abs(a2), 1.0)) return false;
-  }
+                       const std::vector<HighsCDouble>& v2, double s) {
+  std::map<HighsInt, HighsCDouble> diff;
+  for (size_t k = 0; k < i2.size(); ++k) diff[i2[k]] += v2[k];
+  for (size_t k = 0; k < i1.size(); ++k)
+    diff[i1[k]] -= v1[k] * s;
+  for (const auto& t : diff)
+    if (!cdoubleIsZero(t.second)) return false;
   return true;
 }
 
@@ -8043,8 +8074,11 @@ void safeIntersect(double plb, double pub, double qlb, double qub, double& olb,
 // WHOLE template -- an incomplete sum is not a valid inequality.
 void SdTemplateRemapper::mapBaseForm() {
   out.aggregate_root = src.aggregate_root;
-  usable = transformForm(src.base_index, src.base_value, out.base_index,
-                         out.base_value, base_cst);
+  // The base form is a >= row: its coefficients may stay in double-double
+  // here, publish() rounds them and pays the residuals on base_const.
+  const std::vector<HighsCDouble> base_value(src.base_value.begin(),
+                                             src.base_value.end());
+  usable = composeForm(src.base_index, base_value, base_acc, base_cst);
   if (!usable) fail.where = "base";
 }
 
@@ -8072,8 +8106,6 @@ void SdTemplateRemapper::mapRowChannel() {
       ucol_unique = false;
   std::vector<uint8_t> link_consumed(src.links.size(), 0);
 
-  for (size_t k = 0; k < out.base_index.size(); ++k)
-    base_acc[out.base_index[k]] += out.base_value[k];
   for (size_t li = 0; li < src.links.size(); ++li) {
     if (link_consumed[li]) continue;  // merged from its partner link
     const auto& lk = src.links[li];
@@ -8110,7 +8142,7 @@ void SdTemplateRemapper::mapRowChannel() {
           return;
         }
         HighsLp::HighsSdLink m;
-        double cstm = 0.0;
+        HighsCDouble cstm = 0.0;
         if (!transformForm(L_p.expr_index, L_p.expr_value, m.expr_index,
                            m.expr_value, cstm)) {
           fail.where = "link-expr";
@@ -8125,8 +8157,9 @@ void SdTemplateRemapper::mapRowChannel() {
             links_zero += 2;
           } else {
             for (size_t k = 0; k < m.expr_index.size(); ++k)
-              base_acc[m.expr_index[k]] += di.zconst * m.expr_value[k];
-            base_cst += di.zconst * cstm;
+              base_acc[m.expr_index[k]] +=
+                  HighsCDouble(di.zconst) * m.expr_value[k];
+            base_cst += HighsCDouble(di.zconst) * cstm;
             links_folded += 2;
           }
           link_consumed[lj] = 1;
@@ -8164,13 +8197,14 @@ void SdTemplateRemapper::mapRowChannel() {
         // u bounds on zeta = lambda_p + s*lambda_q.
         sumScaledBounds(L_p.u_lb, L_p.u_ub, L_q.u_lb, L_q.u_ub, s, m.u_lb,
                         m.u_ub);
+        // b_q == s * b_p exactly: with a b off by d the merged facets
+        // C1/C2 would miss the term d * lambda_q.
         if (L_p.has_compl_form && L_q.has_compl_form) {
-          const double bref =
-              std::max({std::abs(L_q.compl_b), std::abs(s * L_p.compl_b), 1.0});
-          if (std::abs(L_q.compl_b - s * L_p.compl_b) <= 1e-9 * bref &&
+          if (cdoubleIsZero(HighsCDouble(L_q.compl_b) -
+                            HighsCDouble(L_p.compl_b) * s) &&
               formsProportional(L_p.expr2_index, L_p.expr2_value,
                                 L_q.expr2_index, L_q.expr2_value, s)) {
-            double cst2 = 0.0;
+            HighsCDouble cst2 = 0.0;
             if (transformForm(L_p.expr2_index, L_p.expr2_value, m.expr2_index,
                               m.expr2_value, cst2)) {
               m.has_compl_form = true;
@@ -8219,11 +8253,11 @@ void SdTemplateRemapper::mapRowChannel() {
     }
     const auto& ue = uit->second;
     HighsLp::HighsSdLink out_lk;
-    double cst = 0.0;
+    HighsCDouble cst = 0.0;
     if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
                        out_lk.expr_value, cst)) {
       // Expr unmappable: sound only if the term vanishes anyway.
-      if (ue.lin.empty() && std::abs(ue.constant) <= 1e-12) {
+      if (ue.lin.empty() && ue.constant == 0.0) {
         ++links_zero;
         continue;
       }
@@ -8239,8 +8273,9 @@ void SdTemplateRemapper::mapRowChannel() {
         ++links_zero;
       } else {
         for (size_t k = 0; k < out_lk.expr_index.size(); ++k)
-          base_acc[out_lk.expr_index[k]] += ue.constant * out_lk.expr_value[k];
-        base_cst += ue.constant * cst;
+          base_acc[out_lk.expr_index[k]] +=
+              HighsCDouble(ue.constant) * out_lk.expr_value[k];
+        base_cst += HighsCDouble(ue.constant) * cst;
         ++links_folded;
       }
       continue;
@@ -8273,12 +8308,13 @@ void SdTemplateRemapper::mapRowChannel() {
     // facets per link, and, because corners are assembled from the surviving
     // link list, put the pair into every corner row as well.
     if (out_lk.expr_index.empty()) {
-      if (cst == 0.0) {
+      if (double(cst) == 0.0) {
         // z_p is identically zero whatever lambda does.
         ++links_zero;
       } else {
         base_cst += cst * ue.constant;
-        for (const auto& t : ue.lin) base_acc[t.first] += cst * t.second;
+        for (const auto& t : ue.lin)
+          base_acc[t.first] += cst * t.second;
         ++links_expr_folded;
       }
       continue;
@@ -8326,7 +8362,7 @@ void SdTemplateRemapper::mapRowChannel() {
     // unmappable D_i y form just drops them for this link (sound --
     // unlike term-dropping).
     if (lk.has_compl_form) {
-      double cst2 = 0.0;
+      HighsCDouble cst2 = 0.0;
       if (transformForm(lk.expr2_index, lk.expr2_value, out_lk.expr2_index,
                         out_lk.expr2_value, cst2)) {
         out_lk.has_compl_form = true;
@@ -8357,7 +8393,15 @@ void SdTemplateRemapper::mapRowChannel() {
 // reached without presolve having to remove anything.  Without that arm the
 // mapped base form is computed and then dropped on the floor, and the root
 // delivery sees an EMPTY presolved template.
-void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
+//
+// The base form is summed in double-double; lin_sd reads  base'w + sum_p z_p
+// >= -base_const, so each coefficient is rounded with its residual paid on
+// the side -base_const over the presolved column box [lower, upper]
+// (highsRoundCoefficientOverBox), and base_const is rounded up.  A
+// coefficient on a free column that is not a double disables the template.
+void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst,
+                                 const std::vector<double>& lower,
+                                 const std::vector<double>& upper) {
   if (usable &&
       (links_kept > 0 ||
        (src.aggregate_root &&
@@ -8365,13 +8409,24 @@ void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst) {
          src.links.empty())))) {
     out.base_index.clear();
     out.base_value.clear();
+    HighsCDouble side = -(base_cst + src.base_const);
     for (const auto& t : base_acc) {
-      // Same rule as transformForm: exact identity, keep every nonzero.
-      if (t.second == 0.0) continue;
+      // Same rule as transformForm: keep every nonzero.
+      double a = 0.0;
+      if (!highsRoundCoefficientOverBox(t.second, lower[t.first],
+                                        upper[t.first], HighsCutSense::kGe, a,
+                                        side)) {
+        usable = false;
+        fail.where = "base";
+        fail.kind = "inexact-on-free-column";
+        fail.col = t.first;
+        return;
+      }
+      if (a == 0.0) continue;
       out.base_index.push_back(t.first);
-      out.base_value.push_back(t.second);
+      out.base_value.push_back(a);
     }
-    out.base_const = src.base_const + base_cst;
+    out.base_const = -highsRoundCutRhs(side, HighsCutSense::kGe);
     dst = std::move(out);
   }
 }
@@ -8459,7 +8514,7 @@ void HighsMipSolverData::remapSdTemplate() {
     }
     remap.mapBaseForm();
     remap.mapRowChannel();
-    remap.publish(dst);
+    remap.publish(dst, presolvedModel.col_lower_, presolvedModel.col_upper_);
     // The remap only ever DROPS links relative to the original template
     // (see the CONTRACT on HighsSdTemplate::links); a grown count would
     // mean a consumer-visible index-space invention.

@@ -75,9 +75,9 @@ struct SdAggDerivation {
 // Interval of the affine form val'x + shift over the current column boxes,
 // rounded outward (HighsBoxInterval): it encloses the form's exact range.
 void formInterval(const std::vector<HighsInt>& idx,
-                  const std::vector<double>& val,
+                  const std::vector<HighsCDouble>& val,
                   const std::vector<double>& cl, const std::vector<double>& cu,
-                  double shift, double& lo, double& hi) {
+                  const HighsCDouble& shift, double& lo, double& hi) {
   HighsBoxInterval box(shift);
   for (size_t k = 0; k < idx.size(); ++k)
     box.add(val[k], cl[idx[k]], cu[idx[k]]);
@@ -209,29 +209,21 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
   // sum_c max_box(d_c x_c), the maximum taken at the upper bound for d_c > 0
   // and at the lower bound for d_c < 0.  When that bound is infinite the
   // coefficient is rounded the other way, so the residual changes sign and
-  // the other bound pays.  A column free on both sides cannot pay: its
-  // coefficient keeps the nearest double uncharged (an error of at most half
-  // an ulp of a_c times |x_c|).
+  // the other bound pays (highsRoundCoefficientOverBox).  A column free on
+  // both sides cannot pay: a coefficient on it that is not a double leaves
+  // no valid row with double coefficients, so no row is built.
   inds.clear();
   vals.clear();
   for (HighsInt c = 0; c < ncol0; ++c) {
-    HighsCDouble exact = agg[c];
-    exact.renormalize();
-    double a = double(exact);
-    HighsCDouble resid = exact - a;
-    double d = double(resid);
-    if (d != 0.0) {
-      double bound = d > 0 ? box_upper[c] : box_lower[c];
-      if (std::abs(bound) >= kHighsInf) {
-        const double other = std::nextafter(a, d > 0 ? kHighsInf : -kHighsInf);
-        const double other_bound = d > 0 ? box_lower[c] : box_upper[c];
-        if (std::abs(other_bound) < kHighsInf) {
-          a = other;
-          resid = exact - a;
-          bound = other_bound;
-        }
-      }
-      if (std::abs(bound) < kHighsInf) exact_rhs -= resid * bound;
+    double a = 0.0;
+    if (!highsRoundCoefficientOverBox(agg[c], box_lower[c], box_upper[c],
+                                      HighsCutSense::kGe, a, exact_rhs)) {
+      if (sdVerbose())
+        highsLogUser(log_options, HighsLogType::kInfo,
+                     "[sd-root-agg] coefficient of free column %d is not a "
+                     "double; no aggregated row\n",
+                     (int)c);
+      return false;
     }
     if (a != 0.0) {
       inds.push_back(c);
@@ -258,18 +250,18 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
 void sdLinkBoxes(const HighsLp& base, const HighsLp::HighsSdLink& lk,
                  double& u_lo, double& u_hi, double& e_lo, double& e_hi,
                  double& v_lo, double& v_hi) {
-  const double s = lk.u_scale, h = lk.u_shift;
-  double ul, uh;
+  HighsBoxInterval ubox(lk.u_shift);
   if (!lk.u_form_index.empty()) {
     // Multi-column affine recovery: u = u_form'w + u_shift (u_col is the
     // -1 sentinel).  Interval of the form over the live boxes.
-    formInterval(lk.u_form_index, lk.u_form_value, base.col_lower_,
-                 base.col_upper_, h, ul, uh);
+    for (size_t k = 0; k < lk.u_form_index.size(); ++k)
+      ubox.add(lk.u_form_value[k], base.col_lower_[lk.u_form_index[k]],
+               base.col_upper_[lk.u_form_index[k]]);
   } else {
-    formInterval({lk.u_col}, {s}, base.col_lower_, base.col_upper_, h, ul,
-                 uh);
+    ubox.add(lk.u_scale, base.col_lower_[lk.u_col],
+             base.col_upper_[lk.u_col]);
   }
-  intersectBox(ul, uh, lk.u_lb, lk.u_ub, u_lo, u_hi);
+  intersectBox(ubox.lower(), ubox.upper(), lk.u_lb, lk.u_ub, u_lo, u_hi);
 
   double fl, fh;
   formInterval(lk.expr_index, lk.expr_value, base.col_lower_,
@@ -322,7 +314,7 @@ HighsInt foldConstantSdLinks(const HighsLp& base,
                              const HighsLp::HighsSdTemplate& tmpl,
                              HighsLp::HighsSdTemplate& out) {
   std::vector<char> fold(tmpl.links.size(), 0);
-  std::map<HighsInt, double> acc;
+  std::map<HighsInt, HighsCDouble> acc;
   HighsCDouble cst = 0.0;
   HighsInt nfold = 0;
   for (size_t p = 0; p < tmpl.links.size(); ++p) {
@@ -333,17 +325,17 @@ HighsInt foldConstantSdLinks(const HighsLp& base,
       const double c = ul;
       if (c != 0.0) {
         for (size_t k = 0; k < lk.expr_index.size(); ++k)
-          acc[lk.expr_index[k]] += c * lk.expr_value[k];
+          acc[lk.expr_index[k]] += HighsCDouble(c) * lk.expr_value[k];
         cst += HighsCDouble(c) * lk.expr_shift;
       }
     } else if (el == eh && el > -kHighsInf && el < kHighsInf) {
       const double e = el;
       if (e != 0.0) {
         if (lk.u_form_index.empty()) {
-          acc[lk.u_col] += e * lk.u_scale;
+          acc[lk.u_col] += HighsCDouble(e) * lk.u_scale;
         } else {
           for (size_t k = 0; k < lk.u_form_index.size(); ++k)
-            acc[lk.u_form_index[k]] += e * lk.u_form_value[k];
+            acc[lk.u_form_index[k]] += HighsCDouble(e) * lk.u_form_value[k];
         }
         cst += HighsCDouble(e) * lk.u_shift;
       }
@@ -354,22 +346,32 @@ HighsInt foldConstantSdLinks(const HighsLp& base,
     ++nfold;
   }
   if (nfold == 0) return 0;
+  for (size_t k = 0; k < tmpl.base_index.size(); ++k)
+    acc[tmpl.base_index[k]] += tmpl.base_value[k];
+  // lin_sd reads base'w + sum_p z_p >= -base_const: the side -base_const
+  // pays for each coefficient's rounding over the column box, and
+  // base_const rounds up.  A coefficient on a free column that is not a
+  // double folds nothing: the links keep their facets.
+  HighsCDouble side = -(cst + tmpl.base_const);
+  std::vector<HighsInt> base_index;
+  std::vector<double> base_value;
+  for (const auto& t : acc) {
+    double a = 0.0;
+    if (!highsRoundCoefficientOverBox(t.second, base.col_lower_[t.first],
+                                      base.col_upper_[t.first],
+                                      HighsCutSense::kGe, a, side))
+      return 0;
+    if (a == 0.0) continue;
+    base_index.push_back(t.first);
+    base_value.push_back(a);
+  }
   out = tmpl;
   out.links.clear();
   for (size_t p = 0; p < tmpl.links.size(); ++p)
     if (!fold[p]) out.links.push_back(tmpl.links[p]);
-  for (size_t k = 0; k < tmpl.base_index.size(); ++k)
-    acc[tmpl.base_index[k]] += tmpl.base_value[k];
-  out.base_index.clear();
-  out.base_value.clear();
-  for (const auto& t : acc) {
-    if (t.second == 0.0) continue;
-    out.base_index.push_back(t.first);
-    out.base_value.push_back(t.second);
-  }
-  // lin_sd reads base'w + sum_p z_p >= -base_const, so base_const rounds up.
-  out.base_const =
-      highsRoundCutRhs(cst + tmpl.base_const, HighsCutSense::kLe);
+  out.base_index = std::move(base_index);
+  out.base_value = std::move(base_value);
+  out.base_const = -highsRoundCutRhs(side, HighsCutSense::kGe);
   return nfold;
 }
 
@@ -445,28 +447,38 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
     block.push_back(std::move(r));
   }
   // Facet emitter:  z_p + G'w <= R,  G given as an accumulation map.  R is
-  // a sum of bound products, taken exactly and rounded up once.
+  // a sum of bound products and G's entries are sums of products, both in
+  // double-double; each coefficient is rounded with its residual paid on R
+  // over the column box, and R is rounded up once.  A facet whose
+  // coefficient on a free column is not a double is not emitted (dropping a
+  // facet only weakens the block).
   auto emitFacet = [&](HighsInt p, int family,
-                       const std::map<HighsInt, double>& G,
-                       const HighsCDouble& R) {
+                       const std::map<HighsInt, HighsCDouble>& G,
+                       HighsCDouble R) {
     BlockRow r;
     r.index.push_back(ncol0 + p);
     r.value.push_back(1.0);
     for (const auto& t : G) {
-      if (t.second == 0.0) continue;
+      double a = 0.0;
+      if (!highsRoundCoefficientOverBox(t.second, base.col_lower_[t.first],
+                                        base.col_upper_[t.first],
+                                        HighsCutSense::kLe, a, R))
+        return false;
+      if (a == 0.0) continue;
       r.index.push_back(t.first);
-      r.value.push_back(t.second);
+      r.value.push_back(a);
     }
     r.up = highsRoundCutRhs(R, HighsCutSense::kLe);
     r.family = family;
     r.link = p;
     block.push_back(std::move(r));
+    return true;
   };
   // The w-space coefficients of  c * u  for link lk (the constant part
   // c * u_shift is handled at the call sites): single-column recovery adds
   // c * u_scale on u_col, a multi-column u-form adds c * coef per entry.
-  auto addUTerm = [](std::map<HighsInt, double>& G,
-                     const HighsLp::HighsSdLink& lk, double c) {
+  auto addUTerm = [](std::map<HighsInt, HighsCDouble>& G,
+                     const HighsLp::HighsSdLink& lk, const HighsCDouble& c) {
     if (lk.u_form_index.empty()) {
       G[lk.u_col] += c * lk.u_scale;
     } else {
@@ -475,67 +487,88 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
     }
   };
   HighsInt nfac[5] = {0, 0, 0, 0, 0};
+  std::vector<HighsInt> link_facets(nl, 0);
   for (HighsInt p = 0; p < nl; ++p) {
     const HighsLp::HighsSdLink& lk = tmpl.links[p];
     const double h = lk.u_shift;
-    const double g = lk.expr_shift;
+    const HighsCDouble g = lk.expr_shift;
     // OE1:  z <= Eu*u + Ul*expr - Ul*Eu   (family 1)
     if (e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf) {
       const double Eu = e_hi[p], Ul = u_lo[p];
-      std::map<HighsInt, double> G;
-      addUTerm(G, lk, -Eu);
+      std::map<HighsInt, HighsCDouble> G;
+      addUTerm(G, lk, HighsCDouble(-Eu));
       for (size_t k = 0; k < lk.expr_index.size(); ++k)
-        G[lk.expr_index[k]] += -Ul * lk.expr_value[k];
-      emitFacet(p, 1, G,
-                HighsCDouble(-Ul) * Eu + HighsCDouble(Eu) * h +
-                    HighsCDouble(Ul) * g);
-      ++nfac[1];
+        G[lk.expr_index[k]] += HighsCDouble(-Ul) * lk.expr_value[k];
+      if (emitFacet(p, 1, G,
+                    HighsCDouble(-Ul) * Eu + HighsCDouble(Eu) * h +
+                        HighsCDouble(Ul) * g)) {
+        ++nfac[1];
+        ++link_facets[p];
+      }
     }
     // OE2:  z <= Uh*expr + El*u - Uh*El   (family 2)
     if (u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf) {
       const double Uh = u_hi[p], El = e_lo[p];
-      std::map<HighsInt, double> G;
-      addUTerm(G, lk, -El);
+      std::map<HighsInt, HighsCDouble> G;
+      addUTerm(G, lk, HighsCDouble(-El));
       for (size_t k = 0; k < lk.expr_index.size(); ++k)
-        G[lk.expr_index[k]] += -Uh * lk.expr_value[k];
-      emitFacet(p, 2, G,
-                HighsCDouble(-Uh) * El + HighsCDouble(Uh) * g +
-                    HighsCDouble(El) * h);
-      ++nfac[2];
+        G[lk.expr_index[k]] += HighsCDouble(-Uh) * lk.expr_value[k];
+      if (emitFacet(p, 2, G,
+                    HighsCDouble(-Uh) * El + HighsCDouble(Uh) * g +
+                        HighsCDouble(El) * h)) {
+        ++nfac[2];
+        ++link_facets[p];
+      }
     }
     if (!lk.has_compl_form) continue;
-    const double b = lk.compl_b, g2 = lk.expr2_shift;
+    const double b = lk.compl_b;
+    const HighsCDouble g2 = lk.expr2_shift;
     // C1:  z <= (b - Vl)*u - Ul*v + Ul*Vl   (family 3), with the mode-1
     // dominance merge: at Ul == 0 it collapses to z <= (b - Vl)*u, which
-    // the OE1 coefficient Eu implies whenever (b - Vl) >= Eu (u >= 0).
+    // the OE1 coefficient Eu implies whenever (b - Vl) >= Eu (u >= 0).  The
+    // slope b - Vl is exact in double-double; it enters the u coefficients
+    // and the side unrounded.
     if (u_lo[p] > -kHighsInf && v_lo[p] > -kHighsInf) {
       const double Ul = u_lo[p], Vl = v_lo[p];
+      const HighsCDouble slope = HighsCDouble(b) - Vl;
       const bool dominated =
-          Ul == 0.0 && e_hi[p] < kHighsInf && (b - Vl) >= e_hi[p];
+          Ul == 0.0 && e_hi[p] < kHighsInf && slope >= e_hi[p];
       if (!dominated) {
-        std::map<HighsInt, double> G;
-        addUTerm(G, lk, -(b - Vl));
+        std::map<HighsInt, HighsCDouble> G;
+        addUTerm(G, lk, -slope);
         for (size_t k = 0; k < lk.expr2_index.size(); ++k)
-          G[lk.expr2_index[k]] += Ul * lk.expr2_value[k];
-        emitFacet(p, 3, G,
-                  HighsCDouble(Ul) * Vl + HighsCDouble(b - Vl) * h -
-                      HighsCDouble(Ul) * g2);
-        ++nfac[3];
+          G[lk.expr2_index[k]] += HighsCDouble(Ul) * lk.expr2_value[k];
+        if (emitFacet(p, 3, G,
+                      HighsCDouble(Ul) * Vl + slope * h -
+                          HighsCDouble(Ul) * g2)) {
+          ++nfac[3];
+          ++link_facets[p];
+        }
       }
     }
     // C2:  z <= (b - Vh)*u - Uh*v + Uh*Vh   (family 4)
     if (u_hi[p] < kHighsInf && v_hi[p] < kHighsInf) {
       const double Uh = u_hi[p], Vh = v_hi[p];
-      std::map<HighsInt, double> G;
-      addUTerm(G, lk, -(b - Vh));
+      const HighsCDouble slope = HighsCDouble(b) - Vh;
+      std::map<HighsInt, HighsCDouble> G;
+      addUTerm(G, lk, -slope);
       for (size_t k = 0; k < lk.expr2_index.size(); ++k)
-        G[lk.expr2_index[k]] += Uh * lk.expr2_value[k];
-      emitFacet(p, 4, G,
-                HighsCDouble(Uh) * Vh + HighsCDouble(b - Vh) * h -
-                    HighsCDouble(Uh) * g2);
-      ++nfac[4];
+        G[lk.expr2_index[k]] += HighsCDouble(Uh) * lk.expr2_value[k];
+      if (emitFacet(p, 4, G,
+                    HighsCDouble(Uh) * Vh + slope * h -
+                        HighsCDouble(Uh) * g2)) {
+        ++nfac[4];
+        ++link_facets[p];
+      }
     }
   }
+  // A link whose every facet had a coefficient no bound could pay for is
+  // uncovered after all: its z is unbounded above, as at the coverage gate.
+  for (HighsInt p = 0; p < nl; ++p)
+    if (link_facets[p] == 0) {
+      out.uncovered_link = p;
+      return false;
+    }
 
   // ---- regime corners (bilevel_sd_root_corners, default on): one PURE
   // row per facet family,  base + sum_p OE_{f,p} >= 0.  Substituting any
@@ -545,7 +578,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   if (corners) {
     for (int fam = 1; fam <= 4; ++fam) {
       if (nfac[fam] != nl) continue;
-      std::map<HighsInt, double> acc;
+      std::map<HighsInt, HighsCDouble> acc;
       for (size_t k = 0; k < tmpl.base_index.size(); ++k)
         acc[tmpl.base_index[k]] += tmpl.base_value[k];
       HighsCDouble crhs = -tmpl.base_const;
@@ -557,13 +590,27 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
           acc[r.index[k]] -= r.value[k];
         }
       }
+      // The coefficient sums are exact in double-double; each is rounded
+      // with its residual paid on the side over the column box, and a
+      // corner whose coefficient on a free column is not a double is not
+      // emitted.
       SdAggDerivation::Corner cr;
       cr.family = fam;
-      for (const auto& t : acc)
-        if (t.second != 0.0) {
-          cr.inds.push_back(t.first);
-          cr.vals.push_back(t.second);
+      bool payable = true;
+      for (const auto& t : acc) {
+        double a = 0.0;
+        if (!highsRoundCoefficientOverBox(t.second, base.col_lower_[t.first],
+                                          base.col_upper_[t.first],
+                                          HighsCutSense::kGe, a, crhs)) {
+          payable = false;
+          break;
         }
+        if (a != 0.0) {
+          cr.inds.push_back(t.first);
+          cr.vals.push_back(a);
+        }
+      }
+      if (!payable) continue;
       // Same contract as sdAggregateBlock: the corner is a permanent
       // `>= cr.rhs` model row, so a tiny coefficient costs a compensating rhs
       // weakening over the column box, and an unbounded column keeps its
@@ -659,14 +706,15 @@ bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl) {
   return true;
 }
 
-void sdSingleFacetProjection(
+bool sdSingleFacetProjection(
     const std::vector<HighsInt>& base_index,
     const std::vector<double>& base_value, double base_const,
     const std::vector<std::vector<HighsInt>>& facet_index,
     const std::vector<std::vector<double>>& facet_value,
-    const std::vector<double>& facet_up, std::vector<HighsInt>& inds,
+    const std::vector<double>& facet_up, const std::vector<double>& box_lower,
+    const std::vector<double>& box_upper, std::vector<HighsInt>& inds,
     std::vector<double>& vals, double& rhs) {
-  std::map<HighsInt, double> acc;
+  std::map<HighsInt, HighsCDouble> acc;
   for (size_t k = 0; k < base_index.size(); ++k)
     acc[base_index[k]] += base_value[k];
   HighsCDouble exact_rhs = -base_const;
@@ -675,14 +723,24 @@ void sdSingleFacetProjection(
     for (size_t k = 0; k < facet_index[p].size(); ++k)
       acc[facet_index[p][k]] -= facet_value[p][k];
   }
-  rhs = highsRoundCutRhs(exact_rhs, HighsCutSense::kGe);
   inds.clear();
   vals.clear();
-  for (const auto& t : acc)
-    if (t.second != 0.0) {
-      inds.push_back(t.first);
-      vals.push_back(t.second);
+  for (const auto& t : acc) {
+    double a = 0.0;
+    if (!highsRoundCoefficientOverBox(t.second, box_lower[t.first],
+                                      box_upper[t.first], HighsCutSense::kGe,
+                                      a, exact_rhs)) {
+      inds.clear();
+      vals.clear();
+      return false;
     }
+    if (a != 0.0) {
+      inds.push_back(t.first);
+      vals.push_back(a);
+    }
+  }
+  rhs = highsRoundCutRhs(exact_rhs, HighsCutSense::kGe);
+  return true;
 }
 
 bool sdAggregateExtendedFormulationRow(
@@ -988,9 +1046,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
     SdAggDerivation::Corner row;
     row.family = 0;
-    sdSingleFacetProjection(tmpl.base_index, tmpl.base_value,
-                            tmpl.base_const, facet_index, facet_value,
-                            facet_up, row.inds, row.vals, row.rhs);
+    const bool payable = sdSingleFacetProjection(
+        tmpl.base_index, tmpl.base_value, tmpl.base_const, facet_index,
+        facet_value, facet_up, mipdata.presolvedModel.col_lower_,
+        mipdata.presolvedModel.col_upper_, row.inds, row.vals, row.rhs);
     // The same permanent-row contract as the corners: a dropped tiny
     // coefficient is paid for by an rhs weakening over the column box.  The
     // projection's side is rounded down already; it moves here only by a
@@ -1001,7 +1060,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         mipdata.presolvedModel.col_lower_, mipdata.presolvedModel.col_upper_,
         1e-11, drop_shift_cap);
     row.rhs = highsRoundCutRhs(row_rhs, HighsCutSense::kGe);
-    if (!row.inds.empty()) {
+    if (payable && !row.inds.empty()) {
       d.corners.push_back(std::move(row));
       projection_built = true;
     }

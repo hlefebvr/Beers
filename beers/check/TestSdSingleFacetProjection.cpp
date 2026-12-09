@@ -95,8 +95,11 @@ int main() {
   std::vector<HighsInt> inds;
   std::vector<double> vals;
   double rhs = 0.0;
-  sdSingleFacetProjection(base_index, base_value, base_const, fi, fv,
-                          up, inds, vals, rhs);
+  const std::vector<double> free_lo(4, -kHighsInf), free_up(4, kHighsInf);
+  const bool built =
+      sdSingleFacetProjection(base_index, base_value, base_const, fi, fv, up,
+                              free_lo, free_up, inds, vals, rhs);
+  check(built, "projection row built");
   // expected: (2-1) w0 + (-1+1.5) w1 - 2 w2 + (1+0.5) w3 >= 3 - 4 + 1 = 0
   const std::vector<HighsInt> want_i = {0, 1, 2, 3};
   const std::vector<double> want_v = {1.0, 0.5, -2.0, 1.5};

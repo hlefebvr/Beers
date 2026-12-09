@@ -460,22 +460,36 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=0
             --require "^[[]lp-free-sides[]] restart #1: LP columns with a free side kept: 0 [(]first round: [1-9][0-9]*[)]$"
             --forbid  "^[[]lp-free-sides[]] restart #[0-9]+: LP columns with a free side kept: [1-9]")
-  # The incumbent trigger without a restart (issue #271): on
-  # general20-20-20-20-20-2 at seed 1 the second stock rebuild is unchanged
-  # (the stall flag is set), and the incumbent 299 864 the tree finds at
-  # node 33 418 closes a quarter of the tree-start gap.  Its cutoff resolves
-  # none of the 76 open pairs and the global domain has tightened no column
-  # bound, so the tree is kept: no incumbent trigger, the run ends Optimal
-  # at 99 941, the -r mip-lp optimum (seeds 0 to 19), in about 70 000 nodes.
-  # The seed is chosen for the tree: of seeds 0-19, 1, 3, 5, 6, 12 and 17
-  # show the check.
-  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 60
-            "_miplp_incumbent_check"
-            --relaxation mip-lp --threads 1 --require-optimal
-            --reference-optimum 99941
-            --solver-arg=--seed --solver-arg=1
-            --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), 0 of 76 open pairs resolved, 0 of them by the probe pass under the cutoff(?-s:.*) no restart$"
-            --forbid  "incumbent trigger")
+  # The incumbent check without a restart (issue #271), on an incumbent the
+  # test hands the tree (TestInjectedIncumbent.cpp): on
+  # general20-20-20-20-20-2 the second stock rebuild comes back unchanged
+  # (the stall flag is set) at every seed, and at the first tree round
+  # after it the test offers a point that relaxes two leader rows
+  # (199 941; the candidate one-opt is off, or it would offer that point
+  # one row lower).  Its cutoff resolves none of the 76 open pairs and
+  # fixes no column, so the tree is kept: no incumbent trigger, and the
+  # run ends Optimal at 99 941, the -r mip-lp optimum.  The test runs seed
+  # 0; seeds 0 to 39 check the point at 39, and the test fails at the
+  # other, seed 33, where the tree already holds a better incumbent
+  # (199 808), so the offered point does not reach the check.
+  add_executable(beers-test-injected-incumbent TestInjectedIncumbent.cpp
+    "${PROJECT_SOURCE_DIR}/beers/app/presets.cpp")
+  target_include_directories(beers-test-injected-incumbent PRIVATE
+    "${PROJECT_SOURCE_DIR}/beers/app")
+  target_link_libraries(beers-test-injected-incumbent PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-injected-incumbent PRIVATE cxx_std_17)
+  set_target_properties(beers-test-injected-incumbent PROPERTIES UNITY_BUILD OFF)
+  set(BEERS_CHECK_POINTS "${BEERS_INSTANCE_ROOT}/points")
+  add_test(NAME beers_general20-20-20-20-20-2_miplp_incumbent_check
+    COMMAND beers-test-injected-incumbent
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
+      "${BEERS_CHECK_POINTS}/general20-20-20-20-20-2_two_relaxed_rows.sol"
+      unchanged 0 100000 99941 --require-optimal
+      -o bilevel_candidate_one_opt=off
+      "[(]unchanged[)]$"
+      "^\\[test\\] point 1 offered"
+      "^\\[pair-restart\\] incumbent check at node [0-9]+: incumbent 199941, .*, 0 of 76 open pairs resolved, 0 of them by the probe pass under the cutoff.* no restart$"
+      "!incumbent trigger")
   # A check that keeps the tree on pairs its probe pass resolves, then the
   # stale stall flag (issue #271): weish11.dat-50 (vendored from BOBILib) at
   # seed 7.  After an unchanged rebuild the incumbent at node 10 456
@@ -493,7 +507,7 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=7
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
   # The same check at a pause of the asynchronous tree (four threads), on
-  # interdiction45-3 at seed 5 (TestAsyncTreeIncumbentCheck.cpp): the three
+  # interdiction45-3 at seed 5 (TestAsyncTreeIncumbentPause.cpp): the three
   # other scheduler threads are held by the test, so worker 0 processes
   # every node of the four-worker tree, and the run does not depend on
   # thread timing.  A stock rebuild comes back unchanged, and the incumbent
@@ -502,27 +516,32 @@ if(BUILD_BEERS)
   # Optimal claim must match 558.691176471, the -r mip-lp optimum; the node
   # limit ends the run after the first checks (about 11 s in a release
   # build).
-  add_executable(beers-test-async-tree-incumbent-check TestAsyncTreeIncumbentCheck.cpp)
-  target_link_libraries(beers-test-async-tree-incumbent-check PRIVATE ${PROJECT_NAMESPACE}::highs)
-  target_compile_features(beers-test-async-tree-incumbent-check PRIVATE cxx_std_17)
-  set_target_properties(beers-test-async-tree-incumbent-check PROPERTIES UNITY_BUILD OFF)
+  add_executable(beers-test-async-tree-incumbent-pause TestAsyncTreeIncumbentPause.cpp)
+  target_link_libraries(beers-test-async-tree-incumbent-pause PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-async-tree-incumbent-pause PRIVATE cxx_std_17)
+  set_target_properties(beers-test-async-tree-incumbent-pause PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
-    COMMAND beers-test-async-tree-incumbent-check
+    COMMAND beers-test-async-tree-incumbent-pause check
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction45-3"
       5 40000 558.691176471)
-  # The incumbent trigger on a mip-lp run that solves: K5050W12.KNP at seed 0
-  # fires it once and ends Optimal at 4562, the -r mip-lp optimum (seeds 1,
-  # 2, 6 and 7, where it does not fire, and the option off give the same
-  # value).  The seed is chosen for the tree: seeds 0, 3, 4, 5 and 8 fire
-  # the trigger once, seed 9 twice.  The guessed-cutoff sub-MIP is off, so
-  # the test sees the trigger alone.
-  _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
-            "_miplp_incumbent_restart"
-            --relaxation mip-lp --threads 1 --require-optimal
-            --reference-optimum 4562
-            --solver-arg=--seed --solver-arg=0
-            --solver-arg=-o --solver-arg=bilevel_guessed_cutoff_submip=off
-            --require "^.pair-restart. incumbent trigger at node ")
+  # The incumbent trigger on a mip-lp run that solves
+  # (TestInjectedIncumbent.cpp): K5050W12.KNP gets a point of objective
+  # 6 471 before the root and the optimum 4 562 at the first tree round,
+  # which closes far more than a quarter of the tree-start gap; the trigger
+  # restarts the tree, and the run ends Optimal at 4 562, the -r mip-lp
+  # optimum.  The guessed-cutoff sub-MIP is off, so the test sees the
+  # trigger alone.  The test runs seed 0; seeds 0 to 39 show the trigger at
+  # 39 and the test fails at the other, seed 16, where the root's restarts
+  # remove every pair before the tree, so no tree round takes the optimum.
+  add_test(NAME beers_K5050W12.KNP_miplp_incumbent_restart
+    COMMAND beers-test-injected-incumbent
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/K5050W12.KNP"
+      "${BEERS_CHECK_POINTS}/K5050W12.KNP_6471.sol,${BEERS_CHECK_POINTS}/K5050W12.KNP_optimum.sol"
+      setup 0 60000 4562 --require-optimal
+      -o bilevel_guessed_cutoff_submip=off
+      "^\\[test\\] point 1 offered"
+      "^\\[test\\] point 2 offered"
+      "^\\[pair-restart\\] incumbent trigger at node [0-9]+: .* -> 4562 ")
   # The guessed-cutoff sub-MIP (runGuessedCutoffSubMip, heuristics.md): on
   # interKP-400-100-4-4 at seed 6 the tree's incumbent is 7 749 (optimum
   # 4 755), and without the sub-MIP it is still 7 749 at node 50 000.  The
@@ -541,26 +560,36 @@ if(BUILD_BEERS)
             --solver-arg=--seed --solver-arg=6
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=50000
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. guessed-cutoff check at node [0-9]+: incumbent 4755, the probe proves no better solution. tree closed$")
-  # A refuted guess is not repeated: on weish11.dat-50 at seed 131 the tree
-  # holds the optimum 595.905882353 when the first call, at node 15 013,
-  # guesses 500.652 halfway between the dual bound 405.399 and that cutoff,
-  # and its sub-MIP ends Infeasible.  The incumbent stays, the dual bound
-  # moves only to 412.731 by the second call (node 79 014), and the second
-  # call guesses 548.279, halfway between the refuted guess and the cutoff,
-  # not halfway from the dual bound (504.3, next to the refuted guess).  The
-  # --require holds the two guesses, so it fails if the lower end of the
-  # guess ignores the refuted one.  The node limit ends the run after the
-  # second call.  On interKP-400-100-4-4 no
-  # guess is refuted: of seeds 0-125 none has a first incumbent low enough
-  # while the dual bound is 3 462.4, and from the dual bound 4 755 no guess
-  # lies below the optimum.
-  _beers_test(beers_weish11.dat-50 "benchmark-interdiction/weish11.dat-50" 120
-            "_miplp_guessed_cutoff_refuted"
-            --relaxation mip-lp --threads 1
-            --reference-optimum 595.905882353
-            --solver-arg=--seed --solver-arg=131 --solver-arg=-V
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=130000
-            --require "(?s)^.guessed-cutoff. [^\n]* guess 500[.]6523008 [^\n]* infeasible$.*^.guessed-cutoff. [^\n]* guess 548[.]27909[0-9]* ")
+  # A refuted guess is not repeated (check_guessed_cutoff_refuted.py), on
+  # weish13.dat-50 (vendored from BOBILib): the run starts from the optimum
+  # 759.423076923 (read_solution_file, a point of a full -r mip-lp solve)
+  # and without restarts, so the tree keeps a dual bound well below it.  At
+  # seed 0 the first call, at the first work milestone (node 16 792), guesses
+  # 666.260, halfway between the dual bound 573.098 and the cutoff, below
+  # the optimum, and its sub-MIP ends Infeasible.  The second call (node
+  # 65 973, dual bound 632.565) must guess halfway between the refuted guess
+  # and the cutoff (712.842), not halfway from the dual bound (696.0), and
+  # no call may guess a refuted value.  The node limit ends the run after
+  # the second call, in about 12 s; its primal bound there must be the
+  # optimum, and it must not claim Infeasible.  On interKP-400-100-4-4 the
+  # root closes under the optimum's cutoff at node 1 at seeds 0 to 39, so no
+  # call is made; seeds 0 to 9 of weish13.dat-50 each refute the first guess
+  # and make a second call.
+  add_test(NAME beers_weish13.dat-50_miplp_guessed_cutoff_refuted_highs_bnb
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_guessed_cutoff_refuted.py"
+      --kkt-solver "$<TARGET_FILE:beers>"
+      --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/weish13.dat-50"
+      --time-limit 240 --relaxation mip-lp --threads 1
+      --reference-optimum 759.423076923
+      --solver-arg=--seed --solver-arg=0 --solver-arg=-V
+      --solver-arg=-o
+      --solver-arg=read_solution_file=${BEERS_INSTANCE_ROOT}/points/weish13.dat-50_optimum.sol
+      --solver-arg=--highs-option --solver-arg=mip_allow_restart=false
+      --solver-arg=--highs-option --solver-arg=mip_max_nodes=80000
+      --require "^MIP start solution is feasible, objective value is 759[.]423076923$")
+  set_tests_properties(beers_weish13.dat-50_miplp_guessed_cutoff_refuted_highs_bnb
+    PROPERTIES TIMEOUT 300)
   # Its controls: with bilevel_guessed_cutoff_submip off, and under the
   # literature preset (which sets it off), the run at seed 3 makes no call.
   # Both node limits take the run past the first work milestone (50 000 LP
@@ -585,93 +614,67 @@ if(BUILD_BEERS)
             --forbid "guessed-cutoff")
   # The candidate one-opt (setupCandidateOneOpt, heuristics.md):
   # general20-20-20-20-20-2 relaxes leader rows at objective cost 1e5 each.
-  # At seed 11 a candidate of objective 299 851 arrives at node 45 887 with
-  # a relaxing binary its row does not need; the one-opt offers it one unit
-  # lower (199 851), and the run ends Optimal at 99 941 after about 64 000
-  # nodes.  The -V line of the move is the check: without the option the
-  # run moves nothing (the tree reaches 99 941 only at node 148 872).
-  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 60
-            "_miplp_candidate_one_opt"
-            --relaxation mip-lp --threads 1 --require-optimal
-            --reference-optimum 99941
-            --solver-arg=--seed --solver-arg=11 --solver-arg=-V
-            --require "^.one-opt. objective .* -> .* at node ")
-  # Its controls: with bilevel_candidate_one_opt off, and under the
-  # literature preset (which sets it off), the same run moves no point up
-  # to a node limit of 80 000, almost twice the node of the move (the
-  # require on the Nodes row keeps the run that far).
-  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 60
-            "_miplp_candidate_one_opt_off"
-            --relaxation mip-lp --threads 1
-            --solver-arg=--seed --solver-arg=11 --solver-arg=-V
-            --solver-arg=-o --solver-arg=bilevel_candidate_one_opt=off
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=80000
-            --require "^  Nodes +80000$"
-            --forbid "one-opt")
-  _beers_test(beers_general20-20-20-20-20-2 "benchmark-interdiction/general20-20-20-20-20-2" 60
-            "_miplp_candidate_one_opt_literature"
-            --relaxation mip-lp --threads 1
-            --solver-arg=--seed --solver-arg=11 --solver-arg=-V
-            --solver-arg=--preset --solver-arg=literature
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=80000
-            --require "^  Nodes +80000$"
-            --forbid "one-opt")
+  # At the first tree round the test offers a point that relaxes a row it
+  # does not need (199 941, TestInjectedIncumbent.cpp); the one-opt offers
+  # it one unit lower, at the optimum 99 941, whatever incumbent the seed's
+  # tree holds (seeds 0 to 39).  The -V line of the move is the check.  Its
+  # controls: with bilevel_candidate_one_opt off, and under the literature
+  # preset (which sets it off), the same point is taken as given and no
+  # point moves.  TestMechanismModels.cpp checks the move on a constructed
+  # model.
+  add_test(NAME beers_general20-20-20-20-20-2_miplp_candidate_one_opt
+    COMMAND beers-test-injected-incumbent
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
+      "${BEERS_CHECK_POINTS}/general20-20-20-20-20-2_two_relaxed_rows.sol"
+      tree 0 100000 99941 --require-optimal
+      "^\\[test\\] point 1 offered"
+      "^\\[one-opt\\] objective 199941 -> 99941 at node ")
+  foreach(_ctl off literature)
+    if(_ctl STREQUAL "off")
+      set(_ctl_args -o bilevel_candidate_one_opt=off)
+    else()
+      set(_ctl_args --preset literature)
+    endif()
+    add_test(NAME beers_general20-20-20-20-20-2_miplp_candidate_one_opt_${_ctl}
+      COMMAND beers-test-injected-incumbent
+        "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
+        "${BEERS_CHECK_POINTS}/general20-20-20-20-20-2_two_relaxed_rows.sol"
+        tree 0 20000 99941 ${_ctl_args}
+        "^\\[test\\] point 1 offered"
+        "!one-opt")
+  endforeach()
 
   # The same trigger restarts the asynchronous tree at four threads (issue
-  # #192): checked at each pause on the synced incumbent.  On
-  # interKP-400-100-5-5 with seed 1 the first trees' incumbents are poor
-  # (about 10,000), and a dive of the fanned-out tree soon brings one within
-  # the trigger's 25 % of the tree-start gap.  The first [async-tree] report
-  # (-V) after a trigger line must mark a restart, so the trigger fired at a
-  # pause and ended the asynchronous tree; a trigger in the single-worker
-  # pre-phase restarts before the tree fans out and has no such report.
-  # Whether the first trigger comes before or after the fan-out depends on
-  # thread timing (on a loaded machine the pre-phase finds the incumbent in
-  # about one run in ten), so the run is repeated, at most six times,
-  # until one shows the restart at a pause.  Every run must still not claim
-  # Infeasible, and an Optimal claim must match 5593, the -r mip-lp optimum.
-  _beers_test(beers_interKP-400-100-5-5 "benchmark-interdiction/interKP-400-100-5-5" 60
-            "_miplp_j4_incumbent_restart"
-            --relaxation mip-lp --threads 4 --reference-optimum 5593
-            --solver-arg=--parallel-tree --solver-arg=-V
-            --solver-arg=--seed --solver-arg=1
-            --require "^.pair-restart. incumbent trigger at node (?s:(?:(?!Restarting search|.async-tree. ).)*).async-tree. workers=.* restart$"
-            --forbid "^ *Status +Infeasible"
-            --attempts 6)
-
-  # A stock restart at the root of a model rebuilt by a pair restart
-  # (issue #279).  On 2AP05-23 at seed 365 the root of the model rebuilt by
-  # the first pair restart finds 40 % of its integer columns inactive and
-  # restarts.  The presolve of such a restart can meet a complementarity
-  # equation left with one integer column, which the singleton-row rule
-  # keeps and the gcd substitution of integer equations must skip; in this
-  # tree no seed of 0 to 1500 reaches that substitution, so the case runs
-  # the restart sequence.  -68 is the -r mip-lp optimum (seeds 0 to 23).
-  _beers_test(beers_2AP05-23 "benchmark-interdiction/2AP05-23" 30
-            "_miplp_singleton_compl_restart"
-            --relaxation mip-lp --threads 1 --require-optimal
-            --reference-optimum -68
-            --solver-arg=--seed --solver-arg=365
-            --require "(?s)^.pair-restart. #1 .*inactive integer columns, restarting$.*^.pair-restart. #2 ")
+  # #192): decided at each pause on the synced incumbent.  On
+  # interKP-400-100-5-5 at seed 3 (TestAsyncTreeIncumbentPause.cpp, the
+  # setting of the check above: four threads, the three other scheduler
+  # threads held, worker 0 processes every node of the four-worker tree, so
+  # the run does not depend on thread timing) the first tree starts with the
+  # incumbent 10 934.1, its pre-phase ends at node 1 522 without one that
+  # closes a quarter of the gap, and worker 0's first dive after the fan-out
+  # finds 8 080, 53 % of the tree-start gap.  The
+  # pause that syncs it fires the trigger at node 1 622 and ends the
+  # asynchronous tree in a restart (-V: [async-tree] ... restart); a
+  # trigger in the single-worker pre-phase restarts before the fan-out and
+  # has no such report (seed 0 fires there, a live control).  The run ends
+  # Optimal at 5593, the -r mip-lp optimum, in about 2 s.
+  add_test(NAME beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
+    COMMAND beers-test-async-tree-incumbent-pause trigger
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-5-5"
+      3 100000 5593)
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
-    beers_2AP05-23_miplp_singleton_compl_restart_highs_bnb
     beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
     beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
     beers_interKP-400-100-4-3_miplp_restart_free_sides_highs_bnb
-    beers_general20-20-20-20-20-2_miplp_incumbent_check_highs_bnb
     beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
     beers_weish11.dat-50_miplp_incumbent_check_probe_highs_bnb
-    beers_K5050W12.KNP_miplp_incumbent_restart_highs_bnb
     beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_highs_bnb
-    beers_weish11.dat-50_miplp_guessed_cutoff_refuted_highs_bnb
+    beers_weish13.dat-50_miplp_guessed_cutoff_refuted_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_off_highs_bnb
     beers_interKP-400-100-4-4_miplp_guessed_cutoff_literature_highs_bnb
-    beers_general20-20-20-20-20-2_miplp_candidate_one_opt_highs_bnb
-    beers_general20-20-20-20-20-2_miplp_candidate_one_opt_off_highs_bnb
-    beers_general20-20-20-20-20-2_miplp_candidate_one_opt_literature_highs_bnb
     beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
     beers_K5050W12.KNP_miplp_sd_restart_highs_bnb
     beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
@@ -1187,6 +1190,16 @@ if(BUILD_BEERS)
                      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
                      "$<TARGET_FILE:beers_rss_ballast>")
     set_tests_properties(beers_floor_during_submip PROPERTIES TIMEOUT 600 PROCESSORS 4)
+    # The same run with a bound on the stop delay (issue #325): the stop
+    # comes while the call's sub-MIP is in its complementarity root probe,
+    # which polls the tree's stop flag, so the call ends within 1 s of the
+    # moment the floor can trip (measured about 0.1 s; 1.6 to 1.7 s for a
+    # probe that runs to its end).
+    add_test(NAME beers_floor_during_submip_root
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_floor_during_submip.py"
+                     "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
+                     "$<TARGET_FILE:beers_rss_ballast>" 1.0)
+    set_tests_properties(beers_floor_during_submip_root PROPERTIES TIMEOUT 600 PROCESSORS 4)
   endif()
 
   # The heuristic hook's node call point under the parallel tree (issue
@@ -1801,8 +1814,14 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-cut-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-cut-validity PRIVATE cxx_std_17)
   set_target_properties(beers-test-cut-validity PROPERTIES UNITY_BUILD OFF)
+  # Each arm writes cutcheck_opt.txt and cutcheck_point_<k>.txt into its
+  # working directory and hands them to the solver, so each arm has its own.
+  foreach(_arm beers_unit_cut_validity beers_unit_cut_validity_rowpair)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${_arm}")
+  endforeach()
   add_test(
     NAME beers_unit_cut_validity
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers_unit_cut_validity"
     COMMAND beers-test-cut-validity
             "${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/miblp_20_20_50_0110_15_5"
             "$<TARGET_FILE:beers>"
@@ -1813,6 +1832,7 @@ if(BUILD_BEERS)
   # column-pair-dominated shape).
   add_test(
     NAME beers_unit_cut_validity_rowpair
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers_unit_cut_validity_rowpair"
     COMMAND beers-test-cut-validity
             "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
             "$<TARGET_FILE:beers>"
@@ -1935,6 +1955,10 @@ if(BUILD_BEERS)
   # aggregation and the single-facet projection) are rounded once, down for
   # a >= row: at or below the exact sum, and the largest such double
   # (TestCutRhsRounding.cpp, hand-made rows on sides of 1e10 to 1e16).
+  # Coefficients that are not doubles are paid for on the side over the
+  # column box, rounded the other way where the paying bound is infinite,
+  # and leave no row on a free column; the closed-form dual bound is at or
+  # above its exact quotient.
   add_executable(beers-test-cut-rhs-rounding TestCutRhsRounding.cpp)
   target_link_libraries(beers-test-cut-rhs-rounding PRIVATE
     ${PROJECT_NAMESPACE}::highs)
@@ -1943,6 +1967,18 @@ if(BUILD_BEERS)
     UNITY_BUILD OFF)
   add_test(NAME beers_unit_cut_rhs_rounding
     COMMAND beers-test-cut-rhs-rounding)
+  # A strong-duality link form that presolve composes into coefficients
+  # that are not doubles: the template keeps the link in double-double, and
+  # the corner rows built from it are implied by their exact rows over the
+  # column box (TestSdLinkFormRemap.cpp, a constructed model).
+  add_executable(beers-test-sd-link-form-remap TestSdLinkFormRemap.cpp)
+  target_link_libraries(beers-test-sd-link-form-remap PRIVATE
+    ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-sd-link-form-remap PRIVATE cxx_std_17)
+  set_target_properties(beers-test-sd-link-form-remap PROPERTIES
+    UNITY_BUILD OFF)
+  add_test(NAME beers_unit_sd_link_form_remap
+    COMMAND beers-test-sd-link-form-remap)
   # End-to-end twin: the same instance through the ordinary reference-optimum
   # driver.  Catches a wrong optimum / false Infeasible from a row delivered
   # onto the wrong columns, which is the in-range variant of the same defect.
@@ -2683,6 +2719,21 @@ if(BUILD_BEERS)
     COMMAND beers-test-compl-branching "[.compl_branching_promotion]")
   set_tests_properties(beers_unit_compl_branching_promotion PROPERTIES
     ENVIRONMENT "BEERS_BRANCH_LEVERAGE_FRAC=0" TIMEOUT 120)
+
+  # Search mechanisms on small constructed pair models
+  # (TestMechanismModels.cpp): the model puts the solver into the state the
+  # mechanism reacts to before any search, so the cases do not depend on a
+  # seed's tree; each runs seeds 0 to 39.  The singleton complementarity
+  # equation case is the guard of issue #279 (a build without the d != 0
+  # skip in rowPresolve stops on SIGFPE at seed 0); its benchmark run
+  # reached the guard only after a pair restart, at 1 of seeds 0 to 39.
+  add_executable(beers-test-mechanism-models TestMechanismModels.cpp)
+  target_link_libraries(beers-test-mechanism-models PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_include_directories(beers-test-mechanism-models PRIVATE
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
+  target_compile_features(beers-test-mechanism-models PRIVATE cxx_std_17)
+  set_target_properties(beers-test-mechanism-models PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_mechanism_models COMMAND beers-test-mechanism-models)
 
   # The node-relaxation seam (beers/node): a test-only relaxation that offers
   # less than the default, through every search rule the default never

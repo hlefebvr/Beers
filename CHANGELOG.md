@@ -272,11 +272,25 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   detection in row presolve (off on models with complementarity pairs); no
   measured tree changes (#227).
 
+- The coefficients of the complementarity and strong-duality cuts, of the
+  strong-duality template and of coefficient tightening are rounded so the
+  row stays valid: each rounding residual is paid on the side over the
+  column box, or the coefficient is rounded toward the weaker row, and a row
+  whose residual no bound can pay is not built; merged strong-duality links
+  require exact proportionality instead of a 1e-9 relative window, and the
+  closed-form dual bound is rounded up (#316).
+- The strong-duality template keeps a link whose form presolve composes into
+  coefficients that are not doubles: the link forms are carried in
+  double-double, and each facet, corner and fold rounds its coefficients once
+  and pays the residuals over the column box (#316).
 - Under `-r mip-lp` at `-j >= 2`, the guessed-cutoff sub-MIP runs on worker 0 only, so no
   pause parks the other workers while a call runs, and a call ends when the tree stops (#278).
 - At `-j >= 2` the tree workers test the free-memory floor (`mip_min_free_memory`) after
   each plunge and while idle, so a guessed-cutoff sub-MIP call on worker 0 no longer
   holds the memory-limit stop until it returns (#288).
+- At `-j >= 2` a guessed-cutoff sub-MIP call whose presolve or complementarity root probe is
+  running when the tree stops (free-memory floor, limits) ends there, within 0.3 s of the floor
+  trip on mod010 (#325).
 - Presolve of a restart skips the gcd substitution on an integer equation
   with a single column, a complementarity row the singleton-row rule keeps,
   instead of dividing by zero (2AP05-23 under mip-lp at seed 10) (#279).
@@ -303,9 +317,24 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   other scheduler threads, so worker 0 processes every node of the
   four-worker asynchronous tree, and the check at a pause no longer depends
   on thread timing; the run is no longer repeated (#299).
-- The four-thread incumbent restart test repeats its run, at most six
-  times, until the trigger restarts the asynchronous tree at a pause, instead
-  of failing when thread timing lets the pre-phase fire it first (#277).
+- `unit_tests_all` and the LP conformance suite, and the two cut validity
+  tests, each run in their own working directory, so `ctest -j` cannot let
+  one delete or overwrite the other's files (#321).
+- The four-thread incumbent restart test on interKP-400-100-5-5 holds the
+  three other scheduler threads like the incumbent check test, so the trigger
+  fires at a pause of the four-worker asynchronous tree in every run, without
+  depending on thread timing; it runs once (#277, #299).
+- The tests of the candidate one-opt (with its off and literature
+  controls), the incumbent check, the incumbent trigger, the refuted
+  guessed cutoff and the singleton complementarity equation guard (#279)
+  run on a constructed model or hand the tree a known point, and show
+  their mechanism at 38 to 40 of seeds 0 to 39, where the seed-pinned
+  benchmark runs showed it at 1 to 19 (#317).
+- On the upstream ports branch the refuted guessed-cutoff test runs on
+  weish13.dat-50 from its optimum: there the root closes
+  interKP-400-100-4-4 under the optimum's cutoff at every seed of 0 to 39
+  before any call, while seeds 0 to 9 of weish13.dat-50 refute the first
+  guess and make a second call (#329).
 
 ## beers-v0.4.0 - 2026-12-04
 

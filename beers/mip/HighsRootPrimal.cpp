@@ -168,8 +168,9 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // The tree's stop flag (tree_stop) is set when the other workers end the
   // tree (an infeasible global domain, or a node, leaf, time, memory or
   // objective-target limit): a call does not start once it is set, and a
-  // running call ends at the sub-MIP's next limit check and offers what
-  // point it has like any other.  The point waits in
+  // running call ends at the sub-MIP's next limit check, or inside its
+  // presolve or complementarity root probe, which poll the flag too, and
+  // offers what point it has like any other.  The point waits in
   // worker 0's bound until the pause right after the plunge syncs it, and
   // the restart it asks for is served there.  The asynchronous tree's order
   // is not deterministic.

@@ -529,6 +529,12 @@ void HighsMipSolver::run() {
   if (modelstatus_ == HighsModelStatus::kNotset &&
       timer_.read() >= options_mip_->time_limit)
     modelstatus_ = HighsModelStatus::kTimeLimit;
+  // A sub-MIP whose tree has stopped (tree_stop, which presolve polls too)
+  // ends here with the status its next limit check would give, without the
+  // setup and root on the model a stopped presolve leaves.
+  if (modelstatus_ == HighsModelStatus::kNotset && tree_stop &&
+      tree_stop->load(std::memory_order_relaxed))
+    modelstatus_ = HighsModelStatus::kInterrupt;
 
   if (modelstatus_ != HighsModelStatus::kNotset) {
     // Presolve settled it: no root block will open, so nothing else would

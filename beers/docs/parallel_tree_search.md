@@ -350,7 +350,11 @@ the tree's stop flag (`tree_stop`, inherited by its own sub-MIPs): when
 the other workers end the tree (an infeasible global domain, or a node,
 leaf, time, memory or objective-target limit, the free-memory floor
 included), no call starts and a
-running call ends at the sub-MIP's next limit check.  The restart
+running call ends at the sub-MIP's next limit check; its presolve
+(`HPresolve::checkTimeLimit` and the probing loop) and its
+complementarity root probe (`probePass`) poll the flag as well, so a
+stop that comes during them ends the call within a few milliseconds
+(issue #325; ctest `beers_floor_during_submip_root`).  The restart
 request was checked to be set and served at `-j 4` (K5050W15.KNP and
 weish11.dat-50), and a `-j 4` seed panel measures the option on against
 off ([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104)).

@@ -1167,71 +1167,92 @@ KktReformulation::setup_sd_aggregate_root_template()
         };
         // Terms the constant-factor fold moves into the base form, merged
         // into it after the loop (only when there is any, so a template
-        // with nothing to fold keeps its base form byte for byte).
-        std::map<Index, Real> folded_base;
+        // with nothing to fold keeps its base form byte for byte).  The
+        // merged coefficients are summed in double-double; when one of them
+        // is not a double the build folds nothing and keeps those links,
+        // which the root's fold takes over (foldConstantSdLinks pays the
+        // rounding on the side over the presolved box).
+        std::map<Index, HighsCDouble> folded_base;
         Count links = 0, folded = 0;
-        for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
+        for (int attempt = 0; attempt < 2; ++attempt)
           {
-            const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
-            if (C_i.num_nonzeros() == 0) continue;
-            // CONSTANT-FACTOR FOLD on the STORED boxes -- the same rule the
-            // root applies on live (presolved) intersect stored boxes
-            // (HighsSdRootAggregate, foldConstantSdLinks; the arithmetic is
-            // duplicated there in presolved space).  z_p = lambda_p*(C_p x)
-            // with lambda_p in [c, c] is c*(C_p x) exactly, and with C_p x in
-            // [e, e] it is e*lambda_p exactly, at every point of the model:
-            // the term is MOVED into the base form, not estimated away.
-            // c = 0 (C1.e's empty-D rows, dead rows: lambda committed to
-            // [0, 0]) emits nothing at all.
-            const Real ulo = vi_lam_lo_[p], uhi = vi_lam_hi_[p];
-            if (is_point(ulo, uhi))
+            const bool fold_here = attempt == 0;
+            folded_base.clear();
+            t.links.clear();
+            links = 0;
+            folded = 0;
+            for (Index p = 0; p < data_.ll_num_primal_constraints; ++p)
               {
-                if (ulo != Real(0.0))
-                  for (Count e = 0; e < C_i.num_nonzeros(); ++e)
-                    folded_base[C_i.index(e)] += ulo * C_i.value(e);
-                ++folded;
-                continue;
+                const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
+                if (C_i.num_nonzeros() == 0) continue;
+                // CONSTANT-FACTOR FOLD on the STORED boxes -- the same rule the
+                // root applies on live (presolved) intersect stored boxes
+                // (HighsSdRootAggregate, foldConstantSdLinks; the arithmetic is
+                // duplicated there in presolved space).  z_p = lambda_p*(C_p x)
+                // with lambda_p in [c, c] is c*(C_p x) exactly, and with C_p x in
+                // [e, e] it is e*lambda_p exactly, at every point of the model:
+                // the term is MOVED into the base form, not estimated away.
+                // c = 0 (C1.e's empty-D rows, dead rows: lambda committed to
+                // [0, 0]) emits nothing at all.
+                const Real ulo = vi_lam_lo_[p], uhi = vi_lam_hi_[p];
+                if (fold_here && is_point(ulo, uhi))
+                  {
+                    if (ulo != Real(0.0))
+                      for (Count e = 0; e < C_i.num_nonzeros(); ++e)
+                        folded_base[C_i.index(e)] +=
+                          HighsCDouble(ulo) * C_i.value(e);
+                    ++folded;
+                    continue;
+                  }
+                if (fold_here && is_point(vi_cix_minus_[p], vi_cix_plus_[p]))
+                  {
+                    if (vi_cix_minus_[p] != Real(0.0))
+                      folded_base[data_.num_primal_vars + p] += vi_cix_minus_[p];
+                    ++folded;
+                    continue;
+                  }
+                HighsLp::HighsSdLink lk;
+                lk.u_col = (HighsInt)(data_.num_primal_vars + p);
+                lk.expr_index.assign(C_i.indices().begin(), C_i.indices().end());
+                lk.expr_value.assign(C_i.values().begin(), C_i.values().end());
+                lk.expr_lb = vi_cix_minus_[p];
+                lk.expr_ub = vi_cix_plus_[p];
+                lk.u_lb = vi_lam_lo_[p];
+                lk.u_ub = vi_lam_hi_[p];
+                lk.has_compl_form = true;
+                lk.compl_b = b_of[p];
+                lk.expr2_index.assign(D_rows[p].indices().begin(),
+                                      D_rows[p].indices().end());
+                lk.expr2_value.assign(D_rows[p].values().begin(),
+                                      D_rows[p].values().end());
+                Real vlo = Real(0.0), vhi = Real(0.0);
+                cix_box_bounds(D_rows[p], vlo, vhi);
+                lk.expr2_lb = vlo;
+                lk.expr2_ub = vhi;
+                t.links.push_back(std::move(lk));
+                ++links;
               }
-            if (is_point(vi_cix_minus_[p], vi_cix_plus_[p]))
-              {
-                if (vi_cix_minus_[p] != Real(0.0))
-                  folded_base[data_.num_primal_vars + p] += vi_cix_minus_[p];
-                ++folded;
-                continue;
-              }
-            HighsLp::HighsSdLink lk;
-            lk.u_col = (HighsInt)(data_.num_primal_vars + p);
-            lk.expr_index.assign(C_i.indices().begin(), C_i.indices().end());
-            lk.expr_value.assign(C_i.values().begin(), C_i.values().end());
-            lk.expr_lb = vi_cix_minus_[p];
-            lk.expr_ub = vi_cix_plus_[p];
-            lk.u_lb = vi_lam_lo_[p];
-            lk.u_ub = vi_lam_hi_[p];
-            lk.has_compl_form = true;
-            lk.compl_b = b_of[p];
-            lk.expr2_index.assign(D_rows[p].indices().begin(),
-                                  D_rows[p].indices().end());
-            lk.expr2_value.assign(D_rows[p].values().begin(),
-                                  D_rows[p].values().end());
-            Real vlo = Real(0.0), vhi = Real(0.0);
-            cix_box_bounds(D_rows[p], vlo, vhi);
-            lk.expr2_lb = vlo;
-            lk.expr2_ub = vhi;
-            t.links.push_back(std::move(lk));
-            ++links;
-          }
-        if (!folded_base.empty())
-          {
+            if (folded_base.empty()) break;
+            std::map<Index, HighsCDouble> merged = folded_base;
             for (size_t k = 0; k < t.base_index.size(); ++k)
-              folded_base[t.base_index[k]] += t.base_value[k];
+              merged[t.base_index[k]] += t.base_value[k];
+            bool exact = true;
+            for (auto& kv : merged)
+              {
+                kv.second.renormalize();
+                if (double(kv.second - double(kv.second)) != 0.0) exact = false;
+              }
+            if (!exact) continue;
             t.base_index.clear();
             t.base_value.clear();
-            for (const auto& kv : folded_base)
+            for (const auto& kv : merged)
               {
-                if (kv.second == Real(0.0)) continue;
+                const Real v = double(kv.second);
+                if (v == Real(0.0)) continue;
                 t.base_index.push_back((HighsInt)kv.first);
-                t.base_value.push_back(kv.second);
+                t.base_value.push_back(v);
               }
+            break;
           }
 
         ::beers::util::hgs_check(model_.setSdTemplate(t),

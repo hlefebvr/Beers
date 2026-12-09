@@ -87,10 +87,6 @@ def parse_args():
     # signal; a mutation control that asserts a wrong optimum sets 0 here so
     # that an error exit cannot pass.
     p.add_argument("--expect-exit", type=int, default=None)
-    # Independent solver runs allowed for the --require patterns: the test
-    # passes once one run matches all of them.  Every run must pass every
-    # other check.  For evidence whose appearance depends on thread timing.
-    p.add_argument("--attempts", type=int, default=1)
     return p.parse_args()
 
 
@@ -290,30 +286,19 @@ def main():
     print(f"TL:        {args.time_limit}s  relaxation: {args.relaxation}"
           + (f"  threads: {args.threads}" if args.threads is not None else ""))
 
-    misses = 0
-    for attempt in range(1, args.attempts + 1):
-        if args.attempts > 1:
-            print(f"Attempt {attempt} of {args.attempts}")
-        output, returncode = run_solver(args.kkt_solver, args.instance,
-                                        args.solver_backend, args.time_limit,
-                                        args.relaxation,
-                                        branching_rule=args.branching_rule,
-                                        threads=args.threads,
-                                        extra_args=args.solver_arg)
-        # Every attempt must pass every check but --require: a wrong status,
-        # a forbidden pattern or a crash in any attempt fails the test.
-        if check_run(args, output, returncode) != 0:
-            sys.exit(1)
-        missing = [pat for pat in args.require
-                   if not re.search(pat, output, re.MULTILINE)]
-        if not missing:
-            sys.exit(0)
-        for pat in missing:
-            print(f"output does not match required pattern {pat!r}")
-        misses += 1
-    print(f"FAIL: no attempt of {args.attempts} matched every required "
-          f"pattern ({misses} missed)")
-    sys.exit(1)
+    output, returncode = run_solver(args.kkt_solver, args.instance,
+                                    args.solver_backend, args.time_limit,
+                                    args.relaxation,
+                                    branching_rule=args.branching_rule,
+                                    threads=args.threads,
+                                    extra_args=args.solver_arg)
+    if check_run(args, output, returncode) != 0:
+        sys.exit(1)
+    missing = [pat for pat in args.require
+               if not re.search(pat, output, re.MULTILINE)]
+    for pat in missing:
+        print(f"FAIL: output does not match required pattern {pat!r}")
+    sys.exit(1 if missing else 0)
 
 
 if __name__ == "__main__":

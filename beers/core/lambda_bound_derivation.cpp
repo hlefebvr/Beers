@@ -9,6 +9,8 @@
 
 #include <beers/core/lambda_bound_derivation.h>
 
+#include "mip/HighsCutSafety.h"
+
 namespace beers
 {
   namespace core
@@ -88,8 +90,9 @@ derive(const InstanceData& data,
         };
 
         // The worst case of the leader term C_r . x over the leader BOX
-        // (max, since we need b_r - C_r.x >= 0 to hold everywhere).
-        std::vector<Real> cx_max(n, Real(0));
+        // (max, since we need b_r - C_r.x >= 0 to hold everywhere), summed
+        // exactly so the guard below decides on the exact value.
+        std::vector<HighsCDouble> cx_max(n, HighsCDouble(0.0));
         std::vector<char> has_C(n, 0);
         std::vector<char> cx_unbounded(n, 0);
         for (Index r = 0; r < n; ++r)
@@ -98,12 +101,12 @@ derive(const InstanceData& data,
               has_C[r] = 1;
               const Index c = e.first;
               const Real  v = e.second;
-              const Real  lo = data.primal_vars.lb(c);
-              const Real  hi = data.primal_vars.ub(c);
-              const Real  contrib = std::max(v * lo, v * hi);
-              if (!(contrib < ::beers::util::hgs_infinity()))
+              if (v == Real(0)) continue;
+              const Real  at = v > 0 ? data.primal_vars.ub(c)
+                                     : data.primal_vars.lb(c);
+              if (!(std::abs(at) < ::beers::util::hgs_infinity()))
                 { cx_unbounded[r] = 1; continue; }
-              cx_max[r] += contrib;
+              cx_max[r] += HighsCDouble(v) * at;
             }
 
         // Which follower columns own an lb dual, and with what lb. The
@@ -131,12 +134,16 @@ derive(const InstanceData& data,
             const Real  a = row_coeff[r];
             if (j < 0 || j >= data.num_primal_vars) continue;
             if (a <= eps) continue;                // need a > 0
-            if (dl[j] < -eps) continue;            // need dl_j >= 0
+            if (dl[j] < Real(0)) continue;         // need dl_j >= 0
             if (col_neg[j] != 0) continue;         // j must appear >= 0 elsewhere
             if (!has_lb_dual[j]) continue;         // need the lambda_lb_j column
             if (std::abs(data.primal_vars.lb(j)) > eps) continue;  // need lb_j == 0
             if (cx_unbounded[r]) continue;         // leader term not box-bounded
-            if (rhs[r] - cx_max[r] < -eps) continue;  // need rhs_eff_r >= 0 always
+            {
+              HighsCDouble rhs_eff = HighsCDouble(rhs[r]) - cx_max[r];
+              rhs_eff.renormalize();
+              if (double(rhs_eff) < 0.0) continue;  // need rhs_eff_r >= 0 always
+            }
             // LAST, so the counter measures the bounds actually GIVEN UP:
             // j must appear elsewhere with a dual that is >= 0, not merely
             // with a coefficient that is.
@@ -146,7 +153,9 @@ derive(const InstanceData& data,
                 continue;
               }
 
-            res.bound[r] = dl[j] / a;
+            // Rounded up: the bound is a column bound and a McCormick
+            // corner of the strong-duality links, valid at or above dl/a.
+            res.bound[r] = highsRoundQuotient(dl[j], a, HighsCutSense::kLe);
             ++res.derived;
           }
         return res;
