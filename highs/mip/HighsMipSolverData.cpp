@@ -6770,24 +6770,8 @@ HighsMipSolverData::RootSepaStep HighsMipSolverData::rootSeparationLoopStep(
   // it -- counting those rounds as stalled turned an 8.5s solve into a
   // timeout.  Leave the counter untouched there: neither progress nor
   // stagnation is observable.
-  //
-  // Under the exact strong-duality rows of a declared-binary leader
-  // (HighsBilevelAnnotations::sd_exact_rows) the generic separators run in
-  // this loop, and a round counts as improving only when it lifts the bound
-  // by more than 0.5 % of the lift accumulated since the first root LP
-  // (relative tailing-off).  Path aggregation over the product-column rows
-  // costs the same per round whatever it yields (0.4-0.7 s on the 400- and
-  // 500-item knapsack interdiction instances) and the bound creeps for
-  // dozens of rounds: every round beats the absolute tolerance, so neither
-  // this counter nor the stock stall test ever fired (interKP-500-100-2-4:
-  // 44 rounds, 29 s, 99 % of the lift reached at round 15).  Five rounds
-  // below the threshold add under 2.5 % of the lift together.
-  double bound_improve_tol =
+  const double bound_improve_tol =
       1e-6 * std::max(1.0, std::fabs(getLp().getObjective()));
-  if (mipsolver.orig_model_->bilevel_.sd_exact_rows &&
-      std::isfinite(rootlpsolobj - firstlpsolobj))
-    bound_improve_tol = std::max(bound_improve_tol,
-                                 0.005 * (rootlpsolobj - firstlpsolobj));
   if (std::fabs(getLp().getObjective()) >= 1e9 ||
       std::fabs(rootlpsolobj) >= 1e9)
     ;  // no signal
