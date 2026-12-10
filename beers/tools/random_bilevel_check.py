@@ -765,6 +765,8 @@ SUITE_EXTRA = [
     'coup11061',                         # nested root probe pass
     'lb00739', 'lb03442', 'ub03099',     # dual fixed at its margined bound
     'coup01004',
+    'lb01997', 'lb02104', 'mix10714',    # strong-duality root rows on a
+    'ub02086', 'ub03936',                # row-wise presolved matrix
 ]
 RELEASE_SEEDS = (1, 1700)
 

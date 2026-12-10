@@ -17,7 +17,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
-- A random-instance check against an exact brute force (`beers/tools/random_bilevel_check.py`): a fixed panel of 234 small instances in ctest and a 20400-instance panel in the release procedure.
+- A random-instance check against an exact brute force (`beers/tools/random_bilevel_check.py`): a fixed panel of 239 small instances in ctest and a 20400-instance panel in the release procedure.
 
 ### Changed
 
@@ -32,6 +32,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- The strong-duality root block keeps the presolved model's matrix
+  column-wise when it appends its rows. On a presolved model with fewer
+  nonzeros than the appended rows, the matrix turned row-wise and domain
+  propagation read it as column-wise: a segmentation fault, or a different
+  matrix that could end in a wrong `Infeasible` (#395).
 - Presolve fixes an integer column never at the unmargined value of a dual bound and keeps a singleton row's implied lower bound in that fix; the LP re-solve reads its objective before the rounding adds an incumbent.
 - The serial root probe pass does not start a second pass when one of its
   LPs finds an improving solution. The nested pass re-solved the probe LP

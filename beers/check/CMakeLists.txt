@@ -840,6 +840,27 @@ if(BUILD_BEERS)
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
   endforeach()
 
+  # Strong-duality root rows appended to a nearly empty presolved model.
+  # Presolve leaves one row with two nonzeros, and the corner rows carry more
+  # nonzeros than that, so Highs::addRow stores the matrix row-wise; the
+  # domain propagation read its row starts as column starts.  With fewer rows
+  # than columns (lb01997, lb02104, mix10714) the transpose read past its
+  # arrays: a segmentation fault.  With more rows (ub02086, ub03936) it built
+  # a different matrix whose first row, -0.5 x2 = -0.5 on ub02086, forced a
+  # column above its upper bound: a wrong Infeasible.  The instances come
+  # from the random check (beers/tools/random_bilevel_check.py); the optima
+  # are its brute-force values with integer leaders, which equal the lp-lp
+  # optima here (presolve off and the literature preset give the same).
+  foreach(_case lb01997:69 lb02104:13.4 mix10714:47 ub02086:-61 ub03936:-16)
+    string(REPLACE ":" ";" _parts "${_case}")
+    list(GET _parts 0 _name)
+    list(GET _parts 1 _opt)
+    _beers_test(beers_synth_sd_rowwise_${_name}
+              "synthetic/synth_sd_rowwise_${_name}" 30 "_lplp"
+              --threads 1 --require-optimal
+              --reference-optimum ${_opt})
+  endforeach()
+
   # Folded multipliers in the strong-duality root block.  Presolve removes a
   # follower dual whose stationarity row it deletes as a forcing row, and
   # fixes it at a committed upper bound that carries the bound's outward
