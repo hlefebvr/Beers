@@ -1578,13 +1578,13 @@ if(BUILD_BEERS)
               --threads 1 --require-optimal --reference-optimum ${_leg_opt}
               --solver-arg=-V
               --forbid "^Detected (implied|declared)-binary leader"
-              --require "^\\[sd-exact\\] not built: linking column y_1 [(]#0[)] is not declared binary, and the implied source refuses: the network is not the whole lower level$")
+              --require "^[[]sd-exact[]] not built: linking column y_1 [(]#0[)] is not declared binary, and the implied source refuses: the network is not the whole lower level$")
     _beers_test(beers_synth_sdcover_${_leg} "synthetic/synth_sdcover_${_leg}" 30
               "_miplp_sd_exact_declared_binary_no_links"
               --relaxation mip-lp --threads 1 --require-optimal
               --reference-optimum ${_leg_opt} --solver-arg=-V
               --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]3 linking vars, 3 products, complementarity kept[)]$"
-              --forbid "^\\[sd-capbound-lazy\\] published")
+              --forbid "^[[]sd-capbound-lazy[]] published")
     set_tests_properties(
       beers_synth_sdcover_${_leg}_miplp_sd_exact_declared_binary_no_links_highs_bnb
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
@@ -1593,7 +1593,7 @@ if(BUILD_BEERS)
             "_miplp_sd_exact_capacity_links"
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4 --solver-arg=-V
-            --require "^\\[sd-capbound-lazy\\] published 3 links")
+            --require "^[[]sd-capbound-lazy[]] published 3 links")
   set_tests_properties(
     beers_synth_sdcover_free_miplp_sd_exact_capacity_links_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
@@ -1628,7 +1628,7 @@ if(BUILD_BEERS)
             --require "^Detected implied-binary leader with bounded follower duals"
             --require "^.pair-restart. #1 "
             --require "^ +[1-9][0-9]* SD capacity bound [(]"
-            --require "^\\[sd-capbound-remap\\] [1-9][0-9]*/[0-9]+ links survive presolve [^\\n]*, gen 2,[^\\n]*\\n(?:(?!\\[sd-capbound-remap\\])[^\\n]*\\n)*?\\[sd-capbound-lazy\\] Z=[^\\n]* -> [1-9][0-9]* tightened")
+            --require "^[[]sd-capbound-remap[]] [1-9][0-9]*/[0-9]+ links survive presolve .*, gen 2,.*$(?s:.)(?:(?![[]sd-capbound-remap[]]).*$(?s:.))*?[[]sd-capbound-lazy[]] Z=.* -> [1-9][0-9]* tightened")
   set_tests_properties(
     beers_rndgraph50_lplp_sd_exact_implied_binary_j2_highs_bnb
     PROPERTIES PROCESSORS 2)
@@ -1674,7 +1674,7 @@ if(BUILD_BEERS)
             --reference-optimum 4562 --solver-arg=-V
             --solver-arg=-o --solver-arg=bilevel_derived_dual_bounds=off
             --forbid "^Detected declared-binary leader"
-            --require "^\\[sd-exact\\] not built: the dual of follower row .* has the box \\[0, inf\\] \\(bilevel_derived_dual_bounds=off: no closed form\\)$"
+            --require "^[[]sd-exact[]] not built: the dual of follower row .* has the box [[]0, inf[]] [(]bilevel_derived_dual_bounds=off: no closed form[)]$"
             --require "^  SD root block ")
   set_tests_properties(
     beers_K5050W12.KNP_miplp_sd_exact_declared_binary_no_closed_form_highs_bnb
@@ -1788,7 +1788,7 @@ if(BUILD_BEERS)
             "_lplp_guard_on"
             --threads 1 --require-optimal --reference-optimum 1
             --solver-arg=-V
-            --require "^\\[sd-capbound-guard\\] on"
+            --require "^[[]sd-capbound-guard[]] on"
             --require "^  Presolve +23 rows, 43 cols, ")
   _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
             "_lplp_guard_off"
