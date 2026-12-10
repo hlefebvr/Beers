@@ -1,8 +1,10 @@
 // Presolve and postsolve fixes for wrong results (upstream HiGHS #3234,
 // #3260, #3268, #3276, #3285, #3290, #3332, #3411, #3468, #3248, #3313).
 //
-// Each case is a model from upstream's regression tests on which presolve
-// or postsolve produced a wrong status, a wrong objective or wrong duals.
+// Each case is a model from upstream's regression tests, or one of the same
+// defect found on Beers' own instances (simple-probing-implied-bounds), on
+// which presolve or postsolve produced a wrong status, a wrong objective or
+// wrong duals.
 // The MIP cases run with presolve on (and off where upstream checks both)
 // under both simplex solvers.
 #include <cmath>
@@ -102,6 +104,38 @@ int main() {
                    HighsModelStatus::kOptimal,
                    0.0,
                    {"on"},
+                   nullptr});
+
+  // The same defect when a fixed column comes first in the row: simple
+  // probing on -3 b + 4 z + y = 0 (b binary, z fixed at 0, y in [0, 4])
+  // meets the right-hand side only with y's implied upper bound 3, derived
+  // from y + z <= 3.  Removing z first resets the implied bounds derived
+  // from the rows z appears in; substituting y with its box [0, 4] gives
+  // y = 4 b, so b = 1 looks infeasible and the optimum b = 1, y = 3
+  // (objective -1) is cut off.
+  cases.push_back({"simple-probing-implied-bounds",
+                   [](Highs& h) {
+                     HighsLp lp;
+                     lp.model_name_ = "simple-probing-implied-bounds";
+                     lp.num_col_ = 3;  // b, z, y
+                     lp.num_row_ = 2;
+                     lp.col_cost_ = {-1, 0, 0};
+                     lp.col_lower_ = {0, 0, 0};
+                     lp.col_upper_ = {1, 0, 4};
+                     lp.row_lower_ = {-kInf, 0};
+                     lp.row_upper_ = {3, 0};
+                     lp.a_matrix_.format_ = MatrixFormat::kColwise;
+                     lp.a_matrix_.start_ = {0, 1, 3, 5};
+                     lp.a_matrix_.index_ = {1, 0, 1, 0, 1};
+                     lp.a_matrix_.value_ = {-3, 1, 4, 1, 1};
+                     lp.integrality_ = {HighsVarType::kInteger,
+                                        HighsVarType::kInteger,
+                                        HighsVarType::kContinuous};
+                     passLp(h, lp);
+                   },
+                   HighsModelStatus::kOptimal,
+                   -1.0,
+                   {"off", "on"},
                    nullptr});
 
   // #3268: substituting an integer column by an implied-integer one lost

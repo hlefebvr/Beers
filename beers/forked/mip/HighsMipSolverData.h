@@ -489,6 +489,12 @@ struct HighsMipSolverData {
   // query (the bilevel node heuristics and their dry-streak switch-off) nor
   // consume its cadence counter.  Both are skipped while the flag is set.
   bool clns_active_ = false;
+  // Set while the serial root probe pass runs: its LPs add improving
+  // candidates through addIncumbent at once, and the improved-incumbent
+  // branch there must not start a nested pass on the same probe LP and
+  // domain mid-solve (the nested pass re-solves and checkpoints
+  // complprobelp while the outer resolveLp still reads its solution).
+  bool compl_root_probe_running_ = false;
   double clns_time_ = 0.0;  // cumulative wall in complementarityLns
   double clns_effort_ = 0.0;  // cumulative budget units (see complementarityLns)
   // The running ladder's whole budget and wall start: the hard wall clamp
