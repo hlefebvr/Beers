@@ -830,8 +830,8 @@ heuristics run:
   duality-fixed opposite sides, elastic lambda 0-pins (`apply_dual_side`) and
   C1.d dominated bounds, BOTH sides (`apply_dominated`);
 * FINITE upper bounds: `derive_and_apply_lambda_bounds` (closed form),
-  `add_exact_sd_row`'s
-  oracle `M_v` column bound.
+  `enable_sd_exact_mode`'s
+  oracle column bound.
 
 Each says the model keeps ONE dual representative and drops the others. Left
 free, the alternation converges to whichever one its own LP lands on, and the

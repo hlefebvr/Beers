@@ -3346,9 +3346,10 @@ namespace beers
           sol[pr.col] = (duals[pr.row] - pr.lo)
                         * (pr.complemented ? Real(1) - xy[pr.x_col]
                                            : xy[pr.x_col]);
-        // else: no slack columns exist (bound pairs sit on y directly) and
-        // the model carries no z auxiliaries (the static lin_sd block is
-        // deleted), so the primal and dual copies above are the whole point.
+        // No other auxiliary column exists: bound pairs sit on y directly
+        // and the model carries no z auxiliaries (the static lin_sd block is
+        // deleted), so the primal and dual copies above and the products are
+        // the whole point.
 
         return sol;
       }

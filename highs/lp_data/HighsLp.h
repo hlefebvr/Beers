@@ -441,8 +441,8 @@ class HighsLp {
     // pairs to exist.
     bool from_driver = false;
 
-    // Does this model carry the exact strong-duality rows of a declared-
-    // binary leader (KktReformulation::enable_sd_exact_mode_declared_binary)
+    // Does this model carry the exact strong-duality rows of a leader whose
+    // linking columns are binary (KktReformulation::enable_sd_exact_mode)
     // NEXT TO its complementarity pairs?  With those rows every point with
     // an integral leader that satisfies the rows is bilevel feasible, so the
     // integer program on the rows alone is a complete formulation and the

@@ -9,8 +9,8 @@
 ///           (a) the DEFAULT config (root-aggregated SD block,
 ///               complementarity kept) -- this arm used to switch on the
 ///               lazy SD separator, deleted in 2026-09, and
-///           (b) bilevel_sd_exact_row=on (persistent exact SD row, leader binarized,
-///               complementarity dropped).
+///           (b) bilevel_sd_exact_row=on (persistent exact SD rows, leader
+///               binarized, complementarity kept next to them).
 ///
 ///         Registered TWICE by CMake: leader declared binary
 ///         (synth_sdbrute) and CONTINUOUS (synth_sdbrute_cont); config (b)
@@ -220,10 +220,10 @@ main(int argc, char** argv)
   //
   // NOT distinct coverage from (b): bilevel_sd_exact_row defaults to on and (b)
   // asserts it fires on these same stems, so (a) takes the identical
-  // SD-exact path, binarizing the leader and dropping complementarity.  It
+  // SD-exact path, binarizing the leader next to the pairs.  It
   // was equally redundant before the deletion (switching the separator on
-  // did not suppress SD-exact either).  Arm (c) is the genuine
-  // complementarity-KEPT case.
+  // did not suppress SD-exact either).  Arm (c) is the pair model
+  // without the exact rows.
   check_bnb_config(bnb_bin, stem, "",
                     "default", brute_opt, /*require_optimal=*/false);
 

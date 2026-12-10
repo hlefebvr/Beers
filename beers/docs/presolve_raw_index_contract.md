@@ -287,8 +287,8 @@ measured. No path was found on which the template and sub-MIPs coexist:
   primal heuristic wholesale (HighsPrimalHeuristics.cpp), which is where
   sub-MIPs come from. Measured: max sub-MIP depth 0, and 0 sub-MIP separator
   calls across clique / xuLarge / general / 2AP05.
-* Sub-MIPs do run under bilevel_sd_exact_row, which drops complementarity -- but
-  that mode also SKIPS the lazy-SD setup entirely (solver.h:
+* Sub-MIPs do run under bilevel_sd_exact_row (the stock heuristics run next to
+  the pairs there) -- but that mode also SKIPS the lazy-SD setup entirely (solver.h:
   `else if (!problem_.sd_exact_mode() && lz_mode != 0)`), so no template is
   installed. Measured: depth 8, zero SD activity.
 
