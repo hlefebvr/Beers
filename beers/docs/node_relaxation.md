@@ -119,6 +119,17 @@ implementation the search stays correct through these rules:
   temporary relaxation consumes the changed lists, so after a recovery the search marks
   every column and row of the domain as changed and calls your `syncDomain` once: you are
   handed the whole domain, not only its recent changes.
+- **No closure without a verdict.** A node of the tree search whose outcome is not
+  `kOptimal` and whose point violates no pair (for example `kNotSolved`, which the default
+  reports when its LP stops at a limit or fails) is not closed while a pair is open. With
+  every integer column fixed it first goes to the fresh joint LP of the node, re-solved with
+  LP presolve, with the primal simplex and with the interior point method; if none of them
+  decides it, the node is branched on its first open pair (dual column not fixed at 0,
+  primal side not at its reference bound), and both children keep its bound. Only a node
+  with every pair and integer column fixed is closed then, and its bound stays in the
+  global lower bound, so an exhausted tree ends `Unknown` unless the incumbent is within
+  the optimality limit of that bound. A heuristic search closes such a node without keeping
+  its bound.
 - **Cutoff-conditional verdicts.** `BranchingDuals::kPruneBoundExceeding` closes the node as
   bound-exceeding, never as infeasible and never with a conflict. Return it only when your
   lambda system is the exact dual-completion system of the subtree under the local bounds
@@ -378,6 +389,20 @@ changed lists left set after a solve):
   one root generation.  The serial case's bmilplib_110_10 restarts in the asynchronous tree
   on some seeds only, and the trial handicap set takes 92-212 s on K5050W12 at `-j 2`, so
   this case runs all handicaps only.
+
+ctest `beers_unresolved_node_{branch,leaf}` runs the test-only `test-unresolved` relaxation
+(the default, with chosen nodes reported `kNotSolved` without a bound and with every
+pair's lambda set to 0 in the point, so that no pair is violated) on a small pair model:
+
+- **branch**: every node with an open pair is reported unsolved, with
+  `bilevel_simplex_solver=highs` and `beers-lp`; each is branched on a pair (the next
+  evaluation is its child), no node is closed by the re-solve fallback, and the tree reaches
+  the enumerated optimum;
+- **leaf**: every node is reported unsolved, and at a node with every pair fixed the
+  simplex factory is unregistered until the relaxation's next call, so the re-solves of
+  that node (solver objects built then) answer nothing (`beers-lp` only: the built-in
+  simplex cannot be withheld); those nodes are closed with their bounds kept, and the
+  exhausted tree ends `Unknown`.
 
 ## 9. What does not go through the interface
 

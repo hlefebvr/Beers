@@ -1264,15 +1264,22 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
           pick && pick->value.is_row ? (int)pick->value.row : -1, sel.score);
   }
   if (pick == nullptr) return false;
+  applyPairBranching(currnode, *pick, childLb);
+  return false;
+}
+
+void HighsSearch::applyPairBranching(NodeData& currnode,
+                                     const HighsComplBranchCandidate& pick,
+                                     double childLb) {
   // See HighsComplBranchCandidate::no_pseudocost: a branching point equal to
   // the bound value makes every pseudocost site skip the observation.
-  const bool no_pc = pick->no_pseudocost;
+  const bool no_pc = pick.no_pseudocost;
 
   // ---- Execution ---------------------------------------------------------
   // Branching points come from the clamped values: they feed pseudocost
   // observations, which must describe the node the child was actually cut
   // from.
-  const auto& pv = pick->value;
+  const auto& pv = pick.value;
   if (pv.is_row) {
     // Row-active branch: the primal-tight child forces the inequality row
     // to equality.
@@ -1298,6 +1305,35 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   currnode.compl_sibling_col = pv.dual_col;
   currnode.compl_sibling_branching_point = no_pc ? 0.0 : pv.dual;
   currnode.other_child_lb = childLb;
+}
+
+bool HighsSearch::branchOnOpenPair(NodeData& currnode, double childLb) {
+  if (mipsolver.model_->bilevel_.pairs.empty() &&
+      mipsolver.model_->bilevel_.row_pairs.empty())
+    return false;
+  const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
+  const HighsInt numpairs = mipdata.numComplementarityPairs();
+  // Whether a pair is open depends on the local domain alone.  The pair
+  // values are read at the origin clamped into the domain, so they are
+  // finite whatever the node's iterate holds, and the pair is offered to the
+  // candidate construction as violated: a pair is open when its dual column
+  // can still be positive and a primal-tight child (the standard pin or the
+  // flipped one) strictly tightens the domain.
+  const std::vector<double> origin(size_t(mipsolver.numCol()), 0.0);
+  std::vector<HighsComplBranchCandidate> open;
+  for (HighsInt i = 0; i < numpairs; ++i) {
+    auto pv = mipdata.complementarityPairValue(i, origin, &localdom);
+    if (!pv.valid || pv.dual_col < 0 ||
+        !(localdom.col_upper_[pv.dual_col] > 0.0))
+      continue;
+    pv.violation = kHighsInf;
+    tryAddCandidate(localdom, i, pv, mipdata.feastol, open);
+    if (open.empty()) continue;
+    // No pseudocost observation: the branching point is the bound value.
+    open.back().no_pseudocost = true;
+    applyPairBranching(currnode, open.back(), childLb);
+    return true;
+  }
   return false;
 }
 
