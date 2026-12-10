@@ -940,6 +940,21 @@ if(BUILD_BEERS)
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
       "${CMAKE_CURRENT_BINARY_DIR}/start_solution_file")
 
+  # Small random bilevel instances against an exact brute force
+  # (beers/docs/random_bilevel_check.md): the suite panel, one test per arm.
+  # A wrong answer or a crash fails the test; undecided runs and drift are
+  # printed.  The instances are generated from fixed seeds at test time and
+  # kept in the build directory for a failing case.
+  foreach(_arm mip-lp mip-lp-literature lp-lp lp-lp-literature)
+    string(REPLACE "-" "_" _arm_name "${_arm}")
+    add_test(NAME beers_random_bilevel_${_arm_name}
+      COMMAND ${Python3_EXECUTABLE}
+        "${PROJECT_SOURCE_DIR}/beers/tools/random_bilevel_check.py" run
+        --beers "$<TARGET_FILE:beers>" --panel suite --arms ${_arm}
+        --time-limit 30
+        --keep "${CMAKE_CURRENT_BINARY_DIR}/random_bilevel_${_arm_name}")
+  endforeach()
+
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
   # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;
   # with it the run solves (the matched control); an unknown -r value is

@@ -167,6 +167,7 @@ briefs, plans and records of removed code are in [`docs/internal/`](docs/interna
 |---|---|
 | [`solver_options.md`](docs/solver_options.md) | Every CLI flag, solver option and environment variable, with defaults and measured evidence |
 | [`measured_negatives.md`](docs/measured_negatives.md) | **What has already been tried and measured worse, inert, or unsound** — plus the measurement methodology that keeps a sweep from producing a false conclusion |
+| [`random_bilevel_check.md`](docs/random_bilevel_check.md) | Small random instances against an exact brute force: the tool, its reference, the suite panel in ctest and the release panel |
 
 **Specifications and contracts** — normative; changing the code means changing these.
 
