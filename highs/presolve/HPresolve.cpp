@@ -851,6 +851,15 @@ HPresolve::StatusResult HPresolve::isImpliedIntegral(HighsInt col) {
 
   if (!runDualDetection) return StatusResult(false);
 
+  // The detection below rounds the sides of every row of the column.  A
+  // complementarity row keeps its sides: rounding changes the row's slack
+  // (a slack point can turn tight), and the pair measures its residual from
+  // that slack.  Callers reach this loop under complementarity only through
+  // a non-equation pivot row, which they exclude; the check makes the rule
+  // hold here regardless of the caller.
+  for (const HighsSliceNonzero& nz : getColumnVector(col))
+    if (isComplRow(nz.index())) return StatusResult(false);
+
   for (const HighsSliceNonzero& nz : getColumnVector(col)) {
     double scale = 1.0 / nz.value();
     // if row coefficients are not integral, variable is not (implied) integral
@@ -4566,7 +4575,26 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
           // latter contains pointers to Acol and Avalue that may be invalidated
           // if these vectors are reallocated (see std::vector::push_back
           // performed in HPresolve::addToMatrix).
+          //
+          // Read every column's bounds, as used for the row's activity
+          // bounds, before the first column is removed or substituted.  Both
+          // unlink the column's nonzeros, which resets the implied bounds
+          // derived from the column's OTHER rows (getImplVarLower/Upper(row,
+          // .) never use a bound derived from this row itself).  When such a
+          // row was the source of a later column's implied bound, reading
+          // that bound inside the loop would see the weaker column bound (or
+          // an infinite one) instead of the bound that made the activity
+          // bounds meet the right-hand side.
+          std::vector<std::pair<double, double>> probingBounds;
+          probingBounds.reserve(rowpositions.size());
           for (HighsInt rowiter : rowpositions) {
+            const HighsInt col = Acol[rowiter];
+            probingBounds.emplace_back(
+                impliedRowBounds.getImplVarLower(row, col),
+                impliedRowBounds.getImplVarUpper(row, col));
+          }
+          for (size_t k = 0; k < rowpositions.size(); ++k) {
+            const HighsInt rowiter = rowpositions[k];
             HighsInt col = Acol[rowiter];
             assert(Arow[rowiter] == row);
 
@@ -4575,8 +4603,8 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
 
             // get column lower and upper bounds used to compute bounds on row
             // activities
-            double col_lower = impliedRowBounds.getImplVarLower(row, col);
-            double col_upper = impliedRowBounds.getImplVarUpper(row, col);
+            const double col_lower = probingBounds[k].first;
+            const double col_upper = probingBounds[k].second;
             assert(col_lower != -kHighsInf);
             assert(col_upper != kHighsInf);
 
@@ -4798,7 +4826,16 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
       // inequality or ranged row, first store row positions
       storeRow(row);
 
-      if (rowsize[row] == rowsizeInteger[row] + rowsizeImplInt[row]) {
+      // Never scale a complementarity row to integral coefficients with
+      // rounded sides, and never apply Chvatal-Gomory strengthening to it
+      // (the same rule as the coefficient strengthening below): the result
+      // is valid for the MIP feasible set but has a different slack
+      // function.  -2 x0 + 6 x1 <= -1 becomes -x0 + 3 x1 <= -1, so the
+      // point x0 = 1, x1 = 0 with slack 1 turns tight, and the pair then
+      // treats the row as active and frees its dual, whose original row is
+      // strictly slack.
+      if (!isComplRow(row) &&
+          rowsize[row] == rowsizeInteger[row] + rowsizeImplInt[row]) {
         std::vector<double> rowCoefs;
         std::vector<HighsInt> rowIndex;
         rowCoefs.reserve(rowsize[row]);
