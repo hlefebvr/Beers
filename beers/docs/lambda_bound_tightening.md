@@ -584,13 +584,13 @@ register during build_model() and a structural provider register later
 inside enable_sd_exact_mode() without any ordering contract between them.
 # Staged from kkt_reformulation.h -> lambda_bound_tightening.md
 
-## Closed-form lambda bound makes the OBBT LP redundant (from kkt_reformulation.h, derived_lambda_ub)
+## Closed-form lambda bound makes the OBBT LP redundant (from kkt_reformulation.h, derived_lambda_ub; accessor deleted 2026-12-10)
 
 The closed-form derivation lives in lambda_bound_derivation.h, together with why each guard is load-bearing: inter-fire, assignment-interdiction and generalized-interdiction each violate exactly one guard and are correctly declined.
 
-Where derived_lambda_ub() >= 0, the lambda-OBBT LP (max lambda_r over the dual-feasibility relaxation) is REDUNDANT: measured across every family where the rule fires -- multidimensional-knapsack 100/100, knapsack-interdiction kp 100/100, inter-kp 10/10, cclw 35/35, inter-fire 3/3 -- that LP comes back UNBOUNDED on the raw polytope, so it can never be tighter. Once the derived bound is committed to model_ and mirrored into sep_dual_model_, the same LP would merely rediscover the number already held, at one full solve per row. So the call sites take this value and skip. Per-row, never per-family: OBBT still runs wherever the rule declined, where it may well be tighter.
+Where derived_lambda_ub() >= 0, the lambda-OBBT LP (max lambda_r over the dual-feasibility relaxation) is REDUNDANT: measured across every family where the rule fires -- multidimensional-knapsack 100/100, knapsack-interdiction kp 100/100, inter-kp 10/10, cclw 35/35, inter-fire 3/3 -- that LP comes back UNBOUNDED on the raw polytope, so it can never be tighter. Once the derived bound is committed to model_ and mirrored into sep_dual_model_, the same LP would merely rediscover the number already held, at one full solve per row. So the call sites took this value and skipped, per row, never per family: OBBT still ran wherever the rule declined. The OBBT LP is deleted, and with it (2026-12-10) the accessor, which had no caller left: the strong-duality corners and the exact rows read the dual column box and the oracle directly (`KktReformulation::sd_dual_box`).
 
-Two sources feed the accessor, and both are needed -- neither dominates:
+Two sources fed the accessor, and both are needed -- neither dominates; `sd_dual_box` takes the minimum of the same two:
 
 - The oracle knows every certified mechanism, including a structural provider that registers late (enable_sd_exact_mode runs AFTER derive_and_apply_lambda_bounds). It does NOT know what the model already proves by other means.
 - The live column ub is the EFFECTIVE bound: the accumulated min of every mechanism that COMMITTED, so where ll_presolve's dual-side zeroing or the FBBT commit was stronger (a dead row pins the ub to 0) it holds that smaller value. It does not reflect a source that registered without committing -- exactly the window where a certified provider is followed by `!spec.ok`.

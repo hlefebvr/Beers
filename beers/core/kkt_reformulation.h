@@ -216,22 +216,6 @@ namespace beers
       const gated_network::Consensus&
       consensus();
 
-      // Tightest certified upper bound on lambda_r, or -1 when NO source
-      // certifies one.  prepare_sd_corners prefers it over the column box
-      // for the lambda upper corner -- per-row, never per-family.  Two
-      // sources, BOTH needed: the oracle knows every certified mechanism
-      // (including late registrants); the live column ub is the accumulated
-      // min of every mechanism that COMMITTED.  CONTRACT: the -1 sentinel
-      // stays tied to the ORACLE, not the column -- an uncertified row
-      // carries ub = +inf, and returning that as a "derived" bound would
-      // hand the caller a vacuous McCormick box while claiming it was
-      // certified.  (This used to gate a max-lambda OBBT LP; that LP is
-      // deleted, so the fallback is now the column box.)
-      // (redundancy measurements + guard rationale:
-      //  docs/lambda_bound_tightening.md and lambda_bound_derivation.hpp)
-      Real
-      derived_lambda_ub(Index r) const;
-
       // The facts about the gated-network fingerprint that the binarity
       // source and the capacity links both read (sd_exact::NetworkFacts),
       // memoized like consensus().

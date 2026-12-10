@@ -282,17 +282,6 @@ KktReformulation::consensus()
         return consensus_;
       }
 
-KktReformulation::Real
-KktReformulation::derived_lambda_ub(Index r) const
-      {
-        const double o = lambda_oracle_.ub((int) r);
-        if (o < 0.0) return Real(-1);
-        const Index col = first_dual_var_idx_ + r;
-        if (col < 0 || col >= (Index) ::beers::util::hgs_num_vars(model_))
-          return Real(o);
-        return std::min(Real(o), ::beers::util::hgs_ub(model_, col));
-      }
-
 const sd_exact::NetworkFacts&
 KktReformulation::network_facts()
       {
