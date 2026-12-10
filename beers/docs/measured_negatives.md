@@ -3728,6 +3728,89 @@ The numbers that decided them:
   (the pre-M7b cadence of a fixed interval) is what the screen
   replaced: 33 of its 49 xu checks failed.
 
+### Exact strong-duality rows: forms tried (2026-12-10)
+
+Two forms of `bilevel_sd_exact_row` were replaced when the rows got one
+builder (solver_options.md, the option's row; motherbase, `-t 300`, one
+thread per run, three runs at a time, pinned binaries).
+
+- **The structural mode without pairs.** Implied binarity and the
+  reachability bound had their own builder: one `u` column and one McCormick
+  row per capacity row, no complementarity pairs, the stock integer tree.
+  The pairs were dropped because registering them switched the generic MIP
+  separators and the stock primal heuristics off; the annotation
+  `sd_exact_rows` now keeps both on next to the pairs. Same rows with the
+  pairs kept, on the 72 inter-fire instances: all solved in both forms with
+  equal objectives; shifted geometric mean (1 s) 2.26 s against 2.53 s under
+  `-r lp-lp` and 2.18 s against 2.31 s under `-r mip-lp`. `tree-*` is faster
+  with the pairs, `rndgraph-50` slower on five of six seed panels (about
+  1.3 times under `-r mip-lp`): the same number of nodes, but more work per
+  node, because the pair tree calls the separators at more nodes
+  (`rndgraph-50_3-5-5_004`: 764 calls against 296, 25 944 path-aggregation
+  cuts against 11 664, 13 108 node LPs against 8 934). Kept: the form with
+  pairs, one code path for every model. Open: node separation in the tree
+  is not limited on a model with the exact rows.
+  The old note that combining the exact row with the root strong-duality
+  block "produced a wrong Infeasible verdict" dates from 2026-07-28 and the
+  linearized block of that time (`add_linearized_sd`, deleted since). It
+  was never explained and cannot be reproduced on the current code; the
+  root block is not installed on a model with the exact rows, as before.
+- **Two McCormick rows per product** (PR #332: a column `w = lambda * x`
+  with `w <= hi * x` and `w <= lambda - lo (1 - x)` for a positive coupling
+  entry). Same LP relaxation as one row per product, where the second facet
+  is the lower bound 0 of the complemented column `u = (lambda - lo)(1 - x)`.
+  On the inter-fire trees the root bound after separation was lower with
+  two rows on 29 of 32 instances (`tree-50_1-5-5_010`: 13.1 against 17.1,
+  49 more rows), and `tree-50` and `rndgraph-50` needed up to twelve times
+  the nodes. On the 80 declared-binary instances under `-r mip-lp`: 53
+  solved against 56 with one row, total time on the 53 both solve 1157 s
+  against 530 s. Removed.
+- **Coverage asked of the reachability bound instead of implied binarity**
+  (the first single builder, one day). The builder used the reachability
+  bound only where the gated network is the whole lower level, and took
+  implied binarity from the integral-polytope certificate and the zero-sum
+  certificate alone. Both were wrong. Implied binarity without coverage
+  returned a wrong optimum: a follower row outside the network with a
+  leader entry makes follower feasibility depend on the leader point
+  (`synth_sdcover_llrow`: 6 reported, optimum 5 at a fractional leader
+  point; the two brute-force panels of 2 173 instances did not contain the
+  shape). The reachability bound does not need coverage (its proof changes
+  node columns only), and the restriction cost 37 of 700 small gated
+  networks their rows under `-r mip-lp`. Now coverage is a precondition of
+  the implied-binarity source and of the capacity links.
+
+### Exact strong-duality rows: a per-term mix (considered, not built, 2026-12-10)
+
+The builder of `bilevel_sd_exact_row` is all or nothing: it builds the rows
+only when every linking leader column is binary and every follower dual that
+multiplies one has a finite box. A possible extension mixes per term: a term
+`lambda_p * x_j` of the strong-duality row gets an exact product where `x_j`
+is binary (or a bounded integer, by binary expansion) and `lambda_p` has a
+finite box, and the remaining terms are linearized as the root strong-duality
+block does today. There are no known instances for it at the moment.
+
+Census on the 434 collection (413 instances readable per mode), read at the
+build seam: after the bilevel presolve, before the MIP presolve. With the
+closed-form dual boxes the mix occurs on one instance (`atlanta-ip_50_50`,
+1.8 % of the terms, Infeasible anyway). On the 10 structural gated-network
+instances the closed form alone covers 4 to 39 % of the terms, but the
+reachability bound completes them to all exact. Bounded-integer linking
+variables occur on 47 instances (xuLarge 23, bmilplib 9, lectsched 4, others
+11; no unbounded integer linking variable anywhere), but none of their terms
+meets a finite dual box (0 terms in the collection), so a binary expansion
+gains nothing today. The limit is the dual upper bound: on 208 instances
+under `-r mip-lp` every linking variable is declared binary, but the coupled
+duals have a lower bound only.
+
+What a mix would need in the code (from the review of PR #370): a binarity
+check per product (the per-column binarity answer exists,
+`sd_exact::linking_binarity`), a linearized root block over the remaining
+terms (`prepare_sd_corners` on a subset), a narrower meaning of the mark
+`sd_exact_rows` (the rows alone are then not a complete formulation),
+capacity links restricted to exact products, and pair branching for the
+rest. Reopen when an instance class with a real mix appears, or when a new
+source of dual boxes gives finite boxes on part of the coupled rows.
+
 ### Exact rows of a declared-binary leader: forms tried (2026-12-09)
 
 The declared-binary gate of `bilevel_sd_exact_row` (solver_options.md) went

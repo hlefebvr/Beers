@@ -1,9 +1,9 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Out-of-line bodies for the exact strong-duality row helpers (see
-///         sd_exact_row.h): leader_binarization_certified and
-///         build_sd_row_spec.  The SdRowSpec/LinkedRow structs stay in the
-///         header.
+///         sd_exact_row.h): the linking-binarity sources, the network facts,
+///         leader_binarization_certified and
+///         gated_network_covers_lower_level.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -20,8 +20,8 @@ leader_binarization_certified(const Highs& model,
         if (!S.ok) return false;
         const Real eps = Real(1e-9);
 
-        // Coverage: the certificate must speak for every column
-        // binarize_linking_vars() will touch. A linking var that is no
+        // Coverage: the certificate must speak for every linking column,
+        // since the implied source answers for all of them. A linking var that is no
         // node's cap partner (a_v + y <= 1 against an a_v in [0,1]) is
         // invisible to the fingerprint, so nothing proves it binary at
         // the vertex -- refuse rather than binarize it uncertified.
@@ -126,70 +126,117 @@ leader_binarization_certified(const Highs& model,
         return Phi <= data.num_linking_variables;
       }
 
-SdRowSpec
-build_sd_row_spec(const InstanceData& data,
-                        const gated_network::Consensus& S)
+bool
+gated_network_covers_lower_level(const InstanceData& data,
+                                 const gated_network::Consensus& S)
       {
-        SdRowSpec spec;
+        if (!S.ok) return false;
         const Real eps = Real(1e-9);
-        spec.budget_row = S.budget_row;
-        // EVERY node contributes w_v*a_v to the primal side, including one
-        // with no cap row. The dual side carries a term per CAP row, so
-        // dropping an uncapped node's weight from the primal sum alone would
-        // make the row demand more than duality gives -- at the true follower
-        // optimum sum_{capped} w*a is strictly below the full dual objective,
-        // so the row would cut off the bilevel optimum. Only capped nodes
-        // additionally get a dual/McCormick term.
-        for (Index v = 0; v < (Index) S.node_col.size(); ++v)
+        // gated_network::detect() accepts instances with LL rows it never
+        // classified ("unrelated LL row: harmless").  The dual bounds of
+        // the fingerprint are proven for the network alone: every
+        // objective-carrying follower column must be a node column, and
+        // every LL row that is neither the budget row nor a capacity row
+        // must have rhs 0 AND no leader coupling, which is exactly what the
+        // edge rows are.
+        //
+        // Which consumer needs which leg (docs/sd_capacity_bound.md):
+        //   * no leader entry in a follower row outside the network: the
+        //     implied binarity (linking_binarity).  Such a row makes follower
+        //     feasibility depend on the leader point, and the vertex argument
+        //     is lost (ctest beers_synth_sdcover_llrow_*).  The capacity
+        //     proof uses it too: in step (iv) it keeps the rhs of those rows
+        //     at 0 for every leader point, and in (C2) it keeps leader
+        //     columns out of the strong-duality row.
+        //   * objective only on node columns, and rhs 0: the capacity
+        //     step (iv) (publish_capbound_links).  The rows outside the
+        //     network form a separate block whose optimal dual value must
+        //     be its primal value 0: rhs 0 makes its dual objective term
+        //     vanish, and no objective outside the node columns makes its
+        //     primal value 0.  The implied binarity does not need these two
+        //     legs (the follower value stays concave in the leader, and a
+        //     row without leader entry does not move with it); it takes
+        //     them because the predicate is shared, which only refuses more.
+        std::vector<Real> dl(data.num_primal_vars, Real(0));
+        for (Count p = 0; p < data.dl.num_nonzeros(); ++p)
+          if (data.dl.index(p) < data.num_primal_vars)
+            dl[data.dl.index(p)] = data.dl.value(p);
+        std::vector<char> covered(data.num_primal_vars, 0);
+        for (Index c : S.node_col) covered[c] = 1;
+        for (Index c = 0; c < data.num_primal_vars; ++c)
+          if (std::abs(dl[c]) > eps && !covered[c]) return false;
+
+        const Index ul_row = data.ul_num_primal_constraints;
+        const Index n_ll   = data.ll_num_primal_constraints;
+        std::vector<char> accounted(n_ll, 0);
+        if (S.budget_row >= 0) accounted[S.budget_row] = 1;
+        for (const int r : S.node_cap_row)
+          if (r >= 0) accounted[r] = 1;
+        std::vector<Real> rhs(n_ll, Real(0));
+        for (Count p = 0; p < data.b.num_nonzeros(); ++p)
           {
-            spec.follower_cols.push_back(S.node_col[v]);
-            spec.follower_weights.push_back(S.node_w[v]);
-            const int r = S.node_cap_row[v];
-            if (r >= 0) spec.rows.push_back({Index(r), Real(0), S.node_y[v]});
+            const Index pos = data.b.index(p) - ul_row;
+            if (pos >= 0 && pos < n_ll) rhs[pos] = data.b.value(p);
           }
+        std::vector<char> has_C(n_ll, 0);
+        for (Count p = 0; p < data.C.num_nonzeros(); ++p)
+          {
+            const Index pos = data.C.row(p) - ul_row;
+            if (pos >= 0 && pos < n_ll) has_C[pos] = 1;
+          }
+        for (Index r = 0; r < n_ll; ++r)
+          if (!accounted[r] && (std::abs(rhs[r]) > eps || has_C[r]))
+            return false;
+        return true;
+      }
 
-        // Completeness -- the same requirement conflict_graph::detect()
-        // enforces, checked here because gated_network::detect() accepts
-        // instances with LL rows it never classified ("unrelated LL row:
-        // harmless"). For the row to characterise follower optimality, the
-        // primal side must cover every objective-carrying follower column,
-        // and every LL row left out of the dual side must contribute
-        // identically zero -- rhs 0 AND no leader coupling, which is exactly
-        // what the edge rows are. Anything else and the row silently stops
-        // enforcing optimality, with complementarity dropped and nothing
-        // else to fall back on.
-        {
-          std::vector<Real> dl(data.num_primal_vars, Real(0));
-          for (Count p = 0; p < data.dl.num_nonzeros(); ++p)
-            if (data.dl.index(p) < data.num_primal_vars)
-              dl[data.dl.index(p)] = data.dl.value(p);
-          std::vector<char> covered(data.num_primal_vars, 0);
-          for (Index c : spec.follower_cols) covered[c] = 1;
-          for (Index c = 0; c < data.num_primal_vars; ++c)
-            if (std::abs(dl[c]) > eps && !covered[c]) { spec.ok = false; return spec; }
+NetworkFacts
+network_facts(const InstanceData& data, const gated_network::Consensus& S)
+      {
+        NetworkFacts net;
+        net.fingerprint = S.ok;
+        net.covers_lower_level = gated_network_covers_lower_level(data, S);
+        const auto zs = data.zero_sum_interdiction_certificate();
+        net.zero_sum = zs.ok;
+        net.zero_sum_ratio = double(zs.ratio);
+        return net;
+      }
 
-          const Index ul_row = data.ul_num_primal_constraints;
-          const Index n_ll   = data.ll_num_primal_constraints;
-          std::vector<char> accounted(n_ll, 0);
-          if (spec.budget_row >= 0) accounted[spec.budget_row] = 1;
-          for (const auto& rt : spec.rows) accounted[rt.row] = 1;
-          std::vector<Real> rhs(n_ll, Real(0));
-          for (Count p = 0; p < data.b.num_nonzeros(); ++p)
-            {
-              const Index pos = data.b.index(p) - ul_row;
-              if (pos >= 0 && pos < n_ll) rhs[pos] = data.b.value(p);
-            }
-          std::vector<char> has_C(n_ll, 0);
-          for (Count p = 0; p < data.C.num_nonzeros(); ++p)
-            {
-              const Index pos = data.C.row(p) - ul_row;
-              if (pos >= 0 && pos < n_ll) has_C[pos] = 1;
-            }
-          for (Index r = 0; r < n_ll; ++r)
-            if (!accounted[r] && (std::abs(rhs[r]) > eps || has_C[r]))
-              { spec.ok = false; return spec; }
-        }
-        return spec;
+LinkingBinarity
+linking_binarity(const Highs& model, const InstanceData& data,
+                 const gated_network::Consensus& S, const NetworkFacts& net)
+      {
+        LinkingBinarity out;
+        const std::size_t n = data.linking_vars_idxs.size();
+        out.is_binary.assign(n, 0);
+        out.declare_binary.assign(n, 0);
+        // Declared, per column.
+        bool all_declared = n > 0;
+        for (std::size_t k = 0; k < n; ++k)
+          {
+            const Index j = data.linking_vars_idxs[k];
+            const bool declared =
+              ::beers::util::hgs_vtype(model, j) !=
+                ::beers::util::hgs_continuous() &&
+              ::beers::util::hgs_lb(model, j) >= Real(0) &&
+              ::beers::util::hgs_ub(model, j) <= Real(1);
+            out.is_binary[k] = declared;
+            all_declared = all_declared && declared;
+          }
+        out.label = "declared-binary";
+        if (all_declared || n == 0) return out;
+        // Implied, for the whole block or not at all.
+        if (net.zero_sum && net.covers_lower_level &&
+            leader_binarization_certified(model, data, S))
+          {
+            for (std::size_t k = 0; k < n; ++k)
+              {
+                out.declare_binary[k] = !out.is_binary[k];
+                out.is_binary[k] = 1;
+              }
+            out.label = "implied-binary";
+          }
+        return out;
       }
 
 }  // namespace beers::core::sd_exact

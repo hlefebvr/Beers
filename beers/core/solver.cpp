@@ -294,37 +294,20 @@ Solver::build_reformulation(const Options& options,
         // phases finish (HighsMipSolver, HighsSdRootAggregate), and the Root
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
-        // A feature control that this instance's state overrides, which the
-        // banner (printed before the load) could not know: reported where
-        // the override happened, not inferred from the SD-exact outcome.
-        if (problem_.derived_dual_bounds_forced())
-          std::cout << lg::log_row("Features",
-                                   "bilevel_derived_dual_bounds forced on "
-                                   "(exact SD row certificate)");
-
         // The SD root-aggregation template: model content, but installed
         // here rather than in build_model because prepare_sd_corners
         // snapshots the dual column bounds, which must be final by then
         // (see the note at build_model's tail).
         //
-        // Skipped when bilevel_sd_exact_row fired: the exact persistent row already
-        // supersedes the root aggregation, and combining them produced a
-        // wrong Infeasible verdict.
-        // Both exact modes: the rows of a declared-binary leader replace
-        // the root block as well, and only that.
+        // Skipped when bilevel_sd_exact_row fired: the exact rows replace
+        // the root block, and only that.
         if (problem_.sd_exact_rows_present())
           {
             // Detail behind the "implied-binary leader" or "declared-binary
             // leader" line the SD-exact path already printed: -V material.
             if (::beers::util::beers_verbose())
-              std::cout << (problem_.sd_exact_without_pairs()
-                              ? "[sd-root-agg] skipped: the exact SD row "
-                                "already supersedes it, and combining the "
-                                "two produced a wrong Infeasible verdict "
-                                "when tried.\n"
-                              : "[sd-root-agg] skipped: the exact SD rows "
-                                "of the declared-binary leader replace "
-                                "it.\n");
+              std::cout << "[sd-root-agg] skipped: the exact SD rows "
+                           "replace it.\n";
           }
         else
           {
@@ -661,9 +644,9 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             complementarityBranchingPolicyName(resolved) + ", " + point);
         // Restarts are NOT a CLI option: pure-pair models restart only on a
         // large tree improvement of the incumbent (bilevel_pair_restarts, logged
-        // as "[pair-restart] incumbent trigger"), and they run stock only
-        // when the SD-exact certificate binarizes the leader -- which
-        // announces itself with its own line.  (docs/restart_policy.md)
+        // as "[pair-restart] incumbent trigger"); a pair model with integer
+        // columns also restarts on the stock rule
+        // (bilevel_mixed_pair_restarts).  (docs/restart_policy.md)
         {
           const bool root = compl_root_cuts_lane(resolved);
           const bool node = compl_node_cuts_lane(resolved);
@@ -841,8 +824,7 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
         };
 
         // Whether run_mip will actually solve a MIP (complementarity pairs
-        // OR integer columns -- the SD-exact path binarizes the leader while
-        // dropping the pairs). When ll_presolve fully resolves the lower
+        // OR integer columns). When ll_presolve fully resolves the lower
         // level (every pair removed -- e.g. glass-sc_50_50: all follower
         // vars duality-fixed, all LL rows dead), model_ is a plain LP and
         // run_mip's HiGHS solve emits an LP report, NOT the bilevel "Solving

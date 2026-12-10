@@ -344,7 +344,8 @@ namespace beers
       // that stays true if the closed form is ever extended to a < 0.
       //
       // WHAT MAY STILL RUN AFTER THIS.  C1.d is NOT the
-      // last dual-bound mutation, and does not need to be.  add_exact_sd_row
+      // last dual-bound mutation, and does not need to be.
+      // enable_sd_exact_mode
       // commits h_r <= M_col on LL rows of the BUILT model -- a writer the
       // facts table never sees, so its bounds carry no class there.  The invariant
       // that is actually required is narrower:

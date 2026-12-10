@@ -1,23 +1,27 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  The pure leaves of the SD-exact machinery, extracted out of the
-///         KktReformulation monolith (the second seam review backlog par.7
-///         names -- SCOPE NOTE: the backlog's ~540-line estimate covered
-///         add_exact_sd_row and the mode plumbing too, but those have since
-///         grown stateful couplings (lambda oracle, capbound links, the
-///         u_sd/link maps, both presolve objects) and STAY on the class;
-///         what extracts cleanly is exactly what is pure):
+/// @brief  Who says that the linking leader columns are binary, for the
+///         exact strong-duality rows:
+///
+///          - LinkingBinarity / linking_binarity(model, data, net): the
+///            per-column answer the builder consumes, from two sources
+///            (declared types; the structural implied-binary argument).
+///
+///          - NetworkFacts / network_facts(data, S): the facts about the
+///            gated-network fingerprint that more than one consumer needs,
+///            computed once.
 ///
 ///          - leader_binarization_certified(model, data, S): the structural
 ///            certificate that the leader polytope projected to the linking
 ///            vars is integral (box + laminar unit-cardinality rows).  Every
 ///            leg has a wrong-answer counterexample in
 ///            beers/check/TestSdCertRefusal.cpp.
-///          - SdRowSpec + build_sd_row_spec(data, S): the family-shaped
-///            description of the exact strong-duality row.
 ///
-///         Both take the gated-network Consensus by const ref; the class's
-///         consensus() cache stays where the cache lives.
+///          - gated_network_covers_lower_level(data, S): the fingerprint
+///            describes the whole lower level.
+///
+///         The rows themselves are built by
+///         KktReformulation::enable_sd_exact_mode.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -61,45 +65,83 @@ namespace beers { namespace core { namespace sd_exact {
                                     const InstanceData& data,
                                     const gated_network::Consensus& S);
 
-      // ---------------------------------------------------------------------
-      // Family-agnostic description of an exact-SD row: what varies between
-      // structural families is DATA (which rows get a McCormick term, what
-      // direct dual coefficient each row contributes, whether a follower-
-      // side budget term exists, which follower vars to sum), not the row-
-      // building MATH itself -- add_exact_sd_row() below is the single
-      // shared builder; a build_sd_row_spec() overload turns a family's
-      // Consensus into this common shape. gated-network is currently the
-      // only such family, so the direct_coeff and linking_var < 0 paths are
-      // presently unexercised; they are kept because they cost two lines in
-      // the builder and make it total over any spec a future family emits.
-      //   - follower_cols/follower_weights: sum_v w_v*a_v, one entry per
-      //     DISTINCT follower var that appears in at least one linked row
-      //     (weight = its LL objective coefficient).
-      //   - rows: one entry per LL row contributing a dual term. direct_coeff
-      //     is the coefficient on h_row that does NOT need McCormick (0 for
-      //     gated-network's cap rows, since K=1 makes it vanish).
-      //     linking_var is the leader column whose McCormick term ALSO
-      //     contributes h_row's (1-x)-shaped part, or -1 if the row has no
-      //     leader var at all -- direct_coeff-only in that case.
-      //   - budget_row: LL row index of a follower-side cardinality budget
-      //     (gated-network's Lambda), or -1 if the family has none.
-      // ---------------------------------------------------------------------
-      struct SdRowSpec
-      {
-        IndexVector follower_cols;
-        RealVector  follower_weights;
-        struct LinkedRow { Index row; Real direct_coeff; Index linking_var; };
-        std::vector<LinkedRow> rows;
-        Index budget_row = -1;
-        // False when the spec cannot describe the whole lower level (see
-        // build_sd_row_spec()'s completeness check). Callers must NOT build
-        // a row from an ok == false spec.
-        bool ok = true;
-      };
 
-      SdRowSpec
-      build_sd_row_spec(const InstanceData& data,
-                        const gated_network::Consensus& S);
+      // Whether the gated-network fingerprint describes the WHOLE lower
+      // level: every objective-carrying follower column is a node column,
+      // and every LL row besides the budget row and the capacity rows has
+      // rhs 0 and no leader entry (the edge rows).  Needed wherever an
+      // argument speaks about the follower problem as a whole: the implied
+      // binarity of the linking columns (a follower row outside the network
+      // with a leader entry makes follower feasibility depend on the leader
+      // point, and the vertex argument is lost) and the capacity bound.
+      bool
+      gated_network_covers_lower_level(const InstanceData& data,
+                                       const gated_network::Consensus& S);
+
+      // The facts about the gated-network fingerprint that the binarity
+      // source and the capacity links both read, computed once per instance
+      // (KktReformulation::network_facts).
+      struct NetworkFacts
+      {
+        // Consensus::ok: the strict fingerprint matched.
+        bool fingerprint = false;
+        // gated_network_covers_lower_level.
+        bool covers_lower_level = false;
+        // InstanceData::zero_sum_interdiction_certificate(): the leader's
+        // objective is -ratio times the follower's on the follower columns.
+        bool   zero_sum = false;
+        double zero_sum_ratio = 0.0;
+      };
+      NetworkFacts
+      network_facts(const InstanceData& data,
+                    const gated_network::Consensus& S);
+
+      // ---------------------------------------------------------------
+      // Binarity of the linking leader columns, per column (by position in
+      // data.linking_vars_idxs).  The exact strong-duality builder reads
+      // this and nothing else about where binarity comes from.
+      //
+      //   is_binary[k]:      restricting column k to {0, 1} loses no
+      //                      bilevel optimum of the model being built.
+      //   declare_binary[k]: the model column is not a binary column yet;
+      //                      a consumer that relies on is_binary[k] must
+      //                      declare it binary.
+      //   label:             the source, for the log line.
+      //
+      // Sources:
+      //   Declared: the model column is an integer column with a box inside
+      //             [0, 1].  A per-column fact.  Under lp-lp the model is
+      //             relaxed, so no column answers.
+      //   Implied:  an optimal leader point with binary linking columns
+      //             exists.  Needs ALL of: the integral-polytope
+      //             certificate (leader_binarization_certified), a zero-sum
+      //             objective (the leader's objective is then concave in
+      //             the linking columns, so an optimal vertex exists), and
+      //             a network that is the whole lower level (the follower
+      //             is then feasible at every leader point, so the leader's
+      //             feasible set on the linking columns IS that polytope).
+      //             The argument is about the whole linking block, so this
+      //             source answers for all linking columns or for none; it
+      //             cannot complete a model in which only some columns are
+      //             declared unless it holds for all of them.
+      // ---------------------------------------------------------------
+      struct LinkingBinarity
+      {
+        std::vector<char> is_binary;
+        std::vector<char> declare_binary;
+        const char* label = "";
+        bool all() const
+        {
+          if (is_binary.empty()) return false;
+          for (const char b : is_binary)
+            if (!b) return false;
+          return true;
+        }
+      };
+      LinkingBinarity
+      linking_binarity(const Highs& model, const InstanceData& data,
+                       const gated_network::Consensus& S,
+                       const NetworkFacts& net);
 }}}  // namespace beers::core::sd_exact
 
 #endif  // BEERS_SD_EXACT_ROW_H

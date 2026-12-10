@@ -8,7 +8,11 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on a model with complementarity pairs
 (with integer columns too since 2026-11-27, when the interim serial-tree rule
 for them was deleted, see "Tree restarts in the asynchronous tree" below);
-models without pairs keep upstream's barrier loop.  Until 2026-11-30
+models whose presolved form has no pairs keep upstream's barrier loop
+(since 2026-12-10 the exact strong-duality rows keep the pairs, so the
+models they binarize run the asynchronous tree too; a bilevel model
+reaches the barrier loop only when the presolve resolves every pair and
+integer columns remain).  Until 2026-11-30
 `--highs-option mip_search_simulate_concurrency=true` also sent pair models
 through the barrier loop (with a 2 s / 5000-node deferred ramp, a worker cap
 of threads + 1 and 15-node plunges once the cut-use detector confirmed
@@ -205,8 +209,32 @@ last round before the loop exits (a limit, or the queue running empty).
 A limit reached during a replay ends it (`discarded`), and a restart
 discards the queue (other column space).  `-V` prints `[node-hook] deferred
 node points: buffered= evicted= replayed= discarded= unreplayed= syncs=
-max-per-sync=` (`buffered` = the sum of the other four); ctests
-`beers_node_hook_parallel_async` and `beers_node_hook_parallel_barrier`.
+max-per-sync=` (`buffered` = the sum of the other four); ctest
+`beers_node_hook_parallel_async`.
+
+*The barrier loop's replay has no test since 2026-12-10.*  Its case was the
+exact strong-duality model without pairs, which no longer exists.  The
+replay is not dead code: the loop is chosen from the pairs of the PRESOLVED
+model (`HighsTreeSearchDriver`), and the hook is installed whether or not
+pairs remain.  A bilevel model that uses it needs all of: at least two
+threads, a node heuristic installed, integer columns, and no pair left
+after presolve.  Today that leaves one shape:
+
+* under `-r mip-lp` a model with integer leader columns gets no node
+  heuristic at all (`setup_root_heuristics`, issue #104), and a model
+  without integer columns and without pairs is an LP, with no tree;
+* under `-r lp-lp` integer columns exist only where the exact rows declare
+  an implied-binary leader, and that model registers a pair on every
+  capacity row; the barrier loop needs the MIP presolve to resolve every
+  pair while a tree remains.
+
+The second case is not excluded by an argument.  No instance shows it:
+none of the 72 inter-fire instances, of 700 small gated networks or of the
+test instances has a presolved model without pairs and more than one node
+(scan of 2026-12-10).  When issue #104 installs node heuristics under
+`-r mip-lp`, a leader with integer columns over a lower level that the
+bilevel presolve resolves completely reaches the loop, and the test has to
+come back on such a model.
 
 What the hook sees: the node point of whichever worker hit the cadence, up
 to one pause interval old (its node may have branched or been pruned since:
@@ -243,8 +271,10 @@ Until this date the asynchronous tree had neither, outside the stock vote
 of its single-worker pre-phase.
 
 *What the asynchronous tree lacked, per relaxation.*  Under `-r lp-lp` every
-model with pairs is pure-pair (a model the exact SD row binarizes has no
-pairs left and runs the barrier loop, restarts included): the stock vote and
+model with pairs is pure-pair (until 2026-12-10 a model the exact SD row
+binarized had no pairs left and ran the barrier loop, restarts included;
+it now keeps its pairs and is a model with integer columns in the
+asynchronous tree): the stock vote and
 the root restarts never fire there, and the incumbent trigger is the only
 restart the asynchronous tree lacked.  In the 434-instance `-j 1` run of
 2026-11-19 (`pr61-434-300`) it fired on 7 instances, 6 of them at the time
