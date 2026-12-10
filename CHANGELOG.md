@@ -15,6 +15,20 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Changed
+
+- The website build checks its exit-code and flag tables against the solver's source, and `beers --help` names the time limit's default (3600 s).
+- Website: links that leave the site open in a new tab.
+- Website: the Tap list shows the command-line flags first, then the presets and the full option list under its own heading.
+- `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
+  over the instances one release needs 10 s or more for, the time ratio is
+  at most 1.05 and no instance is twice as slow, with a five-seed panel when
+  the campaign misses it.
+
+### Fixed
+
+- Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
+
 ## beers-v0.5.2 - 2026-12-10
 
 ### Fixed

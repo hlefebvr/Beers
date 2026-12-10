@@ -6,6 +6,12 @@ import { repoUrl } from "../data/site.js";
 import releases from "../generated/releases.json";
 const bench = loadBench();
 const first = bench.sets[0];
+// Released tags with no benchmark run (CHANGELOG.md against data/runs/), so the page
+// never implies that every release was measured.
+const measured = new Set(bench.sets.flatMap((s) => s.releases.map((r) => r.tag)));
+const unmeasured = bench.synthetic ? [] : releases.map((r) => r.tag).filter((t) => !measured.has(t));
+const groupCount = (b) =>
+  b.groups.map((g) => `${g.items.length} ${g.name ? g.name.toLowerCase() : g.items.length === 1 ? "note" : "notes"}`).join(" · ");
 const fmtS = (v) => (v == null ? "–" : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0));
 const dataUrl = (set, tag, ext) => `/brewing-history/data/${set}/${tag}.${ext}`;
 const latest = (s) => s.releases.at(-1);
@@ -18,13 +24,14 @@ const settings = (s) => [
   ["Seed", latest(s).seed == null ? null : String(latest(s).seed)],
 ].filter(([, v]) => v);
 ---
-<Base title="Brewing history" description="Beers benchmark results for every release: SGM(10) time, instances solved and wrong answers on fixed instance sets and one machine, with any two releases compared instance by instance.">
+<Base title="Brewing history" description="Beers benchmark results for the benchmarked releases: SGM(10) time, instances solved and wrong answers on fixed instance sets and one machine, with any two releases compared instance by instance.">
   <section class="page">
     <div class="wrap stack">
       <div class="sec-head">
         <div class="eyebrow">Benchmarks</div>
         <h1 class="page-title">Brewing history</h1>
-        <p class="lede">Every tagged release is run on the same machine, the same instance sets and the same limits. Wrong answers are counted against known optima and never count as solved.</p>
+        <p class="lede">Each benchmarked release is run on the same machine, the same instance sets and the same limits. Wrong answers are counted against known optima and never count as solved.</p>
+        {unmeasured.length > 0 && <p class="note">No benchmark run for {unmeasured.join(", ")}; the comparisons skip them.</p>}
         {bench.synthetic && <p class="mock-warn">These numbers are synthetic placeholders. Real results appear here once the first release has been run; see <code>website/data/README.md</code>.</p>}
       </div>
 
@@ -64,7 +71,7 @@ const settings = (s) => [
             <div class="bench-set" data-set={k} hidden={k !== 0}>
               <div class="tablewrap">
                 <table class="bench">
-                  <thead><tr><th>Release</th><th>Date</th><th class="num">Solved</th><th class="num">Wrong</th><th class="num">SGM(10)</th><th class="num">vs previous</th><th>Commit</th><th>Data</th></tr></thead>
+                  <thead><tr><th>Release</th><th>Date</th><th class="num">Solved</th><th class="num">Wrong</th><th class="num">SGM(10)</th><th class="num">vs previous run</th><th>Commit</th><th>Data</th></tr></thead>
                   <tbody>
                     {s.releases.map((r, i) => {
                       const ratio = i && s.releases[i - 1].sgm > 0 ? r.sgm / s.releases[i - 1].sgm : null;
@@ -75,7 +82,7 @@ const settings = (s) => [
                           <td class="num">{r.solved} / {s.instances.length}</td>
                           <td class={"num" + (r.wrong ? " worse" : "")}>{r.wrong}</td>
                           <td class="num">{fmtS(r.sgm)} s</td>
-                          <td class={"num" + (ratio > 1.01 ? " worse" : ratio != null && ratio < 0.99 ? " better" : "")}>{ratio == null ? "–" : ratio.toFixed(3)}</td>
+                          <td class={"num" + (ratio > 1.01 ? " worse" : ratio != null && ratio < 0.99 ? " better" : "")} title={i ? `SGM(10) of ${r.tag} over ${s.releases[i - 1].tag}` : undefined}>{ratio == null ? "–" : ratio.toFixed(3)}</td>
                           <td>{r.commit ? <a href={`${repoUrl}/commit/${r.commit}`}><code>{r.commit.slice(0, 10)}</code></a> : "–"}</td>
                           <td class="dl"><a href={dataUrl(s.name, r.tag, "json")} download>JSON</a> · <a href={dataUrl(s.name, r.tag, "csv")} download>CSV</a></td>
                         </tr>
@@ -132,10 +139,13 @@ const settings = (s) => [
         <div class="sec-head"><h2>Tasting notes</h2></div>
         {releases.length ? (
           <div class="batches">
-            {releases.map((b) => (
+            {releases.map((b, k) => (
               <div class="batch">
                 <div><div class="tag">Batch {b.tag}</div><div class="date">{b.date}</div></div>
-                <div>{b.groups.map((g) => (<>{g.name && <div class="group">{g.name}</div>}<ul>{g.items.map((n) => <li>{n}</li>)}</ul></>))}</div>
+                <details open={k === 0}>
+                  <summary>{groupCount(b)}</summary>
+                  {b.groups.map((g) => (<>{g.name && <div class="group">{g.name}</div>}<ul>{g.items.map((n) => <li>{n}</li>)}</ul></>))}
+                </details>
               </div>
             ))}
           </div>
