@@ -253,8 +253,10 @@ KktReformulation::build_model()
         // STRUCTURE certifies the linking leader vars are implied binary,
         // add the exact SD row, re-declare the linking vars (only) as
         // binary, and drop ALL complementarities --
-        // add_complementarity_pairs() checks sd_exact_mode_ and skips
-        // registration entirely when this fired.
+        // add_complementarity_pairs() skips registration entirely when
+        // this fired (sd_exact_without_pairs()).  Where the structure does
+        // not certify, a declared-binary leader under mip-lp gets the exact
+        // rows next to the pairs (enable_sd_exact_mode_declared_binary).
         enable_sd_exact_mode();
 
         // Register the complementarity conditions (column- and row-based)
@@ -474,22 +476,21 @@ KktReformulation::publish_follower_free_duals()
 void
 KktReformulation::enable_sd_exact_mode()
       {
-        if (!sd_exact_static_gates_pass())
-          {
-            enable_sd_exact_mode_declared_binary();
-            return;
-          }
+        if (!enable_sd_exact_mode_structural())
+          enable_sd_exact_mode_declared_binary();
+      }
+
+bool
+KktReformulation::enable_sd_exact_mode_structural()
+      {
+        if (!sd_exact_static_gates_pass()) return false;
         // The STATIC McCormick rows use the reachability bound; the capacity
         // bound tightens them lazily (HighsSdCapBoundCuts, from the real
         // incumbent; docs/sd_capacity_bound.md).
         std::shared_ptr<const ::beers::core::DualBoundProvider>
           provider =
             ::beers::core::select_reachability_provider(consensus());
-        if (!provider->certified())
-          {
-            enable_sd_exact_mode_declared_binary();
-            return;
-          }
+        if (!provider->certified()) return false;
         // Register the structural source with the single oracle, so the
         // column bounds add_exact_sd_row commits are the min over BOTH
         // mechanisms rather than the structural one alone.
@@ -497,14 +498,11 @@ KktReformulation::enable_sd_exact_mode()
         const sd_exact::SdRowSpec spec =
           sd_exact::build_sd_row_spec(data_, consensus());
         if (!spec.ok)  // spec cannot describe the whole lower level
-          {
-            enable_sd_exact_mode_declared_binary();
-            return;
-          }
+          return false;
         add_exact_sd_row(spec, *provider);
         publish_capbound_links(consensus());
         binarize_linking_vars();
-        sd_exact_mode_ = true;
+        sd_exact_mode_ = SdExactMode::Structural;
         // Default-view line, not a diagnostic: this changes the model that
         // gets solved (binary leader, no complementarity, exact SD row), so
         // it replaces the banner row that used to advertise the possibility
@@ -513,6 +511,17 @@ KktReformulation::enable_sd_exact_mode()
                      "strong-duality formulation ("
                   << data_.num_linking_variables
                   << " linking vars binarized, complementarity dropped)\n\n";
+        return true;
+      }
+
+std::pair<KktReformulation::Real, KktReformulation::Real>
+KktReformulation::sd_dual_box(Index p) const
+      {
+        const Index dual_idx = first_dual_var_idx_ + p;
+        Real hi = derived_lambda_ub(p);
+        if (hi < Real(0))
+          hi = Real(::beers::util::hgs_ub(model_, dual_idx));
+        return {Real(::beers::util::hgs_lb(model_, dual_idx)), hi};
       }
 
 void
@@ -547,24 +556,21 @@ KktReformulation::enable_sd_exact_mode_declared_binary()
         // them.
         ensure_c_rows();
         const Index n_ll = data_.ll_num_primal_constraints;
-        auto lambda_hi = [&](Index p) {
-          Real hi = derived_lambda_ub(p);
-          if (hi < Real(0))
-            hi = ::beers::util::hgs_ub(model_, first_dual_var_idx_ + p);
-          return hi;
-        };
         Count products = 0;
         for (Index p = 0; p < n_ll; ++p)
           {
             const SparseVector& C_p = C_rows_for_primal_var_idxs_[p];
             if (C_p.num_nonzeros() == 0) continue;
-            const Index h_col = first_dual_var_idx_ + p;
-            const Real lo = ::beers::util::hgs_lb(model_, h_col);
-            const Real hi = lambda_hi(p);
+            const std::pair<Real, Real> box = sd_dual_box(p);
+            const Real lo = box.first;
+            const Real hi = box.second;
             if (!(lo > -inf) || !(hi < inf)) return;
             if (lo == Real(0) && hi == Real(0)) continue;
             products += C_p.num_nonzeros();
           }
+        // No product to linearize: the row would be the base form alone,
+        // and the model stays the plain pair model.
+        if (products == 0) return;
 
         // The strong-duality row in the template's form (build_sd_base_form):
         //   base(y, lambda, mu) + sum_p lambda_p * (C_p x) >= 0.
@@ -583,13 +589,12 @@ KktReformulation::enable_sd_exact_mode_declared_binary()
             const SparseVector& C_p = C_rows_for_primal_var_idxs_[p];
             if (C_p.num_nonzeros() == 0) continue;
             const Index h_col = first_dual_var_idx_ + p;
-            const Real lo = ::beers::util::hgs_lb(model_, h_col);
-            const Real hi = lambda_hi(p);
+            // The facets below are stated for [lo, hi], which is inside
+            // the column's box (sd_dual_box).
+            const std::pair<Real, Real> box = sd_dual_box(p);
+            const Real lo = box.first;
+            const Real hi = box.second;
             if (lo == Real(0) && hi == Real(0)) continue;
-            // The facets below are stated for [lo, hi]: the column must
-            // not be wider.
-            if (::beers::util::hgs_ub(model_, h_col) > hi)
-              ::beers::util::hgs_ub(model_, h_col, hi);
             for (Count e = 0; e < C_p.num_nonzeros(); ++e)
               {
                 const Index x_col = C_p.index(e);
@@ -650,18 +655,22 @@ KktReformulation::enable_sd_exact_mode_declared_binary()
         ::beers::util::hgs_add_constr(
             model_, (int) sd_idx.size(), sd_idx, sd_val,
             ::beers::util::hgs_greater_equal(), Real(0), "sd_exact_row");
-        sd_exact_mode_ = true;
+        sd_exact_mode_ = SdExactMode::DeclaredBinary;
+        // The free-dual list was stamped against the model before the
+        // product columns existed (publish_follower_free_duals), and its
+        // reader refuses a list whose stamp is not the model's width.
+        publish_follower_free_duals();
         // The pairs stay registered (add_complementarity_pairs), so the
         // whole pair machinery keeps working on this model: complementarity
         // presolve and propagation, probing, the pair restarts, the
-        // complementarity cuts.  The rows change what the tree branches on:
+        // complementarity cuts, the pair heuristics.  The rows replace the
+        // root strong-duality block and change what the tree branches on:
         // integer columns are branched first (HighsSearch::branch), and at
         // an integral leader the rows give strong duality, hence
         // complementary slackness, so no pair is left to branch on beyond
         // tolerance.  The annotation lets the generic MIP separators and
         // the stock primal heuristics run next to the pairs
         // (HighsBilevelAnnotations::sd_exact_rows).
-        sd_exact_keeps_pairs_ = true;
         model_.setSdExactRows(true);
         std::cout << "Detected declared-binary leader with bounded follower "
                      "duals: adding the exact strong-duality rows ("
@@ -908,9 +917,9 @@ KktReformulation::add_complementarity_pairs()
         // (HighsSeparation.cpp's complementarityPresent() gate) and most
         // primal heuristics (HighsPrimalHeuristics.cpp's early-outs), so
         // skip entirely rather than register-but-deprioritize.
-        // compl_pairs_/compl_row_pairs_ stay empty (assemble_kkt_solution
-        // guards on sd_exact_mode_ for exactly this reason).
-        if (sd_exact_mode_ && !sd_exact_keeps_pairs_) return;
+        // compl_pairs_/compl_row_pairs_ stay empty.  The declared-binary
+        // exact mode keeps its pairs and registers them here as usual.
+        if (sd_exact_without_pairs()) return;
 
         // ---- LL primal constraints: row-based complementarity, no slack -----
         for (Index pos = 0; pos < data_.ll_num_primal_constraints; ++pos)
@@ -1510,7 +1519,6 @@ KktReformulation::prepare_sd_corners()
           {
             const SparseVector& C_i = C_rows_for_primal_var_idxs_[p];
             if (C_i.num_nonzeros() == 0) continue;
-            const Index dual_idx = data_.num_primal_vars + p;
 
             // Read the lambda corners from the COLUMN bounds committed to
             // model_.  (Under -I / initial_lambda_bounds the bounds are
@@ -1524,12 +1532,9 @@ KktReformulation::prepare_sd_corners()
             // which an original '=' LL row (free dual) can perfectly well
             // have, and OE1 plus the C1 family are invalid wherever that
             // lambda_p goes negative.
-            vi_lam_lo_[p] = Real(::beers::util::hgs_lb(model_, dual_idx));
-
-            Real lami_plus = derived_lambda_ub(p);
-            if (lami_plus < Real(0))
-              lami_plus = Real(::beers::util::hgs_ub(model_, dual_idx));
-            vi_lam_hi_[p] = lami_plus;
+            const std::pair<Real, Real> box = sd_dual_box(p);
+            vi_lam_lo_[p] = box.first;
+            vi_lam_hi_[p] = box.second;
 
             Real cix_hi = Real(0.0);
             cix_box_bounds(C_i, vi_cix_minus_[p], cix_hi);
