@@ -2517,6 +2517,19 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-node-cut-dual-mask PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-node-cut-dual-mask PRIVATE cxx_std_17)
   add_test(NAME beers_node_cut_dual_mask COMMAND beers-test-node-cut-dual-mask)
+  # Tree nodes without an LP verdict, through a test-only node relaxation:
+  # a node with an open pair is branched, never closed; a node with every
+  # pair fixed whose re-solves fail keeps its bound (the tree ends Unknown).
+  add_executable(beers-test-unresolved-node TestUnresolvedNode.cpp)
+  target_link_libraries(beers-test-unresolved-node PRIVATE
+    ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-unresolved-node PRIVATE cxx_std_17)
+  set_target_properties(beers-test-unresolved-node PROPERTIES
+    UNITY_BUILD OFF)
+  foreach(_case branch leaf)
+    add_test(NAME beers_unresolved_node_${_case}
+      COMMAND beers-test-unresolved-node ${_case})
+  endforeach()
   add_executable(beers-test-node-relaxation-seam TestNodeRelaxationSeam.cpp)
   target_link_libraries(beers-test-node-relaxation-seam PRIVATE
     ${PROJECT_NAMESPACE}::highs)
