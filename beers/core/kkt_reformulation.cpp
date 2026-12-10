@@ -9,8 +9,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <map>
 #include <cassert>
+#include <map>
 #include <stdexcept>
 
 #include <beers/core/kkt_reformulation.h>
@@ -241,8 +241,8 @@ KktReformulation::build_model()
         // C1.d), on the facts table -- BEFORE the dual block exists,
         // because the block is created with them.  (contract + the two
         // ordering invariants: kkt_reformulation.h, derive_dual_facts)
-        // After hpr: the closed form's mandatory-override gate reads the
-        // HPR's primal columns and rows (consensus()).
+        // After hpr: the structural dual-bound sources registered there read
+        // the HPR's primal columns and rows (consensus()).
         derive_dual_facts();
         // Add dual lower-level variables -- WITH the final boxes from the
         // facts table -- and stationarity constraints
@@ -293,27 +293,36 @@ KktReformulation::derived_lambda_ub(Index r) const
         return std::min(Real(o), ::beers::util::hgs_ub(model_, col));
       }
 
-bool
-KktReformulation::sd_exact_gates_pass()
+const sd_exact::NetworkFacts&
+KktReformulation::network_facts()
       {
-        if (!sd_exact_static_gates_pass()) return false;
-        // == select_reachability_provider(consensus())->certified().
-        return consensus().ok;
+        if (!network_facts_computed_)
+          {
+            network_facts_ = sd_exact::network_facts(data_, consensus());
+            network_facts_computed_ = true;
+          }
+        return network_facts_;
+      }
+
+void
+KktReformulation::register_dual_bound_sources()
+      {
+        // The structural sources.  Each answers its own preconditions
+        // (certified()) and its scope (needs_binary_linking()); the oracle
+        // hands a source out only to a consumer inside that scope, so
+        // registering here commits nothing.
+        lambda_oracle_.add(
+            std::make_shared<core::ReachabilityBoundProvider>(consensus()));
       }
 
 void
 KktReformulation::derive_and_apply_lambda_bounds()
       {
-        // DISCRETIONARY off-switch, with the MANDATORY override: where the
-        // structural certificate chain fires there is no harm channel for a
-        // tighter lambda bound, so the flag does not reach those instances.
-        derived_dual_bounds_forced_ = false;
+        register_dual_bound_sources();
+        // bilevel_derived_dual_bounds switches the closed form, for every
+        // model alike.
         if (!features_.bilevel_derived_dual_bounds)
-          {
-            if (!sd_exact_gates_pass())
-              return;
-            derived_dual_bounds_forced_ = true;
-          }
+          return;
         // The shared column marks: a column touched only by rows C1.b's
         // forced-row rule or C1.c's positive lambda pin FLIPPED to '=' keeps
         // an admissible non-negative dual, so it must NOT disqualify the
@@ -331,11 +340,11 @@ KktReformulation::derive_and_apply_lambda_bounds()
         Real tightest = ::beers::util::hgs_infinity();
         for (Index r = 0; r < (Index) res.bound.size(); ++r)
           {
-            // Single entry point: the tightest bound ANY certified source
-            // has for this row. Only the closed form is registered at this
-            // point in build_model(); a structural provider registers later
-            // (enable_sd_exact_mode) and reaches the same columns through
-            // add_exact_sd_row's own oracle query.
+            // Single entry point: the tightest bound any certified source
+            // has for this row on EVERY model.  A source stated only for
+            // binary linking columns is not handed out here; the exact
+            // strong-duality builder commits it where it builds the rows
+            // (enable_sd_exact_mode).
             const double Mv = lambda_oracle_.ub((int) r);
             if (Mv < 0.0) continue;
             using Facts = ::beers::util::DualColumnFacts;
@@ -471,42 +480,14 @@ KktReformulation::publish_follower_free_duals()
                                           "setFollowerFreeDuals");
       }
 
-KktReformulation::LinkingBinarity
-KktReformulation::linking_binarity()
-      {
-        if (data_.num_linking_variables == 0) return LinkingBinarity::None;
-        // Declared: the model keeps the leader's types (never under lp-lp,
-        // where the leader is relaxed) and every linking column is an
-        // integer column with a box inside [0, 1].
-        if (relaxation_mode_ != RelaxationMode::LP_LP)
-          {
-            bool declared = true;
-            for (Index j : data_.linking_vars_idxs)
-              if (::beers::util::hgs_vtype(model_, j) ==
-                    ::beers::util::hgs_continuous() ||
-                  ::beers::util::hgs_lb(model_, j) < Real(0) ||
-                  ::beers::util::hgs_ub(model_, j) > Real(1))
-                {
-                  declared = false;
-                  break;
-                }
-            if (declared) return LinkingBinarity::Declared;
-          }
-        // Implied: the structure proves that an optimal leader point with
-        // binary linking columns exists (integral leader polytope on the
-        // linking columns, and a zero-sum objective, which makes the
-        // leader's objective concave in them).  Valid in both modes.
-        if (sd_exact_static_gates_pass()) return LinkingBinarity::Implied;
-        return LinkingBinarity::None;
-      }
-
 std::pair<KktReformulation::Real, KktReformulation::Real>
-KktReformulation::sd_dual_box(Index p) const
+KktReformulation::sd_dual_box(Index p,
+                              const core::LambdaBoundOracle& oracle) const
       {
         const Index dual_idx = first_dual_var_idx_ + p;
-        Real hi = derived_lambda_ub(p);
-        if (hi < Real(0))
-          hi = Real(::beers::util::hgs_ub(model_, dual_idx));
+        Real hi = Real(::beers::util::hgs_ub(model_, dual_idx));
+        const double o = oracle.ub((int) p);
+        if (o >= 0.0 && Real(o) < hi) hi = Real(o);
         return {Real(::beers::util::hgs_lb(model_, dual_idx)), hi};
       }
 
@@ -514,31 +495,23 @@ void
 KktReformulation::enable_sd_exact_mode()
       {
         if (!features_.bilevel_sd_exact_row) return;
-        // Who guarantees binary linking columns (linking_binarity()).
-        const LinkingBinarity binarity = linking_binarity();
-        if (binarity == LinkingBinarity::None) return;
+        // Who says the linking columns are binary: sd_exact::linking_binarity
+        // (the sources and their preconditions live there).  A product is
+        // exact only at a binary leader column, and a row is built only when
+        // every product is exact, so every linking column has to answer.
+        const sd_exact::LinkingBinarity binarity =
+          sd_exact::linking_binarity(model_, data_, consensus(),
+                                     network_facts());
+        if (!binarity.all()) return;
         const Real inf = ::beers::util::hgs_infinity();
-        // Who bounds the follower row duals.  The box of a dual is the
-        // model's column after the bilevel presolve and every dual-bound
-        // writer of the build (sign constraints, the dual zeroing, the
-        // closed form), read exactly as prepare_sd_corners reads it for the
-        // root strong-duality row (sd_dual_box).  The reachability bound of
-        // the gated-network fingerprint is one more source of upper bounds;
-        // it holds at binary linking columns, so it is consulted here and
-        // not earlier, and it is committed only when the rows are built.
-        const std::shared_ptr<const core::DualBoundProvider> reach =
-          core::select_reachability_provider(consensus());
-        // Stated for the network alone: used where the fingerprint covers
-        // the whole lower level.
-        const bool use_reach =
-          reach->certified() &&
-          sd_exact::gated_network_covers_lower_level(data_, consensus());
-        auto dual_box = [&](Index p) {
-          std::pair<Real, Real> box = sd_dual_box(p);
-          const double m = use_reach ? reach->M((int) p) : -1.0;
-          if (m >= 0.0 && Real(m) < box.second) box.second = Real(m);
-          return box;
-        };
+        // Who bounds the follower row duals: the model's dual columns after
+        // the bilevel presolve and every dual-bound writer of the build, and
+        // the oracle's sources (sd_dual_box).  The linking columns are
+        // binary here, so the oracle may hand out the sources stated for
+        // that case.  Evaluated on a copy: nothing is committed unless the
+        // rows are built.
+        core::LambdaBoundOracle oracle = lambda_oracle_;
+        oracle.assume_binary_linking();
         // Gate: every follower row dual that multiplies a leader column has
         // a finite box.
         ensure_c_rows();
@@ -548,24 +521,25 @@ KktReformulation::enable_sd_exact_mode()
           {
             const SparseVector& C_p = C_rows_for_primal_var_idxs_[p];
             if (C_p.num_nonzeros() == 0) continue;
-            const std::pair<Real, Real> box = dual_box(p);
+            const std::pair<Real, Real> box = sd_dual_box(p, oracle);
             const Real lo = box.first;
             const Real hi = box.second;
             if (!(lo > -inf) || !(hi < inf)) return;
             if (lo == Real(0) && hi == Real(0)) continue;
-            products += C_p.num_nonzeros();
+            for (Count e = 0; e < C_p.num_nonzeros(); ++e)
+              if (C_p.value(e) != Real(0)) ++products;
           }
         // No product to linearize: the row would be the base form alone,
         // and the model stays the plain pair model.
         if (products == 0) return;
-        // Register the reachability source with the single oracle, so
-        // sd_dual_box and every later reader see the min over all sources.
+        // The rows are built: from here on every reader of the oracle sees
+        // the boxes they are stated for.
         // JOINT VALIDITY (#182): the sources are only representative-valid,
         // so their min needs ONE optimal dual meeting all of them (and the
         // C1.d pins, and the lazy capacity cuts).  Proven in
         // docs/sd_capacity_bound.md, "Joint validity of the representative
         // dual bounds".
-        if (use_reach) lambda_oracle_.add(reach);
+        lambda_oracle_ = oracle;
 
         // The strong-duality row in the template's form (build_sd_base_form):
         //   base(y, lambda, mu) + sum_p lambda_p * (C_p x) >= 0.
@@ -598,17 +572,17 @@ KktReformulation::enable_sd_exact_mode()
             const SparseVector& C_p = C_rows_for_primal_var_idxs_[p];
             if (C_p.num_nonzeros() == 0) continue;
             const Index h_col = first_dual_var_idx_ + p;
-            // The box of the oracle, the reachability source included.
-            const std::pair<Real, Real> box = sd_dual_box(p);
+            const std::pair<Real, Real> box = sd_dual_box(p, lambda_oracle_);
             const Real lo = box.first;
             const Real hi = box.second;
-            if (lo == Real(0) && hi == Real(0)) continue;
-            const Real range = hi - lo;
             // The rows are exact only while lambda_p stays inside
             // [lo, hi]: commit a bound that is tighter than the column's
-            // (tighten only).
+            // (tighten only).  Before the skip below: a dual with the box
+            // [0, 0] drops out of the row only if the column carries it.
             if (::beers::util::hgs_ub(model_, h_col) > hi)
               ::beers::util::hgs_ub(model_, h_col, hi);
+            if (lo == Real(0) && hi == Real(0)) continue;
+            const Real range = hi - lo;
             for (Count e = 0; e < C_p.num_nonzeros(); ++e)
               {
                 const Index x_col = C_p.index(e);
@@ -664,15 +638,15 @@ KktReformulation::enable_sd_exact_mode()
             model_, (int) sd_idx.size(), sd_idx, sd_val,
             ::beers::util::hgs_greater_equal(), sd_rhs, "sd_exact_row");
         sd_exact_rows_ = true;
-        // Implied binarity: the certificate says a binary optimum exists,
-        // and the rows are exact only at binary linking columns, so those
-        // columns (only) become binary columns of the model.
-        if (binarity == LinkingBinarity::Implied) binarize_linking_vars();
+        // The rows are exact only at binary linking columns: a column that
+        // is binary by argument and not by type becomes a binary column of
+        // the model.
+        declare_linking_binary(binarity);
         // The free-dual list was stamped against the model before the
         // product columns existed (publish_follower_free_duals), and its
         // reader refuses a list whose stamp is not the model's width.
         publish_follower_free_duals();
-        publish_capbound_links(consensus());
+        publish_capbound_links();
         // The pairs stay registered (add_complementarity_pairs), so the
         // whole pair machinery keeps working on this model: complementarity
         // presolve and propagation, probing, the pair restarts, the
@@ -687,10 +661,8 @@ KktReformulation::enable_sd_exact_mode()
         model_.setSdExactRows(true);
         // Default-view line, not a diagnostic: this changes the model that
         // gets solved.
-        std::cout << (binarity == LinkingBinarity::Implied
-                        ? "Detected implied-binary leader"
-                        : "Detected declared-binary leader")
-                  << " with bounded follower duals: adding the exact "
+        std::cout << "Detected " << binarity.label
+                  << " leader with bounded follower duals: adding the exact "
                      "strong-duality rows ("
                   << data_.num_linking_variables << " linking vars, "
                   << sd_exact_products_.size()
@@ -698,8 +670,10 @@ KktReformulation::enable_sd_exact_mode()
       }
 
 void
-KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
+KktReformulation::publish_capbound_links()
       {
+        const gated_network::Consensus& S = consensus();
+        const sd_exact::NetworkFacts& net = network_facts();
         // DEFAULT ON. The gate chain below (the exact rows, the gated-network
         // fingerprint, the zero-sum certificate, and the cu check) already
         // restricts this to instances where the bound is provably valid, so
@@ -718,8 +692,7 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         //     knowing the incumbent's leader part.
         // Refuse otherwise -- an overstated phi only weakens the bound, but
         // an understated one removes the optimum.
-        const auto& zs = data_.zero_sum_interdiction_certificate();
-        if (!zs.ok || !(zs.ratio > Real(0))) return;
+        if (!net.zero_sum || !(net.zero_sum_ratio > 0.0)) return;
         if (data_.cu.num_nonzeros() != 0)
           {
             if (::beers::util::beers_verbose())
@@ -731,7 +704,7 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
 
         // The capacity derivation is stated for a gated network that is
         // the whole lower level.
-        if (!sd_exact::gated_network_covers_lower_level(data_, S)) return;
+        if (!net.covers_lower_level) return;
         const Index n_ll = data_.ll_num_primal_constraints;
 
         // A capacity row carries one product, in the complemented form
@@ -780,7 +753,7 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
         HighsLp::HighsSdCapBoundData capbound;
         capbound.links  = links;
         capbound.lambda = (S.budget > 0) ? double(S.budget) : 1.0;
-        capbound.obj_ratio = double(zs.ratio);
+        capbound.obj_ratio = net.zero_sum_ratio;
         capbound.published_num_col =
           HighsInt(::beers::util::hgs_num_vars(model_));
         // The dual block (duals, then the product columns of
@@ -794,13 +767,18 @@ KktReformulation::publish_capbound_links(const gated_network::Consensus& S)
       }
 
 void
-KktReformulation::binarize_linking_vars()
+KktReformulation::declare_linking_binary(
+    const sd_exact::LinkingBinarity& binarity)
       {
         // batched: the per-column setter is O(num_col) inside HiGHS, and
         // linking_vars_idxs scales with the leader block
-        ::beers::util::hgs_vtype_set(
-            model_, data_.linking_vars_idxs,
-            ::beers::util::hgs_binary());
+        IndexVector cols;
+        for (std::size_t k = 0; k < binarity.declare_binary.size(); ++k)
+          if (binarity.declare_binary[k])
+            cols.push_back(data_.linking_vars_idxs[k]);
+        if (cols.empty()) return;
+        ::beers::util::hgs_vtype_set(model_, cols,
+                                     ::beers::util::hgs_binary());
       }
 
 void
@@ -1417,7 +1395,7 @@ KktReformulation::prepare_sd_corners()
             // which an original '=' LL row (free dual) can perfectly well
             // have, and OE1 plus the C1 family are invalid wherever that
             // lambda_p goes negative.
-            const std::pair<Real, Real> box = sd_dual_box(p);
+            const std::pair<Real, Real> box = sd_dual_box(p, lambda_oracle_);
             vi_lam_lo_[p] = box.first;
             vi_lam_hi_[p] = box.second;
 
@@ -1520,20 +1498,6 @@ KktReformulation::model_is_mip() const
         for (const HighsVarType vt : lp.integrality_)
           if (vt != HighsVarType::kContinuous) return true;
         return false;
-      }
-
-bool
-KktReformulation::sd_exact_static_gates_pass()
-      {
-        // DEFAULT ON; bilevel_sd_exact_row=off disables.  An instance that
-        // does not certify is untouched.
-        if (!features_.bilevel_sd_exact_row)
-          return false;
-        if (!sd_exact::leader_binarization_certified(model_, data_,
-                                                     consensus()))
-          return false;
-        if (!data_.zero_sum_interdiction_certificate().ok) return false;
-        return true;
       }
 
 std::vector<KktReformulation::SparseVector>

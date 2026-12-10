@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Out-of-line bodies for the exact strong-duality row helpers (see
-///         sd_exact_row.h): leader_binarization_certified and
+///         sd_exact_row.h): the linking-binarity sources, the network facts,
+///         leader_binarization_certified and
 ///         gated_network_covers_lower_level.
 ///
 /// @author  Thomas Kleinert
@@ -19,8 +20,8 @@ leader_binarization_certified(const Highs& model,
         if (!S.ok) return false;
         const Real eps = Real(1e-9);
 
-        // Coverage: the certificate must speak for every column
-        // binarize_linking_vars() will touch. A linking var that is no
+        // Coverage: the certificate must speak for every linking column,
+        // since the implied source answers for all of them. A linking var that is no
         // node's cap partner (a_v + y <= 1 against an a_v in [0,1]) is
         // invisible to the fingerprint, so nothing proves it binary at
         // the vertex -- refuse rather than binarize it uncertified.
@@ -169,6 +170,55 @@ gated_network_covers_lower_level(const InstanceData& data,
           if (!accounted[r] && (std::abs(rhs[r]) > eps || has_C[r]))
             return false;
         return true;
+      }
+
+NetworkFacts
+network_facts(const InstanceData& data, const gated_network::Consensus& S)
+      {
+        NetworkFacts net;
+        net.fingerprint = S.ok;
+        net.covers_lower_level = gated_network_covers_lower_level(data, S);
+        const auto zs = data.zero_sum_interdiction_certificate();
+        net.zero_sum = zs.ok;
+        net.zero_sum_ratio = double(zs.ratio);
+        return net;
+      }
+
+LinkingBinarity
+linking_binarity(const Highs& model, const InstanceData& data,
+                 const gated_network::Consensus& S, const NetworkFacts& net)
+      {
+        LinkingBinarity out;
+        const std::size_t n = data.linking_vars_idxs.size();
+        out.is_binary.assign(n, 0);
+        out.declare_binary.assign(n, 0);
+        // Declared, per column.
+        bool all_declared = n > 0;
+        for (std::size_t k = 0; k < n; ++k)
+          {
+            const Index j = data.linking_vars_idxs[k];
+            const bool declared =
+              ::beers::util::hgs_vtype(model, j) !=
+                ::beers::util::hgs_continuous() &&
+              ::beers::util::hgs_lb(model, j) >= Real(0) &&
+              ::beers::util::hgs_ub(model, j) <= Real(1);
+            out.is_binary[k] = declared;
+            all_declared = all_declared && declared;
+          }
+        out.label = "declared-binary";
+        if (all_declared || n == 0) return out;
+        // Implied, for the whole block or not at all.
+        if (net.zero_sum && net.covers_lower_level &&
+            leader_binarization_certified(model, data, S))
+          {
+            for (std::size_t k = 0; k < n; ++k)
+              {
+                out.declare_binary[k] = !out.is_binary[k];
+                out.is_binary[k] = 1;
+              }
+            out.label = "implied-binary";
+          }
+        return out;
       }
 
 }  // namespace beers::core::sd_exact

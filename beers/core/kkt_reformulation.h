@@ -232,17 +232,20 @@ namespace beers
       Real
       derived_lambda_ub(Index r) const;
 
-      // Does the structural chain hold (implied-binary certificate, zero-sum
-      // objective, gated-network fingerprint)?  Answered WITHOUT building
-      // anything, so derive_and_apply_lambda_bounds() can decide whether the
-      // closed form is MANDATORY on this instance: the exact rows use the
-      // dual box as the McCormick coefficient, so a looser bound is
-      // strictly worse and the discretionary flag must not suppress it.
-      // Erring towards "mandatory" only applies a valid bound.
-      // (call-site rationale: docs/internal/misc.md)
-      bool
-      sd_exact_gates_pass();
+      // The facts about the gated-network fingerprint that the binarity
+      // source and the capacity links both read (sd_exact::NetworkFacts),
+      // memoized like consensus().
+      const sd_exact::NetworkFacts&
+      network_facts();
 
+      // Register the structural dual-bound sources with the oracle.  Each
+      // source answers its own preconditions and scope
+      // (DualBoundProvider); nothing is committed here.
+      void
+      register_dual_bound_sources();
+
+      // Register the sources, then (bilevel_derived_dual_bounds, default
+      // on) derive the closed form and commit it to the facts table.
       void
       derive_and_apply_lambda_bounds();
 
@@ -279,14 +282,18 @@ namespace beers
       //   - x_j is binary, and
       //   - lambda_p has a finite box.
       // The builder does not care where either fact comes from:
-      //   - binarity: linking_binarity() (declared types under mip-lp, or
-      //     the structural implied-binary certificate, valid in both modes);
+      //   - binarity: sd_exact::linking_binarity, a per-column answer
+      //     (declared types, or the structural implied-binary argument);
       //   - dual boxes: the model's dual columns as the bilevel presolve and
-      //     the closed form left them, and the reachability bound of the
-      //     gated-network fingerprint (DualBoundProvider, LambdaBoundOracle).
+      //     the build's writers left them, and the sources of the oracle
+      //     (DualBoundProvider, LambdaBoundOracle).
       // The rows are built when EVERY product qualifies; a mixed row (the
       // rest linearized as the root block does) is not built, because no
-      // instance of the collection has one.
+      // instance of the collection has one.  What a mixed row would need
+      // beyond this gate: the root block for the linearized rest
+      // (Solver, the template install), a narrower meaning of the mark
+      // HighsBilevelAnnotations::sd_exact_rows, and pair branching on the
+      // rest.
       //
       // The complementarity pairs stay registered in every case: the rows
       // replace the root strong-duality block and nothing else.  At a
@@ -299,25 +306,12 @@ namespace beers
       void
       enable_sd_exact_mode();
 
-      // Who guarantees that the linking leader columns are binary.
-      //   Declared: the model keeps the leader's types (mip-lp) and every
-      //             linking column is an integer column inside [0, 1].
-      //   Implied:  leader_binarization_certified() and the zero-sum
-      //             certificate: the leader polytope projected to the
-      //             linking columns is integral and the leader's objective
-      //             is concave in them, so a binary optimum exists.  The
-      //             builder then declares the linking columns binary.
-      //             Declared types are not consulted: under lp-lp only the
-      //             model is relaxed, data_ keeps the source declarations.
-      enum class LinkingBinarity { None, Declared, Implied };
-      LinkingBinarity
-      linking_binarity();
-
-      // The box [lo, hi] of follower row dual p that the strong-duality
-      // rows are stated for: the model column's lower bound, and the
-      // derived upper bound where one exists, else the column's.
+      // The box [lo, hi] of follower row dual p: the model column's box,
+      // with the upper bound lowered to the oracle's where it has one.
+      // The single reader of a dual box, for the exact rows and for the
+      // corners of the root strong-duality block.
       std::pair<Real, Real>
-      sd_dual_box(Index p) const;
+      sd_dual_box(Index p, const core::LambdaBoundOracle& oracle) const;
 
       // Publish the per-link data the LAZY capacity-bound separator needs
       // (HighsSdCapBoundCuts). The static McCormick rows keep the globally
@@ -328,25 +322,18 @@ namespace beers
       //
       // bilevel_sd_capacity_bounds=off disables; default on (see below).
       void
-      publish_capbound_links(const gated_network::Consensus& S);
+      publish_capbound_links();
 
       // Whether bilevel_sd_exact_row fired for this instance: the exact
       // rows are on the model, and the root strong-duality block is not
       // installed.
       bool sd_exact_rows_present() const { return sd_exact_rows_; }
 
-      // Whether derive_and_apply_lambda_bounds() applied the closed form
-      // although bilevel_derived_dual_bounds is off, because the exact SD
-      // row's certificate holds (sd_exact_gates_pass()).  That is decided
-      // one gate before enable_sd_exact_mode(), so the row itself may still
-      // not fire.
-      bool derived_dual_bounds_forced() const
-      { return derived_dual_bounds_forced_; }
-
-      // Re-declare the linking leader columns (only) as binary. Called by
-      // enable_sd_exact_mode() under implied binarity.
+      // Declare binary the linking columns that the binarity answer marks
+      // (declare_binary).  Called by enable_sd_exact_mode() when the rows
+      // are built.
       void
-      binarize_linking_vars();
+      declare_linking_binary(const sd_exact::LinkingBinarity& binarity);
 
       // Lower-level presolve results (stats printing lives in solver.hpp,
       // next to report_structure()).
@@ -541,9 +528,9 @@ namespace beers
 
       // True iff run_mip will solve model_ as a MIP and hence HiGHS itself
       // prints the bilevel "Solving report": complementarity pairs OR integer
-      // columns.  The latter matters on the bilevel_sd_exact_row path, which
-      // binarizes the leader and drops the pairs -- pairs-only detection
-      // wrongly classified that as "plain LP" and appended a second,
+      // columns.  The latter matters for a model that keeps integer columns
+      // after the bilevel presolve resolved every pair -- pairs-only
+      // detection classified that as "plain LP" and appended a second,
       // contradictory synthesized report after the real one.
       bool model_is_mip() const;
 
@@ -620,12 +607,6 @@ namespace beers
       // fixed-side mu of a duality-fixed follower variable must stay free.
       void
       publish_follower_free_duals();
-
-      // The implied-binarity chain (feature switch, binarization
-      // certificate, zero-sum certificate), shared by sd_exact_gates_pass()
-      // and linking_binarity() so the two can never drift apart.
-      bool
-      sd_exact_static_gates_pass();
 
       // Row-wise view of the lower-level D block, keyed by LL row position
       // (0-based below the UL rows).  Shared scaffolding: the consumers used
@@ -799,8 +780,8 @@ namespace beers
 
       // bilevel_sd_exact_row fired for this instance.
       bool sd_exact_rows_ = false;
-      // See derived_dual_bounds_forced().
-      bool derived_dual_bounds_forced_ = false;
+      sd_exact::NetworkFacts network_facts_;
+      bool network_facts_computed_ = false;
       bool bilevel_presolve_done_ = false;
       // The product columns of enable_sd_exact_mode(): col carries
       // (lambda_row - lo) * (1 - x_col) when complemented (positive
