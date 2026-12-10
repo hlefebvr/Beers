@@ -3779,6 +3779,38 @@ thread per run, three runs at a time, pinned binaries).
   networks their rows under `-r mip-lp`. Now coverage is a precondition of
   the implied-binarity source and of the capacity links.
 
+### Exact strong-duality rows: a per-term mix (considered, not built, 2026-12-10)
+
+The builder of `bilevel_sd_exact_row` is all or nothing: it builds the rows
+only when every linking leader column is binary and every follower dual that
+multiplies one has a finite box. A possible extension mixes per term: a term
+`lambda_p * x_j` of the strong-duality row gets an exact product where `x_j`
+is binary (or a bounded integer, by binary expansion) and `lambda_p` has a
+finite box, and the remaining terms are linearized as the root strong-duality
+block does today. There are no known instances for it at the moment.
+
+Census on the 434 collection (413 instances readable per mode), read at the
+build seam: after the bilevel presolve, before the MIP presolve. With the
+closed-form dual boxes the mix occurs on one instance (`atlanta-ip_50_50`,
+1.8 % of the terms, Infeasible anyway). On the 10 structural gated-network
+instances the closed form alone covers 4 to 39 % of the terms, but the
+reachability bound completes them to all exact. Bounded-integer linking
+variables occur on 47 instances (xuLarge 23, bmilplib 9, lectsched 4, others
+11; no unbounded integer linking variable anywhere), but none of their terms
+meets a finite dual box (0 terms in the collection), so a binary expansion
+gains nothing today. The limit is the dual upper bound: on 208 instances
+under `-r mip-lp` every linking variable is declared binary, but the coupled
+duals have a lower bound only.
+
+What a mix would need in the code (from the review of PR #370): a binarity
+check per product (the per-column binarity answer exists,
+`sd_exact::linking_binarity`), a linearized root block over the remaining
+terms (`prepare_sd_corners` on a subset), a narrower meaning of the mark
+`sd_exact_rows` (the rows alone are then not a complete formulation),
+capacity links restricted to exact products, and pair branching for the
+rest. Reopen when an instance class with a real mix appears, or when a new
+source of dual boxes gives finite boxes on part of the coupled rows.
+
 ### Exact rows of a declared-binary leader: forms tried (2026-12-09)
 
 The declared-binary gate of `bilevel_sd_exact_row` (solver_options.md) went
