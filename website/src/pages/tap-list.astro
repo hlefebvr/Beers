@@ -23,6 +23,14 @@ rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
       </div>
 
       <div>
+        <div class="sec-head"><h2>Behind the bar</h2><p class="note">The command-line flags you will reach for most. <code>beers --help</code> lists all of them.</p></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>Flag</th><th>Default</th><th>Does</th></tr></thead>
+          <tbody>{flags.map(([f, d, w]) => <tr><td><code>{f}</code></td><td>{d && <code>{d}</code>}</td><td>{w}</td></tr>)}</tbody>
+        </table></div>
+      </div>
+
+      <div>
         <div class="sec-head"><h2>House blends</h2></div>
         <div class="blends">
           <div class="blend">
@@ -39,6 +47,7 @@ rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
       </div>
 
       <div>
+        <div class="sec-head"><h2>On tap</h2><p class="note">Every switch, its default and its value in the classic preset. Filter by group or search.</p></div>
         <div class="tools">
           <label for="tapSearch" class="sr-only">Search options</label>
           <input id="tapSearch" type="search" placeholder="Search taps, e.g. probing, PADM, cuts" autocomplete="off">
@@ -57,14 +66,6 @@ rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
           ))}
         </div>
         <p class="empty" id="tapsEmpty" hidden>Nothing on tap matches that.</p>
-      </div>
-
-      <div>
-        <div class="sec-head"><h2>Behind the bar</h2><p class="note">The command-line flags you will reach for most. <code>beers --help</code> lists all of them.</p></div>
-        <div class="tablewrap"><table>
-          <thead><tr><th>Flag</th><th>Default</th><th>Does</th></tr></thead>
-          <tbody>{flags.map(([f, d, w]) => <tr><td><code>{f}</code></td><td>{d && <code>{d}</code>}</td><td>{w}</td></tr>)}</tbody>
-        </table></div>
       </div>
 
       <div id="exit-codes">

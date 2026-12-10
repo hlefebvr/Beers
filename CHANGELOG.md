@@ -18,6 +18,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 ### Changed
 
 - Website: links that leave the site open in a new tab.
+- Website: the Tap list shows the command-line flags first, then the presets and the full option list under its own heading.
 - `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
   over the instances one release needs 10 s or more for, the time ratio is
   at most 1.05 and no instance is twice as slow, with a five-seed panel when
