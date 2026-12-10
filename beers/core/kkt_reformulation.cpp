@@ -23,6 +23,20 @@
 #include "beers/mip/HighsSdRootAggregate.h"
 #include "parallel/HighsParallel.h"
 
+namespace
+{
+// "name (#index)", or "#index" where the model has no name: for the -V
+// lines of the exact strong-duality gate.
+std::string
+named_index(const std::vector<std::string>& names, HighsInt i)
+{
+  const std::string idx = "#" + std::to_string(i);
+  if (i >= 0 && i < HighsInt(names.size()) && !names[i].empty())
+    return names[i] + " (" + idx + ")";
+  return idx;
+}
+}  // namespace
+
 namespace beers
 {
   namespace core
@@ -491,7 +505,12 @@ KktReformulation::enable_sd_exact_mode()
         const sd_exact::LinkingBinarity binarity =
           sd_exact::linking_binarity(model_, data_, consensus(),
                                      network_facts());
-        if (!binarity.all()) return;
+        if (!binarity.all())
+          {
+            if (::beers::util::beers_verbose())
+              print_sd_exact_binarity_refusal(binarity);
+            return;
+          }
         const Real inf = ::beers::util::hgs_infinity();
         // Who bounds the follower row duals: the model's dual columns after
         // the bilevel presolve and every dual-bound writer of the build, and
@@ -513,14 +532,39 @@ KktReformulation::enable_sd_exact_mode()
             const std::pair<Real, Real> box = sd_dual_box(p, oracle);
             const Real lo = box.first;
             const Real hi = box.second;
-            if (!(lo > -inf) || !(hi < inf)) return;
+            if (!(lo > -inf) || !(hi < inf))
+              {
+                if (::beers::util::beers_verbose())
+                  {
+                    std::cout << "[sd-exact] not built: the dual of "
+                                 "follower row "
+                              << named_index(
+                                   model_.getLp().row_names_,
+                                   HighsInt(data_.ul_num_primal_constraints +
+                                            p))
+                              << " multiplies a leader column and has the "
+                                 "box ["
+                              << lo << ", " << hi << "]";
+                    if (!features_.bilevel_derived_dual_bounds)
+                      std::cout << " (bilevel_derived_dual_bounds=off: "
+                                   "no closed form)";
+                    std::cout << "\n";
+                  }
+                return;
+              }
             if (lo == Real(0) && hi == Real(0)) continue;
             for (Count e = 0; e < C_p.num_nonzeros(); ++e)
               if (C_p.value(e) != Real(0)) ++products;
           }
         // No product to linearize: the row would be the base form alone,
         // and the model stays the plain pair model.
-        if (products == 0) return;
+        if (products == 0)
+          {
+            if (::beers::util::beers_verbose())
+              std::cout << "[sd-exact] not built: every follower dual that "
+                           "multiplies a leader column has the box [0, 0]\n";
+            return;
+          }
         // The rows are built: from here on every reader of the oracle sees
         // the boxes they are stated for.
         // JOINT VALIDITY (#182): the sources are only representative-valid,
@@ -656,6 +700,37 @@ KktReformulation::enable_sd_exact_mode()
                   << data_.num_linking_variables << " linking vars, "
                   << sd_exact_products_.size()
                   << " products, complementarity kept)\n\n";
+      }
+
+void
+KktReformulation::print_sd_exact_binarity_refusal(
+    const sd_exact::LinkingBinarity& binarity)
+      {
+        // The first linking column without an answer, and why the implied
+        // source did not answer for the block (sd_exact::linking_binarity).
+        std::size_t k = 0;
+        while (k < binarity.is_binary.size() && binarity.is_binary[k]) ++k;
+        std::cout << "[sd-exact] not built: ";
+        if (k == binarity.is_binary.size())
+          {
+            std::cout << "no linking column\n";
+            return;
+          }
+        std::cout << "linking column "
+                  << named_index(model_.getLp().col_names_,
+                                 HighsInt(data_.linking_vars_idxs[k]))
+                  << " is not declared binary, and the implied source "
+                     "refuses: ";
+        const sd_exact::NetworkFacts& net = network_facts();
+        if (!net.fingerprint)
+          std::cout << "no gated-network fingerprint";
+        else if (!net.zero_sum)
+          std::cout << "no zero-sum certificate";
+        else if (!net.covers_lower_level)
+          std::cout << "the network is not the whole lower level";
+        else
+          std::cout << "the leader polytope is not certified integral";
+        std::cout << "\n";
       }
 
 void

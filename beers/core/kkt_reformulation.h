@@ -297,6 +297,13 @@ namespace beers
       std::pair<Real, Real>
       sd_dual_box(Index p, const core::LambdaBoundOracle& oracle) const;
 
+      // The -V line of enable_sd_exact_mode when no source makes every
+      // linking column binary: the first such column and why the implied
+      // source refused.
+      void
+      print_sd_exact_binarity_refusal(
+          const sd_exact::LinkingBinarity& binarity);
+
       // Publish the per-link data the LAZY capacity-bound separator needs
       // (HighsSdCapBoundCuts). The static McCormick rows keep the globally
       // valid reachability M; the separator re-derives the sharper
