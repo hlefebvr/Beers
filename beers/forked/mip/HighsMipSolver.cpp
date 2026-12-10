@@ -1048,8 +1048,8 @@ if (pair_model && modelstatus_ == HighsModelStatus::kOptimal &&
     !search_incumbent && !feasible)
   modelstatus_ = HighsModelStatus::kNotset;
 
-// A node the tree closed without an LP answer (HighsSearch::branch,
-// bilevel_simplex_solver=beers-lp): an exhausted tree proves neither
+// A node the tree closed without an LP answer (HighsSearch::branch, a node
+// with every pair and integer column fixed): an exhausted tree proves neither
 // optimality nor infeasibility unless the incumbent is within the
 // optimality limit of that node's bound.
 {

@@ -120,7 +120,7 @@ export function initHistory(bench) {
       solvedA: sa.filter(Boolean).length,
       solvedB: sb.filter(Boolean).length,
       sgmA, sgmB,
-      ratio: sgmA > 0 ? sgmB / sgmA : null,
+      ratio: sgmA >= 0.005 ? sgmB / sgmA : null,
       faster: idx.filter((_, k) => faster(ta[k], tb[k])).length,
       slower: idx.filter((_, k) => slower(ta[k], tb[k])).length,
       onlyA: idx.filter((_, k) => sa[k] && !sb[k]).length,
