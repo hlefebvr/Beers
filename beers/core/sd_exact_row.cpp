@@ -139,6 +139,24 @@ gated_network_covers_lower_level(const InstanceData& data,
         // every LL row that is neither the budget row nor a capacity row
         // must have rhs 0 AND no leader coupling, which is exactly what the
         // edge rows are.
+        //
+        // Which consumer needs which leg (docs/sd_capacity_bound.md):
+        //   * no leader entry in a follower row outside the network: the
+        //     implied binarity (linking_binarity).  Such a row makes follower
+        //     feasibility depend on the leader point, and the vertex argument
+        //     is lost (ctest beers_synth_sdcover_llrow_*).  The capacity
+        //     proof uses it too: in step (iv) it keeps the rhs of those rows
+        //     at 0 for every leader point, and in (C2) it keeps leader
+        //     columns out of the strong-duality row.
+        //   * objective only on node columns, and rhs 0: the capacity
+        //     step (iv) (publish_capbound_links).  The rows outside the
+        //     network form a separate block whose optimal dual value must
+        //     be its primal value 0: rhs 0 makes its dual objective term
+        //     vanish, and no objective outside the node columns makes its
+        //     primal value 0.  The implied binarity does not need these two
+        //     legs (the follower value stays concave in the leader, and a
+        //     row without leader entry does not move with it); it takes
+        //     them because the predicate is shared, which only refuses more.
         std::vector<Real> dl(data.num_primal_vars, Real(0));
         for (Count p = 0; p < data.dl.num_nonzeros(); ++p)
           if (data.dl.index(p) < data.num_primal_vars)
