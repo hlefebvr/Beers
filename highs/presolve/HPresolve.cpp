@@ -8604,6 +8604,23 @@ void HPresolve::dropResolvedComplementarityPairs() {
     if (oldRowMember[row] && !rowComplMember[row] && !rowDeleted[row])
       markChangedRow(row);
   }
+
+  // The last pair is gone: the dual reductions (dualReductionsBanned()) open
+  // up on this model.  The implied row-dual bounds were recorded while pairs
+  // existed, from the dual constraints of columns whose bounds the
+  // complementarity deductions have tightened since (a pin of y at its bound,
+  // lambda := 0).  Those tightenings are not implied by the linear rows, so a
+  // row-dual bound derived from the looser column box need not hold on the
+  // current model.  Example: y0 with an infinite upper bound and cost -6 in
+  // row 3 y0 + 3 y4 = 4 implies the row dual is <= -2; once complementarity
+  // fixes y0 = 0, that bound makes y4 look weakly dominated, and fixing y4 at
+  // its lower bound 0 empties the row.  Drop every implied row-dual bound;
+  // resetting marks the row's columns changed, so the column presolve derives
+  // them again from the current bounds.
+  if (pairs.empty() && rowPairs.empty()) {
+    for (HighsInt row = 0; row < model->num_row_; ++row)
+      if (!rowDeleted[row]) resetRowDualImpliedBounds(row, -1);
+  }
 }
 
 HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {

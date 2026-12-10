@@ -29,6 +29,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 ### Fixed
 
 - Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
+- Presolve drops the implied row-dual bounds when it releases the last
+  complementarity pair, before the dual reductions start. Bounds recorded
+  before a complementarity deduction tightened a column could fix a follower
+  column wrongly and end in `Infeasible` or a wrong `Optimal` (#367).
 
 ## beers-v0.5.2 - 2026-12-10
 

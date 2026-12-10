@@ -689,6 +689,35 @@ if(BUILD_BEERS)
     beers_synth_intbound_frac_miplp_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
+  # Dual reductions after the last complementarity pair is released (issue
+  # #367).  Presolve resolves every pair of these small binary-leader
+  # instances, which opens the dual reductions; the implied row-dual bounds
+  # recorded before a complementarity pin fixed y0 = 0 (_inf) made y4 look
+  # weakly dominated, and fixing it at 0 emptied the row 3 y0 + 5 y2 +
+  # 3 y4 = 4: Presolve reported Infeasible.  On _opt the same stale bounds cut
+  # off the optimum and the run ended Optimal at 60.33.  The optima are the
+  # brute-force values (leader enumeration, follower LP, optimistic leader
+  # LP); presolve off gives the same values under both relaxations.
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+    else()
+      set(_relax_args)
+    endif()
+    _beers_test(beers_synth_release_dualred_inf
+              "synthetic/synth_release_dualred_inf" 30 "_${_relax}"
+              ${_relax_args} --threads 1 --require-optimal
+              --reference-optimum -1)
+    _beers_test(beers_synth_release_dualred_opt
+              "synthetic/synth_release_dualred_opt" 30 "_${_relax}"
+              ${_relax_args} --threads 1 --require-optimal
+              --reference-optimum 47.333333333333)
+  endforeach()
+  set_tests_properties(
+    beers_synth_release_dualred_inf_miplp_highs_bnb
+    beers_synth_release_dualred_opt_miplp_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
   # Cut and conflict propagation after a restart.  Under mip-lp the
   # strong-duality root block skips at the first root of
   # exp-1-500-5-5_0_100 and appends its corner rows only after the first pair
