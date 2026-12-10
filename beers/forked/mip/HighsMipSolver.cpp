@@ -153,7 +153,7 @@ void HighsMipSolver::reportRunBanner() {
             << beers::core::compl_node_cuts_lane(*options_mip_)
             << " policy=" << complementarityBranchingPolicyName(*options_mip_)
             << " point=" << complementarityBranchingPointName(*options_mip_)
-            << " freq=" << options_mip_->mip_complementarity_cut_frequency
+            << " freq=" << options_mip_->bilevel_complementarity_cut_frequency
             << " globalize="
             << options_mip_->bilevel_node_cut_globalization
             << " redcost="
@@ -596,7 +596,7 @@ void HighsMipSolver::run() {
   // loop); -V only (see reportRunBanner).
   reportRunBanner();
   // Resolve the complementarity branching policy once per solve, so a
-  // misspelt mip_complementarity_branching_policy is reported even when the
+  // misspelt bilevel_complementarity_branching_policy is reported even when the
   // solve never branches on a pair.
   if (!submip && (!model_->bilevel_.pairs.empty() ||
                   !model_->bilevel_.row_pairs.empty()))

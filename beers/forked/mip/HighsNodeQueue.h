@@ -406,7 +406,7 @@ class HighsNodeQueue {
   // counted without its LpStartTag; the state a tag keeps alive is the LP
   // solver object's (Highs::simplexRetainedBytes, added by
   // HighsMipSolverData::memoryStop).  The estimate depends only on queue
-  // contents, so a limit on it (mip_max_tree_memory) is deterministic.
+  // contents, so a limit on it (bilevel_max_tree_memory) is deterministic.
   double estimatedBytes() const {
     constexpr double kBytesPerEntry = 56.0;
     constexpr double kBytesPerSegment = 160.0;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 CTest helper: in the asynchronous tree the workers' test of the free-memory
-floor (mip_min_free_memory) ends a running guessed-cutoff sub-MIP call
+floor (bilevel_min_free_memory) ends a running guessed-cutoff sub-MIP call
 (issue #288).
 
 Worker 0 runs the pauses and calls the guessed-cutoff sub-MIP inline; the
@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory() as tmp:
         p for p in (env.get("LD_PRELOAD", ""), ballast) if p)
     args = [solver, "-i", str(INSTANCE), "-r", "mip-lp", "-j", "4",
             "-t", "300", "-V", "--seed", "9",
-            "--highs-option", "mip_min_free_memory=1e12"]
+            "--highs-option", "bilevel_min_free_memory=1e12"]
     p = subprocess.Popen(args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT)
     lines = []

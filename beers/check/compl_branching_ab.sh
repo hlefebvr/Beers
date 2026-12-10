@@ -10,7 +10,7 @@
 # them, lambda-cleanup picks-changed, and whether leverage pairs were
 # published.  Run it for two builds and diff the summaries: a selection
 # refactor must leave them identical.  With EXTRA_POLICY=1 every rule also
-# runs by name (mip_complementarity_branching_policy) as "pol-<rule>", which
+# runs by name (bilevel_complementarity_branching_policy) as "pol-<rule>", which
 # must match the int-rule arm.
 #
 # The trace hash ignores the s= field of row-pair picks: before the refactor
@@ -47,7 +47,7 @@ for CFG in def bare lev; do
     for r in max-product pseudocost probe maxminviolation; do run $r $inst -b $r; done
     if [ -n "$EXTRA_POLICY" ]; then
       for p in max-product pseudocost probe maxminviolation; do
-        run pol-$p $inst --highs-option mip_complementarity_branching_policy=$p
+        run pol-$p $inst --highs-option bilevel_complementarity_branching_policy=$p
       done
     fi
   done

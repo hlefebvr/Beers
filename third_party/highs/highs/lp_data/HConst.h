@@ -227,7 +227,7 @@ enum class HighsModelStatus {
   kMemoryLimit,
   kHighsInterrupt,
   // MIP stopped gracefully because the open-node storage estimate reached
-  // mip_max_tree_memory.  Unlike kMemoryLimit (an allocation failure with no
+  // bilevel_max_tree_memory.  Unlike kMemoryLimit (an allocation failure with no
   // solution) this is a limit stop: bounds and incumbent are valid.
   kMemoryStop,
   kMin = kNotset,

@@ -230,7 +230,7 @@ main(int argc, char** argv)
       "                            estimate (default: none). Independent of this,\n"
       "                            the solve stops when the memory still available\n"
       "                            to the process runs low (--highs-option\n"
-      "                            mip_min_free_memory=<MB>; 0 turns it off)\n"
+      "                            bilevel_min_free_memory=<MB>; 0 turns it off)\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
       "                            run is not deterministic; tick budgets remain the default.\n"
@@ -448,7 +448,7 @@ main(int argc, char** argv)
           break;
         case 'b':
           {
-            // The built-in policies of mip_complementarity_branching_policy.
+            // The built-in policies of bilevel_complementarity_branching_policy.
             std::string b(optarg);
             if (b == "pseudocost" || b == "maxminviolation"
                 || b == "probe")  // probe: probe-seeded pseudocost

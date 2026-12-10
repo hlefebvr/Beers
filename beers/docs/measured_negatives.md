@@ -4057,7 +4057,7 @@ same objective and a different vertex at 100 % of 11813 parent starts. Seed 0 di
 claim refactors where the full state did not, x moves in the last bits, a 3-way exact tie of the cleaned-dual rerank
 score picks another pair 750 solves later) and once by the vertex (`_50_50`: parent held in one arm only, same objective,
 other basis). Measured and not kept:
-- *Forced face lane* (`mip_complementarity_branching_point=face`; auto keeps it off on ic97, face/vertex violated pairs
+- *Forced face lane* (`bilevel_complementarity_branching_point=face`; auto keeps it off on ic97, face/vertex violated pairs
   0.61-0.83 < 1.05): 0 differing canonical points over 13 differing vertices, but the trees still diverge through the
   duals and pruning, and all four seed-0 runs hit 300 s (default 74-108 s / 230 s-TL).
 - *A tolerance tie-break in the rerank*: not built; it closes only the noise path (2 % / 12.5 % of `_0_100` / `_50_50`

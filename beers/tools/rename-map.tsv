@@ -82,3 +82,11 @@ token	HighsMemoryProbe	MemoryProbe
 # The memory probe's namespace and the deferred solutions of the LP relaxation.
 token	highs_memory_probe	beers::memory_probe
 token	HighsDeferredSolution	DeferredSolution
+# Options Beers added under the mip_ prefix.
+token	mip_complementarity_branching_policy	bilevel_complementarity_branching_policy	strings
+token	mip_complementarity_branching_point	bilevel_complementarity_branching_point	strings
+token	mip_complementarity_cut_limit	bilevel_complementarity_cut_limit	strings
+token	mip_complementarity_cut_frequency	bilevel_complementarity_cut_frequency	strings
+token	mip_best_bound_node_interval	bilevel_best_bound_node_interval	strings
+token	mip_max_tree_memory	bilevel_max_tree_memory	strings
+token	mip_min_free_memory	bilevel_min_free_memory	strings

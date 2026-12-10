@@ -25,7 +25,7 @@ primitives, restart vote, barrier loop and async loop -- lives there and
 | tier | what | mechanism |
 |---|---|---|
 | every node, lock-free | the incumbent OBJECTIVE (upper limit, optimality limit) | the accepting worker CAS-mins two atomics the moment its `addIncumbent` accepts a point that `complementarityFeasible` (the serial acceptance's test) also passes; every worker's `getUpperLimit()` returns the min of its own copy and the atomic. Inside one `HighsSearch::evaluateNode` the atomics are read once, at its start (issue #155): the node's solve cutoff, prunes, reduced-cost step and conflicts see one limit, and a publication during the evaluation reaches the worker's next node; the worker's own copy stays live, so its own incumbent tightens the rest of the evaluation at once. At every sync the atomics and all worker copies are re-based from mipdata's accepted limits (`rebaseWorkerLimits`), which also covers the restart offset re-basing |
-| on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `mip_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
+| on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `bilevel_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
 | at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook on the node points deferred since the last pause | triggered by a buffered solution or a 5 s heartbeat; workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
 | never | conflict clauses (analysis is disabled on pair models, the pool is empty), λ-cleanup state, node estimates, reliability counters, subroot solution, dual proofs under row-active pins (subtree-valid), any private tightening of a worker's global-domain copy | -- |
 
@@ -76,14 +76,14 @@ attached to one shared tally in `HighsMipSolverData`
 its storage estimate and of its footprint to the tally, one relaxed atomic add
 each, by the thread that owns the queue at that moment (the worker for its
 live queue, the holder of the public-queue mutex for a public queue).  The
-tree memory limit (`mip_max_tree_memory`) adds the tally to the main queue's
+tree memory limit (`bilevel_max_tree_memory`) adds the tally to the main queue's
 estimate: `HighsSearch::checkLocalLimits` compares the tally plus the LP
 solver state recounted at the last pause with the limit, a worker that sees
 it reached latches the stop and leaves at its next limit check, and
 `memoryStop` on the main thread then sets `Memory limit reached` and prints
 the one-thread warning, also when the stacks the workers dropped at the stop
 brought the estimate back below the limit.  The free-memory floor
-(`mip_min_free_memory`) is tested by every worker at each pass of its loop,
+(`bilevel_min_free_memory`) is tested by every worker at each pass of its loop,
 after each plunge and at each idle poll
 (`HighsMipSolverData::freeMemoryFloorReached`): worker 0 runs the pauses,
 where `memoryStop` tests it, but does not pause while it runs a

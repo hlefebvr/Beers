@@ -248,11 +248,11 @@ Solver::build_reformulation(const Options& options,
         auto highs_options = options.highs_options();
         if (!options.branching_policy().empty())
           highs_options.insert(highs_options.begin(),
-                               {"mip_complementarity_branching_policy",
+                               {"bilevel_complementarity_branching_policy",
                                 options.branching_policy()});
         if (options.memory_limit_gb() > 0.0)
           highs_options.emplace_back(
-            "mip_max_tree_memory",
+            "bilevel_max_tree_memory",
             std::to_string(options.memory_limit_gb() * 1024.0));
         problem_.configure(options.threads(), /*main model output=*/true,
                            options.presolve(),
@@ -452,7 +452,7 @@ resolved_options(const Options& options, TreeScheduling* tree = nullptr)
         probe.setOptionValue("output_flag", false);
         probe.setOptionValue("threads", HighsInt(options.threads()));
         if (!options.branching_policy().empty())
-          probe.setOptionValue("mip_complementarity_branching_policy",
+          probe.setOptionValue("bilevel_complementarity_branching_policy",
                                options.branching_policy());
         const TreeScheduling scheduling =
             apply_run_options(probe, options.highs_options(), /*strict=*/false);
@@ -533,12 +533,29 @@ Solver::usage_error(const Options& options)
         {
           Highs probe;
           probe.setOptionValue("output_flag", false);
+          // The options Beers added under the mip_ prefix carry the
+          // bilevel_ prefix; the mip_ spelling names its bilevel_ one.
+          static const char* const kBilevelPrefixed[] = {
+              "complementarity_branching_policy",
+              "complementarity_branching_point",
+              "complementarity_cut_limit", "complementarity_cut_frequency",
+              "best_bound_node_interval", "max_tree_memory",
+              "min_free_memory"};
+          const auto bilevel_spelling = [](const std::string& name) {
+            for (const char* rest : kBilevelPrefixed)
+              if (name == std::string("mip_") + rest)
+                return std::string("bilevel_") + rest;
+            return std::string();
+          };
           for (const auto& kv : options.highs_options())
-            if (kv.first == "mip_complementarity_branching_rule")
+            if (!bilevel_spelling(kv.first).empty())
+              msg += "Error: option: " + kv.first + " was removed; use " +
+                     bilevel_spelling(kv.first) + ".\n";
+            else if (kv.first == "mip_complementarity_branching_rule")
               // Removed: it only selected one of the four built-in policies
               // by number.
               msg += "Error: option: mip_complementarity_branching_rule was "
-                     "removed; use mip_complementarity_branching_policy="
+                     "removed; use bilevel_complementarity_branching_policy="
                      "max-product | pseudocost | probe | maxminviolation "
                      "(rules 0 to 3), or -b.\n";
             else if (probe.setOptionValue(kv.first, kv.second) !=
@@ -637,17 +654,17 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             if (!find_feature_control(kv.first))
               std::cout << lg::log_row("Options", kv.first + "=" + kv.second);
         if (options.memory_limit_gb() > 0.0 ||
-            resolved.mip_max_tree_memory < kHighsInf)
+            resolved.bilevel_max_tree_memory < kHighsInf)
           {
             char cap[64];
             std::snprintf(cap, sizeof(cap), "%g GB",
                 options.memory_limit_gb() > 0.0 ? double(options.memory_limit_gb())
-                    : resolved.mip_max_tree_memory / 1024.0);
+                    : resolved.bilevel_max_tree_memory / 1024.0);
             std::cout << lg::log_row("Tree memory limit", cap);
           }
         if (verbose)
           std::cout << lg::log_row("Memory stop",
-              resolved.mip_min_free_memory == 0 ? "live check off" : "live check on");
+              resolved.bilevel_min_free_memory == 0 ? "live check off" : "live check on");
         std::string point = complementarityBranchingPointName(resolved);
         point = point == "node" ? "node solution" :
                 point == "face" ? "face solution" :
@@ -777,9 +794,9 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
                     std::cout << lg::log_row("Overrides", name + "=" + value);
                   }
                 else if (!same_option_value(actual, preset, name) &&
-                         name != "mip_complementarity_branching_policy" &&
-                         name != "mip_complementarity_branching_point" &&
-                         name != "threads" && name != "mip_max_tree_memory")
+                         name != "bilevel_complementarity_branching_policy" &&
+                         name != "bilevel_complementarity_branching_point" &&
+                         name != "threads" && name != "bilevel_max_tree_memory")
                   std::cout << lg::log_row("Overrides", name + "=" + list[i].second);
               }
           }

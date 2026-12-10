@@ -170,11 +170,11 @@ Neither way touches `HighsSearch`.
 ## 5. Selecting it
 
 ```cpp
-highs.setOptionValue("mip_complementarity_branching_policy", "smallest-index");
+highs.setOptionValue("bilevel_complementarity_branching_policy", "smallest-index");
 ```
 
 ```bash
-beers -i model --highs-option mip_complementarity_branching_policy=smallest-index
+beers -i model --highs-option bilevel_complementarity_branching_policy=smallest-index
 ```
 
 - **Empty value (the default):** `max-product`. (The integer option
@@ -199,7 +199,7 @@ a rule that reads `ctx.pseudocost`.
 - **Effect on the tree.** `beers/check/compl_branching_ab.sh <binary> <outdir>` runs
   the vendored benchmark instances for every built-in rule and writes one summary line
   per run (nodes, bounds, a hash of the decision trace). With `EXTRA_POLICY=1` it also
-  runs each rule by name through `mip_complementarity_branching_policy`; add your rule's
+  runs each rule by name through `bilevel_complementarity_branching_policy`; add your rule's
   name to that loop (the `-b` flag only knows the four built-ins) to compare it against
   them. Run with `BEERS_BRANCH_TRACE=1` to see every pair decision.
 
@@ -211,8 +211,8 @@ in the same header) may replace it, for branching only, by another point. Strate
 policy are selected independently, so any strategy composes with any policy:
 
 ```bash
-beers -i model --highs-option mip_complementarity_branching_point=face \
-                       --highs-option mip_complementarity_branching_policy=smallest-index
+beers -i model --highs-option bilevel_complementarity_branching_point=face \
+                       --highs-option bilevel_complementarity_branching_policy=smallest-index
 ```
 
 | Strategy | Point | λ-cleanup while the point is used |
@@ -221,7 +221,7 @@ beers -i model --highs-option mip_complementarity_branching_point=face \
 | `face` | the face-canonical point at every pair-branching node with an Optimal node LP outside heuristic dives | skipped |
 | `auto` | decides once per solve, at the first tree branching, between `node` and `face` | skipped when on |
 
-The option `mip_complementarity_branching_point` is empty by default, which means `auto`. The `literature` preset sets it to `node` so paper 1 does not use the Beers face-canonical selector; literature runs before 2026-11-20 inherited `auto`.
+The option `bilevel_complementarity_branching_point` is empty by default, which means `auto`. The `literature` preset sets it to `node` so paper 1 does not use the Beers face-canonical selector; literature runs before 2026-11-20 inherited `auto`.
 [solver_options.md](solver_options.md) lists the selector's rules (constants). With `node`, every policy receives exactly the
 inputs it received before strategies existed.
 

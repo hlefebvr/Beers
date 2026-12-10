@@ -469,7 +469,7 @@ The options `bilevel_compl_root_cuts` (default on) and
 `bilevel_compl_node_cuts` (default off) select where the cuts are
 separated; `--cut-mode none|root|node|both` (`-C`) is the shorthand for the
 pair (`solver_options.md`, feature controls).  The parameters
-`mip_complementarity_cut_limit` and `mip_complementarity_cut_frequency`
+`bilevel_complementarity_cut_limit` and `bilevel_complementarity_cut_frequency`
 stay HiGHS options.  (Until 2026-11-19 these were the HiGHS options
 `mip_complementarity_cuts`, `mip_complementarity_root_cuts` and
 `mip_complementarity_node_cuts`, whose HiGHS-side defaults -- root off,

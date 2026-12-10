@@ -108,6 +108,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `beers_user_service_budget` and `beers_deterministic_backend` carry no
   `highs` infix, and `beers/tools/rename-to-beers.py` with its keep markers
   is gone (#377).
+- On the upstream ports branch, the seven options Beers added to the MIP
+  layer carry the prefix `bilevel_` instead of `mip_`
+  (`bilevel_complementarity_branching_policy`,
+  `bilevel_complementarity_branching_point`,
+  `bilevel_complementarity_cut_limit`, `bilevel_complementarity_cut_frequency`,
+  `bilevel_best_bound_node_interval`, `bilevel_max_tree_memory`,
+  `bilevel_min_free_memory`); the literature preset sets
+  `bilevel_complementarity_branching_point=node`, and an option under the
+  `mip_` spelling is a usage error that names the `bilevel_` option (#377).
 - On the upstream ports branch, the cut helpers `HighsCutSafety.{h,cpp}` and
   `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
   forked MIP files; the vendored files that use them include them as forked

@@ -106,10 +106,10 @@ for args in (["--preset", "literature", "-o", "bilevel_lambda_probing=on"],
 # list an option. An explicit override still wins irrespective of order.
 out = run(["--preset", "literature", "-V"])
 assert re.search(r"^\[config\] cuts .*\bpoint=node\b", out, re.M), out
-for args in (["--preset", "literature", "-o", "mip_complementarity_branching_point=face", "-V"],
-             ["-o", "mip_complementarity_branching_point=face", "--preset", "literature", "-V"]):
+for args in (["--preset", "literature", "-o", "bilevel_complementarity_branching_point=face", "-V"],
+             ["-o", "bilevel_complementarity_branching_point=face", "--preset", "literature", "-V"]):
     out = run(args)
-    assert "overridden: mip_complementarity_branching_point" in preset_row(out), out
+    assert "overridden: bilevel_complementarity_branching_point" in preset_row(out), out
     assert re.search(r"^\[config\] cuts .*\bpoint=face\b", out, re.M), out
 
 # Exercise successful node PADM, not just the absence of a message on a run
@@ -258,7 +258,7 @@ quiet = run(["--preset", "literature"], verbose=False)
 assert preset_row(quiet) == "literature", quiet
 assert "Features" not in quiet and "no effect" not in quiet, quiet
 assert re.search(r"^  Branching +max-product, node solution$", quiet, re.M), quiet
-assert "HiGHS option" not in quiet and "mip_complementarity_branching_point=" not in quiet, quiet
+assert "HiGHS option" not in quiet and "bilevel_complementarity_branching_point=" not in quiet, quiet
 quiet = run(["--preset", "literature", "-o", "bilevel_lambda_probing=on"], verbose=False)
 assert re.search(r"^  Overrides +bilevel_lambda_probing=on$", quiet, re.M), quiet
 quiet = run(["-o", "bilevel_lambda_probing=off", "-o", "bilevel_lambda_probing=on"], verbose=False)
@@ -267,17 +267,24 @@ quiet = run(["-o", "bilevel_node_cut_globalization=on"], verbose=False)
 assert re.search(r"^  Notice +bilevel_node_cut_globalization=on has no effect", quiet, re.M), quiet
 quiet = run(["-b", "pseudocost"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, automatic point$", quiet, re.M), quiet
-quiet = run(["-b", "pseudocost", "-o", "mip_complementarity_branching_policy=max-product"],
+quiet = run(["-b", "pseudocost", "-o", "bilevel_complementarity_branching_policy=max-product"],
             verbose=False)
 assert re.search(r"^  Branching +max-product, automatic point$", quiet, re.M), quiet
-quiet = run(["-o", "mip_complementarity_branching_policy=pseudocost",
-             "-o", "mip_complementarity_branching_point=node", "--memory-limit", "1"], verbose=False)
+quiet = run(["-o", "bilevel_complementarity_branching_policy=pseudocost",
+             "-o", "bilevel_complementarity_branching_point=node", "--memory-limit", "1"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, node solution$", quiet, re.M), quiet
 assert re.search(r"^  Tree memory limit +1 GB$", quiet, re.M), quiet
-assert "mip_complementarity_branching_policy=" not in quiet, quiet
+assert "bilevel_complementarity_branching_policy=" not in quiet, quiet
 # The removed integer selector stops the run and names its replacement.
 bad = run(["-o", "mip_complementarity_branching_rule=1"], code=1)
-assert "mip_complementarity_branching_rule was removed; use mip_complementarity_branching_policy" in bad, bad
+assert "mip_complementarity_branching_rule was removed; use bilevel_complementarity_branching_policy" in bad, bad
+# The options Beers added under the mip_ prefix carry the bilevel_ prefix;
+# the mip_ spelling stops the run and names the bilevel_ one.
+for rest in ("complementarity_branching_policy", "complementarity_branching_point",
+             "complementarity_cut_limit", "complementarity_cut_frequency",
+             "best_bound_node_interval", "max_tree_memory", "min_free_memory"):
+    bad = run(["-o", "mip_" + rest + "=1"], code=1)
+    assert ("mip_" + rest + " was removed; use bilevel_" + rest) in bad, bad
 quiet = run(["--preset", "literature", "-o", "bilevel_lambda_probing=off"], verbose=False)
 assert "Overrides" not in quiet, quiet
 quiet = run(["-o", "mip_detect_symmetry=true"], verbose=False)

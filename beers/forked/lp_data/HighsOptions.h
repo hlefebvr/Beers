@@ -414,16 +414,16 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   HighsInt mip_pool_age_limit;
   HighsInt mip_pool_soft_limit;
   HighsInt mip_pscost_minreliable;
-  HighsInt mip_best_bound_node_interval;
-  std::string mip_complementarity_branching_policy;
-  std::string mip_complementarity_branching_point;
+  HighsInt bilevel_best_bound_node_interval;
+  std::string bilevel_complementarity_branching_policy;
+  std::string bilevel_complementarity_branching_point;
   HighsInt mip_min_cliquetable_entries_for_parallelism;
   HighsInt mip_report_level;
   double mip_feasibility_tolerance;
   double mip_rel_gap;
   double mip_abs_gap;
-  double mip_max_tree_memory;
-  double mip_min_free_memory;
+  double bilevel_max_tree_memory;
+  double bilevel_min_free_memory;
   double mip_heuristic_effort;
   bool mip_heuristic_run_feasibility_jump;
   bool mip_heuristic_run_rins;
@@ -443,8 +443,8 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   HighsInt mip_lifting_for_probing;
   bool mip_search_simulate_concurrency;
   bool mip_allow_cut_separation_at_nodes;
-  HighsInt mip_complementarity_cut_limit;
-  HighsInt mip_complementarity_cut_frequency;
+  HighsInt bilevel_complementarity_cut_limit;
+  HighsInt bilevel_complementarity_cut_frequency;
 
   // Logging callback identifiers
   HighsLogOptions log_options;
@@ -549,16 +549,16 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         mip_pool_age_limit(0),
         mip_pool_soft_limit(0),
         mip_pscost_minreliable(0),
-        mip_best_bound_node_interval(0),
-        mip_complementarity_branching_policy(""),
-        mip_complementarity_branching_point(""),
+        bilevel_best_bound_node_interval(0),
+        bilevel_complementarity_branching_policy(""),
+        bilevel_complementarity_branching_point(""),
         mip_min_cliquetable_entries_for_parallelism(0),
         mip_report_level(0),
         mip_feasibility_tolerance(0.0),
         mip_rel_gap(0.0),
         mip_abs_gap(0.0),
-        mip_max_tree_memory(0.0),
-        mip_min_free_memory(0.0),
+        bilevel_max_tree_memory(0.0),
+        bilevel_min_free_memory(0.0),
         mip_heuristic_effort(0.0),
         mip_heuristic_run_feasibility_jump(false),
         mip_heuristic_run_rins(false),
@@ -579,8 +579,8 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         mip_search_simulate_concurrency(false),
         // clang-format off
         mip_allow_cut_separation_at_nodes(true),
-        mip_complementarity_cut_limit(10),
-        mip_complementarity_cut_frequency(1) {};
+        bilevel_complementarity_cut_limit(10),
+        bilevel_complementarity_cut_frequency(1) {};
   // clang-format on
 };
 
@@ -1013,25 +1013,25 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_int);
 
     record_int = new OptionRecordInt(
-        "mip_best_bound_node_interval",
+        "bilevel_best_bound_node_interval",
         "Every this many node queue pops, force selection of the best-bound "
         "node to improve the dual bound. 1 = always best-bound (pure "
         "dual-focused search). 0 = use the default (10).",
-        advanced, &mip_best_bound_node_interval, 0, 0, kHighsIInf);
+        advanced, &bilevel_best_bound_node_interval, 0, 0, kHighsIInf);
     records.push_back(record_int);
 
     record_string = new OptionRecordString(
-        "mip_complementarity_branching_policy",
+        "bilevel_complementarity_branching_policy",
         "Named complementarity branching policy (see "
         "beers/mip/ComplementarityBranching.h for the registry): "
         "\"max-product\", \"pseudocost\", \"probe\", \"maxminviolation\" or "
         "any policy registered by the application. Empty (default) = "
         "\"max-product\"",
-        advanced, &mip_complementarity_branching_policy, "");
+        advanced, &bilevel_complementarity_branching_policy, "");
     records.push_back(record_string);
 
     record_string = new OptionRecordString(
-        "mip_complementarity_branching_point",
+        "bilevel_complementarity_branching_point",
         "Complementarity branching-point strategy (see "
         "beers/mip/ComplementarityBranching.h): the point pair-branching "
         "candidates are built from, before the policy scores them. "
@@ -1039,7 +1039,7 @@ class HighsOptions : public HighsOptionsStruct {
         "node LP's optimal face), \"auto\" (decides once per solve) or any "
         "strategy registered by the application. Empty (default) = "
         "\"auto\"",
-        advanced, &mip_complementarity_branching_point, "");
+        advanced, &bilevel_complementarity_branching_point, "");
     records.push_back(record_string);
 
     record_int = new OptionRecordInt(
@@ -1106,18 +1106,18 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_bool);
 
     record_int = new OptionRecordInt(
-        "mip_complementarity_cut_limit",
+        "bilevel_complementarity_cut_limit",
         "Maximum number of complementarity intersection cuts generated per "
         "separation round. Pairs are sorted by s_i*lambda_i violation and the "
         "most violated are processed first.",
-        advanced, &mip_complementarity_cut_limit, 0, 10, kHighsIInf);
+        advanced, &bilevel_complementarity_cut_limit, 0, 10, kHighsIInf);
     records.push_back(record_int);
 
     record_int = new OptionRecordInt(
-        "mip_complementarity_cut_frequency",
+        "bilevel_complementarity_cut_frequency",
         "Generate complementarity intersection cuts every this many B&B nodes. "
         "1 = every node (default). 0 disables cuts.",
-        advanced, &mip_complementarity_cut_frequency, 0, 1, kHighsIInf);
+        advanced, &bilevel_complementarity_cut_frequency, 0, 1, kHighsIInf);
     records.push_back(record_int);
 
     record_double = new OptionRecordDouble(
@@ -1135,22 +1135,22 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_double);
 
     record_double = new OptionRecordDouble(
-        "mip_max_tree_memory",
+        "bilevel_max_tree_memory",
         "MIP solver limit, in MB, on the estimated storage of the open-node "
         "queue; the solve stops with model status kMemoryStop when "
         "reached (infinite: no limit). Deterministic, unlike "
-        "mip_min_free_memory",
-        advanced, &mip_max_tree_memory, 0.0, kHighsInf, kHighsInf);
+        "bilevel_min_free_memory",
+        advanced, &bilevel_max_tree_memory, 0.0, kHighsInf, kHighsInf);
     records.push_back(record_double);
 
     record_double = new OptionRecordDouble(
-        "mip_min_free_memory",
+        "bilevel_min_free_memory",
         "MIP solver floor, in MB, on the memory still available to the "
         "process (system MemAvailable, or the cgroup headroom when lower): "
         "the solve stops with model status kMemoryStop when available memory "
         "falls below it while this process holds at least 1 GB. -1: "
         "max(2048 MB, 3% of the total); 0: no live check",
-        advanced, &mip_min_free_memory, -1.0, -1.0, kHighsInf);
+        advanced, &bilevel_min_free_memory, -1.0, -1.0, kHighsInf);
     records.push_back(record_double);
 
     record_double = new OptionRecordDouble(

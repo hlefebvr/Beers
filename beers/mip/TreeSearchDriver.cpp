@@ -543,8 +543,8 @@ void TreeSearchDriver::installNodes(std::vector<HighsInt>& indices,
                           bool& limit_reached) {
     DrvTimer _dt(_drv_prof, timer_, mipdata_->drv_queue_time_);
     const HighsInt bb_interval =
-        options_mip_->mip_best_bound_node_interval > 0
-            ? options_mip_->mip_best_bound_node_interval
+        options_mip_->bilevel_best_bound_node_interval > 0
+            ? options_mip_->bilevel_best_bound_node_interval
             : 10;
 
     for (const HighsInt i : indices) {
@@ -1394,8 +1394,8 @@ bool TreeSearchDriver::run() {
     st.vote_nodes = mipdata_->num_nodes;
 
     const HighsInt async_bb_interval =
-        options_mip_->mip_best_bound_node_interval > 0
-            ? options_mip_->mip_best_bound_node_interval
+        options_mip_->bilevel_best_bound_node_interval > 0
+            ? options_mip_->bilevel_best_bound_node_interval
             : 10;
     // Plunge length of an asynchronous worker's dive.
     constexpr HighsInt async_plunge = 100;

@@ -113,7 +113,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     separators.emplace_back(new HighsModkSeparator(mipsolver));
   } else if (beers::core::compl_cuts_enabled(
                  *mipsolver.options_mip_) &&
-             mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
+             mipsolver.options_mip_->bilevel_complementarity_cut_frequency > 0) {
     separators.emplace_back(new ComplementarityCuts(mipsolver));
   }
   // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires

@@ -48,8 +48,8 @@
  * A POLICY only picks: it receives the engine-validated candidate lists in a
  * read-only context and returns an index into one of them.  It can never
  * supply a bound change of its own.  The strategy and the policy are chosen
- * independently (mip_complementarity_branching_point and
- * mip_complementarity_branching_policy), so any strategy composes with any
+ * independently (bilevel_complementarity_branching_point and
+ * bilevel_complementarity_branching_policy), so any strategy composes with any
  * policy; with strategy "node" a policy sees exactly the inputs it saw
  * before strategies existed.
  *
@@ -83,9 +83,9 @@
  *                new MyPolicy()); });
  *   // (or a namespace-scope ComplementarityBranchingPolicyRegistrar object)
  *
- *   highs.setOptionValue("mip_complementarity_branching_policy", "my-rule");
+ *   highs.setOptionValue("bilevel_complementarity_branching_policy", "my-rule");
  *   // beers: --highs-option
- * mip_complementarity_branching_policy=my-rule
+ * bilevel_complementarity_branching_policy=my-rule
  *
  * The stages the built-in rules are composed from (complBranchArgmax with a
  * scorer, complBranchCleanupRerank, complBranchPromote) are public so a new
@@ -94,7 +94,7 @@
  *
  * SELECTION OF THE ACTIVE POLICY
  * ------------------------------
- * mip_complementarity_branching_policy (string, default "") names a
+ * bilevel_complementarity_branching_policy (string, default "") names a
  * registered policy.  Empty means "max-product".  An unknown name falls back
  * to "max-product"; HighsMipSolver::run warns about it once per solve at
  * set-up (complementarityBranchingCheckOptions).
@@ -468,22 +468,22 @@ class ComplementarityBranchingPointRegistry {
   static std::string description(const std::string& name);
 };
 
-// The strategy the options select: mip_complementarity_branching_point when
+// The strategy the options select: bilevel_complementarity_branching_point when
 // it names a registered strategy; when it is empty, "auto"; an unknown name
 // resolves the same way as empty, with `unknown` set.
 std::string complementarityBranchingPointName(const HighsOptions& options,
                                               bool* unknown = nullptr);
 
 // The policy the options select (see SELECTION OF THE ACTIVE POLICY).  An
-// unknown mip_complementarity_branching_policy resolves to "max-product";
+// unknown bilevel_complementarity_branching_policy resolves to "max-product";
 // `unknown`, when given, is set in that case.
 std::string complementarityBranchingPolicyName(const HighsOptions& options,
                                                bool* unknown = nullptr);
 // Whether the root probe should seed pseudocosts for the selected policy.
 bool complementarityBranchingSeedsPseudocost(const HighsOptions& options);
 // Resolve the configured policy once at solve set-up: logs a warning for an
-// unknown mip_complementarity_branching_policy or
-// mip_complementarity_branching_point and returns the policy name that will
+// unknown bilevel_complementarity_branching_policy or
+// bilevel_complementarity_branching_point and returns the policy name that will
 // be used.
 std::string complementarityBranchingCheckOptions(const HighsOptions& options);
 

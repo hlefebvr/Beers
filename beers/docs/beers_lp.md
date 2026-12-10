@@ -2281,7 +2281,7 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
     0-0.70 s per run on these cells).
 - The total is published as `retainedBytes()` (atomic, readable from any
   thread); `HighsMipSolverData::memoryStop` adds it over the workers' LPs to
-  the open-node estimate it compares with `mip_max_tree_memory`.
+  the open-node estimate it compares with `bilevel_max_tree_memory`.
 - The tally counts `sizeof` of the engine (424; 448 before the holders-only
   liveness round moved the
   hash and the edit-log epoch to the adapter), checkpoint (648),
@@ -2495,7 +2495,7 @@ contracts are in the documents named.
   superseded / branch-in-chain bits so `getReducedDomainChangeStack` reads
   them sequentially (2026-10-30: B&B 0.917 on ten instances, nw04 0.734, trees
   identical). No query of the keys needs order; `estimatedBytes` keeps its
-  72 B per change, so `mip_max_tree_memory` stops at the same queue.
+  72 B per change, so `bilevel_max_tree_memory` stops at the same queue.
   `HighsNameHash::clear()` leaves an empty map alone (2026-10-25). The per-round
   global-bound deduction (`pruneInfeasibleNodes`) looks only at the sides of
   one open node (a side with a key of every open node is one of them, since
@@ -2543,7 +2543,7 @@ ways: default, with the engine switched off by environment for the whole
 suite, and the node branching point (179 tests, all passing in each mode).
 Neither environment switch exists now: the simplex solver is the option
 `bilevel_simplex_solver` and the node point is
-`--highs-option mip_complementarity_branching_point=node`, and an option
+`--highs-option bilevel_complementarity_branching_point=node`, and an option
 cannot be set for the whole suite from the environment.
 
 Platform notes:

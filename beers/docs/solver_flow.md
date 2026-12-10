@@ -311,7 +311,7 @@ The dual columns carry zero cost and are held only by stationarity rows, so the 
 
 Conflict analysis and symmetry handling are off for models with pairs, row-pin branches record no pseudocosts, and dual proofs under row pins are never stored globally.
 
-1. **Branching point.** Decided once per solve by default: the node LP point or the face-canonical point (`mip_complementarity_branching_point`).
+1. **Branching point.** Decided once per solve by default: the node LP point or the face-canonical point (`bilevel_complementarity_branching_point`).
 2. **λ-cleanup.** A small LP finds the λ of minimum complementarity gap at the node solution (`bilevel_dual_cleanup`). If that system is empty, the node is pruned as bound-exceeding. If the cleaned λ resolves every pair, the node point with it is offered as an incumbent.
 3. **Candidates.** Pairs violated on both parts, min(|s|, |λ|) above the feasibility tolerance; pairs a rejected leaf violated; and pairs the LP satisfies but whose split unlocks a large propagation cascade (`bilevel_leverage_branching`), offered only when some violated pair exists.
 4. **Pick.** Max-product |s| · |λ| by default (`-b`: pseudocost, probe and max-min violation are the alternatives), with a safety net back to max-product.

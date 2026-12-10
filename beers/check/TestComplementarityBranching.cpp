@@ -20,7 +20,7 @@
 ///
 ///         The example policy (`ExampleLargestDualPolicy`) is the template a
 ///         new rule follows: implement select(), register a factory, select
-///         it with mip_complementarity_branching_policy.  Nothing in
+///         it with bilevel_complementarity_branching_policy.  Nothing in
 ///         HighsSearch is touched.
 // -----------------------------------------------------------------------------
 
@@ -312,39 +312,39 @@ TEST_CASE("compl-branching-registry", "[compl_branching]") {
 
 TEST_CASE("compl-branching-option-resolution", "[compl_branching]") {
   HighsOptions options;
-  REQUIRE(options.mip_complementarity_branching_policy.empty());
+  REQUIRE(options.bilevel_complementarity_branching_policy.empty());
   // empty selects max-product
   REQUIRE(complementarityBranchingPolicyName(options) == "max-product");
   REQUIRE(!complementarityBranchingSeedsPseudocost(options));
   for (const std::string name :
        {"max-product", "pseudocost", "probe", "maxminviolation"}) {
-    options.mip_complementarity_branching_policy = name;
+    options.bilevel_complementarity_branching_policy = name;
     REQUIRE(complementarityBranchingPolicyName(options) == name);
     // only probe warm-starts pseudocosts from the root probe
     REQUIRE(complementarityBranchingSeedsPseudocost(options) ==
             (name == "probe"));
   }
   // a registered name
-  options.mip_complementarity_branching_policy = "probe";
+  options.bilevel_complementarity_branching_policy = "probe";
   REQUIRE(complementarityBranchingPolicyName(options) == "probe");
   REQUIRE(complementarityBranchingSeedsPseudocost(options));
-  options.mip_complementarity_branching_policy = "example-largest-dual";
+  options.bilevel_complementarity_branching_policy = "example-largest-dual";
   REQUIRE(complementarityBranchingPolicyName(options) ==
           "example-largest-dual");
   REQUIRE(!complementarityBranchingSeedsPseudocost(options));
   // an unknown name falls back to max-product
   bool unknown = false;
-  options.mip_complementarity_branching_policy = "no-such-policy";
+  options.bilevel_complementarity_branching_policy = "no-such-policy";
   REQUIRE(complementarityBranchingPolicyName(options, &unknown) ==
           "max-product");
   REQUIRE(unknown);
   // and the option is settable through Highs by name
   Highs highs;
   highs.setOptionValue("output_flag", false);
-  REQUIRE(highs.setOptionValue("mip_complementarity_branching_policy",
+  REQUIRE(highs.setOptionValue("bilevel_complementarity_branching_policy",
                                "example-largest-dual") == HighsStatus::kOk);
   std::string value;
-  REQUIRE(highs.getOptionValue("mip_complementarity_branching_policy", value) ==
+  REQUIRE(highs.getOptionValue("bilevel_complementarity_branching_policy", value) ==
           HighsStatus::kOk);
   REQUIRE(value == "example-largest-dual");
 }
@@ -525,7 +525,7 @@ double solveWithPolicy(const ComplModel& m, const std::string& policy) {
   h.setOptionValue("output_flag", false);
   branchWithNodeCuts(h);
   h.setOptionValue("presolve", "off");
-  REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
+  REQUIRE(h.setOptionValue("bilevel_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
   REQUIRE(h.passModel(m.lp) == HighsStatus::kOk);
   for (const PairSpec& p : m.pairs)
@@ -607,7 +607,7 @@ TEST_CASE("compl-branching-pin-flip-and-noop-guard", "[compl_branching]") {
     h.setOptionValue("output_flag", false);
     branchWithNodeCuts(h);
     h.setOptionValue("presolve", "off");
-    h.setOptionValue("mip_complementarity_branching_policy", policy);
+    h.setOptionValue("bilevel_complementarity_branching_policy", policy);
     REQUIRE(h.passModel(lp) == HighsStatus::kOk);
     h.run();
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
@@ -993,9 +993,9 @@ double solveWithPoint(const ComplModel& m, const std::string& policy,
   h.setOptionValue("output_flag", false);
   branchWithNodeCuts(h);
   h.setOptionValue("presolve", "off");
-  REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
+  REQUIRE(h.setOptionValue("bilevel_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
-  REQUIRE(h.setOptionValue("mip_complementarity_branching_point", point) ==
+  REQUIRE(h.setOptionValue("bilevel_complementarity_branching_point", point) ==
           HighsStatus::kOk);
   REQUIRE(h.passModel(m.lp) == HighsStatus::kOk);
   for (const PairSpec& p : m.pairs)
@@ -1045,20 +1045,20 @@ TEST_CASE("compl-branching-point-registry", "[compl_branching]") {
   // option resolution: empty is "auto"
   const std::string legacy = "auto";
   HighsOptions options;
-  REQUIRE(options.mip_complementarity_branching_point.empty());
+  REQUIRE(options.bilevel_complementarity_branching_point.empty());
   bool unknown = true;
   REQUIRE(complementarityBranchingPointName(options, &unknown) == legacy);
   REQUIRE(!unknown);
-  options.mip_complementarity_branching_point = "node";
+  options.bilevel_complementarity_branching_point = "node";
   REQUIRE(complementarityBranchingPointName(options) == "node");
-  options.mip_complementarity_branching_point = "Face";
+  options.bilevel_complementarity_branching_point = "Face";
   REQUIRE(complementarityBranchingPointName(options) == "face");
-  options.mip_complementarity_branching_point = "no-such";
+  options.bilevel_complementarity_branching_point = "no-such";
   REQUIRE(complementarityBranchingPointName(options, &unknown) == legacy);
   REQUIRE(unknown);
   Highs highs;
   highs.setOptionValue("output_flag", false);
-  REQUIRE(highs.setOptionValue("mip_complementarity_branching_point", "face") ==
+  REQUIRE(highs.setOptionValue("bilevel_complementarity_branching_point", "face") ==
           HighsStatus::kOk);
 }
 

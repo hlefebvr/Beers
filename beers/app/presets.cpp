@@ -58,7 +58,7 @@ namespace beers::app
           // Primal heuristics added after paper 1.
           {"bilevel_candidate_one_opt",       "off"},
           // Paper 1 uses the node LP vertex, not the Beers face selector.
-          {"mip_complementarity_branching_point", "node"},
+          {"bilevel_complementarity_branching_point", "node"},
           // Complementarity intersection cuts off, as -C none (measured
           // faster than root cuts in this setup: litbase-cnone-300 vs
           // litbase-300).

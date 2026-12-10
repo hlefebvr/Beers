@@ -132,7 +132,7 @@ static constexpr double kMaxStep = 1e10;
 // scale with the margin, not with the entity's range) are not a safe cutoff
 // there -- only genuine floating-point noise may be ignored.
 static constexpr double kUnboundedZeroTol = 1e-9;
-// Default cut cap (overridden at runtime by mip_complementarity_cut_limit).
+// Default cut cap (overridden at runtime by bilevel_complementarity_cut_limit).
 static constexpr HighsInt kDefaultCutLimit = 10;
 // Reject cuts whose coefficient dynamism (max|a| / min|a|) exceeds this.
 static constexpr double kMaxDynamism = 1e7;
@@ -2322,7 +2322,7 @@ void ComplementarityCuts::separateLpSolution(
   // once per HighsSeparation::separate() call.
   const HighsInt node_depth = atRoot ? HighsInt{0} : nodeDepth();
 
-  const HighsInt freq = mip.options_mip_->mip_complementarity_cut_frequency;
+  const HighsInt freq = mip.options_mip_->bilevel_complementarity_cut_frequency;
   if (freq <= 0) return;
   if (freq > 1 && (mip.mipdata_->num_nodes % freq) != 0) return;
 
@@ -2386,8 +2386,8 @@ void ComplementarityCuts::separateLpSolution(
 
   if (violated.empty()) return;
 
-  const HighsInt cut_limit = mip.options_mip_->mip_complementarity_cut_limit > 0
-                                 ? mip.options_mip_->mip_complementarity_cut_limit
+  const HighsInt cut_limit = mip.options_mip_->bilevel_complementarity_cut_limit > 0
+                                 ? mip.options_mip_->bilevel_complementarity_cut_limit
                                  : kDefaultCutLimit;
 
   // Process most-violated pairs first.

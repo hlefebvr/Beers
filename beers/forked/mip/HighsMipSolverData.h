@@ -694,7 +694,7 @@ struct HighsMipSolverData {
   mutable std::atomic<bool> memory_stop_{false};
   mutable std::atomic<double> memory_next_check_{0.0};
   bool memoryStop() const;
-  // The free-memory floor (mip_min_free_memory), read by memoryStop and by
+  // The free-memory floor (bilevel_min_free_memory), read by memoryStop and by
   // every worker of the asynchronous tree at each pass of its loop.  Lock-
   // free: a reading below the floor latches floor_reached_ with the values
   // the warning prints; the status and the warning are memoryStop's.

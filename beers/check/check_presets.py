@@ -58,9 +58,10 @@ def main():
         return 1
     failed = False
     preset = dict(options)
-    # This is a HiGHS option, not a registered Beers feature control. Keep
-    # paper 1's branching point fixed even when the global default changes.
-    extra = {"mip_complementarity_branching_point": "node"}
+    # An option of the MIP layer, not a registered Beers feature control.
+    # Keep paper 1's branching point fixed even when the global default
+    # changes.
+    extra = {"bilevel_complementarity_branching_point": "node"}
     for name, value in options:
         if name in extra:
             if value != extra[name]:

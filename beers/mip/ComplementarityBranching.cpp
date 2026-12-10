@@ -206,7 +206,7 @@ struct Registry {
 
 // Registry key of a policy name.  Highs::setOptionValue trims and lowercases
 // every non-file-name string option (possibleLowerCaseOptionValue in
-// HighsOptions.cpp), so mip_complementarity_branching_policy always arrives
+// HighsOptions.cpp), so bilevel_complementarity_branching_policy always arrives
 // normalised; normalising registration and every lookup the same way makes
 // names case-insensitive instead of silently unselectable when registered
 // with upper case.
@@ -320,7 +320,7 @@ bool ComplementarityBranchingPolicyRegistry::seedsPseudocostFromProbe(
 std::string complementarityBranchingPolicyName(const HighsOptions& options,
                                                bool* unknown) {
   if (unknown) *unknown = false;
-  const std::string& name = options.mip_complementarity_branching_policy;
+  const std::string& name = options.bilevel_complementarity_branching_policy;
   if (!name.empty()) {
     if (ComplementarityBranchingPolicyRegistry::contains(name))
       return registryKey(name);
@@ -339,18 +339,18 @@ std::string complementarityBranchingCheckOptions(const HighsOptions& options) {
   std::string name = complementarityBranchingPolicyName(options, &unknown);
   if (unknown)
     highsLogUser(options.log_options, HighsLogType::kWarning,
-                 "Unknown mip_complementarity_branching_policy \"%s\"; "
+                 "Unknown bilevel_complementarity_branching_policy \"%s\"; "
                  "using \"%s\"\n",
-                 options.mip_complementarity_branching_policy.c_str(),
+                 options.bilevel_complementarity_branching_policy.c_str(),
                  name.c_str());
   bool unknown_point = false;
   const std::string point =
       complementarityBranchingPointName(options, &unknown_point);
   if (unknown_point)
     highsLogUser(options.log_options, HighsLogType::kWarning,
-                 "Unknown mip_complementarity_branching_point \"%s\"; using "
+                 "Unknown bilevel_complementarity_branching_point \"%s\"; using "
                  "\"%s\"\n",
-                 options.mip_complementarity_branching_point.c_str(),
+                 options.bilevel_complementarity_branching_point.c_str(),
                  point.c_str());
   return name;
 }
@@ -832,7 +832,7 @@ std::string ComplementarityBranchingPointRegistry::description(
 std::string complementarityBranchingPointName(const HighsOptions& options,
                                               bool* unknown) {
   if (unknown) *unknown = false;
-  const std::string& name = options.mip_complementarity_branching_point;
+  const std::string& name = options.bilevel_complementarity_branching_point;
   if (!name.empty()) {
     if (ComplementarityBranchingPointRegistry::contains(name))
       return registryKey(name);

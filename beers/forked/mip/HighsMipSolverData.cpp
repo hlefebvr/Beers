@@ -7425,7 +7425,7 @@ bool HighsMipSolverData::memoryStop() const {
   // The asynchronous tree's worker queues count too (async_queue_tally_,
   // zero outside that loop); a stop a worker saw (asyncTreeMemoryReached)
   // holds even if the estimate is back below the limit here.
-  if (options.mip_max_tree_memory < kHighsInf) {
+  if (options.bilevel_max_tree_memory < kHighsInf) {
     double retained = 0;
     for (const HighsMipWorker& w : workers) retained += double(w.getLpRelaxation().retainedBytes());
     double est_mb =
@@ -7439,14 +7439,14 @@ bool HighsMipSolverData::memoryStop() const {
           est_mb,
           double(async_memory_reached_bytes_.load(std::memory_order_relaxed)) /
               1048576.0);
-    if (reached || est_mb >= options.mip_max_tree_memory) {
+    if (reached || est_mb >= options.bilevel_max_tree_memory) {
       if (!memory_stop_.exchange(true) &&
           mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
         highsLogUser(options.log_options, HighsLogType::kWarning,
                      "Open-node storage estimate %g MB (of it LP solver "
-                     "state %g MB) reached mip_max_tree_memory = %g MB: "
+                     "state %g MB) reached bilevel_max_tree_memory = %g MB: "
                      "stopping\n",
-                     est_mb, retained / 1048576.0, options.mip_max_tree_memory);
+                     est_mb, retained / 1048576.0, options.bilevel_max_tree_memory);
         mipsolver.modelstatus_ = HighsModelStatus::kMemoryStop;
       }
       return true;
@@ -7476,7 +7476,7 @@ bool HighsMipSolverData::memoryStop() const {
 // picks the one that reads); a call between readings costs a clock read.
 bool HighsMipSolverData::freeMemoryFloorReached() const {
   if (floor_reached_.load(std::memory_order_acquire)) return true;
-  const double min_free_mb = mipsolver.options_mip_->mip_min_free_memory;
+  const double min_free_mb = mipsolver.options_mip_->bilevel_min_free_memory;
   if (min_free_mb == 0.0) return false;
   constexpr double kCheckIntervalSeconds = 0.25;
   constexpr double kMinOwnRssMb = 1024.0;
@@ -7506,7 +7506,7 @@ bool HighsMipSolverData::freeMemoryFloorReached() const {
 bool HighsMipSolverData::asyncTreeMemoryReached() const {
   if (!async_queue_tally_live_) return false;
   if (async_memory_reached_.load(std::memory_order_relaxed)) return true;
-  const double limit = mipsolver.options_mip_->mip_max_tree_memory;
+  const double limit = mipsolver.options_mip_->bilevel_max_tree_memory;
   if (!(limit < kHighsInf)) return false;
   const int64_t bytes =
       async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed) +
