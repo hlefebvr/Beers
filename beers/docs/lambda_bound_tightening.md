@@ -97,6 +97,12 @@ build_sd_row_spec(...).ok                <- can we describe the whole LL?
     -> add_exact_sd_row() applies the bound
 ```
 
+(State of 2026-12-10: `add_exact_sd_row` and `build_sd_row_spec` are gone.
+The exact rows have one builder, `enable_sd_exact_mode`; the reachability
+bound is a registered source of the oracle with the scope "binary linking
+columns", and the builder is its only consumer. The text below is the
+state this note was written against.)
+
 The bound is applied **only inside `add_exact_sd_row`**. An instance that
 certifies a provider bound but then fails binarization, zero-sum, or
 spec-completeness **discards a valid bound**. Under a unified interface it
@@ -203,6 +209,12 @@ The structural providers stay one-off: they certify against a whole-instance
 fingerprint that reductions do not improve.
 
 ## Flag semantics after the refactor
+
+(State of 2026-12-10: the override below was built and is removed again.
+`bilevel_derived_dual_bounds=off` switches the closed form off for every
+model; the reachability bound stays a source of the oracle, handed out to
+the exact strong-duality builder only, so the rows are built from it alone
+where it suffices.)
 
 `bilevel_derived_dual_bounds=off` currently disables the closed form and, by accident of
 call order rather than by design, leaves `sd_exact`'s provider bound intact
@@ -324,6 +336,10 @@ vs discretionary is explicit: `sd_exact_gates_pass()` overrides
 COEFFICIENT deliberately does not (that number is part of the row, and the
 envelope's exactness argument is stated for the M it was built with).
 Behaviour-identical at default, measured on 36 instances.
+(2026-12-10: the override is removed. The exact rows keep the pairs, so
+the reason for it, no harm channel without pairs, no longer holds, and
+`bilevel_derived_dual_bounds=off` switches the closed form off for every
+model.)
 
 That is the ONLY thing that shipped. Item (2) below was built, measured, and
 parked; items (3)-(5) of the proposed work were not built at all.
@@ -553,7 +569,9 @@ McCormicks lambda\*x with M as the big-M COEFFICIENT: a looser M there is
 strictly worse and has no harm channel, because add_complementarity_pairs()
 returns early on sd_exact_mode_ and leaves compl_pairs_ empty. So on those
 instances the closed form is MANDATORY and the flag must not suppress it;
-KktReformulation::sd_exact_gates_pass() implements that override.
+KktReformulation::sd_exact_gates_pass() implemented that override until
+2026-12-10; with the pairs kept next to the exact rows the flag is
+discretionary everywhere.
 
 ## Oracle validity note (from lambda_bound_oracle.hpp, LambdaBoundOracle)
 

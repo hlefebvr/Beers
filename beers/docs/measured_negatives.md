@@ -3765,6 +3765,19 @@ thread per run, three runs at a time, pinned binaries).
   the nodes. On the 80 declared-binary instances under `-r mip-lp`: 53
   solved against 56 with one row, total time on the 53 both solve 1157 s
   against 530 s. Removed.
+- **Coverage asked of the reachability bound instead of implied binarity**
+  (the first single builder, one day). The builder used the reachability
+  bound only where the gated network is the whole lower level, and took
+  implied binarity from the integral-polytope certificate and the zero-sum
+  certificate alone. Both were wrong. Implied binarity without coverage
+  returned a wrong optimum: a follower row outside the network with a
+  leader entry makes follower feasibility depend on the leader point
+  (`synth_sdcover_llrow`: 6 reported, optimum 5 at a fractional leader
+  point; the two brute-force panels of 2 173 instances did not contain the
+  shape). The reachability bound does not need coverage (its proof changes
+  node columns only), and the restriction cost 37 of 700 small gated
+  networks their rows under `-r mip-lp`. Now coverage is a precondition of
+  the implied-binarity source and of the capacity links.
 
 ### Exact rows of a declared-binary leader: forms tried (2026-12-09)
 

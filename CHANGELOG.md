@@ -30,15 +30,21 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   generic MIP cuts and primal heuristics run as well (not the generic cuts
   inside sub-MIPs). On the 80 benchmark instances with a declared-binary
   leader, 56 solve in 300 s under `-r mip-lp` against 40 before.
+- A user solution whose length is not the column count of the model is
+  declined with a message instead of being read.
 
 ### Changed
 
 - On the network-interdiction instances with an implied-binary leader
   (`tree-*`, `rndgraph-*`) the exact strong-duality formulation keeps the
   complementarity pairs, where it dropped them before. All 72 instances
-  still solve; `tree-*` is faster, `rndgraph-50` about 1.3 times slower
-  under `-r mip-lp`. At `-j 2` and above these models now run the
-  asynchronous tree.
+  still solve; `tree-*` is faster, `rndgraph-50` about 1.3 times and
+  `rndgraph-80` about 1.1 times slower under `-r mip-lp`, where the total
+  over the 72 is 410 s against 348 s (388 s against 405 s under `-r lp-lp`).
+  At `-j 2` and above these models now run the asynchronous tree.
+- `bilevel_derived_dual_bounds=off` switches the closed-form dual bounds off
+  for every model; it was overridden where the structural certificate of
+  the exact strong-duality rows held.
 - `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
   over the instances one release needs 10 s or more for, the time ratio is
   at most 1.05 and no instance is twice as slow, with a five-seed panel when
@@ -83,8 +89,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
-- A user solution whose length is not the column count of the model is
-  declined with a message instead of being read.
 - Under `-r mip-lp`, a candidate point is offered first with every costed
   integer column outside the complementarity pairs moved to its cheaper bound
   as far as its rows allow; on the generalized-interdiction family the point

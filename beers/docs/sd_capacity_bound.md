@@ -192,9 +192,11 @@ m_new is always recomputed from the current link, so no wrong row is emitted
 
 The exact rows have one builder (`KktReformulation::enable_sd_exact_mode`). It needs two facts and does not care where they come from: the linking leader columns are binary, and every follower row dual that multiplies one has a finite box.
 
-- **Binarity, declared** (`linking_binarity()`, `-r mip-lp` only): the model keeps the leader's types and every linking column is an integer column with a box inside `[0, 1]`. No certificate is needed.
-- **Binarity, implied** (both modes): `leader_binarization_certified()` and `data_.zero_sum_interdiction_certificate().ok`. The structural fingerprint matched and the leader's own cardinality budget is `Phi <= n`, so the leader polytope projected to the linking columns is integral; the zero-sum certificate says the leader's objective is a positive multiple of the follower's value, which is concave in the leader (the follower value of an LP is concave in its right-hand side), so the leader minimizes a concave function over an integral polytope and a binary optimum exists. The builder then declares the linking columns binary. Declared types in `data_` are deliberately NOT consulted here: under `-r lp-lp` only `model_` is relaxed while `data_` keeps the source declarations, so they say nothing about the relaxation actually solved, and a genuinely continuous source instance can still be implied binary. The zero-sum certificate belongs to this source of binarity and to nothing else: the rows themselves are exact at every binary leader point whatever the leader's objective is ((C1) below).
-- **Dual boxes**: the dual columns of the model as the bilevel presolve and the closed form left them (`sd_dual_box`), and the reachability bound of the gated-network fingerprint as one more `DualBoundProvider` of the oracle. The reachability bound is stated for the network alone, so it is used where the fingerprint describes the whole lower level (`sd_exact::gated_network_covers_lower_level`); it is committed to the dual columns only when the rows are built.
+Binarity is a per-column answer (`sd_exact::linking_binarity`), and the builder reads the answer, not its source.
+
+- **Binarity, declared** (`-r mip-lp` only, since `-r lp-lp` relaxes the model): the linking column is an integer column with a box inside `[0, 1]`. No certificate is needed.
+- **Binarity, implied** (both modes, for all linking columns or none): `leader_binarization_certified()`, the zero-sum certificate, and a network that is the whole lower level (`sd_exact::gated_network_covers_lower_level`). The structural fingerprint matched and the leader's own cardinality budget is `Phi <= n`, so the leader polytope projected to the linking columns is integral; the zero-sum certificate says the leader's objective is a positive multiple of the follower's value, which is concave in the leader (the follower value of an LP is concave in its right-hand side), so the leader minimizes a concave function over an integral polytope and a binary optimum exists, PROVIDED the follower is feasible at every point of that polytope: only then is the leader's feasible set on the linking columns the polytope itself. The certificate reads leader rows only, and the fingerprint accepts follower rows that touch no node or gate column; such a row with a leader entry makes follower feasibility depend on the leader point. Hence the third condition. Counterexample without it (`synth_sdcover_llrow`, found in the review of 2026-12-10): three capacity nodes with continuous `y_1, y_2, y_5`, leader row `sum y <= 2`, follower value `8 - 2 sum y`, and a follower row `sum y <= 1.5`; the optimum is 5 at `sum y = 1.5`, the best binary point gives 6. The builder then declares binary the linking columns that are not binary columns already. Declared types in `data_` are deliberately NOT consulted here: under `-r lp-lp` only `model_` is relaxed while `data_` keeps the source declarations, so they say nothing about the relaxation actually solved, and a genuinely continuous source instance can still be implied binary. The zero-sum certificate belongs to this source of binarity and to nothing else: the rows themselves are exact at every binary leader point whatever the leader's objective is ((C1) below).
+- **Dual boxes**: the dual columns of the model as the bilevel presolve and the closed form left them, lowered by the sources of the oracle (`sd_dual_box`, `LambdaBoundOracle`). The reachability bound of the gated-network fingerprint is one more `DualBoundProvider`. Its preconditions are its own: the fingerprint (`certified()`), and a model with binary linking columns (`needs_binary_linking()`: its joint validity with the other representative bounds is proven for the class of the exact rows only), so the oracle hands it out to this builder alone and it reaches the dual columns only when the rows are built. It does NOT need the network to be the whole lower level: the seed proof below changes node columns only, and a follower row outside the network holds none. (Between 2026-12-10 and the review of the same day the builder asked for coverage here and not for implied binarity, which was the wrong way round.)
 
 Until 2026-12-10 there were two builders. The structural one (implied binarity, reachability bound) dropped the complementarity pairs, because registering pairs switched off the generic MIP separators and the stock primal heuristics; the old comment "dropping complementarity is only sound when the zero-sum certificate holds" named the zero-sum gate as a condition of that. Since `HighsBilevelAnnotations::sd_exact_rows` keeps the separators and the heuristics on next to the pairs, that reason is gone, the pairs are always registered, and the zero-sum gate is where its argument is: in the implied-binarity source. See "The rows next to the pairs" below for what this means for the capacity cut.
 
@@ -333,7 +335,7 @@ be dropped too; if it is closed NEGATIVELY, the lazy default has to go and the
 Written 2026-11-29 for issue #182. Several follower dual bounds are only
 REPRESENTATIVE-valid: at every leader point *some* optimal follower dual
 satisfies them. The code imposes several of them at once (the column bound
-`min(M_v, closed form)` on `h_v` in `add_exact_sd_row`, `min(M_v, M'_v)` in
+`min(M_v, closed form)` on `h_v` in the exact rows' builder, `min(M_v, M'_v)` in
 the capacity cut, the C1.d zero pins next to both). Separate existence
 arguments do not combine for free; this section proves that the
 combinations the code can build do combine. Each statement is marked
@@ -472,7 +474,8 @@ sums of the edge-row duals where `v` is head or tail.
   `t_g = 0` in (ii)-(iii)), the idle columns of the budget row contribute
   `u_c mu_ub_c - l_c mu_lb_c = u_c mu_ub_c >= 0` (absent when
   `u_c = inf`), and the LL rows outside the gated block (rhs 0, no
-  leader entry, by `build_sd_row_spec`) form a separate block whose optimal
+  leader entry: `gated_network_covers_lower_level`, which
+  `publish_capbound_links` requires) form a separate block whose optimal
   dual value is its primal value 0. The idle-column term needs `l_c = 0`, and
   the separate block needs the budget row to be the only LL row of every idle
   column; `gated_network::detect` refuses every idle column that breaks
@@ -524,7 +527,7 @@ penalty characterisation gives an optimal dual of `P'(x)` with
 
 | combination | where | verdict |
 |---|---|---|
-| reachability + closed form on the same `h_v` | `add_exact_sd_row` column bound | **proven**: the closed form fires only on cap rows of nodes that are never a tail (`col_neg = 0`), where `R(v) = {v}` and both bounds equal `w_v`; the seed already satisfies it, and the operator covers it anyway |
+| reachability + closed form on the same `h_v` | `enable_sd_exact_mode` column bound | **proven**: the closed form fires only on cap rows of nodes that are never a tail (`col_neg = 0`), where `R(v) = {v}` and both bounds equal `w_v`; the seed already satisfies it, and the operator covers it anyway |
 | reachability + capacity on the same `h_v` | capacity cut, `min(m_installed, cap)` | **proven** (seed, then step (i)); step (iv) uses the idle-column conditions that `detect` enforces since #183 |
 | reachability on `h_v` + capacity or closed form on another `h_w` | whole SD block | **proven**: the composition lemma with seed = reachability on `P'` |
 | any of the above + C1.d pins on `mu_ub(a_v)` | facts table, SD block | **proven**: the seed is derived on `P'`; step (i) and the closed form never raise a pinned `mu` |
@@ -532,7 +535,7 @@ penalty characterisation gives an optimal dual of `P'(x)` with
 | closed form + C1.d on the same witness row | `apply_dominated`, `absorption_certified` | **proven**: apply the C1.d shifts first, then the closed-form operator. `absorption_certified` (the shifted dual already meets the closed form) is therefore sufficient but not needed. The argument covers only witness bounds that the closed form stamps as representative-valid, so `absorption_certified` stays as a guard |
 | closed form + C1.d lower-bound side | facts table | **proven** disjoint: an lb witness has a negative coefficient, so the closed form declines every row of that column |
 | any + C1.a, C1.b, C1.c, C1.e pins | facts table | **proven** (universal, downward or independent, given each rule's own certificate) |
-| any + lambda-probe pins, C3 and C5 in HPresolve, HiGHS propagation | tree, presolve | **proven**, for two different reasons. The lambda-probe pins, C3 and propagation are valid for every feasible point of the current model, so they hold at the constructed certificate. C5 is an existence argument (it maps every feasible point of the model it runs on to one with the released `lambda` at 0); it is sound here because of the order: it runs in HPresolve on the model that already carries every restriction above, so the image of a certificate still satisfies them. C5 needs complementarity pairs, so it does not run on the exact-SD model and never meets the capacity cut |
+| any + lambda-probe pins, C3 and C5 in HPresolve, HiGHS propagation | tree, presolve | **proven**, for two different reasons. The lambda-probe pins, C3 and propagation are valid for every feasible point of the current model, so they hold at the constructed certificate. C5 is an existence argument (it maps every feasible point of the model it runs on to one with the released `lambda` at 0); it is sound here because of the order: it runs in HPresolve on the model that already carries every restriction above, so the image of a certificate still satisfies them. When this was written C5 never met the capacity cut, because it needs complementarity pairs and the exact-SD model had none. Since 2026-12-10 that model has pairs and C5 can run on it: see "The rows next to the pairs", where C5 is **not** among the proven items |
 | any + strategy-value cuts | root and tree cuts | **proven**: they involve primal columns only and hold at every bilevel-feasible point (given #181) |
 | capacity cut + HiGHS reductions on the exact-SD model (presolve dual reductions, symmetry handling, restart presolve) | presolve, tree, restarts | **proven** for every reduction that runs, under the assumptions of "Status for the paper": at the default `mip_lifting_for_probing=-1` the capacity-cut guard leaves only presolve reductions of the classes (V) and (P), and the tree-side restrictions are of the kinds listed; the rest is switched off on this class, not proven: see the next section |
 
@@ -561,7 +564,7 @@ on, the strategy-value cuts). A point of
 `M` is a tuple `t = (x, z, d)`: the leader columns `x` (with the linking `y`
 binary), the follower primal columns `z`, and the dual block `d` (every
 `lambda` and `mu` column and the McCormick columns `u_v`, `u_sd_v` in
-`add_exact_sd_row`). Its primal part is `pi(t) = (x, z)`. `Opt` is the set
+`enable_sd_exact_mode`). Its primal part is `pi(t) = (x, z)`. `Opt` is the set
 of primal parts of the bilevel optima: `x` an optimal leader point and `z`
 an optimal follower response; `phi*` is the follower value at an optimal
 leader point (the same at every one, see (C1)). For a link `v` let `m_v` be
@@ -600,7 +603,7 @@ because `p` is bilevel feasible; the stationarity rows, sign constraints
 and dual pins involve `d` only; the McCormick rows involve `u, h, y` only
 and hold because `h_v <= M_v`; the SD row has no leader column (its
 leader dependence is carried by the `u_v`, and the other LL rows have no
-leader entry, `build_sd_row_spec`) and holds with equality because
+leader entry, `gated_network_covers_lower_level`) and holds with equality because
 `dl'z = phi*` equals the dual objective of an optimal dual.
 
 **(C3) Every capacity cut holds on every `Q(p)` (proven).** A cut emitted
@@ -1012,6 +1015,19 @@ are cutoff-based. The dual clean-up changes which LP dual the branching
 rule scores and imposes nothing. A pair restart is a restart: the presolve
 classes above apply to it.
 
+**C5 (redundant-pair release) is existence-based and not classified.** It
+is neither of kind (V) nor cutoff-based: it maps a feasible point to
+another one with the released `lambda` at 0. An argument that it keeps
+every `Q(p)` nonempty would run like this: it lowers only the released
+`lambda` and moves helpers and absorbers that are not pair members, and
+every `h_v` of a capacity row is a pair member, so no `h_v` is raised. That
+argument is a sketch, not a proof, and it does not cover the implications
+a restart carries over from a C5 release. Measured: with
+`bilevel_presolve_compl_redundancy=off` the presolve line and the node
+count are identical on 150 small gated networks and on 6 `tree` and
+`rndgraph` instances, so C5 did not fire on this class there (review of
+2026-12-10).
+
 **Presolve.** With pairs registered, the fork's ban of dual reductions
 under complementarity is on at the sites the guard also uses, and symmetry
 detection reported no generators on the pair model with the guard off
@@ -1039,17 +1055,31 @@ one by one for this model, where the dual block carries
 representative-valid bounds and capacity cuts. One known defect of a pair
 reduction exists on other models (issue #367, a wrong `Infeasible` from
 the complementarity presolve tightening on small random instances); it was
-not seen on this class. The asynchronous tree (`-j >= 2`) is the one that
-runs pair models; it was not audited separately either (compare (A5)).
+not seen on this class (300 gated networks with unbounded gate columns,
+the trait that issue names, and 6 `rndgraph` instances with the
+tightening on and off: same optima). The asynchronous tree (`-j >= 2`) is
+the one that runs pair models; it was not audited separately either
+(compare (A5)). C5 is assumed harmless on the grounds above, and its
+restart-carried implications are not covered.
 
 **Evidence.** All 72 instances of BOBILib network-interdiction/inter-fire
 (36 `tree-*`, 36 `rndgraph-*`), `-r lp-lp` and `-r mip-lp`, one thread:
 every run ends Optimal with the objective of the pair-free form, in every
 form measured on 2026-12-10 (the numbers are in the `bilevel_sd_exact_row`
-row of [solver_options.md](solver_options.md)). The mutation control
-`beers_synth_sdjoint_capmut0.25` still turns a deliberately too small
-capacity bound into a wrong optimum, so the capacity cut is live in the
-new form.
+row of [solver_options.md](solver_options.md)). Against brute force: 700
+small gated networks in both relaxations (591 with implied binarity and
+the reachability bound, all with capacity links), 300 more with every
+heuristic off, 24 runs at `-j 2`: every optimum equal.
+
+The cut is live: ctest `beers_synth_sdjoint_capcuts` requires separated
+capacity cuts, and the mutation control `beers_synth_sdjoint_capmut0.1`
+(the capacity bound scaled to a tenth) returns the wrong optimum 1. That
+control bites only at a factor of 0.2 or below on its instance: a too
+small bound shows only when the cut removes the optimum before an
+incumbent holds it. On the panel the factor 0.5 gave a wrong optimum on 23
+of 164 fired instances with the heuristics on and on 10 of 164 with them
+off, so the heuristics do not mask the cut and the panel, not the single
+control, is the instrument with power.
 
 ## Status for the paper
 
