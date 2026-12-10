@@ -221,12 +221,6 @@ struct HighsMipSolverData {
   // Sub-families do NOT sum to the family total: they report distinct
   // delivery stages (emitted vs pooled) of the families a separator mixes.
   std::map<std::string, std::map<std::string, int64_t>> sepa_cut_breakdown;
-  // Wall time per separator, root loop and tree apart (same mutex and flush
-  // as the totals above), and per stock primal heuristic: name -> (calls,
-  // seconds), main solve only.  Reporting only.
-  std::map<std::string, HighsSepaWallTally> sepa_wall;
-  std::mutex heur_wall_mutex;
-  std::map<std::string, std::pair<int64_t, double>> heur_wall;
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
 
@@ -945,12 +939,6 @@ struct HighsMipSolverData {
   std::atomic<int64_t> rejected_leaves_rescued_{0};
   std::atomic<int64_t> rejected_leaves_branched_{0};
   std::atomic<int64_t> rejected_leaves_pruned_{0};
-  // Tree nodes branched on a complementarity pair (heuristic dives not
-  // counted).  Diagnostic, printed under BEERS_PAIR_BRANCH_STATS: under the
-  // exact strong-duality rows of a declared-binary leader a pair is only
-  // branched on at a node whose leader is integral, where the rows imply
-  // complementarity up to tolerance, so this counts tolerance cases.
-  std::atomic<int64_t> pair_branchings_{0};
   // The search rules that only a node relaxation other than the default
   // reaches (beers/node/node_relaxation.h): leaf points whose lambda the
   // search completed (or failed to), nodes re-evaluated with a temporary

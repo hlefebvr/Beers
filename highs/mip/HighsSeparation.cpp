@@ -21,9 +21,6 @@
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsModkSeparator.h"
-#include <chrono>
-#include <functional>
-
 #include "mip/HighsPathSeparator.h"
 #include "mip/HighsTableauSeparator.h"
 #include "mip/HighsTransformedLp.h"
@@ -41,9 +38,7 @@ namespace {
 //
 // Not in a sub-MIP of such a model, whether or not its presolve left any
 // pair: a sub-MIP heuristic is budgeted in LP iterations, and the
-// separators' own work on the product-column rows is outside that budget
-// (interKP-500-100-2-4: 136 s of path aggregation at sub-MIP roots in a
-// 266 s solve, nested to sub-MIP depth 10).
+// separators' own work on the product-column rows is outside that budget.
 bool genericSeparation(const HighsMipSolver& mipsolver) {
   const bool exact_rows = mipsolver.orig_model_->bilevel_.sd_exact_rows;
   if (exact_rows && mipsolver.submip) return false;
@@ -174,15 +169,6 @@ void HighsSeparation::flushCutStats() {
       mipdata->sepa_cut_breakdown[sep->getName()][sub.first] += sub.second;
     sep->resetStats();
   }
-  for (const auto& w : wall_) {
-    HighsSepaWallTally& t = mipdata->sepa_wall[w.first];
-    for (int k = 0; k < 2; ++k) {
-      t.calls[k] += w.second.calls[k];
-      t.cuts[k] += w.second.cuts[k];
-      t.seconds[k] += w.second.seconds[k];
-    }
-  }
-  wall_.clear();
 }
 
 HighsSeparation::~HighsSeparation() { flushCutStats(); }
@@ -191,26 +177,6 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
                                           HighsLpRelaxation::Status& status) {
 
   HighsMipSolverData& mipdata = *lp->getMipSolver().mipdata_;
-
-  // Wall tally of one separator call (reporting only, see wall_).
-  const int wall_slot = node_separation_ ? 1 : 0;
-  const auto wallNow = [] { return std::chrono::steady_clock::now(); };
-  auto wallBook = [&](const std::string& name,
-                      std::chrono::steady_clock::time_point start,
-                      HighsInt cuts) {
-    HighsSepaWallTally& t = wall_[name];
-    ++t.calls[wall_slot];
-    t.cuts[wall_slot] += cuts;
-    t.seconds[wall_slot] +=
-        std::chrono::duration<double>(wallNow() - start).count();
-  };
-  const auto round_start = wallNow();
-  // Books the whole round (separators, propagation, LP re-solves) on every
-  // exit.
-  struct RoundBook {
-    std::function<void()> f;
-    ~RoundBook() { f(); }
-  } round_book{[&] { wallBook("round", round_start, 0); }};
 
   auto propagateAndResolve = [&]() {
     if (propdomain.infeasible() || mipworker_.getGlobalDomain().infeasible()) {
@@ -271,8 +237,6 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
       !lp->getMipSolver().model_->bilevel_.row_pairs.empty();
   const bool generic_sepa = genericSeparation(lp->getMipSolver());
   if (generic_sepa) {
-    const auto ib_start = wallNow();
-    const HighsInt ib_cuts = mipworker_.getCutPool().getNumCuts();
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->start(implBoundClock);
     mipdata.implications.separateImpliedBounds(
@@ -281,8 +245,6 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
         mipdata.parallelLockActive());
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->stop(implBoundClock);
-    wallBook("Implied bounds", ib_start,
-             mipworker_.getCutPool().getNumCuts() - ib_cuts);
   }
 
 
@@ -335,8 +297,6 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   };
 
   if (generic_sepa) {
-    const auto cl_start = wallNow();
-    const HighsInt cl_cuts = mipworker_.getCutPool().getNumCuts();
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->start(cliqueClock);
     mipdata.cliquetable.separateCliques(
@@ -349,8 +309,6 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
             : mipdata.cliquetable.getNumNeighbourhoodQueries());
     if (!mipdata.parallelLockActive())
       lp->getMipSolver().profiling_->stop(cliqueClock);
-    wallBook("Cliques", cl_start,
-             mipworker_.getCutPool().getNumCuts() - cl_cuts);
 
     numboundchgs = propagateAndResolve();
     if (numboundchgs == -1)
@@ -374,11 +332,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   HighsLpAggregator lpAggregator(*lp);
 
   for (const std::unique_ptr<HighsSeparator>& separator : separators) {
-    const auto sep_start = wallNow();
-    const HighsInt sep_cuts = mipworker_.getCutPool().getNumCuts();
     separator->run(*lp, lpAggregator, transLp, mipworker_.getCutPool());
-    wallBook(separator->getName(), sep_start,
-             mipworker_.getCutPool().getNumCuts() - sep_cuts);
     if (mipworker_.getGlobalDomain().infeasible()) {
       status = HighsLpRelaxation::Status::kInfeasible;
       recordCutRound(/*forceImproved=*/true);
@@ -451,13 +405,6 @@ void HighsSeparation::separate(HighsDomain& propdomain) {
 
   const bool dstat_on = dstat.enabled && !mipsolver.submip;
   long dstat_loop_rounds = 0;
-
-  // Rounds driven from here are node separation (see node_separation_).
-  node_separation_ = true;
-  struct NodeFlag {
-    bool& flag;
-    ~NodeFlag() { flag = false; }
-  } node_flag{node_separation_};
 
   if (lp->scaledOptimal(status) && (hasFractional || hasCompl)) {
     // double firstobj = lp->getObjective();

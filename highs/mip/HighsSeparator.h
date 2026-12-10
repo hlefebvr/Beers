@@ -34,15 +34,6 @@ class HighsMipSolver;
 
 /// Helper class to compute single-row relaxations from the current LP
 /// relaxation by substituting bounds and aggregating rows
-// Wall time, calls and cuts of one separator, split by where the round ran:
-// [0] the root separation loop, [1] node separation in the tree.  Reporting
-// only (HighsMipSolver::cleanupSolve); nothing reads it to decide anything.
-struct HighsSepaWallTally {
-  int64_t calls[2] = {0, 0};
-  int64_t cuts[2] = {0, 0};
-  double seconds[2] = {0.0, 0.0};
-};
-
 class HighsSeparator {
  private:
   HighsInt numCutsFound;

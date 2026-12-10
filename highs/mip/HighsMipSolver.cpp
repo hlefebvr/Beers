@@ -782,13 +782,6 @@ if (!submip && std::getenv("BEERS_NODE_PROFILE") && mipdata_->node_eval_count_) 
               << "  infeas-prune=" << mipdata_->compl_prop_infeas_
               << " calls\n";
 }
-// BEERS_PAIR_BRANCH_STATS: how many tree nodes were branched on a
-// complementarity pair, against the node count.
-if (!submip && std::getenv("BEERS_PAIR_BRANCH_STATS"))
-  highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
-               "[pair-branch] %lld of %lld nodes branched on a pair\n",
-               (long long)mipdata_->pair_branchings_.load(),
-               (long long)mipdata_->num_nodes);
 // BEERS_FACE_CANON_STATS: the branching-point strategies' face LPs and what
 // the engine did with their points, summed over the searches of this solve.
 if (!submip && std::getenv("BEERS_FACE_CANON_STATS")) {
@@ -1859,50 +1852,6 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                    "(%lld accepted, %lld aged out)\n",
                    (long long)(bpc_in - bpc_out), (long long)bpc_in,
                    (long long)bpc_out);
-  }
-  // Wall time of separation and of the stock primal heuristics (main solve;
-  // a sub-MIP's own separation is inside its heuristic's time).  Separator
-  // rows give calls, cuts and seconds for the root loop and for the tree.
-  {
-    auto secs = [](double v) {
-      char b[32];
-      std::snprintf(b, sizeof(b), "%.2fs", v);
-      return std::string(b);
-    };
-    auto rnd = mipdata_->sepa_wall.find("round");
-    if (rnd != mipdata_->sepa_wall.end() &&
-        rnd->second.calls[0] + rnd->second.calls[1] > 0) {
-      const HighsSepaWallTally& r = rnd->second;
-      row("Separation time",
-          secs(r.seconds[0]) + " in " + std::to_string((long long)r.calls[0]) +
-              " root rounds, " + secs(r.seconds[1]) + " in " +
-              std::to_string((long long)r.calls[1]) +
-              " tree rounds (with LP re-solves)");
-      for (const auto& e : mipdata_->sepa_wall) {
-        if (e.first == "round") continue;
-        const HighsSepaWallTally& t = e.second;
-        if (t.seconds[0] + t.seconds[1] < 0.005 && t.cuts[0] + t.cuts[1] == 0)
-          continue;
-        std::string name = e.first;
-        const std::string pfx = "Separation: ";
-        const size_t at = name.find(pfx);
-        if (at != std::string::npos) name.erase(at, pfx.size());
-        cont(name + ": root " + std::to_string((long long)t.cuts[0]) +
-             " cuts " + secs(t.seconds[0]) + ", tree " +
-             std::to_string((long long)t.cuts[1]) + " cuts " +
-             secs(t.seconds[1]));
-      }
-    }
-    double heur_total = 0.0;
-    for (const auto& e : mipdata_->heur_wall) heur_total += e.second.second;
-    if (heur_total >= 0.005) {
-      row("Heuristic time", secs(heur_total) + " in stock heuristics");
-      for (const auto& e : mipdata_->heur_wall) {
-        if (e.second.second < 0.005) continue;
-        cont(e.first + ": " + std::to_string((long long)e.second.first) +
-             " calls " + secs(e.second.second));
-      }
-    }
   }
 }
 

@@ -457,7 +457,8 @@ class HighsLp {
     // It carries no indices, so like from_driver it is not part of empty()
     // and needs no presolve remap.  Its readers ask the ORIGINAL model
     // (HighsMipSolver::orig_model_), which no presolve round and no restart
-    // rebuilds; a sub-MIP is loaded without annotations and reads false.
+    // rebuilds; a sub-MIP's original model is the copy solveSubMip builds,
+    // which inherits the mark (HighsPrimalHeuristics::solveSubMip).
     bool sd_exact_rows = false;
 
     bool from_bilevel_driver() const {
