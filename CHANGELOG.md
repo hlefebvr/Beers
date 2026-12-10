@@ -15,6 +15,18 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+## beers-v0.5.2 - 2026-12-10
+
+### Fixed
+
+- A tree node whose LP ends without an optimality or infeasibility verdict,
+  and that the re-solves of the node do not decide, is branched on an open
+  complementarity pair instead of being closed; both children keep its bound.
+  A node with every pair and integer column fixed that the re-solves do not
+  decide keeps its bound with every simplex solver, so an exhausted tree
+  reports `Unknown` instead of `Optimal` or `Infeasible` unless the incumbent
+  is within the optimality limit of that bound.
+
 ## beers-v0.5.1 - 2026-12-09
 
 ### Changed
