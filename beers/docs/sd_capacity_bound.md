@@ -190,9 +190,13 @@ m_new is always recomputed from the current link, so no wrong row is emitted
 
 ## Why the sd-exact gates are what they are (from kkt_reformulation.h, enable_sd_exact_mode)
 
-- leader_binarization_certified(): the structural fingerprint matched and the leader's own cardinality budget Phi <= n (vertex-certifying for the budget polytope), i.e. the STRUCTURE proves the linking vars are implied binary. Declared types in data_ are deliberately NOT consulted: under -r lp-lp only model_ is relaxed while data_ keeps the source declarations, so they say nothing about the relaxation actually solved -- and a genuinely continuous source instance can still be implied binary. Structure is the only sound certificate.
-- (Outside this chain, under `-r mip-lp` only: when the leader keeps its declared types, a linking leader column that is declared binary needs no certificate. `enable_sd_exact_mode_declared_binary()` builds the exact rows from declared types and the dual boxes already on the model, keeps the complementarity pairs, and replaces only the root strong-duality block; see the `bilevel_sd_exact_row` row of solver_options.md.)
-- data_.zero_sum_interdiction_certificate().ok: the leader's own objective genuinely correlates with minimizing the follower's value (independent of the structural fingerprint, which says nothing about the leader's objective) -- dropping complementarity is only sound when this holds too. Every instance tested in the 2026-08 session happened to satisfy both, which is why this gap didn't surface empirically; still real for the general case.
+The exact rows have one builder (`KktReformulation::enable_sd_exact_mode`). It needs two facts and does not care where they come from: the linking leader columns are binary, and every follower row dual that multiplies one has a finite box.
+
+- **Binarity, declared** (`linking_binarity()`, `-r mip-lp` only): the model keeps the leader's types and every linking column is an integer column with a box inside `[0, 1]`. No certificate is needed.
+- **Binarity, implied** (both modes): `leader_binarization_certified()` and `data_.zero_sum_interdiction_certificate().ok`. The structural fingerprint matched and the leader's own cardinality budget is `Phi <= n`, so the leader polytope projected to the linking columns is integral; the zero-sum certificate says the leader's objective is a positive multiple of the follower's value, which is concave in the leader (the follower value of an LP is concave in its right-hand side), so the leader minimizes a concave function over an integral polytope and a binary optimum exists. The builder then declares the linking columns binary. Declared types in `data_` are deliberately NOT consulted here: under `-r lp-lp` only `model_` is relaxed while `data_` keeps the source declarations, so they say nothing about the relaxation actually solved, and a genuinely continuous source instance can still be implied binary. The zero-sum certificate belongs to this source of binarity and to nothing else: the rows themselves are exact at every binary leader point whatever the leader's objective is ((C1) below).
+- **Dual boxes**: the dual columns of the model as the bilevel presolve and the closed form left them (`sd_dual_box`), and the reachability bound of the gated-network fingerprint as one more `DualBoundProvider` of the oracle. The reachability bound is stated for the network alone, so it is used where the fingerprint describes the whole lower level (`sd_exact::gated_network_covers_lower_level`); it is committed to the dual columns only when the rows are built.
+
+Until 2026-12-10 there were two builders. The structural one (implied binarity, reachability bound) dropped the complementarity pairs, because registering pairs switched off the generic MIP separators and the stock primal heuristics; the old comment "dropping complementarity is only sound when the zero-sum certificate holds" named the zero-sum gate as a condition of that. Since `HighsBilevelAnnotations::sd_exact_rows` keeps the separators and the heuristics on next to the pairs, that reason is gone, the pairs are always registered, and the zero-sum gate is where its argument is: in the implied-binarity source. See "The rows next to the pairs" below for what this means for the capacity cut.
 
 ## Eager capacity-bound knob vs the lazy separator (from kkt_reformulation.h, enable_sd_exact_mode)
 
@@ -212,6 +216,8 @@ Integrality must hold over the WHOLE UL block on the linking vars, not just the 
 Why the coefficient/rhs comparisons are exact (==), not eps-tolerant: data_.A/data_.a come straight from the MPS parse and no presolve rewrites them, so genuine unit rows compare exactly. An eps window would admit rows perturbed by up to nnz*eps in aggregate, and once that outgrows HiGHS's MIP feasibility tolerance (1e-6 -- reachable around 1000 nonzeros at a 1e-9 eps) a binding budget row silently loses one interdiction unit while still reporting "Optimal". Refusing the perturbed row costs only the sd-exact speedup. The [0,1] box check keeps its eps because an integer-typed column's bounds are rounded at the MIP feasibility tolerance, which absorbs a 1e-9 perturbation instead of accumulating it.
 
 ## Exact-SD-row validity essay (from kkt_reformulation.h, add_exact_sd_row)
+
+(`add_exact_sd_row` and its `SdRowSpec` are gone since 2026-12-10; the single builder `enable_sd_exact_mode` emits the same row on this class. For a capacity row, with dual box `[0, M]` and coupling entry `+1`, its product column is the complemented one, `u_r = h_r (1 - x_r) >= 0` with the row `u_r - h_r + M x_r >= 0`: the columns and rows this essay is about. `M` is now the oracle's bound, the minimum of the reachability bound and the closed form, where it used to be the reachability bound alone.)
 
 This is the brief's Stage A, implemented as an actual persistent row. Validity: at binary x_r, u_r = max(0, h_r - M_r*x_r) equals the true bilinear term h_r*(1-x_r) EXACTLY for any dual-feasible h_r <= M_r (not just the optimal one) -- brief Section 0. The leader objective (unchanged by the method) is proportional to sum w_v*a_v at the true follower optimum (zero-sum certificate); the row provides the floor that keeps the LP relaxation from reporting an artificially small sum, which is the "~HPR, nearly vacuous" weakness the whole effort targets. Never add a McCormick term for a row the provider left uncertified: an invalid M would cut off bilevel-feasible points silently ("never prune with an uncertified M"). Row direction/signs were verified empirically by random binary-x sampling against the brute-force/strong-duality tests (beers/check/TestSdBound.cpp, TestSdBruteForce.cpp).
 
@@ -750,9 +756,11 @@ The Theorem needs every restriction of a search round to be of one of the
 kinds Lemma 2 uses. The list below is taken from the code paths that can
 act on an exact-SD model with published links; it was assembled by reading
 the main components, not by tracing every call site, so its completeness is
-assumption (A5) below. The exact-SD model registers no complementarity
-pairs (`add_complementarity_pairs` returns early in `sd_exact_mode_`), so
-every feature that needs pairs does not act.
+assumption (A5) below. When this list was written the exact-SD model
+registered no complementarity pairs, so every feature that needs pairs did
+not act. Since 2026-12-10 the pairs are registered next to the rows; the
+pair features act and are classified in "The rows next to the pairs"
+below, which this list must be read together with.
 
 | restriction | where | kind |
 |---|---|---|
@@ -762,10 +770,10 @@ every feature that needs pairs does not act.
 | objective propagation, reduced-cost fixing, conflicts from the cutoff | `HighsDomain`, `HighsRedcostFixing` | cutoff-based |
 | root probing and clique-table work | `HighsMipSolverData` | valid for every point |
 | analytic-centre fixing (a column whose analytic centre of the LP relaxation lies on a bound is fixed there) | `HighsMipSolverData::finishAnalyticCenterComputation` | valid for every point of that LP relaxation in exact arithmetic (the analytic centre lies in the relative interior); it uses a tolerance |
-| tableau, path-aggregation and mod-k cuts, clique and implied-bound cuts | `HighsSeparation`, `HighsCliqueTable`, `HighsImplications` | valid for every point of the system they read (the generic separators run because no pairs are registered) |
+| tableau, path-aggregation and mod-k cuts, clique and implied-bound cuts | `HighsSeparation`, `HighsCliqueTable`, `HighsImplications` | valid for every point of the system they read (the generic separators run under the annotation `sd_exact_rows`) |
 | capacity cuts | `HighsSdCapBoundCuts` | (C3) |
 | strategy-value cuts | root cuts of the bilevel layer | valid at every bilevel-feasible point |
-| complementarity cuts, bound-product cuts, node-cut globalization, lambda probing, pair probing and pair reduced-cost tightening, complementarity propagation, dual clean-up, pair restarts | `bilevel_*` features | need complementarity pairs; do not act |
+| complementarity cuts, bound-product cuts, node-cut globalization, lambda probing, pair probing and pair reduced-cost tightening, complementarity propagation, dual clean-up, pair restarts | `bilevel_*` features | act since 2026-12-10; see "The rows next to the pairs" |
 | symmetry handling | `HighsSymmetries` | off on this class (guard) |
 | primal heuristics (HiGHS's rounding, diving, feasibility jump, RENS/RINS sub-MIPs; the bilevel greedy, rounding, PADM, dual-vertex searches, root overlay) | `HighsPrimalHeuristics`, `beers/core` | submit solutions through `trySolution`, which change the incumbent and so the limit; the dives and neighbourhood searches also add conflicts from infeasible local domains to the worker conflict pool (conflict analysis, valid for every point); `rootReducedCost` applies lurking reduced-cost bounds in a local copy of the global domain and, when propagation refutes the lurking bounds applied so far at cutoff value `c`, adds the conflict and raises the global lower bound on the objective to `c`: every point with objective below `c` satisfies those bounds, so no such point exists (valid for every point of the system read; cutoff-based where propagation uses the limit). It changes no global column bound. A search for global-domain bound changes in `highs/mip` and `beers` found no other in the heuristics |
 | sub-MIPs | `HighsPrimalHeuristics::solveSubMip` | see "Sub-MIPs" below |
@@ -774,7 +782,8 @@ every feature that needs pairs does not act.
 ### Which HiGHS presolve reductions are safe
 
 Without complementarity pairs the fork's blanket ban of dual reductions does
-not act on its own. The classification, by the support of the restriction
+not act on its own (with the pairs registered, since 2026-12-10, it does,
+and the guard's ban adds nothing to it at those sites). The classification, by the support of the restriction
 and not by the reasoning behind it:
 
 * **Valid for every point (V)**, the reductions HPresolve also runs under
@@ -975,6 +984,73 @@ identical on `rndgraph-80_1-3-3_007`, `rndgraph-80_3-3-3_002` and
 instances; the panel does not show whether any of them would have removed
 every representative optimum.
 
+## The rows next to the pairs (2026-12-10)
+
+Since the single builder, a model with the exact rows also registers its
+complementarity pairs, and the pair machinery runs on it. The sections
+above were written for the model without pairs. What carries over, and
+what does not:
+
+**The pairs remove no point of `M` at a binary `y` (proven).** By (C1)
+every point of `M` at a binary `y` is an optimal primal-dual pair of the
+follower LP, and an optimal primal-dual pair is complementary. So the pair
+conditions hold at every such point; in particular every `Q(p)` is
+unchanged, and (C2) and (C3) hold as stated. (C1) does not use the
+zero-sum certificate; that certificate is needed for the capacity path's
+objective conversion, as before, and for implied binarity.
+
+**Restrictions derived from pairs.** A restriction that is valid for every
+point of the system it reads *and that satisfies the pair conditions* is,
+by the statement above, valid for every point of `M` at a binary `y`:
+kind (V) for presolve, "valid for every point" on the tree side. By the
+contracts their documents state, this covers complementarity presolve and
+propagation (member bounds from the stationarity rows, zero pins of a
+decided side), pair probing and lambda probing, complementarity and
+bound-product cuts and their globalization, and pair branching (a
+partition). Pair reduced-cost tightening and the cutoff-driven root probe
+are cutoff-based. The dual clean-up changes which LP dual the branching
+rule scores and imposes nothing. A pair restart is a restart: the presolve
+classes above apply to it.
+
+**Presolve.** With pairs registered, the fork's ban of dual reductions
+under complementarity is on at the sites the guard also uses, and symmetry
+detection reported no generators on the pair model with the guard off
+(`tree-25_1-3-3_001`, `bilevel_sd_capacity_bounds=off`; it found 11 on the
+pair-free model). The guard still adds its own
+items (the dominance cases of the parallel-row and parallel-column
+detection, the dual detection of implied integers, lock-based and
+empty-column fixing outside the untransformed primal columns, the cut-row
+candidate in a restart presolve). On `tree-25_1-3-3_001` the presolved
+model is the same with and without the guard (152 rows, 222 columns).
+
+**(A4) and the complementarity-row pins.** (A4) noted that, besides the
+sites it lists, only the complementarity-row pins give a one-sided row a
+second side, and that they need pairs. They act now. A pair is registered
+on a lower-level row or on a follower bound, never on a cut row, so a cut
+row still never becomes an equation; a pinned model row is a model row,
+and using it as a pivot is of class (V).
+
+**What is assumed, not proven: (A6).** The classification of the pair
+features above follows their documented contracts
+([compl_probe.md](compl_probe.md), [lambda_probe_propagation.md](lambda_probe_propagation.md),
+[intersection_cuts.md](intersection_cuts.md), [propagation_hardening.md](propagation_hardening.md),
+[restart_policy.md](restart_policy.md)); the code paths were not audited
+one by one for this model, where the dual block carries
+representative-valid bounds and capacity cuts. One known defect of a pair
+reduction exists on other models (issue #367, a wrong `Infeasible` from
+the complementarity presolve tightening on small random instances); it was
+not seen on this class. The asynchronous tree (`-j >= 2`) is the one that
+runs pair models; it was not audited separately either (compare (A5)).
+
+**Evidence.** All 72 instances of BOBILib network-interdiction/inter-fire
+(36 `tree-*`, 36 `rndgraph-*`), `-r lp-lp` and `-r mip-lp`, one thread:
+every run ends Optimal with the objective of the pair-free form, in every
+form measured on 2026-12-10 (the numbers are in the `bilevel_sd_exact_row`
+row of [solver_options.md](solver_options.md)). The mutation control
+`beers_synth_sdjoint_capmut0.25` still turns a deliberately too small
+capacity bound into a wrong optimum, so the capacity cut is live in the
+new form.
+
 ## Status for the paper
 
 For the shipped solver:
@@ -1005,6 +1081,12 @@ For the shipped solver:
   McCormick row, would contradict every capacity cut with `m < m_v` at
   `y_v = 1`; whether HPresolve can derive that equation on this model is
   not decided. The cost is in "Cost of the guard" above.
+* **Since 2026-12-10, under (A6):** the pairs are registered next to the
+  rows and the pair features act. They remove no point of `M` at a binary
+  `y` when they keep their contracts ("The rows next to the pairs"). The
+  proof above was written and checked for the model without pairs; a paper
+  that cites it for the shipped solver must either state (A6) or run this
+  class with the earlier form.
 * **Not covered, not switched off:** lifting for probing
   (`mip_lifting_for_probing >= 0`, an advanced HiGHS option, off by
   default). The guard does not disable it.

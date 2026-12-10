@@ -15,8 +15,30 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Added
+
+- The exact strong-duality rows (`bilevel_sd_exact_row`) have one builder
+  for every source of its two conditions: the linking leader variables are
+  binary (declared under `-r mip-lp`, or implied by the structure in either
+  relaxation), and the linked follower duals are bounded (by the bilevel
+  presolve, or by the reachability bound of a gated network). Under
+  `-r mip-lp` this covers instances whose linking leader variables are all
+  declared binary, without a structural certificate. The rows replace only
+  the root strong-duality block: the complementarity pairs stay in every
+  case, so presolve, propagation, probing, restarts and the pair heuristics
+  work as on any pair model, the tree branches on the leader first, and the
+  generic MIP cuts and primal heuristics run as well (not the generic cuts
+  inside sub-MIPs). On the 80 benchmark instances with a declared-binary
+  leader, 56 solve in 300 s under `-r mip-lp` against 40 before.
+
 ### Changed
 
+- On the network-interdiction instances with an implied-binary leader
+  (`tree-*`, `rndgraph-*`) the exact strong-duality formulation keeps the
+  complementarity pairs, where it dropped them before. All 72 instances
+  still solve; `tree-*` is faster, `rndgraph-50` about 1.3 times slower
+  under `-r mip-lp`. At `-j 2` and above these models now run the
+  asynchronous tree.
 - `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
   over the instances one release needs 10 s or more for, the time ratio is
   at most 1.05 and no instance is twice as slow, with a five-seed panel when
@@ -61,17 +83,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
-- Under `-r mip-lp`, an instance whose linking leader variables are all
-  declared binary and whose linked follower duals are all bounded after the
-  bilevel presolve gets the exact strong-duality rows: one product column
-  per leader entry of a follower row. The rows replace only the root
-  strong-duality block. The complementarity pairs stay, so presolve,
-  propagation, probing and restarts work as before; the tree branches on
-  the leader, and the generic MIP cuts and primal heuristics run as well
-  (not the generic cuts inside sub-MIPs). No structural certificate is
-  needed there. `-r lp-lp` is unchanged. Controlled by
-  `bilevel_sd_exact_row`, as before. On the 80 benchmark instances where it
-  applies, 53 solve in 300 s against 40 before.
 - A user solution whose length is not the column count of the model is
   declined with a message instead of being read.
 - Under `-r mip-lp`, a candidate point is offered first with every costed

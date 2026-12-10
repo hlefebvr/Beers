@@ -3728,6 +3728,44 @@ The numbers that decided them:
   (the pre-M7b cadence of a fixed interval) is what the screen
   replaced: 33 of its 49 xu checks failed.
 
+### Exact strong-duality rows: forms tried (2026-12-10)
+
+Two forms of `bilevel_sd_exact_row` were replaced when the rows got one
+builder (solver_options.md, the option's row; motherbase, `-t 300`, one
+thread per run, three runs at a time, pinned binaries).
+
+- **The structural mode without pairs.** Implied binarity and the
+  reachability bound had their own builder: one `u` column and one McCormick
+  row per capacity row, no complementarity pairs, the stock integer tree.
+  The pairs were dropped because registering them switched the generic MIP
+  separators and the stock primal heuristics off; the annotation
+  `sd_exact_rows` now keeps both on next to the pairs. Same rows with the
+  pairs kept, on the 72 inter-fire instances: all solved in both forms with
+  equal objectives; shifted geometric mean (1 s) 2.26 s against 2.53 s under
+  `-r lp-lp` and 2.18 s against 2.31 s under `-r mip-lp`. `tree-*` is faster
+  with the pairs, `rndgraph-50` slower on five of six seed panels (about
+  1.3 times under `-r mip-lp`): the same number of nodes, but more work per
+  node, because the pair tree calls the separators at more nodes
+  (`rndgraph-50_3-5-5_004`: 764 calls against 296, 25 944 path-aggregation
+  cuts against 11 664, 13 108 node LPs against 8 934). Kept: the form with
+  pairs, one code path for every model. Open: node separation in the tree
+  is not limited on a model with the exact rows.
+  The old note that combining the exact row with the root strong-duality
+  block "produced a wrong Infeasible verdict" dates from 2026-07-28 and the
+  linearized block of that time (`add_linearized_sd`, deleted since). It
+  was never explained and cannot be reproduced on the current code; the
+  root block is not installed on a model with the exact rows, as before.
+- **Two McCormick rows per product** (PR #332: a column `w = lambda * x`
+  with `w <= hi * x` and `w <= lambda - lo (1 - x)` for a positive coupling
+  entry). Same LP relaxation as one row per product, where the second facet
+  is the lower bound 0 of the complemented column `u = (lambda - lo)(1 - x)`.
+  On the inter-fire trees the root bound after separation was lower with
+  two rows on 29 of 32 instances (`tree-50_1-5-5_010`: 13.1 against 17.1,
+  49 more rows), and `tree-50` and `rndgraph-50` needed up to twelve times
+  the nodes. On the 80 declared-binary instances under `-r mip-lp`: 53
+  solved against 56 with one row, total time on the 53 both solve 1157 s
+  against 530 s. Removed.
+
 ### Exact rows of a declared-binary leader: forms tried (2026-12-09)
 
 The declared-binary gate of `bilevel_sd_exact_row` (solver_options.md) went
