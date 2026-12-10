@@ -581,7 +581,7 @@ Not built: see [measured negatives](measured_negatives.md).
 ## Evidence
 
 All on a Mac (arm64, 8 cores) on 2026-10-15/16, `-t 300 -j 1 -r lp-lp
---highs-option mip_max_nodes=300` unless noted, one solver process at a time.
+-o mip_max_nodes=300` unless noted, one solver process at a time.
 The machine was shared with other jobs (load average 14-150 during the
 runs), so the timings below are local diagnostics, not a benchmark claim.
 

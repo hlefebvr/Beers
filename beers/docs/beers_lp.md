@@ -2543,7 +2543,7 @@ ways: default, with the engine switched off by environment for the whole
 suite, and the node branching point (179 tests, all passing in each mode).
 Neither environment switch exists now: the simplex solver is the option
 `bilevel_simplex_solver` and the node point is
-`--highs-option bilevel_complementarity_branching_point=node`, and an option
+`-o bilevel_complementarity_branching_point=node`, and an option
 cannot be set for the whole suite from the environment.
 
 Platform notes:

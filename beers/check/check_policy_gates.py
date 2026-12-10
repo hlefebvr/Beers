@@ -65,7 +65,7 @@ def counter(text, pattern):
 
 def dense_mode():
     inst = root / "benchmark-mixed-integer" / "bmilplib_410_8"
-    text = solve(inst, args=["--highs-option", "mip_max_nodes=200"])
+    text = solve(inst, args=["-o", "mip_max_nodes=200"])
     refused = counter(text, r"^\s*(\d+) intersection \(dense, refused\)")
     assert refused > 0, text
     print(f"dense: {refused} root intersection cuts refused")
@@ -75,7 +75,7 @@ def anchor_mode():
     # nexp-150-20-8-5_0_100 has model rows of 1024 entries or more whose
     # scanned sides each have one infinite contribution
     inst = root / "benchmark-mixed-integer" / "nexp-150-20-8-5_0_100"
-    args = ["--highs-option", "mip_max_nodes=300"]
+    args = ["-o", "mip_max_nodes=300"]
     plain = solve(inst, args=args)
     shadow = solve(inst, {"BEERS_PROP_ROW_ANCHOR_SHADOW": "1"}, args)
     assert outcome(shadow) == outcome(plain), (outcome(shadow), outcome(plain))
@@ -91,7 +91,7 @@ def survivor_mode():
     # probe sits below kSurvivorMinDeepWork there.
     inst = root / "benchmark-interdiction" / "OR10x100-0.50_10.dat-50"
     text = solve(inst, {"BEERS_LAMBDA_PROBE_STATS": "1"},
-                 ["--highs-option", "mip_max_nodes=2000"])
+                 ["-o", "mip_max_nodes=2000"])
     skips = counter(text, r"^\[lambda-probe-stats\] .*survivor-skips (\d+)")
     assert skips > 0, text
     print(f"survivor: {skips} candidates skipped")
@@ -102,7 +102,7 @@ def gated_cap_mode():
     # binds from the first one (5 gated evaluations in 300 nodes)
     inst = root / "benchmark-mixed-integer" / "h80x6320d_0_100"
     text = solve(inst, {"BEERS_LAMBDA_PROBE_STATS": "1"},
-                 ["--highs-option", "mip_max_nodes=300"])
+                 ["-o", "mip_max_nodes=300"])
     stats = r"^\[lambda-probe-stats\] .*"
     gated = counter(text, stats + r"\bgated (\d+)")
     capped = counter(text, stats + r"\bgated-capped (\d+)")
@@ -129,7 +129,7 @@ def root_padm_mode():
     # The run keeps the cold route off (the case was measured from the
     # standard solver's root vertex); from the cold route's root vertex root
     # PADM ends at 1091 on seeds 0 to 3 (the root does not depend on the seed).
-    text = solve(inst, args=["--seed", "0", "--highs-option", "mip_max_nodes=1",
+    text = solve(inst, args=["--seed", "0", "-o", "mip_max_nodes=1",
                              "-o", "bilevel_node_lp_cold_solves=off"],
                  time_limit=300)
     found = re.search(r"^\s*\*?\s*PADM\s+(\S+)\s+\S+\s*$", text, re.M)

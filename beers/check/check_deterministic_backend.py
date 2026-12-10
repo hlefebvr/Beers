@@ -22,9 +22,9 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
                    BEERS_HEUR_POOL_FRAC='0.0001')
     args = [solver, '-i', str(root / instance), '-r', mode, '-t', '60',
             '-j', str(threads),
-            '--highs-option', f'threads={threads}',
-            '--highs-option', 'parallel=on',
-            '--highs-option', f'mip_max_nodes={25 if active_budget else 50}', '-V']
+            '-o', f'threads={threads}',
+            '-o', 'parallel=on',
+            '-o', f'mip_max_nodes={25 if active_budget else 50}', '-V']
     run = subprocess.run(args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=90)
     # Node-limited solves use the driver's limit exit code.

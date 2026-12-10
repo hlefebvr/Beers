@@ -108,9 +108,9 @@ def deferred(out, tree):
 
 if mode == "async":
     env = {"BEERS_TICKS_PER_SEC": "1e6"}
-    out1 = run(1, "-t", "120", "--highs-option", "mip_max_nodes=200", env=env)
+    out1 = run(1, "-t", "120", "-o", "mip_max_nodes=200", env=env)
     control(out1)
-    out2 = run(2, "-t", "240", "--highs-option", "mip_max_nodes=2000", env=env)
+    out2 = run(2, "-t", "240", "-o", "mip_max_nodes=2000", env=env)
     d = deferred(out2, "asynchronous")
     pauses = re.search(r"^\[async-tree\] .* pauses=(\d+)", out2, re.M)
     assert pauses and int(pauses.group(1)) >= 1, out2
@@ -122,9 +122,9 @@ if mode == "async":
           f"calls, {pauses.group(1)} pauses, {d}")
 elif mode == "barrier":
     env = {"BEERS_TICKS_PER_SEC": "1e6"}
-    out1 = run(1, "-t", "120", "--highs-option", "mip_max_nodes=600", env=env)
+    out1 = run(1, "-t", "120", "-o", "mip_max_nodes=600", env=env)
     control(out1)
-    out2 = run(2, "-t", "120", "--highs-option", "mip_max_nodes=2000", env=env)
+    out2 = run(2, "-t", "120", "-o", "mip_max_nodes=2000", env=env)
     d = deferred(out2, "barrier loop")
     # observed: 9 syncs, 130 replayed of 131 calls; without the replay the
     # -j 2 run would make only the calls before the workers exist

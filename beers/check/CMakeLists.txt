@@ -437,14 +437,14 @@ if(BUILD_BEERS)
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
             --solver-arg=--seed --solver-arg=1
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=60000
+            --solver-arg=-o --solver-arg=mip_max_nodes=60000
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), [0-9]+ of 801 open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff"
             --require "^  Solution status +feasible")
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 300
             "_miplp_restart_policy_off"
             --relaxation mip-lp --threads 1
             --solver-arg=--seed --solver-arg=1
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=60000
+            --solver-arg=-o --solver-arg=mip_max_nodes=60000
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
@@ -569,7 +569,7 @@ if(BUILD_BEERS)
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum 4755
             --solver-arg=--seed --solver-arg=6
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=50000
+            --solver-arg=-o --solver-arg=mip_max_nodes=50000
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. guessed-cutoff check at node [0-9]+: incumbent 4755, the probe proves no better solution. tree closed$")
   # A refuted guess is not repeated (check_guessed_cutoff_refuted.py, on
   # the TestInjectedIncumbent.cpp driver): weish13.dat-50 (vendored from
@@ -802,7 +802,7 @@ if(BUILD_BEERS)
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
             -i "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
-            -r mip-lp -t 120 -j 1 -V --highs-option mip_max_nodes=5
+            -r mip-lp -t 120 -j 1 -V -o mip_max_nodes=5
   )
   set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
     ENVIRONMENT "BEERS_ALLOW_MIP_LP=1"
@@ -838,7 +838,7 @@ if(BUILD_BEERS)
     NAME beers_node_queue_self_check_async
     COMMAND $<TARGET_FILE:beers>
             -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
-            -r mip-lp -t 120 -j 2 --highs-option mip_max_nodes=5000
+            -r mip-lp -t 120 -j 2 -o mip_max_nodes=5000
   )
   set_tests_properties(beers_node_queue_self_check_async PROPERTIES
     ENVIRONMENT "BEERS_NODE_STACK_CHECK=1;BEERS_ALLOW_MIP_LP=1"
@@ -1283,7 +1283,7 @@ if(BUILD_BEERS)
             --forbid  ", [1-9][0-9]* side-thread shared accesses"
             --forbid  "shared state touched on a side thread"
             --solver-arg=--serial-tree
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=1000)
+            --solver-arg=-o --solver-arg=mip_max_nodes=1000)
   set_tests_properties(beers_bmilplib_410_8_lplp_j4_probe_side_threads
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
       PROCESSORS 4)
@@ -1612,7 +1612,7 @@ if(BUILD_BEERS)
   _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30
             "_race_gates_ipm_j2"
             --threads 2 --solver-arg=-V
-            --solver-arg=--highs-option --solver-arg=mip_lp_solver=ipm
+            --solver-arg=-o --solver-arg=mip_lp_solver=ipm
             --require "^[[]root-race[]] first LP: not racing: IPM requested via mip_lp_solver$"
             --require "^[[]root-race[]] EF: not racing: IPM requested via mip_lp_solver$"
             --require "^[[]root-race[]] not racing: IPM requested via mip_lp_solver"

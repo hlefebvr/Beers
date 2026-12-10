@@ -28,7 +28,7 @@ SolutionHandler::solution(RealVector& solution,
 	// SOLUTION_NUMBER parameter mapped to no HiGHS option at all).
 	if (solution_number != 0)
 	  std::cerr << "[solution-handler] warning: solution pool not "
-	               "supported by HiGHS; returning the incumbent instead "
+	               "supported; returning the incumbent instead "
 	               "of solution " << solution_number << "\n";
 
 	// query solution from the Highs model

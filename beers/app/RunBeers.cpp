@@ -75,7 +75,7 @@ enum BeersExitCode : int {
 // every character in short_opts_ext.
 enum BeersLongOpt : int {
   kOptSeed         = 1002,  // --seed <n>
-  kOptHighsOption  = 1003,  // --highs-option name=value (repeatable)
+  kOptHighsOption  = 1003,  // --highs-option: removed, a usage error naming -o
   kOptSerialTree   = 1004,  // --serial-tree (force serial tree at j >= 2)
   kOptPreset       = 1005,  // --preset <name> (beers/app/presets.cpp)
   kOptNoBuiltinRootHeur = 1006, // --no-builtin-root-heur
@@ -157,7 +157,7 @@ main(int argc, char** argv)
     { "parallel-tree",        no_argument,       nullptr, kOptParallelTree },
     { "seed",                 required_argument, nullptr, kOptSeed },
     { "option",               required_argument, nullptr, 'o' },
-    { "highs-option",         required_argument, nullptr, kOptHighsOption },
+    { "highs-option",         optional_argument, nullptr, kOptHighsOption },
     { "simplex",              required_argument, nullptr, kOptSimplex },
     { "options-file",         required_argument, nullptr, kOptOptionsFile },
     { "preset",               required_argument, nullptr, kOptPreset },
@@ -188,12 +188,12 @@ main(int argc, char** argv)
   // alive.  (history: docs/solver_options.md)
   std::string branching_policy;    // -b: a built-in branching policy
   int         threads = 1;         // >1 enables parallel heuristics + probing
-  int         random_seed = 0;     // HiGHS random_seed for the KKT model (0 = default)
+  int         random_seed = 0;     // option random_seed of the KKT model (0 = default)
   // --preset <name>: a list of option settings from beers/app/presets.cpp.  An
   // explicit setting of the same option (-o, -C, --simplex, ...)
   // beats the preset's.
   std::string preset_name;
-  // -o / --option / --highs-option name=value and --options-file, in command
+  // -o / --option name=value and --options-file, in command
   // line order; applied to the KKT model last, after the preset's settings.
   std::vector<std::pair<std::string, std::string>> highs_options;
   bool        verbose = false;
@@ -229,7 +229,7 @@ main(int argc, char** argv)
       "      --memory-limit <GB>   deterministic cap on the open-node storage\n"
       "                            estimate (default: none). Independent of this,\n"
       "                            the solve stops when the memory still available\n"
-      "                            to the process runs low (--highs-option\n"
+      "                            to the process runs low (-o\n"
       "                            bilevel_min_free_memory=<MB>; 0 turns it off)\n"
       "  -b, --branching-rule <r>  max-product (default) | pseudocost\n"
       "  -j, --threads <n>         thread count (default 1). At -j >= 2 the\n"
@@ -239,16 +239,17 @@ main(int argc, char** argv)
       "                            (-o bilevel_parallel_tree=off)\n"
       "      --parallel-tree       the parallel tree at -j >= 2, the default\n"
       "                            (-o bilevel_parallel_tree=on)\n"
-      "      --seed <n>            HiGHS random_seed for the KKT model (default 0)\n"
+      "      --seed <n>            random seed of the solve (option random_seed,\n"
+      "                            default 0)\n"
       "      --simplex <s>         beers-lp (default) | highs: the simplex solver;\n"
-      "                            beers-lp is the Beers LP engine beside the\n"
-      "                            HiGHS LP solver, highs leaves every LP to the\n"
-      "                            built-in HiGHS simplex\n"
+      "                            beers-lp: the Beers LP engine answers every\n"
+      "                            simplex solve; highs: every LP goes to the\n"
+      "                            HiGHS simplex\n"
       "                            (-o bilevel_simplex_solver=beers-lp | highs)\n"
       "  -o, --option k=v          solver option for the KKT model: a feature\n"
       "                            control (bilevel_*, solver_options.md) or any\n"
-      "                            HiGHS option; repeatable, the last setting of\n"
-      "                            a name wins. --highs-option is the same flag\n"
+      "                            other solver option (solver_options.md);\n"
+      "                            repeatable, the last setting of a name wins\n"
       "      --options-file <path> option settings, one 'name = value' per line\n"
       "                            ('#' starts a comment line, after any\n"
       "                            indentation), read in place\n"
@@ -262,8 +263,8 @@ main(int argc, char** argv)
       "                            root stopping mode and both on\n"
       "  -Q, --padm-penalty <x>    0 = scale-aware default\n"
       "      --no-builtin-root-heur  switch the built-in bilevel ROOT\n"
-      "                            heuristics off (node PADM, HiGHS and user\n"
-      "                            heuristics still run)\n"
+      "                            heuristics off (node PADM, the MIP heuristics\n"
+      "                            and user heuristics still run)\n"
       "  -p, --presolve <mode>     on | off | choose (default). off = the\n"
       "                            original-column-space debug route\n"
       "      --check-follower-unboundedness\n"
@@ -387,8 +388,10 @@ main(int argc, char** argv)
             highs_options.emplace_back("bilevel_simplex_solver", optarg);
           }
           break;
-        case 'o':
         case kOptHighsOption:
+          std::cerr << "Error: --highs-option was removed; use -o.\n";
+          return kExitError;
+        case 'o':
           {
             const std::string kv(optarg);
             const auto eq = kv.find('=');

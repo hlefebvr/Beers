@@ -336,9 +336,6 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceBilevelComplRins) {
     if (code) return "N";
     return "Complementarity RINS";
-  } else if (solution_source == kSolutionSourceHighsSolution) {
-    if (code) return "Y";
-    return "HiGHS solution";
   } else if (solution_source == kSolutionSourceZiRound) {
     if (code) return "Z";
     return "ZI Round";

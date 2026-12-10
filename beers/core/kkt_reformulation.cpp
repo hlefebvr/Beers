@@ -1386,8 +1386,9 @@ apply_run_options(Highs& highs,
             if (highs.setOptionValue(kv.first, kv.second) != HighsStatus::kOk)
               {
                 if (!strict) continue;
-                throw std::runtime_error("option: HiGHS rejected '"
-                                         + kv.first + "=" + kv.second + "'");
+                throw std::runtime_error(
+                    "option: unknown option name or invalid value in '"
+                    + kv.first + "=" + kv.second + "'");
               }
             tree.raw_parallel |= kv.first == "parallel";
           }

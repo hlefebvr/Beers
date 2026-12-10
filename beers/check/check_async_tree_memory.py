@@ -36,7 +36,7 @@ def run(threads, *options):
     args = [solver, "-i", str(INSTANCE), "-r", "mip-lp", "-j", str(threads),
             "-t", "120", "-V"]
     for o in options:
-        args += ["--highs-option", o]
+        args += ["-o", o]
     p = subprocess.run(args, env=ENV, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=300)
     out = p.stdout

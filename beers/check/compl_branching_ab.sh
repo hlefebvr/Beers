@@ -26,7 +26,7 @@ run() { # tag inst extra...
   local tag=$1 inst=$2; shift 2
   local b=$(basename $inst)
   local f=$OUT/$b.$CFG.$tag
-  BEERS_LAMBDA_CLEANUP_STATS=1 BEERS_PROBE_TRACE=1 BEERS_BRANCH_TRACE=1 timeout 900 $BIN -i $I/$inst -j 1 --seed 0 -t 600 --highs-option mip_max_nodes=3000 $CFGARGS "$@" > $f.out 2> $f.err
+  BEERS_LAMBDA_CLEANUP_STATS=1 BEERS_PROBE_TRACE=1 BEERS_BRANCH_TRACE=1 timeout 900 $BIN -i $I/$inst -j 1 --seed 0 -t 600 -o mip_max_nodes=3000 $CFGARGS "$@" > $f.out 2> $f.err
   local st=$(grep -m1 -E '^\s*Status\s' $f.out | sed 's/^ *Status *//')
   local pb=$(grep -m1 -E '^\s*Primal bound\s' $f.out | awk '{print $3}')
   local db=$(grep -m1 -E '^\s*Dual bound\s' $f.out | awk '{print $3}')
@@ -47,7 +47,7 @@ for CFG in def bare lev; do
     for r in max-product pseudocost probe maxminviolation; do run $r $inst -b $r; done
     if [ -n "$EXTRA_POLICY" ]; then
       for p in max-product pseudocost probe maxminviolation; do
-        run pol-$p $inst --highs-option bilevel_complementarity_branching_policy=$p
+        run pol-$p $inst -o bilevel_complementarity_branching_policy=$p
       done
     fi
   done

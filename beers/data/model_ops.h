@@ -73,7 +73,7 @@ namespace beers
       if (status == HighsStatus::kError)
         throw beers::util::DefaultException(
           std::string("HGS_MODEL_OPS::") + where,
-          "HiGHS returned an error status");
+          "the solver returned an error status");
     }
 
     inline void hgs_sense_to_bounds(char sense, double rhs, double& lb, double& ub)
@@ -626,7 +626,7 @@ namespace beers
       // HighsMipSolver::cleanupSolve).  highsStatusFromHighsModelStatus maps
       // every *Error model status to HighsStatus::kError, so letting
       // hgs_check throw here would replace the solver's own verdict with
-      // "HiGHS returned an error status" and skip the solving report
+      // "the solver returned an error status" and skip the solving report
       // entirely.  Let it through instead: hgs_status turns kSolveError into
       // MIPSolverExitCode::NUMERIC, which the solver renders as "Numerical
       // trouble".  Every other error status still throws.
@@ -666,7 +666,7 @@ namespace beers
         default:
           throw beers::util::DefaultException(
             "HGS_MODEL_OPS",
-            std::string("Unknown HiGHS model status = ")
+            std::string("Unknown model status = ")
               + std::to_string(static_cast<int>(status)));
         }
     }

@@ -84,7 +84,7 @@
  *   // (or a namespace-scope ComplementarityBranchingPolicyRegistrar object)
  *
  *   highs.setOptionValue("bilevel_complementarity_branching_policy", "my-rule");
- *   // beers: --highs-option
+ *   // beers: -o
  * bilevel_complementarity_branching_policy=my-rule
  *
  * The stages the built-in rules are composed from (complBranchArgmax with a

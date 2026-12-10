@@ -80,7 +80,7 @@ Before assembling `D` or creating an auxiliary solver, the routine checks:
 
 The auxiliary LP uses silent simplex with presolve **on**, independently of
 the main `--presolve` setting. Its thread setting matches the effective main
-setting, including the last `--highs-option threads=...` override, so it does
+setting, including the last `-o threads=...` override, so it does
 not initialize the global scheduler with a conflicting count. Overrides are
 validated even when the check exits before building the main model.
 Continuation also uses that effective setting for strategy-value root LPs

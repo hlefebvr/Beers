@@ -174,7 +174,7 @@ highs.setOptionValue("bilevel_complementarity_branching_policy", "smallest-index
 ```
 
 ```bash
-beers -i model --highs-option bilevel_complementarity_branching_policy=smallest-index
+beers -i model -o bilevel_complementarity_branching_policy=smallest-index
 ```
 
 - **Empty value (the default):** `max-product`. (The integer option
@@ -211,8 +211,8 @@ in the same header) may replace it, for branching only, by another point. Strate
 policy are selected independently, so any strategy composes with any policy:
 
 ```bash
-beers -i model --highs-option bilevel_complementarity_branching_point=face \
-                       --highs-option bilevel_complementarity_branching_policy=smallest-index
+beers -i model -o bilevel_complementarity_branching_point=face \
+               -o bilevel_complementarity_branching_policy=smallest-index
 ```
 
 | Strategy | Point | λ-cleanup while the point is used |

@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory() as tmp:
         p for p in (env.get("LD_PRELOAD", ""), ballast) if p)
     args = [solver, "-i", str(INSTANCE), "-r", "mip-lp", "-j", "4",
             "-t", "300", "-V", "--seed", "9",
-            "--highs-option", "bilevel_min_free_memory=1e12"]
+            "-o", "bilevel_min_free_memory=1e12"]
     p = subprocess.Popen(args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT)
     lines = []

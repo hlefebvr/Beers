@@ -122,6 +122,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   pkg-config `beers.pc`), versioned from `beers/VERSION` (0.5.2, SOVERSION
   0.5); the install include directory stays `include/highs`, and configure
   removes `libhighs*` files from the library output directory (#377).
+- On the upstream ports branch, the help, option errors, the banner row of
+  `--no-builtin-root-heur` and the model-status errors name Beers' parts
+  instead of HiGHS (`Error: option: unknown option name or invalid value in
+  'k=v'.`), the unused solution source `Y` (HiGHS solution) is gone, and the
+  flag `--highs-option` is a usage error that names `-o`, which does the
+  same (#377).
 - On the upstream ports branch, the cut helpers `HighsCutSafety.{h,cpp}` and
   `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
   forked MIP files; the vendored files that use them include them as forked

@@ -175,7 +175,7 @@ Solver::build_reformulation(const Options& options,
         lg::log_phase_begin();
         LLPresolveOptions ll_options;
         // Resolve the run's last-wins HiGHS settings exactly as configure()
-        // will apply them (the raw --highs-option list last): the thread
+        // will apply them (the raw -o list last): the thread
         // count and the tree switch.  No optimization starts here.  Done before any LP is built,
         // so a rejected option is a clean error up front.
         Highs option_probe;
@@ -560,8 +560,8 @@ Solver::usage_error(const Options& options)
                      "(rules 0 to 3), or -b.\n";
             else if (probe.setOptionValue(kv.first, kv.second) !=
                      HighsStatus::kOk)
-              msg += "Error: option: HiGHS rejected '" + kv.first + "=" +
-                     kv.second + "' (unknown option name or invalid value).\n";
+              msg += "Error: option: unknown option name or invalid value "
+                     "in '" + kv.first + "=" + kv.second + "'.\n";
         }
         if (!msg.empty()) return msg;
         const HighsOptions resolved = resolved_options(options);
@@ -698,7 +698,7 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // Printed only when switched off, so a default banner is unchanged.
         if (!resolved.bilevel_root_heuristics)
           std::cout << lg::log_row("Root heuristics",
-                                   "built-in off (user + HiGHS only)");
+                                   "built-in off (user and MIP heuristics only)");
         if (!resolved.bilevel_padm_root && !resolved.bilevel_padm_node)
           std::cout << lg::log_row("PADM", "off");
         else if (!resolved.bilevel_padm_root)

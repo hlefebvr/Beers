@@ -230,8 +230,8 @@ namespace beers::core
       on_off("bilevel_root_heuristics", &F::bilevel_root_heuristics,
              "Every built-in bilevel root heuristic (greedy, rounding, root "
              "PADM and its lanes, the dual-vertex searches, complementarity "
-             "RINS, the root lambda overlay); node PADM, HiGHS and user "
-             "heuristics are not affected",
+             "RINS, the root lambda overlay); node PADM, the MIP heuristics "
+             "and user heuristics are not affected",
              "--no-builtin-root-heur"),
       on_off("bilevel_greedy", &F::bilevel_greedy,
              "Greedy follower-response completion of the root point",

@@ -4,7 +4,7 @@ CTest helper: the feature controls on the beers command line.
 
   * a retired environment variable stops the run (exit 1) with an error that
     names its replacement option; a removed one says it was removed;
-  * -o / --option / --highs-option / --options-file settings reach the
+  * -o / --option / --options-file settings reach the
     banner's Features block with their source, the last setting of a name
     wins, and the preset's settings sit in front of the command line's,
     whatever the argument order (an explicit setting is named as an
@@ -12,6 +12,7 @@ CTest helper: the feature controls on the beers command line.
   * an options file with a malformed line, a missing file, an unknown
     option name and a value HiGHS refuses are usage errors (exit 1),
     reported before the banner; an indented '#' line is a comment;
+  * the removed flag --highs-option is a usage error that names -o;
   * an explicit `on` of a parallel control in a one-thread run is a usage
     error, `off` is accepted, and the banner lists the controls that have
     no effect in the run, with the reason;
@@ -85,8 +86,14 @@ assert ("HBS_DETERMINISTIC is no longer read: environment variables now use "
 assert settings(run([])) == ["all defaults"]
 assert settings(run(["-o", "bilevel_lambda_probing=off"])) == \
     ["bilevel_lambda_probing=off (explicit)"]
-assert settings(run(["--highs-option", "bilevel_lambda_probing=off"])) == \
-    ["bilevel_lambda_probing=off (explicit)"]
+# The removed flag --highs-option stops the run before the banner and
+# names -o, in every spelling.
+for args in (["--highs-option", "bilevel_lambda_probing=off"],
+             ["--highs-option=bilevel_lambda_probing=off"],
+             ["--highs-option"]):
+    out = run(args, code=1)
+    assert "Error: --highs-option was removed; use -o." in out, out
+    assert "Configuration" not in out and "Instance" not in out, out
 assert settings(run(["--option", "bilevel_lambda_probing=off",
                      "-o", "bilevel_lambda_probing=on"])) == ["all defaults"]
 
@@ -148,12 +155,14 @@ commented.write_text("  # an indented comment\n\t# a tab\n"
                      "bilevel_lambda_probing = off\n")
 assert settings(run(["--options-file", str(commented)])) == \
     ["bilevel_lambda_probing=off (explicit)"]
-# A setting HiGHS rejects stops the run before the banner and the load.
+# A setting the option layer rejects stops the run before the banner and
+# the load.
 for bad_setting in ("bilevel_no_such_control=off",
                     "bilevel_lambda_probing=maybe",
                     "bilevel_compl_propagation=8"):
     out = run(["-o", bad_setting], code=1)
-    assert "HiGHS rejected '" + bad_setting + "'" in out, out
+    assert ("unknown option name or invalid value in '" + bad_setting + "'"
+            in out), out
     assert "Configuration" not in out and "Instance" not in out, out
 
 

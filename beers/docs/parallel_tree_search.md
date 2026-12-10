@@ -9,7 +9,7 @@ Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on a mode
 (with integer columns too since 2026-11-27, when the interim serial-tree rule
 for them was deleted, see "Tree restarts in the asynchronous tree" below);
 models without pairs keep upstream's barrier loop.  Until 2026-11-30
-`--highs-option mip_search_simulate_concurrency=true` also sent pair models
+`-o mip_search_simulate_concurrency=true` also sent pair models
 through the barrier loop (with a 2 s / 5000-node deferred ramp, a worker cap
 of threads + 1 and 15-node plunges once the cut-use detector confirmed
 cuts); that role is removed, and the option keeps only its upstream meaning
@@ -532,8 +532,8 @@ builds only; release builds call `wait_for` unchanged.
   culled on 2026-09-11 (`af3c2e732`).  `-j N` alone sets `threads` only.  From
   2026-09-21 a driver flag set it at `-j N` (since 2026-11-19 the option
   `bilevel_parallel_tree`, on by default at `-j >= 2` in wall mode); `--seed <n>` and
-  `--highs-option k=v` were added alongside (e.g.
-  `--highs-option mip_search_simulate_concurrency=true` runs the parallel
+  `-o k=v` were added alongside (e.g.
+  `-o mip_search_simulate_concurrency=true` runs the parallel
   round structure serially, for a deterministic tree-growth measurement; on
   pair models only until 2026-11-30).
   The throughput numbers quoted below predate the cull and are
