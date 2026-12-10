@@ -1209,13 +1209,13 @@ if(BUILD_BEERS)
   # cannot fail it.  PROCESSORS 2 tells ctest -j that its -j 2 run keeps two
   # threads busy; it schedules, it does not reserve CPUs against other
   # processes.
-  foreach(_mode IN ITEMS async barrier)
-    add_test(NAME "beers_node_hook_parallel_${_mode}"
-             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
-                     ${_mode} "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
-  endforeach()
-  set_tests_properties(beers_node_hook_parallel_async
-    beers_node_hook_parallel_barrier PROPERTIES PROCESSORS 2)
+  # (The barrier loop runs models without pairs only.  Since the exact
+  # strong-duality rows keep the pairs, no bilevel model reaches it, so its
+  # replay has no bilevel case left to test.)
+  add_test(NAME beers_node_hook_parallel_async
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
+                   async "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  set_tests_properties(beers_node_hook_parallel_async PROPERTIES PROCESSORS 2)
 
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in
@@ -1404,8 +1404,39 @@ if(BUILD_BEERS)
             "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
             --require-optimal)
 
-  # The exact formulation from declared types (KktReformulation::
-  # enable_sd_exact_mode_declared_binary), under -r mip-lp only: every
+  # The provider combination "implied binarity + reachability bound": the
+  # structural certificate makes the linking columns of tree-25 binary and
+  # the reachability bound boxes the capacity-row duals (the closed form
+  # alone does not).  The rows are built from one product per capacity row,
+  # the pairs stay registered (the Model row counts them), and the root
+  # strong-duality block is not installed.  Optimum 13.  Under -r mip-lp
+  # the same instance takes its binarity from the declared types.  The _off
+  # control is the pair model with the root block.
+  _beers_test(beers_tree25 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
+            "_lplp_sd_exact_implied_binary"
+            --threads 1 --require-optimal --reference-optimum 13
+            --require "^Detected implied-binary leader with bounded follower duals: adding the exact strong-duality rows [(]24 linking vars, 24 products, complementarity kept[)]$"
+            --require "^  Model +[0-9]+ rows, [0-9]+ cols, [0-9]+ nonzeros, [1-9][0-9]* compl. pairs "
+            --forbid "^  SD root block ")
+  _beers_test(beers_tree25 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
+            "_miplp_sd_exact_declared_binary_reachability"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 13
+            --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]24 linking vars, 24 products, complementarity kept[)]$"
+            --require "^  Model +[0-9]+ rows, [0-9]+ cols, [0-9]+ nonzeros, [1-9][0-9]* compl. pairs "
+            --forbid "^  SD root block ")
+  _beers_test(beers_tree25 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
+            "_lplp_sd_exact_off"
+            --threads 1 --reference-optimum 13
+            --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
+            --forbid "^Detected (implied|declared)-binary leader"
+            --require "^  SD root block ")
+  set_tests_properties(
+    beers_tree25_miplp_sd_exact_declared_binary_reachability_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+
+  # The exact formulation from declared types and the closed form alone
+  # (KktReformulation::enable_sd_exact_mode), under -r mip-lp only: every
   # linking leader column of K5050W12.KNP is declared binary and the closed
   # form bounds every linked follower dual, so the exact rows are built from
   # one product column per leader entry.  The pairs stay registered.  4562 is
@@ -1504,17 +1535,15 @@ if(BUILD_BEERS)
 
   # The capacity-cut composition guard (HPresolve::capacityGuard, issue #182,
   # docs/sd_capacity_bound.md): on tree-25 the capacity links are published,
-  # so the guard is active: symmetry detection does not run (runSetup side),
-  # and presolve keeps the dual-block columns the guard protects, which pins
-  # the presolved size at 131 rows / 219 cols (HPresolve side; the unguarded
-  # presolve, bilevel_sd_capacity_bounds=off, gives 128 / 213 on this
-  # instance; both with the default bilevel_strategy_value_cuts=off, whose
-  # 21 cut rows give 152 / 219 when switched on).  The optimum is 13.  A
-  # presolve change elsewhere can move the pinned size; re-derive it then,
-  # with the guard's effect, before updating it.
+  # so the guard is active and says so.  The optimum is 13.
   # Control: the same instance with bilevel_sd_capacity_bounds=off publishes
-  # no links, so the guard stays off and symmetry detection runs and finds
-  # generators (11 with the default options).
+  # no links, so the guard stays off.
+  # (While the exact row replaced the pairs, the two runs also differed in
+  # the presolved size and in symmetry detection.  With the pairs next to
+  # the rows the complementarity ban already switches the same reductions
+  # and symmetry detection off, so both runs presolve to 152 rows / 222
+  # cols and neither finds generators; the guard line is what is left to
+  # tell them apart.)
   add_test(
     NAME beers_sd_capacity_guard_tree25
     COMMAND $<TARGET_FILE:beers>
@@ -1522,7 +1551,7 @@ if(BUILD_BEERS)
             -r lp-lp -t 60 -j 1 -V
   )
   set_tests_properties(beers_sd_capacity_guard_tree25 PROPERTIES
-    PASS_REGULAR_EXPRESSION "Presolve +131 rows, 219 cols.*\\[sd-capbound-guard\\] on.*Status +Optimal\n +Primal bound +13\n"
+    PASS_REGULAR_EXPRESSION "\\[sd-capbound-guard\\] on.*Status +Optimal\n +Primal bound +13\n"
     FAIL_REGULAR_EXPRESSION "Found [0-9]+ generator")
   add_test(
     NAME beers_sd_capacity_guard_tree25_nolinks
@@ -1532,7 +1561,7 @@ if(BUILD_BEERS)
             -o bilevel_sd_capacity_bounds=off
   )
   set_tests_properties(beers_sd_capacity_guard_tree25_nolinks PROPERTIES
-    PASS_REGULAR_EXPRESSION "Found [0-9]+ generator.*Status +Optimal\n +Primal bound +13\n"
+    PASS_REGULAR_EXPRESSION "Status +Optimal\n +Primal bound +13\n"
     FAIL_REGULAR_EXPRESSION "sd-capbound-guard")
 
   # The probe route (M11): the complementarity probe's warm re-solves
@@ -1731,7 +1760,7 @@ if(BUILD_BEERS)
   # interdiction55-10 under -r mip-lp branches on its binary leader with
   # strong-branching trials; bmilplib_110_10 under -r mip-lp restarts twice
   # (the main tree's workspace is reloaded after each restart);
-  # tree-25_1-3-3_001 (binarized leader, no pairs) runs RINS / RENS
+  # tree-25_1-3-3_001 (binarized leader, exact rows) runs RINS / RENS
   # sub-MIPs whose trees take the route; rndgraph-25_1-3-3_002 the same at
   # three threads in wall-clock mode, sub-MIPs on worker threads.
   add_test(NAME beers_lp_mip_trees_interdiction55-10
@@ -2085,20 +2114,24 @@ if(BUILD_BEERS)
 
   # Joint validity of the representative dual bounds (#182,
   # docs/sd_capacity_bound.md): a gated network with weights 1-3 where the
-  # exact SD row, the reachability bound, the closed form (2 rows), the C1.d
+  # exact SD rows, the reachability bound, the closed form (2 rows), the C1.d
   # pins (7) and the lazy capacity cuts all fire on one model.  Optimum 0.5
-  # by brute force over every leader point.  The _capmut0.5 control halves
-  # the capacity bound (BEERS_SD_CAPBOUND_MUT, deliberately unsound) and must
-  # exit 0 with the proven but wrong optimum 2/3, so the case actually
-  # reaches the capacity cut.  It asserts that value rather than WILL_FAIL,
-  # so a crash or a script error does not pass as the expected failure.
+  # by brute force over every leader point.  The _capmut0.1 control scales
+  # the capacity bound to a tenth (BEERS_SD_CAPBOUND_MUT, deliberately
+  # unsound) and must exit 0 with the proven but wrong optimum 1, so the
+  # case actually reaches the capacity cut.  It asserts that value rather
+  # than WILL_FAIL, so a crash or a script error does not pass as the
+  # expected failure.  (The factor 0.5 of the pair-free form no longer
+  # bites: with the pairs next to the rows a heuristic finds the optimum
+  # 0.5 early, and an incumbent is not checked against the cut pool.  The
+  # factors 0.2, 0.1 and 0.05 give 1; 0.25 and above give 0.5.)
   add_beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30)
-  _beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30 "_capmut0.5"
+  _beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30 "_capmut0.1"
               --require-optimal --expect-exit 0
-              --reference-optimum 0.666666666667)
+              --reference-optimum 1)
   set_tests_properties(
-    beers_synth_sdjoint_capmut0.5_highs_bnb
-    PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.5")
+    beers_synth_sdjoint_capmut0.1_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.1")
 
   # ---------------------------------------------------------------------------
   # Regression: SD-bounding flags pinned OFF => the pre-SD behavior stays
@@ -2289,7 +2322,7 @@ if(BUILD_BEERS)
   add_beers_user_heur(bogus   "${BEERS_UH_GEN}")   # rejected point moves nothing
   add_beers_user_heur(det     "${BEERS_UH_MIBLP}") # tick-budgeted services: load-independent
   add_beers_user_heur(flooddet "${BEERS_UH_HP1}")  # det mode: per-call certification limit
-  add_beers_user_heur(primal  "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion w/o pairs (SD-exact)
+  add_beers_user_heur(primal  "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion on an SD-exact model
   add_beers_user_heur(primaldeadline "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # completion refused past -t
   add_beers_user_heur(respopt "${BEERS_UH_GEN}")  # kOk responses = follower optimum (independent LP)
   add_test(NAME beers_user_heur_respopt_hp1

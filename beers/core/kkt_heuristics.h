@@ -50,7 +50,7 @@
 #include "beers/mip/HighsMipHeuristicHook.h"
 
 // The complete KktReformulation: KktHeuristics names its (private, friend-
-// accessible) nested types -- HeurCandidate, SdExactLink, ComplKind,
+// accessible) nested types -- HeurCandidate, ComplKind,
 // PadmProblem, ... -- in these declarations, which requires the full type, not
 // a forward declaration.  This is one-directional: kkt_reformulation.hpp no
 // longer includes this header (it forward-declares KktHeuristics for the friend
@@ -105,7 +105,6 @@ namespace beers
       using PadmNodeSolver = KktReformulation::PadmNodeSolver;
       using GreedyHeuristic = KktReformulation::GreedyHeuristic;
       using HeurCandidate = KktReformulation::HeurCandidate;
-      using SdExactLink   = KktReformulation::SdExactLink;
       using CoutSilencer  = KktReformulation::CoutSilencer;
 
 
@@ -138,7 +137,7 @@ namespace beers
       //     0-pins; apply_dominated: C1.d dominated ubs), and
       //   * FINITE upper bounds -- derive_and_apply_lambda_bounds' closed
       //     form,
-      //     and add_exact_sd_row's oracle M_v column bound.
+      //     and enable_sd_exact_mode's oracle column bound.
       //     (The stationarity-FBBT ubs -- C3 -- are now committed inside
       //     HPresolve, on the PRESOLVED model, so model_ no longer carries
       //     them and this copy does not see them; step 4 of the presolve

@@ -30,18 +30,15 @@ BEERS_NODE_HEUR_START=0 drops the warm-up.  Both modes run -r lp-lp.
            32-64 busy).  The -t limit is a hang guard only.  Before, a 20 s
            wall limit ended the run: on a busy machine the root used it up
            and the tree got less than one heartbeat (issue #116).
-  async    uses mod010-0.500000 (a pure-pair model).
-  barrier  -j 2: the barrier loop, which runs a bilevel model whose
-           presolved KKT model has no complementarity pairs (the exact
-           strong-duality row of rndgraph-80_3-3-3_002), under a node
-           limit.  The loop ramps its workers at once.  The run repeats
-           exactly (nodes, LP iterations, calls: observed 2009 nodes, 9
-           syncs, 130 replayed of 131 calls), although the banner says
-           `Deterministic no`.
+  The mode uses mod010-0.500000 (a pure-pair model).
 
-Each mode has a -j 1 control: node calls, and nothing deferred.
+(The barrier loop runs models without complementarity pairs.  No bilevel
+model is one since the exact strong-duality rows keep the pairs, so the
+former `barrier` mode of this script is gone.)
 
-usage: check_node_hook_parallel.py <async|barrier> <beers> <instance-root>
+The mode has a -j 1 control: node calls, and nothing deferred.
+
+usage: check_node_hook_parallel.py async <beers> <instance-root>
 """
 import os
 import re
@@ -53,8 +50,7 @@ mode, solver, root = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
 ENV.update(BEERS_PADM_DEBUG="1", BEERS_NODE_HEUR_START="0",
            BEERS_TEST_PADM_NODE_FREQ="1")
-INSTANCE = ("benchmark-pure-integer/mod010-0.500000" if mode == "async" else
-            "benchmark-network-interdiction/rndgraph-80_3-3-3_002")
+INSTANCE = "benchmark-pure-integer/mod010-0.500000"
 CAP = 16  # HighsMipSolverData::kMaxDeferredNodeQueries
 CALL_RE = re.compile(r"^\[padm-node-debug\] node query", re.M)
 HOOK_RE = re.compile(r"^\[node-hook\] deferred node points: buffered=(\d+) "
@@ -120,17 +116,5 @@ if mode == "async":
     assert d["replayed"] >= CAP, d
     print(f"async: -j 1 {calls(out1)} node calls; -j 2 {calls(out2)} node "
           f"calls, {pauses.group(1)} pauses, {d}")
-elif mode == "barrier":
-    env = {"BEERS_TICKS_PER_SEC": "1e6"}
-    out1 = run(1, "-t", "120", "--highs-option", "mip_max_nodes=600", env=env)
-    control(out1)
-    out2 = run(2, "-t", "120", "--highs-option", "mip_max_nodes=2000", env=env)
-    d = deferred(out2, "barrier loop")
-    # observed: 9 syncs, 130 replayed of 131 calls; without the replay the
-    # -j 2 run would make only the calls before the workers exist
-    assert d["syncs"] >= 3, d
-    assert d["replayed"] >= 2 * CAP, d
-    print(f"barrier: -j 1 {calls(out1)} node calls; -j 2 {calls(out2)} node "
-          f"calls, {d}")
 else:
     sys.exit(f"unknown mode {mode}")

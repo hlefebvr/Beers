@@ -307,24 +307,15 @@ Solver::build_reformulation(const Options& options,
         // snapshots the dual column bounds, which must be final by then
         // (see the note at build_model's tail).
         //
-        // Skipped when bilevel_sd_exact_row fired: the exact persistent row already
-        // supersedes the root aggregation, and combining them produced a
-        // wrong Infeasible verdict.
-        // Both exact modes: the rows of a declared-binary leader replace
-        // the root block as well, and only that.
+        // Skipped when bilevel_sd_exact_row fired: the exact rows replace
+        // the root block, and only that.
         if (problem_.sd_exact_rows_present())
           {
             // Detail behind the "implied-binary leader" or "declared-binary
             // leader" line the SD-exact path already printed: -V material.
             if (::beers::util::beers_verbose())
-              std::cout << (problem_.sd_exact_without_pairs()
-                              ? "[sd-root-agg] skipped: the exact SD row "
-                                "already supersedes it, and combining the "
-                                "two produced a wrong Infeasible verdict "
-                                "when tried.\n"
-                              : "[sd-root-agg] skipped: the exact SD rows "
-                                "of the declared-binary leader replace "
-                                "it.\n");
+              std::cout << "[sd-root-agg] skipped: the exact SD rows "
+                           "replace it.\n";
           }
         else
           {

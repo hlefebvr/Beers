@@ -232,14 +232,14 @@ namespace beers
       Real
       derived_lambda_ub(Index r) const;
 
-      // Would enable_sd_exact_mode() fire? Answers the gate chain WITHOUT
-      // building anything, so derive_and_apply_lambda_bounds() can decide
-      // whether the closed form is MANDATORY on this instance (sd_exact uses
-      // M as the McCormick big-M with compl_pairs_ empty, so a looser M is
-      // strictly worse and the discretionary flag must not suppress it).
-      // Deliberately stops one gate short: it does not run
-      // build_sd_row_spec() -- erring towards "mandatory" only applies a
-      // valid bound.  (call-site rationale: docs/internal/misc.md)
+      // Does the structural chain hold (implied-binary certificate, zero-sum
+      // objective, gated-network fingerprint)?  Answered WITHOUT building
+      // anything, so derive_and_apply_lambda_bounds() can decide whether the
+      // closed form is MANDATORY on this instance: the exact rows use the
+      // dual box as the McCormick coefficient, so a looser bound is
+      // strictly worse and the discretionary flag must not suppress it.
+      // Erring towards "mandatory" only applies a valid bound.
+      // (call-site rationale: docs/internal/misc.md)
       bool
       sd_exact_gates_pass();
 
@@ -271,43 +271,53 @@ namespace beers
       report_c1d_absorption();
 
       // ---------------------------------------------------------------------
-      // bilevel_sd_exact_row (default on, strict certificate gate): add the exact
-      // strong-duality row directly to the existing KKT model (validity
-      // check: beers/check/TestSdBound.cpp). Requires, in order:
-      //   - leader_binarization_certified(): STRUCTURE proves the linking
-      //     vars are implied binary (declared types are deliberately not
-      //     consulted -- structure is the only sound certificate),
-      //   - data_.zero_sum_interdiction_certificate().ok: the leader's
-      //     objective genuinely minimizes the follower's value; dropping
-      //     complementarity is only sound when this holds too.
-      // (full rationale: docs/sd_capacity_bound.md)
+      // bilevel_sd_exact_row (default on): the exact strong-duality rows.
+      //
+      // The strong-duality row  base(y, lambda, mu) + sum_p lambda_p (C_p x)
+      // >= 0  has one product lambda_p * x_j per coupling entry.  A product
+      // is linearized exactly, with one column and one McCormick row, when
+      //   - x_j is binary, and
+      //   - lambda_p has a finite box.
+      // The builder does not care where either fact comes from:
+      //   - binarity: linking_binarity() (declared types under mip-lp, or
+      //     the structural implied-binary certificate, valid in both modes);
+      //   - dual boxes: the model's dual columns as the bilevel presolve and
+      //     the closed form left them, and the reachability bound of the
+      //     gated-network fingerprint (DualBoundProvider, LambdaBoundOracle).
+      // The rows are built when EVERY product qualifies; a mixed row (the
+      // rest linearized as the root block does) is not built, because no
+      // instance of the collection has one.
+      //
+      // The complementarity pairs stay registered in every case: the rows
+      // replace the root strong-duality block and nothing else.  At a
+      // binary leader point the rows give strong duality, so every point of
+      // the model there is complementary and the pairs exclude none.
+      // Does nothing when no product would be built.
+      // (validity + the capacity cuts: docs/sd_capacity_bound.md; checks:
+      //  beers/check/TestSdBound.cpp, TestSdBruteForce.cpp)
       // ---------------------------------------------------------------------
       void
       enable_sd_exact_mode();
 
-      // The exact formulation without a structural certificate, outside
-      // lp-lp: every linking leader column is a DECLARED integer column
-      // with a box inside [0, 1], and every follower row dual that
-      // multiplies one has a finite box on the model.  Then each product
-      // lambda_p * x_j is linearized exactly with one column and two rows,
-      // and the strong-duality row is exact at every integer leader point.
-      // The complementarity pairs stay registered: the rows replace the
-      // root strong-duality block only.  No zero-sum certificate is
-      // needed: that one only supports the implied-binary argument.
-      // Called by enable_sd_exact_mode() when the structural chain does
-      // not fire; does nothing when no product would be built.
-      void
-      enable_sd_exact_mode_declared_binary();
+      // Who guarantees that the linking leader columns are binary.
+      //   Declared: the model keeps the leader's types (mip-lp) and every
+      //             linking column is an integer column inside [0, 1].
+      //   Implied:  leader_binarization_certified() and the zero-sum
+      //             certificate: the leader polytope projected to the
+      //             linking columns is integral and the leader's objective
+      //             is concave in them, so a binary optimum exists.  The
+      //             builder then declares the linking columns binary.
+      //             Declared types are not consulted: under lp-lp only the
+      //             model is relaxed, data_ keeps the source declarations.
+      enum class LinkingBinarity { None, Declared, Implied };
+      LinkingBinarity
+      linking_binarity();
 
       // The box [lo, hi] of follower row dual p that the strong-duality
       // rows are stated for: the model column's lower bound, and the
       // derived upper bound where one exists, else the column's.
       std::pair<Real, Real>
       sd_dual_box(Index p) const;
-      // The structural chain of enable_sd_exact_mode(): true when it built
-      // the exact row.
-      bool
-      enable_sd_exact_mode_structural();
 
       // Publish the per-link data the LAZY capacity-bound separator needs
       // (HighsSdCapBoundCuts). The static McCormick rows keep the globally
@@ -320,23 +330,10 @@ namespace beers
       void
       publish_capbound_links(const gated_network::Consensus& S);
 
-      // Whether bilevel_sd_exact_row fired for this instance.
-      // Which exact strong-duality formulation the build chose.
-      //   Structural:     certified implied-binary leader; the exact row
-      //                   REPLACES the complementarity pairs (none are
-      //                   registered).
-      //   DeclaredBinary: declared-binary leader under mip-lp; the exact
-      //                   rows sit NEXT TO the pairs and replace only the
-      //                   root strong-duality block.
-      enum class SdExactMode { None, Structural, DeclaredBinary };
-      // Exact rows are on the model (either mode): the root
-      // strong-duality block is not installed.
-      bool sd_exact_rows_present() const
-      { return sd_exact_mode_ != SdExactMode::None; }
-      // The exact row replaced the pairs: nothing that works on pairs has
-      // anything to work on.
-      bool sd_exact_without_pairs() const
-      { return sd_exact_mode_ == SdExactMode::Structural; }
+      // Whether bilevel_sd_exact_row fired for this instance: the exact
+      // rows are on the model, and the root strong-duality block is not
+      // installed.
+      bool sd_exact_rows_present() const { return sd_exact_rows_; }
 
       // Whether derive_and_apply_lambda_bounds() applied the closed form
       // although bilevel_derived_dual_bounds is off, because the exact SD
@@ -347,33 +344,9 @@ namespace beers
       { return derived_dual_bounds_forced_; }
 
       // Re-declare the linking leader columns (only) as binary. Called by
-      // enable_sd_exact_mode(), which requires a binary leader for its
-      // dropped-complementarity soundness argument -- see
-      // add_exact_sd_row()'s docs.
+      // enable_sd_exact_mode() under implied binarity.
       void
       binarize_linking_vars();
-
-      // ---------------------------------------------------------------------
-      // bilevel_sd_exact_row: add the exact strong-duality row as a persistent model
-      // row. Adds only:
-      //   - one column u_r >= 0 per McCormick-linked row,
-      //   - one McCormick row  u_r - h_r + M_r*x_r >= 0  per such row (h_r,
-      //     x_r are the ALREADY-EXISTING dual/leader columns),
-      //   - a column-bound h_r <= M_r (load-bearing: without it the
-      //     McCormick row is vacuous),
-      //   - ONE linking row tying the primal witness a to the dual side:
-      //       sum_v w_v*a_v  >=  [budget_row term] + sum_r (direct_coeff_r*h_r
-      //                          + u_r) + sum_k ub_k*lambda_ub_k
-      //                          - sum_k lb_k*lambda_lb_k
-      // Validity: at binary x_r, u_r = max(0, h_r - M_r*x_r) equals
-      // h_r*(1-x_r) EXACTLY for any dual-feasible h_r <= M_r.  CONTRACT:
-      // never add a McCormick term for a row the provider left uncertified
-      // -- an invalid M cuts off bilevel-feasible points silently.
-      // (validity essay + sign verification: docs/sd_capacity_bound.md,
-      //  beers/check/TestSdBound.cpp, TestSdBruteForce.cpp)
-      // ---------------------------------------------------------------------
-      void
-      add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::DualBoundProvider& provider);
 
       // Lower-level presolve results (stats printing lives in solver.hpp,
       // next to report_structure()).
@@ -648,9 +621,9 @@ namespace beers
       void
       publish_follower_free_duals();
 
-      // The static (spec-free) part of the bilevel_sd_exact_row gate chain, shared
-      // by sd_exact_gates_pass() and enable_sd_exact_mode() so the two can
-      // never drift apart again (they used to be hand-synced copies).
+      // The implied-binarity chain (feature switch, binarization
+      // certificate, zero-sum certificate), shared by sd_exact_gates_pass()
+      // and linking_binarity() so the two can never drift apart.
       bool
       sd_exact_static_gates_pass();
 
@@ -824,17 +797,24 @@ namespace beers
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
-      // bilevel_sd_exact_row: which exact formulation fired for this
-      // instance, if any (see SdExactMode).
-      SdExactMode sd_exact_mode_ = SdExactMode::None;
+      // bilevel_sd_exact_row fired for this instance.
+      bool sd_exact_rows_ = false;
       // See derived_dual_bounds_forced().
       bool derived_dual_bounds_forced_ = false;
       bool bilevel_presolve_done_ = false;
-      struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
-      std::vector<SdExactLink> sd_exact_links_by_row_;
-      // The product columns of enable_sd_exact_mode_declared_binary():
-      // w_col carries lambda_row * x_col.
-      struct SdExactProduct { Index w_col = -1; Index row = -1; Index x_col = -1; };
+      // The product columns of enable_sd_exact_mode(): col carries
+      // (lambda_row - lo) * (1 - x_col) when complemented (positive
+      // coupling entry), else (lambda_row - lo) * x_col; [lo, hi] is the
+      // dual box the McCormick row was built with.
+      struct SdExactProduct
+      {
+        Index col = -1;
+        Index row = -1;
+        Index x_col = -1;
+        bool complemented = false;
+        Real lo = 0;
+        Real hi = 0;
+      };
       std::vector<SdExactProduct> sd_exact_products_;
 
       // ALL root/node heuristic state -- engines, flags, seeds, latches,

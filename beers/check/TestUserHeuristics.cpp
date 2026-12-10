@@ -19,7 +19,7 @@
 ///           nodepub    user-owned node publication cadence (min node_freq)
 ///           det        a deterministic user heuristic gives the same verdicts,
 ///                      row, objective and nodes with the machine loaded
-///           primal     submit_primal completes its duals (SD-exact, no pairs)
+///           primal     submit_primal completes its duals (SD-exact rows)
 ///           response   follower_response: objective constant, single seed
 ///           respopt    every kOk follower_response is the follower's optimum
 ///                      (an independent LP over the instance's follower data)
@@ -720,8 +720,9 @@ namespace
       }
     else if (which == "primal")
       {
-        // An SD-exact instance (no complementarity pairs: the certifier's
-        // pair-based dual repair cannot run).  submit_primal with the
+        // An SD-exact instance (exact strong-duality rows next to the
+        // pairs, so a completed point also needs its product columns).
+        // submit_primal with the
         // follower's optimal response at the LP leader must be completed,
         // certified and injected; the same leader with a worse follower
         // (y = 0, checked to be worse) has no completion.
@@ -1496,7 +1497,9 @@ namespace
       }
     else if (which == "primal")
       {
-        check(result(out, "pairs") == "0", "primal: no complementarity pairs (SD-exact)");
+        check(result(out, "pairs") != "0",
+              "primal: the exact-rows model keeps its complementarity pairs ("
+              + result(out, "pairs") + ")");
         check(result(out, "opt") == "Queued", "primal: optimal (x, y) queued ("
               + result(out, "opt") + ")");
         std::smatch rm;
