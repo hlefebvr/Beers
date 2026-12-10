@@ -586,6 +586,17 @@ if(BUILD_BEERS)
       "^\\[test\\] point 1 offered after setup")
   set_tests_properties(beers_weish13.dat-50_miplp_guessed_cutoff_refuted
     PROPERTIES TIMEOUT 300)
+  # A user point of another width is declined, not read: weish13.dat-50 gets
+  # the exact strong-duality rows of its declared-binary leader, so its KKT
+  # model has product columns that the stored point (written for the pair
+  # model) lacks.
+  add_test(NAME beers_weish13.dat-50_miplp_user_point_other_width
+    COMMAND beers-test-injected-incumbent
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/weish13.dat-50"
+      "${BEERS_CHECK_POINTS}/weish13.dat-50_optimum.sol"
+      setup 0 1 759.423076923 --other-width
+      "^\\[test\\] point 1 offered after setup"
+      "User solution has [0-9]+ entries, the model has [0-9]+ columns: ignored$")
   # Its controls: with bilevel_guessed_cutoff_submip off, and under the
   # literature preset (which sets it off), the same run makes no call up to
   # 100 000 LP iterations (--stop-at-lp-iterations; the run must get

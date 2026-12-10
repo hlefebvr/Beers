@@ -9087,6 +9087,19 @@ bool HighsMipSolverData::userSolutionCertifierCallback(
 // be beaten by anything behind it anyway.
 bool HighsMipSolverData::certifyUserSolution(
     const std::vector<double>& user_solution) {
+  // A point is certified column by column against the original model, so
+  // one of another width cannot be read at all: decline it.  (A point
+  // written for a model without some of this model's columns is the
+  // typical case.)
+  if (user_solution.size() !=
+      static_cast<size_t>(mipsolver.orig_model_->num_col_)) {
+    highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kWarning,
+                 "User solution has %d entries, the model has %d columns: "
+                 "ignored\n",
+                 int(user_solution.size()),
+                 int(mipsolver.orig_model_->num_col_));
+    return false;
+  }
   // Same point as last time: reuse the verdict rather than re-solving the
   // repair LP (see UserSolutionCertification).
   if (user_solution_cert_.valid && user_solution_cert_.point == user_solution)
