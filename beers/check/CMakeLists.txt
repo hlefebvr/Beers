@@ -789,6 +789,28 @@ if(BUILD_BEERS)
     beers_synth_simple_probing_tight_miplp_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
+  # The serial root probe pass adds an improving LP candidate through
+  # addIncumbent at once.  Its improved-incumbent branch must not start a
+  # second probe pass while the first one is inside a re-solve of the same
+  # probe LP: the nested pass checkpoints that LP, and the outer re-solve
+  # then reads a released solution vector (a segmentation fault on this
+  # instance, at the default setting and with the tightening off).  The
+  # optimum -32 is the brute-force value under mip-lp.
+  _beers_test(beers_synth_root_probe_nested
+            "synthetic/synth_root_probe_nested" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -32)
+  _beers_test(beers_synth_root_probe_nested
+            "synthetic/synth_root_probe_nested" 30 "_miplp_tightening_off"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=-o
+            --solver-arg=bilevel_presolve_compl_tightening=off
+            --reference-optimum -32)
+  set_tests_properties(
+    beers_synth_root_probe_nested_miplp_highs_bnb
+    beers_synth_root_probe_nested_miplp_tightening_off_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
   # Integral scaling with rounded sides changes the slack function of a row:
   # once presolve has removed the follower columns of a complementarity row,
   # -2 x0 + 6 x1 <= -1 (_round) and 6 x1 <= 1 (_scale) are all-integer, and
