@@ -148,8 +148,8 @@ force gives (`mip-lp`), each at the defaults and under the preset the
 literature comparison uses.
 
 The panel is seeds 1 to 20 of the eleven shapes with an exact reference
-(220 instances) and nineteen instances that each end in a wrong answer or
-a crash on `beers-v0.5.2` through a defect fixed since, 239 instances in
+(220 instances) and twenty instances that each end in a wrong answer or
+a crash on `beers-v0.5.2` through a defect fixed since, 240 instances in
 all. Each test takes about 5 s on one core. On `beers-v0.5.2` all four tests
 fail, and every defect is caught by at least one instance:
 
@@ -162,6 +162,7 @@ fail, and every defect is caught by at least one instance:
 | a root probe pass started inside a running one (#388) | `coup11061` | `mip-lp` (segmentation fault) |
 | a dual fixed at its margined bound, folded into the strong-duality rows (#382) | `lb00739`, `lb03442`, `ub03099`, `coup01004`, `feq00015` | all four |
 | strong-duality root rows appended to a presolved model whose matrix then turns row-wise (#395) | `lb01997`, `lb02104`, `mix10714` (segmentation fault), `ub02086`, `ub03936` (wrong `Infeasible`) | `lp-lp` |
+| a margined dual bound moved onto another column by a doubleton equation and fixed there, folded into the strong-duality row (#397) | `feq21487` | both literature arms |
 
 `fix00009` (`mip-lp`, a wrong `Infeasible`) fails on 0.5.2 as well. The
 attribution comes from builds of `develop` after each of the fixes:

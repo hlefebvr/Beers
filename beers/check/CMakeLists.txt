@@ -923,6 +923,33 @@ if(BUILD_BEERS)
     beers_synth_sd_margin_singleton_b_miplp_preset_literature_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
+  # The same margined dual bound moved by a doubleton equation (issue #397):
+  # the free dual of f0 gets the margined upper bound 1e-9, a doubleton
+  # equation substitutes it out and gives that bound to the stay column, and
+  # the stay column is fixed there.  The folded strong-duality row reads
+  # 2e-9 x0 - 4e-9 x2 - 5e-9 x3 >= 7e-9; the built-in simplex scales it to
+  # order 1 and declares the root LP Infeasible, and the run returns the
+  # heuristic incumbent: Optimal -35 (lp-lp, optimum -37.571 with presolve
+  # off) and -14.5 (mip-lp, brute-force optimum -37).
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+      set(_ref -37)
+    else()
+      set(_relax_args)
+      set(_ref -37.571428571429)
+    endif()
+    _beers_test(beers_synth_sd_margin_doubleton
+              "synthetic/synth_sd_margin_doubleton" 30
+              "_${_relax}_preset_literature"
+              ${_relax_args} --threads 1 --require-optimal
+              --solver-arg=--preset --solver-arg=literature
+              --reference-optimum ${_ref})
+  endforeach()
+  set_tests_properties(
+    beers_synth_sd_margin_doubleton_miplp_preset_literature_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
   # Cut and conflict propagation after a restart.  Under mip-lp the
   # strong-duality root block skips at the first root of
   # exp-1-500-5-5_0_100 and appends its corner rows only after the first pair

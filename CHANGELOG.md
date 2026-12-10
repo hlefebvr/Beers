@@ -17,7 +17,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
-- A random-instance check against an exact brute force (`beers/tools/random_bilevel_check.py`): a fixed panel of 239 small instances in ctest and a 20400-instance panel in the release procedure.
+- A random-instance check against an exact brute force (`beers/tools/random_bilevel_check.py`): a fixed panel of 240 small instances in ctest and a 20400-instance panel in the release procedure.
 
 ### Changed
 
@@ -32,6 +32,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- A doubleton equation that substitutes out a dual with a margined upper bound passes the unmargined value on to the stay column, so that the strong-duality root block cannot fold that dual at its margin into a residue row the built-in simplex declares infeasible (#397).
 - The strong-duality root block keeps the presolved model's matrix
   column-wise when it appends its rows. On a presolved model with fewer
   nonzeros than the appended rows, the matrix turned row-wise and domain

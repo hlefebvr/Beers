@@ -4054,8 +4054,21 @@ HPresolve::Result HPresolve::doubletonEq(HighsPostsolveStack& postsolve_stack,
     HPRESOLVE_CHECKED_CALL(changeColLower(staycol, stayImplLower));
 
   bool upperTightened = stayImplUpper < oldStayUpper - primal_feastol;
-  if (upperTightened)
+  if (upperTightened) {
     HPRESOLVE_CHECKED_CALL(changeColUpper(staycol, stayImplUpper));
+    // The stay column's upper bound comes from the substituted column's
+    // upper bound when the coefficients have opposite signs.  If that bound
+    // is a margined dual commit, the new bound carries the margin too, and a
+    // later fix at it must take the value the unmargined bound gives.
+    auto it = complMarginedUb_.find(substcol);
+    if (it != complMarginedUb_.end() &&
+        std::signbit(substcoef) != std::signbit(staycoef) &&
+        it->second.first == substUpper)
+      recordMarginedUb(staycol, stayImplUpper,
+                       static_cast<double>((static_cast<HighsCDouble>(rhs) -
+                                            substcoef * it->second.second) /
+                                           staycoef));
+  }
 
   postsolve_stack.doubletonEquation(
       row, substcol, staycol, substcoef, staycoef, rhs, substLower, substUpper,

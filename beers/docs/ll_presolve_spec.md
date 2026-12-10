@@ -297,9 +297,16 @@ had before):
   bound snapped onto the upper bound within `1e-9`;
 - the equal-bounds removal in the binary-substitution pass.
 
+A doubleton equation that substitutes out a column with a margined upper
+bound gives the stay column an upper bound that carries the margin too
+(coefficients of opposite sign).  `doubletonEq` records that bound with the
+value the unmargined bound gives, so a later fix of the stay column takes it.
+With coefficients of the same sign the margined upper bound becomes a lower
+bound of the stay column, which the record does not carry.
+
 The bound itself keeps its margin.  Regression: the
-`beers_synth_sd_fold_tolerance_*` and `beers_synth_sd_margin_singleton_*`
-ctest cases.
+`beers_synth_sd_fold_tolerance_*`, `beers_synth_sd_margin_singleton_*` and
+`beers_synth_sd_margin_doubleton_*` ctest cases.
 
 ## 5. Component C4 — reporting & docs
 
