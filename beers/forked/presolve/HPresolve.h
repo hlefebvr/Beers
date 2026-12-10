@@ -186,6 +186,18 @@ class HPresolve {
   // units, so pure column scalings -- which origColZeroSetChanged ignores
   // by design -- must not touch them (see okSetInput and scaleMIP).
   std::vector<uint8_t> colBoundPairPrimal;
+  // The pairs each column is a member of, for emptyCol: the positions in
+  // model->bilevel_.pairs whose first or second is the column, ascending
+  // (compressed: the column's entries are [colPairStart[col],
+  // colPairStart[col + 1])), and the number of row pairs whose dual is the
+  // column.  Built on first use; okSetInput, shrinkProblem and
+  // dropResolvedComplementarityPairs drop it, since they renumber, reorder
+  // or shorten the pair lists.
+  std::vector<HighsInt> colPairStart;
+  std::vector<HighsInt> colPairIndex;
+  std::vector<HighsInt> colRowPairCount;
+  bool colPairIndexValid = false;
+  void buildColPairIndex();
 
   // flag marking rows that are the primal side of a row-based complementarity
   // pair (row_i, lambda_i).  These rows are branched on (forced active), so

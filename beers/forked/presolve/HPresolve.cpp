@@ -545,6 +545,7 @@ bool HPresolve::okSetInput(HighsLp& model_, const HighsOptions& options_,
   // not substitute them out or fix them (which would destroy the pair).
   complColFixValue.clear();
   complFbbtDried = false;
+  colPairIndexValid = false;
   if (!model->bilevel_.pairs.empty()) {
     if (!okResize(colComplMember, model->num_col_)) return false;
     if (!okResize(colBoundPairPrimal, model->num_col_)) return false;
@@ -1686,6 +1687,7 @@ HPresolve::Result HPresolve::shrinkProblem(
   // presolved-model pairs are rebuilt from the original model in
   // remapComplementarityPairs, so this only needs to keep in-presolve state
   // consistent.
+  colPairIndexValid = false;
   if (!model->bilevel_.pairs.empty()) {
     std::vector<HighsLp::HighsComplementarityPair> remapped;
     remapped.reserve(model->bilevel_.pairs.size());
@@ -5361,6 +5363,35 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
   return checkLimits(postsolve_stack);
 }
 
+void HPresolve::buildColPairIndex() {
+  // Counting sort of the pair positions by member column: each list is
+  // walked in order, so every column's positions come out ascending.  A pair
+  // whose two members are the same column is listed once.
+  const HighsInt numCol = model->num_col_;
+  const auto& pairs = model->bilevel_.pairs;
+  const auto& rowPairs = model->bilevel_.row_pairs;
+  auto inRange = [&](HighsInt c) { return c >= 0 && c < numCol; };
+  colPairStart.assign(numCol + 1, 0);
+  for (const auto& pr : pairs) {
+    if (inRange(pr.first)) ++colPairStart[pr.first + 1];
+    if (pr.second != pr.first && inRange(pr.second))
+      ++colPairStart[pr.second + 1];
+  }
+  for (HighsInt c = 0; c < numCol; ++c) colPairStart[c + 1] += colPairStart[c];
+  colPairIndex.resize(colPairStart[numCol]);
+  std::vector<HighsInt> next(colPairStart.begin(), colPairStart.end() - 1);
+  for (HighsInt k = 0; k < (HighsInt)pairs.size(); ++k) {
+    const auto& pr = pairs[k];
+    if (inRange(pr.first)) colPairIndex[next[pr.first]++] = k;
+    if (pr.second != pr.first && inRange(pr.second))
+      colPairIndex[next[pr.second]++] = k;
+  }
+  colRowPairCount.assign(numCol, 0);
+  for (const auto& pr : rowPairs)
+    if (inRange(pr.second)) ++colRowPairCount[pr.second];
+  colPairIndexValid = true;
+}
+
 HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
                                       HighsInt col) {
   // A complementarity member is never "empty" in the LP sense: its pair
@@ -5387,7 +5418,12 @@ HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
       if (std::isnan(target)) target = v;
       else if (std::fabs(target - v) > primal_feastol) keep = true;
     };
-    for (const auto& pr : model->bilevel_.pairs) {
+    // The column's pairs in list order (buildColPairIndex), so the first
+    // target is the one a scan of the whole lists would meet first.
+    if (!colPairIndexValid) buildColPairIndex();
+    const auto& pairs = model->bilevel_.pairs;
+    for (HighsInt i = colPairStart[col]; i < colPairStart[col + 1]; ++i) {
+      const auto& pr = pairs[colPairIndex[i]];
       if (pr.second == col) addTarget(0.0);
       if (pr.first == col) {
         // partner already pinned at 0 -> this pair imposes nothing on col
@@ -5398,8 +5434,7 @@ HPresolve::Result HPresolve::emptyCol(HighsPostsolveStack& postsolve_stack,
         addTarget(pr.bound_val);
       }
     }
-    for (const auto& pr : model->bilevel_.row_pairs)
-      if (pr.second == col) addTarget(0.0);
+    for (HighsInt i = 0; i < colRowPairCount[col]; ++i) addTarget(0.0);
     if (!std::isnan(target)) {
       if (keep) return Result::kOk;
       const bool at_lb = std::fabs(target - lb) <= primal_feastol;
@@ -8610,6 +8645,7 @@ void HPresolve::dropResolvedComplementarityPairs() {
   }
 
   if (!anyReleased) return;
+  colPairIndexValid = false;
 
   // Rebuild the member flags from the surviving pairs and queue every
   // released column/row (and the rows it appears in) for another pass of the

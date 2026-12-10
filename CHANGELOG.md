@@ -27,6 +27,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- On the upstream ports branch, presolve finds the complementarity pairs of
+  an empty member column through a column index instead of scanning every
+  pair, with identical reductions: presolve of `neos-873061_0_100` takes
+  1.7 s instead of 4.6 s (#326).
 - On the upstream ports branch, the MIP presolve gives a continuous column
   with an infinite bound an infinite capacity-threshold range, as the tree
   does: presolve derives the bounds the tree's propagation derives (on
