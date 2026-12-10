@@ -16,22 +16,32 @@ set(CMAKE_CXX_COMPILER_NAMES clang++ g++ icpx c++ ${CMAKE_CXX_COMPILER_NAMES})
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-include(set-version)
-set_version(VERSION ${CMAKE_CURRENT_SOURCE_DIR}/third_party/highs)
-
-project(HIGHS VERSION ${VERSION} LANGUAGES CXX C)
-
-set(PROJECT_NAMESPACE highs)
-message(STATUS "${PROJECT_NAME} version: ${PROJECT_VERSION}")
-
-# The library (libbeers) carries the Beers version of beers/VERSION: VERSION X.Y.Z,
-# SOVERSION X.Y (a 0.x minor release may change the interface).
-file(STRINGS "${PROJECT_SOURCE_DIR}/beers/VERSION" BEERS_LIBRARY_VERSION
+# The project and the library (libbeers) carry the Beers version of
+# beers/VERSION: VERSION X.Y.Z, SOVERSION X.Y (a 0.x minor release may change
+# the interface).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/beers/VERSION" BEERS_LIBRARY_VERSION
   LIMIT_COUNT 1)
 string(STRIP "${BEERS_LIBRARY_VERSION}" BEERS_LIBRARY_VERSION)
 string(REGEX MATCH "^[0-9]+\\.[0-9]+" BEERS_LIBRARY_SOVERSION
   "${BEERS_LIBRARY_VERSION}")
-message(STATUS "Beers library version: ${BEERS_LIBRARY_VERSION}")
+
+project(BEERS VERSION ${BEERS_LIBRARY_VERSION} LANGUAGES CXX C)
+message(STATUS "Beers version: ${PROJECT_VERSION}")
+
+# The vendored HiGHS block (its check/ tests, HConfig.h.in and the banner's
+# "based on HiGHS X.Y.Z") reads the variables a project(HIGHS) would define;
+# they are set here, the version from third_party/highs/Version.txt.
+include(set-version)
+set_version(HIGHS_VERSION ${PROJECT_SOURCE_DIR}/third_party/highs)
+string(REPLACE "." ";" _highs_version_parts "${HIGHS_VERSION}")
+list(GET _highs_version_parts 0 HIGHS_VERSION_MAJOR)
+list(GET _highs_version_parts 1 HIGHS_VERSION_MINOR)
+list(GET _highs_version_parts 2 HIGHS_VERSION_PATCH)
+set(HIGHS_SOURCE_DIR ${PROJECT_SOURCE_DIR})
+set(HIGHS_BINARY_DIR ${PROJECT_BINARY_DIR})
+message(STATUS "Vendored HiGHS version: ${HIGHS_VERSION}")
+
+set(PROJECT_NAMESPACE highs)
 
 # use C++11 standard
 set(CMAKE_CXX_STANDARD 11)
@@ -843,7 +853,9 @@ string(REPLACE "." ";" _beers_version_parts "${BEERS_LIBRARY_VERSION}")
 list(GET _beers_version_parts 0 CPACK_PACKAGE_VERSION_MAJOR)
 list(GET _beers_version_parts 1 CPACK_PACKAGE_VERSION_MINOR)
 list(GET _beers_version_parts 2 CPACK_PACKAGE_VERSION_PATCH)
-set(CPACK_PACKAGE_VENDOR "University of Edinburgh")
+set(CPACK_PACKAGE_VENDOR "Thomas Kleinert, Henri Lefebvre, Martin Schmidt")
+set(CPACK_PACKAGE_CONTACT "The Beers authors <cheers@beers-solver.com>")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/thkleinert/Beers")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "\
 Beers, a solver for linear bilevel optimization problems, and the \
 HiGHS library for linear programming (LP) and mixed-integer \
@@ -851,7 +863,7 @@ programming (MIP) it builds on")
 
 set(CPACK_COMPONENTS_ALL cli libs)
 set(CPACK_COMPONENT_CLI_DISPLAY_NAME "Beers executable")
-set(CPACK_COMPONENT_LIBS_DISPLAY_NAME "HiGHS Libraries")
+set(CPACK_COMPONENT_LIBS_DISPLAY_NAME "Beers library")
 
 if(NOT CPack_CMake_INCLUDED)
   include(CPack)

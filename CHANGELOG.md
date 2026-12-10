@@ -128,6 +128,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   'k=v'.`), the unused solution source `Y` (HiGHS solution) is gone, and the
   flag `--highs-option` is a usage error that names `-o`, which does the
   same (#377).
+- On the upstream ports branch, the CMake project is `BEERS` with the
+  version of `beers/VERSION`: the documentation installs to
+  `share/doc/BEERS`, the CPack vendor is the Beers authors, the exported
+  compatibility property is `INTERFACE_BEERS_MAJOR_VERSION`, and
+  `beers-config.cmake` sets `BEERS_VERSION` to the Beers version; the
+  `HIGHS_*` variables the vendored block reads are set from
+  `third_party/highs/Version.txt` (#377).
 - On the upstream ports branch, the cut helpers `HighsCutSafety.{h,cpp}` and
   `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
   forked MIP files; the vendored files that use them include them as forked
