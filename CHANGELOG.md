@@ -27,6 +27,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
+  over the instances one release needs 10 s or more for, the time ratio is
+  at most 1.05 and no instance is twice as slow, with a five-seed panel when
+  the campaign misses it.
 - On the upstream ports branch, presolve finds the complementarity pairs of
   an empty member column through a column index instead of scanning every
   pair, with identical reductions: presolve of `neos-873061_0_100` takes
@@ -169,6 +173,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
 - On the upstream ports branch, the tests `beers_floor_during_submip` and
   `beers_floor_during_submip_root` run at seed 9, whose tree finds its first
   incumbent before it goes parallel, so the first guessed-cutoff call no
@@ -241,6 +246,18 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   iterators, finite sides for implied equations, and dual infeasibility
   detection in row presolve (off on models with complementarity pairs); no
   measured tree changes (#227).
+
+## beers-v0.5.2 - 2026-12-10
+
+### Fixed
+
+- A tree node whose LP ends without an optimality or infeasibility verdict,
+  and that the re-solves of the node do not decide, is branched on an open
+  complementarity pair instead of being closed; both children keep its bound.
+  A node with every pair and integer column fixed that the re-solves do not
+  decide keeps its bound with every simplex solver, so an exhausted tree
+  reports `Unknown` instead of `Optimal` or `Infeasible` unless the incumbent
+  is within the optimality limit of that bound.
 
 ## beers-v0.5.1 - 2026-12-09
 

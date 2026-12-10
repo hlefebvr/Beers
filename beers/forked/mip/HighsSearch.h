@@ -33,6 +33,7 @@ class HighsMipWorker;
 class HighsImplications;
 class HighsCliqueTable;
 struct HighsComplBranchingState;
+struct HighsComplBranchCandidate;
 
 class HighsSearch {
  public:
@@ -186,6 +187,16 @@ class HighsSearch {
   // a pair branching decision or none was possible.
   bool complementarityBranch(NodeData& currnode, double childLb,
                              NodeResult& result);
+  // A node without an LP verdict and without a violated pair: sets a pair
+  // branching decision on the first pair whose two children both strictly
+  // tighten the local domain, with no pseudocost observation.  Returns false
+  // when no pair is left open.
+  bool branchOnOpenPair(NodeData& currnode, double childLb);
+  // Sets the pair branching decision of `pick` on the node (primal-tight
+  // child first; openComplementaritySibling makes the dual-zero child).
+  void applyPairBranching(NodeData& currnode,
+                          const HighsComplBranchCandidate& pick,
+                          double childLb);
   // Turn a complementarity node's remaining child into the sibling child
   // (dual column fixed to 0).  Returns false for any other node.
   bool openComplementaritySibling(NodeData& currnode);

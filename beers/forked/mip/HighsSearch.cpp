@@ -1865,37 +1865,53 @@ HighsSearch::NodeResult HighsSearch::branch() {
         result = evaluateNode();
 
         if (result == NodeResult::kOpen) {
-          // LP still not solved.  With bilevel_simplex_solver=beers-lp the
-          // node is closed without a proof, so its bound stays in the
-          // global lower bound (noteUnsolvedNode): the tree cannot end
-          // Optimal above it.  The built-in simplex keeps the stock rule.
-          if (engine_lp && !inheuristic) {
+          // LP still not solved.  In the tree search the node is not closed
+          // while a complementarity pair is open: it is branched on an open
+          // pair below, and both children keep its bound.  Each such
+          // branching moves a bound of the pair to its reference value, or
+          // the dual column's upper bound to 0, so a path branches on each
+          // pair a bounded number of times and the tree stays finite.  An
+          // unfixed integer column was taken above, so a node without an
+          // open pair has every pair and integer column fixed: it is closed
+          // without a proof, and its bound stays in the global lower bound
+          // (noteUnsolvedNode), so the tree cannot end Optimal or
+          // Infeasible above it.  A heuristic search closes the node
+          // without keeping its bound.
+          if (inheuristic) {
+            highsLogUser(mipsolver.options_mip_->log_options,
+                         HighsLogType::kWarning,
+                         "Failed to solve node with all integer columns "
+                         "fixed. Declaring node infeasible.\n");
+            currnode.opensubtrees = 0;
+            result = NodeResult::kLpInfeasible;
+          } else if (!branchOnOpenPair(currnode, childLb)) {
             highsLogUser(mipsolver.options_mip_->log_options,
                          HighsLogType::kWarning,
                          "Failed to solve node with all integer columns "
                          "fixed. Closing it with its bound %g kept.\n",
                          currnode.lower_bound);
             mipsolver.mipdata_->noteUnsolvedNode(currnode.lower_bound);
-          } else {
-            highsLogUser(mipsolver.options_mip_->log_options,
-                         HighsLogType::kWarning,
-                         "Failed to solve node with all integer columns "
-                         "fixed. Declaring node infeasible.\n");
+            currnode.opensubtrees = 0;
+            result = NodeResult::kLpInfeasible;
           }
-          // give up and close the node
-          currnode.opensubtrees = 0;
-          result = NodeResult::kLpInfeasible;
         }
       }
     }
 
-    // restore old lp relaxation.  Unlike the recovery, this path never
-    // branches: the node is closed or put back in the node queue, and the
-    // backtrack that follows hands the relaxation every bound the fresh LP
-    // consumed from the changed lists.
+    // restore old lp relaxation.
     setRelaxation(std::move(outerRelaxation));
 
-    return result;
+    // A node that is closed or put back in the node queue: the backtrack
+    // that follows hands the relaxation every bound the fresh LP consumed
+    // from the changed lists.
+    if (currnode.branchingdecision.column == -1) return result;
+
+    // A node branched after the re-solves, as after a recovery: the
+    // relaxation is handed the whole domain again, and the node's start
+    // describes the fresh LP, not the relaxation.
+    localdom.markAllChanged();
+    syncRelaxation();
+    currnode.nodeStart = beers::NodeStartHandle();
   }
 
   // finally open a new node with the branching decision added
