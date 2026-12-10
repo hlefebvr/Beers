@@ -2,7 +2,7 @@
 /// @file
 /// @brief  The process-global state behind log_layout.hpp: the log clock, the
 ///         open phase and the terminal footer.  Defined once, in the library,
-///         so the beers executable and libhighs share it (see
+///         so the beers executable and libbeers share it (see
 ///         log_now()).
 // -----------------------------------------------------------------------------
 #include "beers/data/log_layout.hpp"

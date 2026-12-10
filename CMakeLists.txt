@@ -24,6 +24,15 @@ project(HIGHS VERSION ${VERSION} LANGUAGES CXX C)
 set(PROJECT_NAMESPACE highs)
 message(STATUS "${PROJECT_NAME} version: ${PROJECT_VERSION}")
 
+# The library (libbeers) carries the Beers version of beers/VERSION: VERSION X.Y.Z,
+# SOVERSION X.Y (a 0.x minor release may change the interface).
+file(STRINGS "${PROJECT_SOURCE_DIR}/beers/VERSION" BEERS_LIBRARY_VERSION
+  LIMIT_COUNT 1)
+string(STRIP "${BEERS_LIBRARY_VERSION}" BEERS_LIBRARY_VERSION)
+string(REGEX MATCH "^[0-9]+\\.[0-9]+" BEERS_LIBRARY_SOVERSION
+  "${BEERS_LIBRARY_VERSION}")
+message(STATUS "Beers library version: ${BEERS_LIBRARY_VERSION}")
+
 # use C++11 standard
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -772,7 +781,7 @@ else(FAST_BUILD)
     endif()
 
     target_include_directories(doctest PRIVATE extern)
-    target_link_libraries(doctest highs)
+    target_link_libraries(doctest libbeers)
   endif()
 
 endif()
@@ -823,16 +832,17 @@ endif()
 
 # Set CPack filename
 if(BUILD_STATIC_EXE)
-  set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-static-mit")
+  set(CPACK_PACKAGE_FILE_NAME "beers-${BEERS_LIBRARY_VERSION}-${PLATFORM}-static-mit")
 else()
-  set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-mit")
+  set(CPACK_PACKAGE_FILE_NAME "beers-${BEERS_LIBRARY_VERSION}-${PLATFORM}-mit")
 endif()
 
-set(CPACK_PACKAGE_NAME "HiGHS")
-set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
-set(CPACK_PACKAGE_VERSION_MAJOR "${HIGHS_VERSION_MAJOR}")
-set(CPACK_PACKAGE_VERSION_MINOR "${HIGHS_VERSION_MINOR}")
-set(CPACK_PACKAGE_VERSION_PATCH "${HIGHS_VERSION_PATCH}")
+set(CPACK_PACKAGE_NAME "Beers")
+set(CPACK_PACKAGE_VERSION ${BEERS_LIBRARY_VERSION})
+string(REPLACE "." ";" _beers_version_parts "${BEERS_LIBRARY_VERSION}")
+list(GET _beers_version_parts 0 CPACK_PACKAGE_VERSION_MAJOR)
+list(GET _beers_version_parts 1 CPACK_PACKAGE_VERSION_MINOR)
+list(GET _beers_version_parts 2 CPACK_PACKAGE_VERSION_PATCH)
 set(CPACK_PACKAGE_VENDOR "University of Edinburgh")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "\
 Beers, a solver for linear bilevel optimization problems, and the \

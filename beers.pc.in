@@ -4,11 +4,11 @@ includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@/highs
 # The Beers headers sit next to include/highs/ and are included as beers/...
 beersincludedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
 
-Name: HiGHS
-Description: Linear Optimization Software
-URL: https://github.com/ERGO-Code/HiGHS
-Version: @HIGHS_VERSION_MAJOR@.@HIGHS_VERSION_MINOR@.@HIGHS_VERSION_PATCH@
-Libs: -L${libdir} -lhighs
-#TODO Libs.private (when HiGHS lib is build as static lib)
+Name: Beers
+Description: Solver for linear bilevel optimization, based on HiGHS
+URL: https://github.com/thkleinert/Beers
+Version: @BEERS_LIBRARY_VERSION@
+Libs: -L${libdir} -lbeers
+#TODO Libs.private (when the library is built as a static library)
 Cflags: -I${includedir} -I${beersincludedir}
 Requires:

@@ -129,7 +129,7 @@ A rule becomes selectable once it is in the registry under a name. There are two
 
 ### a) From application code (out of tree)
 
-Link against `libhighs` and register before `Highs::run()`, with either the static
+Link against `libbeers` and register before `Highs::run()`, with either the static
 `ComplementarityBranchingPolicyRegistrar` shown above or an explicit call:
 
 ```cpp
@@ -161,7 +161,7 @@ r->entries["smallest-index"] = {
     /*seeds_pseudocost_from_probe=*/false};
 ```
 
-Prefer this over a static registrar object inside the library: when `libhighs` is built
+Prefer this over a static registrar object inside the library: when `libbeers` is built
 as a static library, the linker drops an object file that nothing references, and a
 registrar in it would never run. The `registry()` table cannot be dropped.
 

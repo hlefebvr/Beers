@@ -58,7 +58,7 @@ separators do, which exposed lifetime gaps:
 
 **`beers/CMakeLists.txt`**, applied to the `highs` target under GCC/Clang on Unix.
 
-Shared `libhighs` defaults to semantic interposition on GCC, which forces calls to exported
+Shared `libbeers` defaults to semantic interposition on GCC, which forces calls to exported
 functions through the PLT and blocks inlining and optimizing them — LTO respects it too. The
 node-LP hot path is call- and branch-bound (`HVector`/`HFactor` method calls across
 translation units), so allowing intra-library inlining is the right-shaped win.

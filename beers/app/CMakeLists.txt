@@ -24,7 +24,7 @@ if(FAST_BUILD)
       set_target_properties(beers PROPERTIES UNITY_BUILD OFF)
 
       target_compile_features(beers PRIVATE cxx_std_17)
-      target_link_libraries(beers PRIVATE ${PROJECT_NAMESPACE}::highs)
+      target_link_libraries(beers PRIVATE beers::beers)
 
       if (NOT BUILD_STATIC_EXE)
         if(APPLE)
@@ -39,12 +39,12 @@ if(FAST_BUILD)
       if (APPLE OR UNIX)
         if(BUILD_SHARED_LIBS)
           set_target_properties(beers PROPERTIES
-            BUILD_RPATH "$<TARGET_FILE_DIR:highs>")
+            BUILD_RPATH "$<TARGET_FILE_DIR:libbeers>")
         endif()
       endif()
 
       install(TARGETS beers
-        EXPORT highs-target
+        EXPORT beers-target
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         COMPONENT cli)
     endif()

@@ -12,7 +12,7 @@ Beers is a solver for **linear bilevel optimization problems** that uses
 **complementarity branch-and-bound** — no binary indicators and no big-M constants — supported
 by bilevel-specific presolve, cutting planes, and primal heuristics.
 
-The upstream library builds and works: `libhighs` behaves as it does upstream, without the
+The library, `libbeers`, keeps upstream HiGHS's LP and MIP functionality, without the
 PDLP and QP solvers. Beers is the executable, `beers`. Upstream's own README — installation and LP/MIP
 usage — is kept at [`third_party/highs/README.md`](third_party/highs/README.md), without upstream's CI badges, its
 Meson build instructions and its sections on language interfaces.
@@ -43,7 +43,7 @@ points which are bilevel feasible by construction.
 ## Quick start
 
 ```shell
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # builds `libhighs` and `beers`
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # builds `libbeers` and `beers`
 cmake --build build -j
 
 ./build/bin/beers -i path/to/instance -t 300
@@ -117,7 +117,7 @@ with `cmake/`, `beers/CMakeLists.txt` (the library) and `beers/app/CMakeLists.tx
 
 | Path | Contents |
 |---|---|
-| `beers/core/`, `beers/data/`, `beers/padm/` | The bilevel solver: instance loading, KKT reformulation, bilevel presolve, λ bounds, strong-duality machinery, heuristics, PADM. Its bodies compile into `libhighs` |
+| `beers/core/`, `beers/data/`, `beers/padm/` | The bilevel solver: instance loading, KKT reformulation, bilevel presolve, λ bounds, strong-duality machinery, heuristics, PADM. Its bodies compile into `libbeers` |
 | `beers/mip/` | The fork's own MIP-layer units: complementarity branching and cuts, λ-cleanup and λ-probe, the root aggregate, the root primal heuristics, the tree-search driver |
 | `beers/lp/` | Beers LP, the project's own dual simplex and the default simplex solver |
 | `beers/node/` | The node relaxation of the tree search |

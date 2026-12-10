@@ -1,7 +1,7 @@
 # `beers` — Beers, the bilevel solver
 
 This directory is Beers, the LP-LP bilevel solver that uses HiGHS. Its bodies
-compile into `libhighs` (so a change here can break a plain `highs` build, even though it
+compile into `libbeers` (so a change here can break a plain `highs` build, even though it
 cannot change a plain LP or MIP *solve*), and the driver is `beers/app/RunBeers.cpp`. The
 complementarity machinery it depends on lives in the fork's own MIP layer — see
 [Where the rest of the solver lives](#where-the-rest-of-the-solver-lives).

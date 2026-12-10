@@ -123,7 +123,7 @@ Another thing specific for windows is the calling convention, particularly impor
     cmake --build build
 ```
 
-<!-- An extra note. With the legacy `-DFAST_BUILD=OFF`, under windows the build dll is called `highs.dll` however the exe expects `libhighs.dll` so a manual copy of `highs.dll` to `libhighs.dll` is needed. Of course all above options can be combined with each other. -->
+<!-- An extra note. With the legacy `-DFAST_BUILD=OFF`, under windows the build dll is called `beers.dll` however the exe expects `libbeers.dll` so a manual copy of `beers.dll` to `libbeers.dll` is needed. Of course all above options can be combined with each other. -->
 
 # CMake Options
 
@@ -169,23 +169,23 @@ HiGHS can be integrated into other CMake-based projects.
 If you already have HiGHS installed on your system, you can use `find_package()` to include HiGHS in your C++ CMake project.
 
 ```
-project(LOAD_HIGHS LANGUAGES CXX)
+project(LOAD_BEERS LANGUAGES CXX)
 
-set(HIGHS_DIR path_to_highs_install/lib/cmake/highs)
+set(beers_DIR path_to_beers_install/lib/cmake/beers)
 
-find_package(HIGHS REQUIRED)
+find_package(beers REQUIRED)
 
 add_executable(main main.cpp)
-target_link_libraries(main highs::highs)
+target_link_libraries(main beers::beers)
 ```
 
 The line
 ```
-set(HIGHS_DIR path_to_highs_install/lib/cmake/highs)
+set(beers_DIR path_to_beers_install/lib/cmake/beers)
 ```
-adds the HiGHS installation path to `HIGHS_DIR`. This is equivalent to building this project with
+adds the installation path to `beers_DIR`. This is equivalent to building this project with
 ``` bash
-cmake -DHIGHS_DIR=path_to_highs_install/lib/cmake/highs ..
+cmake -Dbeers_DIR=path_to_beers_install/lib/cmake/beers ..
 ```
 
 Alternatively, if you wish to include the code of HiGHS within your project, FetchContent is also available as follows:

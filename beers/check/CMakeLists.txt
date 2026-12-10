@@ -7,7 +7,7 @@
 # vendored under instances/ so the fork is self-testing without the wrapper.
 #
 # Unlike the wrapper, no LD_LIBRARY_PATH juggling is needed: beers
-# links the fork's libhighs directly (RPATH), so the fork-only complementarity
+# links the fork's libbeers directly (RPATH), so the fork-only complementarity
 # symbols always resolve.
 # ---------------------------------------------------------------------------
 
@@ -25,7 +25,7 @@ if(BUILD_BEERS)
   # pthread_create is referenced from this executable after LTO inlining;
   # see unit_tests in ../CMakeLists.txt for the glibc < 2.34 link rule.
   find_package(Threads REQUIRED)
-  target_link_libraries(beers-test-lp-node-lp PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-test-lp-node-lp PRIVATE beers::beers
     Threads::Threads)
   target_compile_features(beers-test-lp-node-lp PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-node-lp PROPERTIES UNITY_BUILD OFF)
@@ -36,7 +36,7 @@ if(BUILD_BEERS)
   # The cold route: first solves without a basis, behind the LP presolve.
   add_executable(beers-test-lp-cold-route TestBeersLpColdRoute.cpp)
   target_link_libraries(beers-test-lp-cold-route PRIVATE
-    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+    beers::beers Threads::Threads)
   target_compile_features(beers-test-lp-cold-route PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-cold-route PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-cold-route PRIVATE
@@ -45,7 +45,7 @@ if(BUILD_BEERS)
   # The auxiliary LPs of the primal heuristics on the engine composite.
   add_executable(beers-test-lp-heuristic-lps TestBeersLpHeuristicLps.cpp)
   target_link_libraries(beers-test-lp-heuristic-lps PRIVATE
-    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+    beers::beers Threads::Threads)
   target_compile_features(beers-test-lp-heuristic-lps PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-heuristic-lps PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-heuristic-lps PRIVATE
@@ -54,18 +54,18 @@ if(BUILD_BEERS)
   # The auxiliary LPs of the model build on the engine composite.
   add_executable(beers-test-lp-aux-lps TestBeersLpAuxLps.cpp)
   target_link_libraries(beers-test-lp-aux-lps PRIVATE
-    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+    beers::beers Threads::Threads)
   target_compile_features(beers-test-lp-aux-lps PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-aux-lps PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-aux-lps PRIVATE
     BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_aux_lps COMMAND beers-test-lp-aux-lps)
   add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
-  target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lp-factor PRIVATE beers::beers)
   target_compile_features(beers-test-lp-factor PRIVATE cxx_std_17)
   add_test(NAME beers_unit_lp_factor COMMAND beers-test-lp-factor)
   add_executable(beers-test-lp-dual-simplex TestBeersLpDualSimplex.cpp)
-  target_link_libraries(beers-test-lp-dual-simplex PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lp-dual-simplex PRIVATE beers::beers)
   target_compile_features(beers-test-lp-dual-simplex PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-dual-simplex PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-dual-simplex PRIVATE
@@ -73,7 +73,7 @@ if(BUILD_BEERS)
   add_test(NAME beers_unit_lp_dual_simplex COMMAND beers-test-lp-dual-simplex)
   set_tests_properties(beers_unit_lp_dual_simplex PROPERTIES TIMEOUT 3000)
   add_executable(beers-test-lp-primal TestBeersLpPrimal.cpp)
-  target_link_libraries(beers-test-lp-primal PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lp-primal PRIVATE beers::beers)
   target_compile_features(beers-test-lp-primal PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-lp-primal PRIVATE
     BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
@@ -118,7 +118,7 @@ if(BUILD_BEERS)
   endif()
   # M11b: engines on concurrent threads share no state (bitwise traces).
   add_executable(beers-test-lp-threads TestBeersLpThreads.cpp)
-  target_link_libraries(beers-test-lp-threads PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lp-threads PRIVATE beers::beers)
   target_compile_features(beers-test-lp-threads PRIVATE cxx_std_17)
   target_link_libraries(beers-test-lp-threads PRIVATE Threads::Threads)
   add_test(NAME beers_unit_lp_threads COMMAND beers-test-lp-threads)
@@ -126,17 +126,17 @@ if(BUILD_BEERS)
   # (BEERS_LAMBDA_CLEANUP_TRACE).  (The node-LP trace tools beers-lp-trace-bases and
   # beers-lp-bench replayed the tuned-HiGHS node-LP trace; removed with it.)
   add_executable(beers-lp-cleanup-replay BeersLpCleanupReplay.cpp)
-  target_link_libraries(beers-lp-cleanup-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-lp-cleanup-replay PRIVATE beers::beers)
   target_compile_features(beers-lp-cleanup-replay PRIVATE cxx_std_17)
   set_target_properties(beers-lp-cleanup-replay PROPERTIES UNITY_BUILD OFF)
   # beers-lp-replay solves LP request dumps (BEERS_LP_DUMP) with the native
   # solver and with Beers LP (beers/docs/lp_request_dump.md).
   add_executable(beers-lp-replay BeersLpReplay.cpp)
-  target_link_libraries(beers-lp-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-lp-replay PRIVATE beers::beers)
   target_compile_features(beers-lp-replay PRIVATE cxx_std_17)
   set_target_properties(beers-lp-replay PROPERTIES UNITY_BUILD OFF)
   add_executable(beers-test-recovery-budget TestRecoveryBudget.cpp)
-  target_link_libraries(beers-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-recovery-budget PRIVATE beers::beers)
   target_compile_features(beers-test-recovery-budget PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-recovery-budget PRIVATE
     BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/e226.mps")
@@ -146,11 +146,11 @@ if(BUILD_BEERS)
   # converged miss as a retry pauses it again.  Instance-independent cover of
   # the path beers_lp_probe_capout_missrun_neos-1337307 reaches end to end.
   add_executable(beers-test-probe-capout TestProbeCapout.cpp)
-  target_link_libraries(beers-test-probe-capout PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-probe-capout PRIVATE beers::beers)
   target_compile_features(beers-test-probe-capout PRIVATE cxx_std_17)
   add_test(NAME beers_unit_probe_capout COMMAND beers-test-probe-capout)
   add_executable(beers-test-heuristic-budget TestHeuristicBudget.cpp)
-  target_link_libraries(beers-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-heuristic-budget PRIVATE beers::beers)
   target_compile_features(beers-test-heuristic-budget PRIVATE cxx_std_17)
   add_test(NAME beers_heuristic_nominal_budget COMMAND beers-test-heuristic-budget)
   set_tests_properties(beers_heuristic_nominal_budget PROPERTIES
@@ -160,7 +160,7 @@ if(BUILD_BEERS)
   # postsolve and scans are booked on make_aux_lp's LPs only, and a work
   # limit stops the presolve (docs/determinism.md, "Auxiliary-LP clock").
   add_executable(beers-test-aux-lp-work TestAuxLpWork.cpp)
-  target_link_libraries(beers-test-aux-lp-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-aux-lp-work PRIVATE beers::beers)
   target_compile_features(beers-test-aux-lp-work PRIVATE cxx_std_17)
   add_test(NAME beers_aux_lp_work COMMAND beers-test-aux-lp-work)
 
@@ -172,7 +172,7 @@ if(BUILD_BEERS)
   add_executable(beers-test-padm-block TestPadmBlock.cpp)
   # The test starts a std::thread (the scheduler case).
   find_package(Threads REQUIRED)
-  target_link_libraries(beers-test-padm-block PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-test-padm-block PRIVATE beers::beers
     Threads::Threads)
   target_compile_features(beers-test-padm-block PRIVATE cxx_std_17)
   add_test(NAME beers_padm_block COMMAND beers-test-padm-block
@@ -180,7 +180,7 @@ if(BUILD_BEERS)
     "${BEERS_INSTANCE_ROOT}/malformed/quadratic_objective")
 
   add_executable(beers-test-rounding-budget TestRoundingBudget.cpp)
-  target_link_libraries(beers-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-rounding-budget PRIVATE beers::beers)
   target_compile_features(beers-test-rounding-budget PRIVATE cxx_std_17)
   add_test(NAME "beers_user_service_budget"
     COMMAND "$<TARGET_FILE:beers-test-user-heur>" detservice
@@ -217,7 +217,7 @@ if(BUILD_BEERS)
   endforeach()
 
   add_executable(beers-test-follower-unboundedness TestFollowerUnboundedness.cpp)
-  target_link_libraries(beers-test-follower-unboundedness PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-follower-unboundedness PRIVATE beers::beers)
   target_compile_features(beers-test-follower-unboundedness PRIVATE cxx_std_17)
   set_target_properties(beers-test-follower-unboundedness PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_follower_unboundedness COMMAND beers-test-follower-unboundedness)
@@ -243,14 +243,14 @@ if(BUILD_BEERS)
       set(_unsafe_routine "${_target}-routine")
       add_library(${_unsafe_routine} OBJECT
         "${PROJECT_SOURCE_DIR}/beers/core/follower_unboundedness.cpp")
-      target_link_libraries(${_unsafe_routine} PRIVATE ${PROJECT_NAMESPACE}::highs)
+      target_link_libraries(${_unsafe_routine} PRIVATE beers::beers)
       target_compile_features(${_unsafe_routine} PRIVATE cxx_std_17)
       target_compile_definitions(${_unsafe_routine} PRIVATE
         check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
       set_target_properties(${_unsafe_routine} PROPERTIES UNITY_BUILD OFF)
       add_executable(${_target} TestFollowerUnboundednessArithmetic.cpp
         $<TARGET_OBJECTS:${_unsafe_routine}>)
-      target_link_libraries(${_target} PRIVATE ${PROJECT_NAMESPACE}::highs)
+      target_link_libraries(${_target} PRIVATE beers::beers)
       target_compile_features(${_target} PRIVATE cxx_std_17)
       target_compile_definitions(${_target} PRIVATE
         check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
@@ -356,7 +356,7 @@ if(BUILD_BEERS)
             --require "^  LP routes +[1-9]")
 
   add_executable(beers-test-sd-root-restart TestSdRootRestart.cpp)
-  target_link_libraries(beers-test-sd-root-restart PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-sd-root-restart PRIVATE beers::beers)
   target_compile_features(beers-test-sd-root-restart PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-root-restart PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_sd_root_restart COMMAND beers-test-sd-root-restart)
@@ -480,7 +480,7 @@ if(BUILD_BEERS)
     "${PROJECT_SOURCE_DIR}/beers/app/presets.cpp")
   target_include_directories(beers-test-injected-incumbent PRIVATE
     "${PROJECT_SOURCE_DIR}/beers/app")
-  target_link_libraries(beers-test-injected-incumbent PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-injected-incumbent PRIVATE beers::beers)
   target_compile_features(beers-test-injected-incumbent PRIVATE cxx_std_17)
   set_target_properties(beers-test-injected-incumbent PROPERTIES UNITY_BUILD OFF)
   set(BEERS_CHECK_POINTS "${BEERS_INSTANCE_ROOT}/points")
@@ -524,7 +524,7 @@ if(BUILD_BEERS)
   # limit ends the run after the first checks (about 11 s in a release
   # build).
   add_executable(beers-test-async-tree-incumbent-pause TestAsyncTreeIncumbentPause.cpp)
-  target_link_libraries(beers-test-async-tree-incumbent-pause PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-async-tree-incumbent-pause PRIVATE beers::beers)
   target_compile_features(beers-test-async-tree-incumbent-pause PRIVATE cxx_std_17)
   set_target_properties(beers-test-async-tree-incumbent-pause PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_interdiction45-3_miplp_j4_incumbent_check
@@ -763,7 +763,7 @@ if(BUILD_BEERS)
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
   # The same gate at the C++ entry point: the KktReformulation constructor.
   add_executable(beers-test-relaxation-gate TestRelaxationGate.cpp)
-  target_link_libraries(beers-test-relaxation-gate PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-relaxation-gate PRIVATE beers::beers)
   target_compile_features(beers-test-relaxation-gate PRIVATE cxx_std_17)
   add_test(NAME beers_unit_relaxation_gate
     COMMAND beers-test-relaxation-gate
@@ -851,7 +851,7 @@ if(BUILD_BEERS)
   # documentation table checked against the registry, and the command line
   # (sources in the banner, preset order, options files, usage errors).
   add_executable(beers-test-feature-controls TestFeatureControls.cpp)
-  target_link_libraries(beers-test-feature-controls PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-feature-controls PRIVATE beers::beers)
   target_compile_features(beers-test-feature-controls PRIVATE cxx_std_17)
   add_test(NAME beers_unit_feature_controls_options
            COMMAND beers-test-feature-controls options)
@@ -1300,7 +1300,7 @@ if(BUILD_BEERS)
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
   # assert-style binary; see TestLLPresolve.cpp for the case table.
   add_executable(beers-test-ll-presolve TestLLPresolve.cpp)
-  target_link_libraries(beers-test-ll-presolve PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-ll-presolve PRIVATE beers::beers)
   target_compile_features(beers-test-ll-presolve PRIVATE cxx_std_17)
   set_target_properties(beers-test-ll-presolve PROPERTIES UNITY_BUILD OFF)
   add_test(
@@ -1381,7 +1381,7 @@ if(BUILD_BEERS)
   set(BEERS_INTERFIRE_DIR "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction")
 
   add_executable(beers-test-sd-bound TestSdBound.cpp)
-  target_link_libraries(beers-test-sd-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-sd-bound PRIVATE beers::beers)
   target_compile_features(beers-test-sd-bound PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-bound PROPERTIES UNITY_BUILD OFF)
 
@@ -1622,7 +1622,7 @@ if(BUILD_BEERS)
   # caller's LP (optimal, valid basis, the dual's work credited), and a
   # dual that reaches its optimum after a lane's win keeps its answer.
   add_executable(beers-test-root-race TestRootRace.cpp)
-  target_link_libraries(beers-test-root-race PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-root-race PRIVATE beers::beers)
   target_compile_features(beers-test-root-race PRIVATE cxx_std_17)
   set_target_properties(beers-test-root-race PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_root_race COMMAND beers-test-root-race)
@@ -1815,7 +1815,7 @@ if(BUILD_BEERS)
   # violated.  miblp_20_20_50_0110_15_5: complementarity cuts fire reliably
   # at the root there under -p off, and the instance is seconds-fast.
   add_executable(beers-test-cut-validity TestCutValidity.cpp)
-  target_link_libraries(beers-test-cut-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-cut-validity PRIVATE beers::beers)
   target_compile_features(beers-test-cut-validity PRIVATE cxx_std_17)
   set_target_properties(beers-test-cut-validity PROPERTIES UNITY_BUILD OFF)
   # Each arm writes cutcheck_opt.txt and cutcheck_point_<k>.txt into its
@@ -1844,7 +1844,7 @@ if(BUILD_BEERS)
   )
 
   add_executable(beers-test-sd-bruteforce TestSdBruteForce.cpp)
-  target_link_libraries(beers-test-sd-bruteforce PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-sd-bruteforce PRIVATE beers::beers)
   target_compile_features(beers-test-sd-bruteforce PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-bruteforce PROPERTIES UNITY_BUILD OFF)
   add_test(
@@ -1948,7 +1948,7 @@ if(BUILD_BEERS)
   add_executable(beers-test-sd-single-facet-projection
     TestSdSingleFacetProjection.cpp)
   target_link_libraries(beers-test-sd-single-facet-projection PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-sd-single-facet-projection PRIVATE
     cxx_std_17)
   set_target_properties(beers-test-sd-single-facet-projection PROPERTIES
@@ -1965,7 +1965,7 @@ if(BUILD_BEERS)
   # above its exact quotient.
   add_executable(beers-test-cut-rhs-rounding TestCutRhsRounding.cpp)
   target_link_libraries(beers-test-cut-rhs-rounding PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-cut-rhs-rounding PRIVATE cxx_std_17)
   set_target_properties(beers-test-cut-rhs-rounding PROPERTIES
     UNITY_BUILD OFF)
@@ -1977,7 +1977,7 @@ if(BUILD_BEERS)
   # column box (TestSdLinkFormRemap.cpp, a constructed model).
   add_executable(beers-test-sd-link-form-remap TestSdLinkFormRemap.cpp)
   target_link_libraries(beers-test-sd-link-form-remap PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-sd-link-form-remap PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-link-form-remap PROPERTIES
     UNITY_BUILD OFF)
@@ -2212,7 +2212,7 @@ if(BUILD_BEERS)
   set_target_properties(beers-test-user-heur PROPERTIES UNITY_BUILD OFF)
   # The test starts std::threads itself; see unit_tests in ../CMakeLists.txt.
   find_package(Threads REQUIRED)
-  target_link_libraries(beers-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-test-user-heur PRIVATE beers::beers
     Threads::Threads)
   set(BEERS_UH_GEN "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
   set(BEERS_UH_HP1 "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
@@ -2324,7 +2324,7 @@ if(BUILD_BEERS)
   # free-variable list, and a column's minimum pivot respects the absolute
   # pivot tolerance.
   add_executable(beers-test-builtin-simplex-fixes TestBuiltinSimplexFixes.cpp)
-  target_link_libraries(beers-test-builtin-simplex-fixes PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-builtin-simplex-fixes PRIVATE beers::beers)
   target_compile_features(beers-test-builtin-simplex-fixes PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-builtin-simplex-fixes PRIVATE
     BEERS_ISSUE2300_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-2300.mps")
@@ -2334,7 +2334,7 @@ if(BUILD_BEERS)
   # #3385, #3392, #3472, #3566, #3580): upstream's regression models
   # must presolve fully, reach the right status and not read stale data.
   add_executable(beers-test-presolve-robustness TestPresolveRobustness.cpp)
-  target_link_libraries(beers-test-presolve-robustness PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-presolve-robustness PRIVATE beers::beers)
   target_compile_features(beers-test-presolve-robustness PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-presolve-robustness PRIVATE
     BEERS_ISSUE3359_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/3359.mps"
@@ -2343,7 +2343,7 @@ if(BUILD_BEERS)
   add_test(NAME beers_unit_presolve_robustness COMMAND beers-test-presolve-robustness)
   # The lambda-probe gates' work unit (HighsDomain::getScanWork)
   add_executable(beers-test-scan-work TestScanWork.cpp)
-  target_link_libraries(beers-test-scan-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-scan-work PRIVATE beers::beers)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
@@ -2354,7 +2354,7 @@ if(BUILD_BEERS)
   # a centred point only, moved options and the transpose of a matrix with
   # spare capacity.
   add_executable(beers-test-search-start-ipx TestSearchStartIpx.cpp)
-  target_link_libraries(beers-test-search-start-ipx PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-search-start-ipx PRIVATE beers::beers)
   target_compile_features(beers-test-search-start-ipx PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-search-start-ipx PRIVATE
     BEERS_ISSUE3451_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3451.mps")
@@ -2364,7 +2364,7 @@ if(BUILD_BEERS)
   # LP aggregator drops a term only when it is negligible over the column's
   # global domain; issue-3478.lp had a wrong optimum from invalid cuts.
   add_executable(beers-test-tiny-coefficients TestTinyCoefficients.cpp)
-  target_link_libraries(beers-test-tiny-coefficients PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-tiny-coefficients PRIVATE beers::beers)
   target_compile_features(beers-test-tiny-coefficients PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-tiny-coefficients PRIVATE
     BEERS_ISSUE3478_LP="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3478.lp")
@@ -2375,7 +2375,7 @@ if(BUILD_BEERS)
   # upstream's regression models must reach the right status, objective and
   # postsolved duals.
   add_executable(beers-test-presolve-wrong-results TestPresolveWrongResults.cpp)
-  target_link_libraries(beers-test-presolve-wrong-results PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-presolve-wrong-results PRIVATE beers::beers)
   target_compile_features(beers-test-presolve-wrong-results PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-presolve-wrong-results PRIVATE
     BEERS_ISSUE2900_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-2900.mps"
@@ -2387,7 +2387,7 @@ if(BUILD_BEERS)
   # a watched literal, not only at the moment it is added, and the second
   # watch of a conflict added with one open literal is an active literal.
   add_executable(beers-test-conflict-watch TestConflictWatch.cpp)
-  target_link_libraries(beers-test-conflict-watch PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-conflict-watch PRIVATE beers::beers)
   target_compile_features(beers-test-conflict-watch PRIVATE cxx_std_17)
   set_target_properties(beers-test-conflict-watch PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_conflict_watch COMMAND beers-test-conflict-watch)
@@ -2396,7 +2396,7 @@ if(BUILD_BEERS)
   # explanations with infinite contributions are refused, and an empty last
   # conflict synchronises between pools.
   add_executable(beers-test-conflict-validity TestConflictValidity.cpp)
-  target_link_libraries(beers-test-conflict-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-conflict-validity PRIVATE beers::beers)
   target_compile_features(beers-test-conflict-validity PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-conflict-validity PRIVATE
     BEERS_ISSUE3433_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3433.mps")
@@ -2413,7 +2413,7 @@ if(BUILD_BEERS)
   # before or during the partition gives the trivial partition, no limit
   # the full one.
   add_executable(beers-test-clique-partition TestCliquePartition.cpp)
-  target_link_libraries(beers-test-clique-partition PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-clique-partition PRIVATE beers::beers)
   target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
   set_target_properties(beers-test-clique-partition PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
@@ -2423,7 +2423,7 @@ if(BUILD_BEERS)
   # last member of an equality clique, rounded integer bounds, duplicate
   # size-two cliques and lurking bounds on huge integer bounds.
   add_executable(beers-test-cut-domain-validity TestCutDomainValidity.cpp)
-  target_link_libraries(beers-test-cut-domain-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-cut-domain-validity PRIVATE beers::beers)
   target_compile_features(beers-test-cut-domain-validity PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-cut-domain-validity PRIVATE
     BEERS_ISSUE3170_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3170.mps"
@@ -2436,7 +2436,7 @@ if(BUILD_BEERS)
   # the error survived bound tightening and propagation pruned the optimum
   # (Optimal 1499 or 2903 before the fix).
   add_executable(beers-test-large-int-bounds TestLargeIntBounds.cpp)
-  target_link_libraries(beers-test-large-int-bounds PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-large-int-bounds PRIVATE beers::beers)
   target_compile_features(beers-test-large-int-bounds PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-large-int-bounds PRIVATE
     BEERS_LARGE_INT_BOUNDS_LP="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/large-int-bounds.lp")
@@ -2462,7 +2462,7 @@ if(BUILD_BEERS)
   # directly on a 60 x 60 grid: a stop that fires ends the search with no
   # symmetries, one that never fires gives the same generators as none.
   add_executable(beers-test-symmetry-time-limit TestSymmetryTimeLimit.cpp)
-  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_link_libraries(beers-test-symmetry-time-limit PRIVATE beers::beers Threads::Threads)
   target_compile_features(beers-test-symmetry-time-limit PRIVATE cxx_std_17)
   set_target_properties(beers-test-symmetry-time-limit PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_symmetry_time_limit
@@ -2478,7 +2478,7 @@ if(BUILD_BEERS)
   # iteration and an unchanged model, plus presolve's time-limit report when
   # the stop falls in the search.  Each takes a few seconds in Release.
   add_executable(beers-test-dependent-equations-work TestDependentEquationsWork.cpp)
-  target_link_libraries(beers-test-dependent-equations-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-dependent-equations-work PRIVATE beers::beers)
   target_compile_features(beers-test-dependent-equations-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-dependent-equations-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_dependent_equations_agree
@@ -2508,7 +2508,7 @@ if(BUILD_BEERS)
   # Unchecked (check disabled, or main's library), the tests run 46 s or
   # more and 27-66 s on an i7-11700K in either build, over 5x their bounds.
   add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
-  target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-presolve-time-limit PRIVATE beers::beers)
   target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)
   set_target_properties(beers-test-presolve-time-limit PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_presolve_time_limit_columns
@@ -2519,12 +2519,12 @@ if(BUILD_BEERS)
                        beers_unit_presolve_time_limit_enumeration
                        PROPERTIES TIMEOUT 60)
   add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
-  target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-candidate-logging PRIVATE beers::beers)
   target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)
   set_target_properties(beers-test-candidate-logging PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_candidate_logging COMMAND beers-test-candidate-logging)
   add_executable(beers-test-lambda-sparse TestLambdaCleanupSparse.cpp)
-  target_link_libraries(beers-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lambda-sparse PRIVATE beers::beers)
   target_compile_features(beers-test-lambda-sparse PRIVATE cxx_std_17)
   set_target_properties(beers-test-lambda-sparse PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_lambda_sparse COMMAND beers-test-lambda-sparse)
@@ -2679,7 +2679,7 @@ if(BUILD_BEERS)
     ${PROJECT_SOURCE_DIR}/third_party/highs/check/Avgas.cpp)
   # TestAuxiliarySolve.cpp and TestBeersObjectLpCalls.cpp construct
   # std::thread themselves (see beers-test-lp-node-lp for the link rule).
-  target_link_libraries(beers-unit-tests PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-unit-tests PRIVATE beers::beers
     Threads::Threads)
   # The cases include upstream's test helpers as check/<file>.
   target_include_directories(beers-unit-tests PRIVATE
@@ -2703,7 +2703,7 @@ if(BUILD_BEERS)
     LABELS beers_lp_conformance)
 
   add_executable(beers-test-compl-branching TestComplementarityBranching.cpp)
-  target_link_libraries(beers-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-compl-branching PRIVATE beers::beers)
   target_include_directories(beers-test-compl-branching PRIVATE
     "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
   target_compile_features(beers-test-compl-branching PRIVATE cxx_std_17)
@@ -2731,7 +2731,7 @@ if(BUILD_BEERS)
   # skip in rowPresolve stops on SIGFPE at seed 0); its benchmark run
   # reached the guard only after a pair restart, at 1 of seeds 0 to 39.
   add_executable(beers-test-mechanism-models TestMechanismModels.cpp)
-  target_link_libraries(beers-test-mechanism-models PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-mechanism-models PRIVATE beers::beers)
   target_include_directories(beers-test-mechanism-models PRIVATE
     "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
   target_compile_features(beers-test-mechanism-models PRIVATE cxx_std_17)
@@ -2742,7 +2742,7 @@ if(BUILD_BEERS)
   # less than the default, through every search rule the default never
   # reaches.  Each case solves in child processes of the binary.
   add_executable(beers-test-node-cut-dual-mask TestNodeCutDualMask.cpp)
-  target_link_libraries(beers-test-node-cut-dual-mask PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-node-cut-dual-mask PRIVATE beers::beers)
   target_compile_features(beers-test-node-cut-dual-mask PRIVATE cxx_std_17)
   add_test(NAME beers_node_cut_dual_mask COMMAND beers-test-node-cut-dual-mask)
   # Tree nodes without an LP verdict, through a test-only node relaxation:
@@ -2750,7 +2750,7 @@ if(BUILD_BEERS)
   # pair fixed whose re-solves fail keeps its bound (the tree ends Unknown).
   add_executable(beers-test-unresolved-node TestUnresolvedNode.cpp)
   target_link_libraries(beers-test-unresolved-node PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-unresolved-node PRIVATE cxx_std_17)
   set_target_properties(beers-test-unresolved-node PROPERTIES
     UNITY_BUILD OFF)
@@ -2760,7 +2760,7 @@ if(BUILD_BEERS)
   endforeach()
   add_executable(beers-test-node-relaxation-seam TestNodeRelaxationSeam.cpp)
   target_link_libraries(beers-test-node-relaxation-seam PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-node-relaxation-seam PRIVATE cxx_std_17)
   set_target_properties(beers-test-node-relaxation-seam PROPERTIES
     UNITY_BUILD OFF)
@@ -2819,7 +2819,7 @@ if(BUILD_BEERS)
   # reached", exit code 9 and both bounds (issue #156: numerical trouble
   # too), under lp-lp and mip-lp.
   add_executable(beers-test-search-limits TestSearchLimits.cpp)
-  target_link_libraries(beers-test-search-limits PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-search-limits PRIVATE beers::beers)
   target_compile_features(beers-test-search-limits PRIVATE cxx_std_17)
   set_target_properties(beers-test-search-limits PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_search_limits
@@ -2843,7 +2843,7 @@ if(BUILD_BEERS)
   # with an integer column under mip-lp it stays exit 10.  Controls: a relaxation that is infeasible behind a
   # dual-infeasible column, and a plainly infeasible model, still exit 2.
   add_executable(beers-test-unbounded-relaxation TestUnboundedRelaxation.cpp)
-  target_link_libraries(beers-test-unbounded-relaxation PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-unbounded-relaxation PRIVATE beers::beers)
   target_compile_features(beers-test-unbounded-relaxation PRIVATE cxx_std_17)
   set_target_properties(beers-test-unbounded-relaxation PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unbounded_relaxation
@@ -2857,7 +2857,7 @@ if(BUILD_BEERS)
   # the loop; the solve must still end Optimal instead of polling until its
   # time limit.
   add_executable(beers-test-async-tree-unstarted-worker TestAsyncTreeUnstartedWorker.cpp)
-  target_link_libraries(beers-test-async-tree-unstarted-worker PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-async-tree-unstarted-worker PRIVATE beers::beers)
   target_compile_features(beers-test-async-tree-unstarted-worker PRIVATE cxx_std_17)
   set_target_properties(beers-test-async-tree-unstarted-worker PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_async_tree_unstarted_worker
@@ -2871,7 +2871,7 @@ if(BUILD_BEERS)
   # activity 0, 1 and 2 ulps from b) on the same activities, and the row-bound
   # and row-/column-pair tests round alike (TestComplCheckConsistency.cpp).
   add_executable(beers-test-compl-check-consistency TestComplCheckConsistency.cpp)
-  target_link_libraries(beers-test-compl-check-consistency PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-compl-check-consistency PRIVATE beers::beers)
   target_compile_features(beers-test-compl-check-consistency PRIVATE cxx_std_17)
   set_target_properties(beers-test-compl-check-consistency PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_compl_check_consistency

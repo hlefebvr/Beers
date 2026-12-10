@@ -680,7 +680,7 @@ none, `beers/forked/lp_data/BeersSimplexSolver.cpp`); the engine layer registers
 interface, the solver object (`beers/forked/`) on the hook only. That translation unit is linked
 whenever an LP of the MIP or bilevel layer is (each is a `BeersObjectLp`),
 so a static library keeps the registration as well. The engine layer is compiled into every build of the
-library: the `beers` binary links `libhighs` (shared by default);
+library: the `beers` binary links `libbeers` (shared by default);
 in a static link the registration's translation unit is pulled in through
 the MIP layer (not built or checked here). Without a registered factory `beers-lp` builds
 `BeersSimplexUnregistered`: every solve and basis install fails with

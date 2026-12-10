@@ -12,7 +12,7 @@
                        beside them.
 
 Everything else Beers owns lives in beers/.  The split is one library: both
-blocks compile into libhighs together with beers/.
+blocks compile into libbeers together with beers/.
 
 Where a file goes follows from the tables below (FORKED_FILES, NEW_FORKED,
 BUILD_FILES, BEERS_IN_VENDOR, TOP_FILES, COPIES); every other file of

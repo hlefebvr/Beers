@@ -37,7 +37,7 @@ is bitwise the review fixes' tree on 60 cells and cost a measured 0.9 % B&B
 recovery round (2026-11-13) recovered bitwise (B&B 0.991 against the
 structure refactor's tree on the same panel, every
 tree identical) with two call-path levers: the `-Bsymbolic-functions` link
-of `libhighs` and the forced-inline loop steps of `DualSimplex::iterate`
+of `libbeers` and the forced-inline loop steps of `DualSimplex::iterate`
 (platform notes in section 10; engine side in
 [beers_lp_design.md, section 13](beers_lp_design.md#13-files)).
 
@@ -2564,7 +2564,7 @@ Platform notes:
   function references bind at link time, so the engine and adapter calls
   across translation units (`IndexedVector::clear`, `BasisFactor::solveRow`,
   ...) are direct instead of PLT hops (0 `beers::lp` PLT call sites, every
-  export kept, data keeps default binding). It applies to all of libhighs,
+  export kept, data keeps default binding). It applies to all of libbeers,
   changes the call path only, and is bitwise on the identity panels; with
   the inlined loop steps it is worth B&B 0.991 (2026-11-13, 36 cell-seeds; the
   flag alone 0.997). Protected visibility does not link with GNU ld 2.34

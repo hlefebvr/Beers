@@ -659,7 +659,7 @@ if (!submip && options_mip_->output_flag &&
     total += b;
   }
   if (busiest > 0.0) {
-    // std::cout from inside libhighs reaches the process's stdout whatever
+    // std::cout from inside libbeers reaches the process's stdout whatever
     // the embedder set log_to_console / log_stream / the user log callback
     // to.  This block is not behind a BEERS_* gate (the [node-profile] one
     // below is), so it is on the default path and belongs in the log

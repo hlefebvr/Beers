@@ -117,6 +117,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `bilevel_min_free_memory`); the literature preset sets
   `bilevel_complementarity_branching_point=node`, and an option under the
   `mip_` spelling is a usage error that names the `bilevel_` option (#377).
+- On the upstream ports branch, the library is `libbeers` (`libbeers.so`,
+  CMake target `beers::beers`, package `beers` with `beers-config.cmake`,
+  pkg-config `beers.pc`), versioned from `beers/VERSION` (0.5.2, SOVERSION
+  0.5); the install include directory stays `include/highs`, and configure
+  removes `libhighs*` files from the library output directory (#377).
 - On the upstream ports branch, the cut helpers `HighsCutSafety.{h,cpp}` and
   `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
   forked MIP files; the vendored files that use them include them as forked

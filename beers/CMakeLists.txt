@@ -23,6 +23,15 @@ add_custom_target(beers-version
 set_source_files_properties(../beers/core/version.cpp PROPERTIES
   INCLUDE_DIRECTORIES "${_beers_version_dir}")
 
+# Library files under another name in the output directory (libhighs*) are
+# removed, so that the output directory holds this library only.
+file(GLOB _beers_foreign_libraries
+  "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/libhighs*"
+  "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/libhighs*")
+if(_beers_foreign_libraries)
+  file(REMOVE ${_beers_foreign_libraries})
+endif()
+
 # Configure the config windows version file
 if(MSVC)
   string(REPLACE "." ","  PROJECT_RC_VERSION "${PROJECT_VERSION}")
@@ -36,53 +45,54 @@ endif()
 # Outdated CMake approach: update in progress
 if(NOT FAST_BUILD)
 
-  add_library(libhighs ${sources} ${headers} ${win_version_file})
-  add_dependencies(libhighs beers-version)
-  target_include_directories(libhighs PRIVATE ${include_dirs})
+  add_library(libbeers ${sources} ${headers} ${win_version_file})
+  # The vendored tests link the library by its upstream name.
+  add_library(libhighs ALIAS libbeers)
+  add_dependencies(libbeers beers-version)
+  target_include_directories(libbeers PRIVATE ${include_dirs})
 
   if(APPLE)
     # linker was taking ~1 hour, unity build reduces it to ~1 minute
-    set_target_properties(libhighs PROPERTIES
+    set_target_properties(libbeers PROPERTIES
       UNITY_BUILD ON
       UNITY_BUILD_BATCH_SIZE 8)
 
     if(NOT CMAKE_VERSION VERSION_LESS 3.20)
-      set_target_properties(libhighs PROPERTIES UNITY_BUILD_UNIQUE_ID "HIGHS_UNITY_ID")
+      set_target_properties(libbeers PROPERTIES UNITY_BUILD_UNIQUE_ID "HIGHS_UNITY_ID")
     endif()
   endif()
 
   if(${BUILD_SHARED_LIBS})
     # put version information into shared library file
-    set_target_properties(libhighs PROPERTIES
-      VERSION
-      ${HIGHS_VERSION_MAJOR}.${HIGHS_VERSION_MINOR}.${HIGHS_VERSION_PATCH}
-      SOVERSION ${HIGHS_VERSION_MAJOR}.${HIGHS_VERSION_MINOR})
+    set_target_properties(libbeers PROPERTIES
+      VERSION ${BEERS_LIBRARY_VERSION}
+      SOVERSION ${BEERS_LIBRARY_SOVERSION})
     if(MINGW)
-      target_compile_definitions(libhighs PUBLIC LIBHIGHS_STATIC_DEFINE)
+      target_compile_definitions(libbeers PUBLIC LIBHIGHS_STATIC_DEFINE)
     endif()
   else()
-    # create static highs library with pic
-    set_target_properties(libhighs PROPERTIES
+    # create static library with pic
+    set_target_properties(libbeers PROPERTIES
       POSITION_INDEPENDENT_CODE on)
-    target_compile_definitions(libhighs PUBLIC LIBHIGHS_STATIC_DEFINE)
+    target_compile_definitions(libbeers PUBLIC LIBHIGHS_STATIC_DEFINE)
   endif()
 
   # on UNIX system the 'lib' prefix is automatically added
-  set_target_properties(libhighs PROPERTIES
-    OUTPUT_NAME "highs"
-    PDB_NAME "libhighs"
+  set_target_properties(libbeers PROPERTIES
+    OUTPUT_NAME "beers"
+    PDB_NAME "libbeers"
   )
 
   if(ZLIB AND ZLIB_FOUND)
-    target_link_libraries(libhighs ZLIB::ZLIB)
+    target_link_libraries(libbeers ZLIB::ZLIB)
     set(CONF_DEPENDENCIES "include(CMakeFindDependencyMacro)\nfind_dependency(ZLIB)")
   endif()
 
   # set the install rpath to the installed destination
   if(APPLE)
-      set_target_properties(libhighs PROPERTIES INSTALL_RPATH "@loader_path")
+      set_target_properties(libbeers PROPERTIES INSTALL_RPATH "@loader_path")
   elseif (UNIX)
-      set_target_properties(libhighs PROPERTIES INSTALL_RPATH "$ORIGIN")
+      set_target_properties(libbeers PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
 
   # install the header files of highs
@@ -98,15 +108,15 @@ if(NOT FAST_BUILD)
   install(FILES ${HIGHS_BINARY_DIR}/HConfig.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/highs)
 
   if(UNIX)
-    # target_compile_options(libhighs PRIVATE "-Wno-defaulted-function-deleted")
-    # target_compile_options(libhighs PRIVATE "-Wno-return-type-c-linkage")
-    target_compile_options(libhighs PRIVATE "-Wno-return-type" "-Wno-switch")
+    # target_compile_options(libbeers PRIVATE "-Wno-defaulted-function-deleted")
+    # target_compile_options(libbeers PRIVATE "-Wno-return-type-c-linkage")
+    target_compile_options(libbeers PRIVATE "-Wno-return-type" "-Wno-switch")
 
-    target_compile_options(libhighs PRIVATE "-Wno-unused-variable")
-    target_compile_options(libhighs PRIVATE "-Wno-unused-const-variable")
+    target_compile_options(libbeers PRIVATE "-Wno-unused-variable")
+    target_compile_options(libbeers PRIVATE "-Wno-unused-const-variable")
 
-    # target_compile_options(libhighs PRIVATE "-Wno-sign-compare")
-    # target_compile_options(libhighs PRIVATE "-Wno-logical-op-parentheses")
+    # target_compile_options(libbeers PRIVATE "-Wno-sign-compare")
+    # target_compile_options(libbeers PRIVATE "-Wno-logical-op-parentheses")
 
     # target_compile_options(libipx PRIVATE "-Wno-defaulted-function-deleted")
     # target_compile_options(libipx PRIVATE "-Wno-return-type-c-linkage")
@@ -116,41 +126,41 @@ if(NOT FAST_BUILD)
     # target_compile_options(libipx PRIVATE "-Wno-logical-op-parentheses")
   endif()
 
-  install(TARGETS libhighs EXPORT highs-targets
+  install(TARGETS libbeers EXPORT beers-targets
     LIBRARY
     ARCHIVE
     RUNTIME
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/highs)
 
   # Add library targets to the build-tree export set
-  export(TARGETS libhighs
-    FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
+  export(TARGETS libbeers
+    FILE "${HIGHS_BINARY_DIR}/beers-targets.cmake")
 
   # Configure the config file for the build tree:
   # Either list all the include directories here, or put explicit paths in all the
   # include statements.
   # M reckons that the latter is more transparent, and I'm inclined to agree.
   set(CONF_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/beers/forked" "${HIGHS_BINARY_DIR}")
-  configure_file(${PROJECT_SOURCE_DIR}/cmake/highs-config.cmake.in
-    "${HIGHS_BINARY_DIR}/highs-config.cmake" @ONLY)
+  configure_file(${PROJECT_SOURCE_DIR}/cmake/beers-config.cmake.in
+    "${HIGHS_BINARY_DIR}/beers-config.cmake" @ONLY)
 
   # Configure the config file for the install
   set(CONF_INCLUDE_DIRS "\${CMAKE_CURRENT_LIST_DIR}/../../../${CMAKE_INSTALL_INCLUDEDIR}/highs")
-  configure_file(${PROJECT_SOURCE_DIR}/cmake/highs-config.cmake.in
-    "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/highs-config.cmake" @ONLY)
+  configure_file(${PROJECT_SOURCE_DIR}/cmake/beers-config.cmake.in
+    "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/beers-config.cmake" @ONLY)
 
   # Configure the pkg-config file for the install
-  configure_file(${PROJECT_SOURCE_DIR}/highs.pc.in
-    "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/highs.pc" @ONLY)
+  configure_file(${PROJECT_SOURCE_DIR}/beers.pc.in
+    "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/beers.pc" @ONLY)
 
-  # Install the targets of the highs export group, the config file so that other
-  # cmake-projects can link easily against highs, and the pkg-config file so that
-  # other projects can easily build against highs
-  install(EXPORT highs-targets FILE highs-targets.cmake DESTINATION
-    ${CMAKE_INSTALL_LIBDIR}/cmake/highs)
-  install(FILES "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/highs-config.cmake"
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/highs)
-  install(FILES "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/highs.pc"
+  # Install the targets of the beers export group, the config file so that other
+  # cmake-projects can link easily against the library, and the pkg-config file
+  # so that other projects can easily build against it
+  install(EXPORT beers-targets FILE beers-targets.cmake DESTINATION
+    ${CMAKE_INSTALL_LIBDIR}/cmake/beers)
+  install(FILES "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/beers-config.cmake"
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/beers)
+  install(FILES "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/beers.pc"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 
 else()
@@ -159,43 +169,46 @@ else()
   # install / export.
   # Define library in modern CMake using target_*()
   # No interfaces (apart from c); No ipx; New (short) ctest instances.
-  add_library(highs)
-  add_library(${PROJECT_NAMESPACE}::highs ALIAS highs)
-  add_dependencies(highs beers-version)
+  add_library(libbeers)
+  set_target_properties(libbeers PROPERTIES OUTPUT_NAME beers EXPORT_NAME beers)
+  add_library(beers::beers ALIAS libbeers)
+  # The vendored tests and example link the library by its upstream names.
+  add_library(highs ALIAS libbeers)
+  add_library(${PROJECT_NAMESPACE}::highs ALIAS libbeers)
+  add_dependencies(libbeers beers-version)
 
   if(APPLE)
     # linker was taking ~1 hour, unity build reduces it to ~1 minute
-    set_target_properties(highs PROPERTIES
+    set_target_properties(libbeers PROPERTIES
       UNITY_BUILD ON
       UNITY_BUILD_BATCH_SIZE 8)
 
     if(NOT CMAKE_VERSION VERSION_LESS 3.20)
-      set_target_properties(highs PROPERTIES UNITY_BUILD_UNIQUE_ID "HIGHS_UNITY_ID")
+      set_target_properties(libbeers PROPERTIES UNITY_BUILD_UNIQUE_ID "HIGHS_UNITY_ID")
     endif()
   endif()
 
   if(${BUILD_SHARED_LIBS})
     # put version information into shared library file
-    set_target_properties(highs PROPERTIES
-      VERSION
-      ${HIGHS_VERSION_MAJOR}.${HIGHS_VERSION_MINOR}.${HIGHS_VERSION_PATCH}
-      SOVERSION ${HIGHS_VERSION_MAJOR}.${HIGHS_VERSION_MINOR})
+    set_target_properties(libbeers PROPERTIES
+      VERSION ${BEERS_LIBRARY_VERSION}
+      SOVERSION ${BEERS_LIBRARY_SOVERSION})
   endif()
 
-  set_target_properties(highs PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  set_target_properties(libbeers PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
   if(APPLE)
-      set_target_properties(highs PROPERTIES INSTALL_RPATH "@loader_path")
+      set_target_properties(libbeers PROPERTIES INSTALL_RPATH "@loader_path")
   elseif (UNIX)
-      set_target_properties(highs PROPERTIES INSTALL_RPATH "$ORIGIN")
+      set_target_properties(libbeers PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
 
   # Layout-perturbation pad for debugging binary-layout nondeterminism.
-  # cmake -DBEERS_PAD=N inserts N bytes of inert .text/.data/.bss into libhighs;
+  # cmake -DBEERS_PAD=N inserts N bytes of inert .text/.data/.bss into libbeers;
   # solver behavior must be invariant under this knob.  Linked FIRST so the
   # pad shifts the layout of everything after it.
   set(BEERS_PAD 0 CACHE STRING "Inert layout pad size in bytes (debugging aid)")
-  target_sources(highs PRIVATE ../beers/util/BeersLayoutPad.cpp)
+  target_sources(libbeers PRIVATE ../beers/util/BeersLayoutPad.cpp)
   set_source_files_properties(../beers/util/BeersLayoutPad.cpp PROPERTIES
     COMPILE_DEFINITIONS "BEERS_PAD=${BEERS_PAD}")
 
@@ -206,7 +219,7 @@ else()
     list(REVERSE sources)
   endif()
 
-  # Bind libhighs's calls to its own functions at link time.  The node-LP
+  # Bind libbeers's calls to its own functions at link time.  The node-LP
   # engine and its adapter units call each other across translation units
   # and LTO partitions (IndexedVector::clear, BasisFactor::solveRow, ...);
   # with default visibility every such call in this -fPIC library goes
@@ -217,20 +230,20 @@ else()
   # executables stay valid).  Call path only, no arithmetic changes.
   # Protected visibility would do the same per source but GNU ld 2.34
   # rejects PC32 relocations against protected functions (speculative
-  # devirtualization takes their address).  Scope: this FAST_BUILD `highs`
-  # target only; the legacy NOT FAST_BUILD `libhighs` target and the meson
+  # devirtualization takes their address).  Scope: this FAST_BUILD `libbeers`
+  # target only; the legacy NOT FAST_BUILD `libbeers` target and the meson
   # and bazel builds do not set it.
   if(BUILD_SHARED_LIBS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang"
      AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_options(highs PRIVATE "LINKER:-Bsymbolic-functions")
+    target_link_options(libbeers PRIVATE "LINKER:-Bsymbolic-functions")
   endif()
 
-  target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
+  target_sources(libbeers PRIVATE ${sources} ${headers} ${win_version_file})
 
   # The bilevel/ layer is C++17 (generic lambdas, std::make_unique, structured
-  # bindings, ...), while the rest of libhighs builds at C++11 (see
+  # bindings, ...), while the rest of libbeers builds at C++11 (see
   # CMAKE_CXX_STANDARD).  These translation units used to compile only into the
-  # C++17 beers app; now that their bodies live in libhighs, raise just
+  # C++17 beers app; now that their bodies live in libbeers, raise just
   # their standard.  Object files of different standards link fine within one
   # compiler/libstdc++.  MSVC selects the standard with /std:, every other
   # compiler with -std=.
@@ -250,7 +263,7 @@ else()
     endif()
   endif()
 
-  # Shared libhighs defaults to semantic interposition on GCC, which forces calls
+  # Shared libbeers defaults to semantic interposition on GCC, which forces calls
   # to exported functions through the PLT and blocks inlining/optimizing them
   # (LTO respects it too). The node-LP hot path is call/branch-bound
   # (HVector/HFactor method calls across TUs), so allowing intra-library inlining
@@ -260,13 +273,13 @@ else()
   # without it costs 2.0 % of total time at default settings and 2.5 % under
   # the literature preset, with identical trees. GCC-specific; Clang accepts
   # it as a no-op (no default interposition). Apple Clang warns that the flag
-  # is unused, so omit it on macOS. Applied to the FAST_BUILD `highs` target,
+  # is unused, so omit it on macOS. Applied to the FAST_BUILD `libbeers` target,
   # which is the one that compiles the sources.
   if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(highs PRIVATE "-fno-semantic-interposition")
+    target_compile_options(libbeers PRIVATE "-fno-semantic-interposition")
   endif()
 
-  target_include_directories(highs PRIVATE ${include_dirs})
+  target_include_directories(libbeers PRIVATE ${include_dirs})
 
   if(MSVC)
     list(APPEND highs_compile_opts
@@ -306,22 +319,22 @@ else()
       "/wd4800" # 'type' : forcing value to bool 'true' or 'false' (performance warning)
       "/wd4996" # The compiler encountered a deprecated declaration.
       )
-    target_compile_options(highs PRIVATE ${highs_compile_opts})
+    target_compile_options(libbeers PRIVATE ${highs_compile_opts})
   # else()
   #   list(APPEND highs_compile_opts "-fwrapv")
   endif()
 
 
   if(ZLIB AND ZLIB_FOUND)
-    target_include_directories(highs PRIVATE
+    target_include_directories(libbeers PRIVATE
       $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/extern/zstr>
     )
-    target_link_libraries(highs PRIVATE ZLIB::ZLIB)
+    target_link_libraries(libbeers PRIVATE ZLIB::ZLIB)
   endif()
 
   # allow consumers of highs to be aware of potential external dependencies
   # without forcing them to explicitly call target_include_directories
-  target_include_directories(highs PUBLIC
+  target_include_directories(libbeers PUBLIC
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/extern>
   )
 
@@ -337,36 +350,36 @@ else()
   endforeach()
   install(FILES ${HIGHS_BINARY_DIR}/HConfig.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/highs)
 
-  # target_compile_options(highs PRIVATE "-Wall")
-  # target_compile_options(highs PRIVATE "-Wunused")
+  # target_compile_options(libbeers PRIVATE "-Wall")
+  # target_compile_options(libbeers PRIVATE "-Wunused")
 
   if (UNIX)
     if ( CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-      target_compile_options(highs PRIVATE "-Wall")
-      target_compile_options(highs PRIVATE "-Wreturn-type")
-      target_compile_options(highs PRIVATE "-Wmissing-declarations")
-      target_compile_options(highs PRIVATE "-Wno-unused-variable")
-      target_compile_options(highs PRIVATE "-Wno-unused-const-variable")
-      target_compile_options(highs PRIVATE "-Wno-unused-but-set-variable")
-      target_compile_options(highs PRIVATE "-Wno-comment")
-      target_compile_options(highs PRIVATE "-Wno-unused-label")
+      target_compile_options(libbeers PRIVATE "-Wall")
+      target_compile_options(libbeers PRIVATE "-Wreturn-type")
+      target_compile_options(libbeers PRIVATE "-Wmissing-declarations")
+      target_compile_options(libbeers PRIVATE "-Wno-unused-variable")
+      target_compile_options(libbeers PRIVATE "-Wno-unused-const-variable")
+      target_compile_options(libbeers PRIVATE "-Wno-unused-but-set-variable")
+      target_compile_options(libbeers PRIVATE "-Wno-comment")
+      target_compile_options(libbeers PRIVATE "-Wno-unused-label")
 
       if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        target_compile_options(highs PRIVATE "-Wno-unused-lambda-capture")
+        target_compile_options(libbeers PRIVATE "-Wno-unused-lambda-capture")
       endif()
 
     else()
-      target_compile_options(highs PRIVATE "-Wno-unused-variable")
-      target_compile_options(highs PRIVATE "-Wno-unused-const-variable")
+      target_compile_options(libbeers PRIVATE "-Wno-unused-variable")
+      target_compile_options(libbeers PRIVATE "-Wno-unused-const-variable")
     endif()
   endif()
   if (CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
-    target_compile_options(highs PUBLIC "-Wno-invalid-offsetof")
+    target_compile_options(libbeers PUBLIC "-Wno-invalid-offsetof")
   endif()
 
   check_cxx_compiler_flag("-Wno-invalid-offsetof" COMPILER_SUPPORTS_INVALID_OFFSET)
   if(COMPILER_SUPPORTS_INVALID_OFFSET)
-      target_compile_options(highs PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-Wno-invalid-offsetof>")
+      target_compile_options(libbeers PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-Wno-invalid-offsetof>")
   endif()
 
 endif()
@@ -376,9 +389,9 @@ if(Threads_FOUND)
   include(CheckAtomic)
   if(HAVE_CXX_ATOMICS64_WITH_LIB)
     if(FAST_BUILD)
-      target_link_libraries(highs PRIVATE atomic)
+      target_link_libraries(libbeers PRIVATE atomic)
     else()
-      target_link_libraries(libhighs atomic)
+      target_link_libraries(libbeers atomic)
     endif()
   endif()
 endif()
@@ -388,7 +401,7 @@ if(FAST_BUILD)
       set(THREADS_PREFER_PTHREAD_FLAG ON)
   endif()
 
-  target_link_libraries(highs PRIVATE Threads::Threads)
+  target_link_libraries(libbeers PRIVATE Threads::Threads)
 else()
-  target_link_libraries(libhighs Threads::Threads)
+  target_link_libraries(libbeers Threads::Threads)
 endif()

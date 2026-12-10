@@ -186,7 +186,7 @@ namespace beers { namespace util {
   // Process-global and single-threaded by construction: these phases run
   // strictly one after another on the main thread, before the tree starts.
   // --------------------------------------------------------------------
-  // Defined ONCE, in libhighs (log_layout.cpp), with the phase state below.
+  // Defined ONCE, in libbeers (log_layout.cpp), with the phase state below.
   // As header inlines, each binary kept its own copy of the statics: the
   // beers executable's clock started in main, the library's at its
   // own first call, so a block closed by the library printed a "total"

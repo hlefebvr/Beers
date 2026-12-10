@@ -58,7 +58,7 @@ Useful for reviewers, and for deciding what could go upstream.
 complementarity propagation and branching, the complementarity presolve routines, and the pair
 remapping. Plain LP and MIP solving is unaffected at run time.
 
-Note the *compilation* is not separate: the bodies under `beers/` link into `libhighs`,
+Note the *compilation* is not separate: the bodies under `beers/` link into `libbeers`,
 so they are built into every program that links it — a change there can break a plain build
 even though it cannot change a plain solve.
 
@@ -99,7 +99,7 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    `develop`, commit and pull request conventions, the `CHANGELOG.md` line, bug reports and the
    private contact address; upstream's `CONTRIBUTING.md` and `FEATURES.md` are not part of the
    fork. Open: a position on AI-generated PRs, what CI runs, and the fork-specific entry
-   conditions — that `beers/` bodies link into `libhighs`, that
+   conditions — that `beers/` bodies link into `libbeers`, that
    `docs/presolve_raw_index_contract.md` is required reading before `HPresolve.cpp`, that
    `docs/measured_negatives.md` and the documented negatives in `solver_options.md` must be
    read first, and that a performance claim needs a measurement.

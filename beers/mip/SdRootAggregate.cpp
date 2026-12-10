@@ -37,7 +37,7 @@ namespace {
 // REPORTING.  Everything tagged [sd-root-agg] that is NOT behind a BEERS_*
 // environment gate fires on the DEFAULT path -- the SD root block is
 // unconditional -- so it must go through highsLogUser, not std::printf.  A
-// printf from inside libhighs reaches stdout whatever the embedder set
+// printf from inside libbeers reaches stdout whatever the embedder set
 // output_flag / log_to_console / log_stream / the user log callback to, and
 // this is a library.  HighsLogType::kInfo carries no prefix, so the bytes on
 // stdout are unchanged for the default output_flag=true runs that the

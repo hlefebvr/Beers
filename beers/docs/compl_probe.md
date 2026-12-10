@@ -222,7 +222,7 @@ The whole population where the stall cap can bite was enumerated: every curated
 instance whose `.aux` pair proxy exceeds 3000 (200 of 434) was run at `-t 30`
 with the cap disabled, and **41 of them actually enter a probe pass with an
 uncapped limit above the floor**. Those 41 were then A/B'd at `-t 60`, `-j 1`,
-pinned executable + `libhighs.so` per arm.
+pinned executable + `libbeers.so` per arm.
 
 A flat 80 looks better on almost all of them -- roughly twice the probe-wall
 saving of 160 (`nw04-0.100000` 53.8 -> 27.8 (160) -> 15.4 s (80),
