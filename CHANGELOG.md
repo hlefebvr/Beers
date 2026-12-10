@@ -28,6 +28,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Presolve fixes an integer column never at the unmargined value of a dual bound and keeps a singleton row's implied lower bound in that fix; the LP re-solve reads its objective before the rounding adds an incumbent.
 - The serial root probe pass does not start a second pass when one of its
   LPs finds an improving solution. The nested pass re-solved the probe LP
   inside the outer pass's re-solve, which then read a released solution

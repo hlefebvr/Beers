@@ -4186,7 +4186,9 @@ HPresolve::Result HPresolve::singletonRow(HighsPostsolveStack& postsolve_stack,
         lowerTightened = lb > model->col_lower_[col];
         upperTightened = ub < model->col_upper_[col];
       } else if (lowerTightened) {
-        lb = ub = complFixValue(col, ub);
+        // lb is the row-implied lower bound, within tolerance of ub; the
+        // unmargined value (if ub is a margined bound) must not undercut it.
+        lb = ub = std::min(ub, std::max(complFixValue(col, ub), lb));
         lowerTightened = lb > model->col_lower_[col];
       } else {
         ub = lb;
@@ -10610,6 +10612,9 @@ void HPresolve::substitute(HighsInt substcol, HighsInt staycol, double offset,
 
 void HPresolve::recordMarginedUb(HighsInt col, double margined,
                                  double scratch) {
+  // Only a continuous column may be fixed at the unmargined value: it need
+  // not be integral.
+  if (model->integrality_[col] != HighsVarType::kContinuous) return;
   complMarginedUb_[col] = {margined, std::max(scratch, model->col_lower_[col])};
 }
 
@@ -10622,8 +10627,13 @@ void HPresolve::recordMarginedUb(HighsInt col, double margined,
 // template folds a removed multiplier with its fixed value, and the miss
 // becomes coefficients of the margin's size in the folded row.  So a fix
 // at the margined bound -- at the upper bound, or at a lower bound that was
-// collapsed onto it -- takes the unmargined value instead, never below a
-// lower bound the column had before the collapse.
+// collapsed onto it -- takes the unmargined value instead.  The value is
+// clamped from below: by the column's current lower bound while that lies
+// below the margined bound, and otherwise (the lower bound has collapsed
+// onto it) only by the lower bound the column had at the commit, which
+// recordMarginedUb applied.  A lower bound raised between the commit and
+// the collapse is not known here; a caller that knows the bound it collapsed
+// (singletonRow) applies it itself.
 double HPresolve::complFixValue(HighsInt col, double value) const {
   if (complMarginedUb_.empty()) return value;
   auto it = complMarginedUb_.find(col);
