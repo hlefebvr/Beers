@@ -225,7 +225,7 @@ main(int argc, char** argv)
   std::string usage_string = "\nUsage: " + std::string(argv[0])
     + " -i <instance> [options]\n"
       "\n  -i, --instance <path>     instance to solve (required)\n"
-      "  -t, --time-limit <secs>   wall-clock limit\n"
+      "  -t, --time-limit <secs>   wall-clock limit (default 3600)\n"
       "      --memory-limit <GB>   deterministic cap on the open-node storage\n"
       "                            estimate (default: none). Independent of this,\n"
       "                            the solve stops when the memory still available\n"
