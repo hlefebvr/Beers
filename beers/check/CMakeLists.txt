@@ -582,6 +582,7 @@ if(BUILD_BEERS)
       setup 0 100000000 759.423076923 --require-incumbent --echo
       --stop-after 2 "^\\[guessed-cutoff\\] at work"
       -o mip_allow_restart=false
+      -o bilevel_sd_exact_row=off
       "^\\[test\\] point 1 offered after setup")
   set_tests_properties(beers_weish13.dat-50_miplp_guessed_cutoff_refuted
     PROPERTIES TIMEOUT 300)
@@ -604,6 +605,7 @@ if(BUILD_BEERS)
         setup 0 100000000 759.423076923 --require-incumbent
         --stop-at-lp-iterations 100000 ${_ctl_args}
         -o mip_allow_restart=false
+        -o bilevel_sd_exact_row=off
         "^\\[test\\] point 1 offered after setup"
         "!guessed-cutoff")
   endforeach()
@@ -1429,6 +1431,64 @@ if(BUILD_BEERS)
     beers_K5050W12.KNP_miplp_sd_exact_declared_binary_highs_bnb
     beers_K5050W12.KNP_miplp_sd_exact_declared_binary_off_highs_bnb
     beers_general20-20-10-20-20-4_miplp_sd_exact_declared_binary_refused_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+  # The same gate on two small synthetic instances whose leader entries in
+  # the follower rows have BOTH signs (so both McCormick sides of the
+  # product columns are built) and whose follower has an equality row
+  # without leader entries (a free dual next to the exact rows).  The
+  # reference optima -15.5 and -14 are independent of the solver: brute
+  # force over the binary leader points, a follower LP and a leader LP on
+  # the follower-optimal face per point (scipy linprog; generator and
+  # enumeration of the PR #332 review, seeds 0 and 24).  The _off controls
+  # reach the same values through the pair tree.
+  # synth_sd_exact_general_int is mixed_b with the box of the linking
+  # column x0 widened to [0, 2]: an integer linking column that is not
+  # binary refuses the gate.
+  foreach(_syn_id a b)
+    if(_syn_id STREQUAL "a")
+      set(_syn_opt -15.5)
+      set(_syn_products 5)
+    else()
+      set(_syn_opt -14)
+      set(_syn_products 4)
+    endif()
+    _beers_test(beers_synth_sd_exact_mixed_${_syn_id}
+              "synthetic/synth_sd_exact_mixed_${_syn_id}" 30
+              "_miplp_sd_exact_declared_binary"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum ${_syn_opt}
+              --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(][0-9]+ linking vars, ${_syn_products} products, complementarity kept[)]$")
+    _beers_test(beers_synth_sd_exact_mixed_${_syn_id}
+              "synthetic/synth_sd_exact_mixed_${_syn_id}" 30
+              "_miplp_sd_exact_declared_binary_off"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum ${_syn_opt}
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
+              --forbid "^Detected declared-binary leader")
+    set_tests_properties(
+      beers_synth_sd_exact_mixed_${_syn_id}_miplp_sd_exact_declared_binary_highs_bnb
+      beers_synth_sd_exact_mixed_${_syn_id}_miplp_sd_exact_declared_binary_off_highs_bnb
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+  endforeach()
+  _beers_test(beers_synth_sd_exact_general_int
+            "synthetic/synth_sd_exact_general_int" 30
+            "_miplp_sd_exact_declared_binary_refused"
+            --relaxation mip-lp --threads 1
+            --forbid "^Detected declared-binary leader")
+  # The exact rows next to the pairs in the parallel tree: interdiction45-3
+  # leaves the root in this mode (about 110 nodes at one thread), so two
+  # workers run the generic separators and the stock heuristics on a pair
+  # model.  558.691176471 is the value every earlier form of the mode and
+  # the pair tree's incumbent agree on.
+  _beers_test(beers_interdiction45-3 "benchmark-interdiction/interdiction45-3" 60
+            "_miplp_sd_exact_declared_binary_j2"
+            --relaxation mip-lp --threads 2 --require-optimal
+            --reference-optimum 558.691176471
+            --require "^Detected declared-binary leader with bounded follower duals"
+            --require "^  Nodes +([2-9]|[0-9][0-9]+)$")
+  set_tests_properties(
+    beers_synth_sd_exact_general_int_miplp_sd_exact_declared_binary_refused_highs_bnb
+    beers_interdiction45-3_miplp_sd_exact_declared_binary_j2_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
 
   # The capacity-cut composition guard (HPresolve::capacityGuard, issue #182,

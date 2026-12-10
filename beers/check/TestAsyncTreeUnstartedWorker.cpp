@@ -149,8 +149,10 @@ int main(int argc, char** argv) {
   options.threads(kThreads);
   // The pair tree is under test: without this a mip-lp instance with a
   // declared-binary leader and bounded duals gets the exact
-  // strong-duality formulation.
-  options.add_highs_option("bilevel_sd_exact_row", "off");
+  // strong-duality formulation.  (Under lp-lp the structural exact mode
+  // stays as the solver sets it.)
+  if (relaxation == beers::core::RelaxationMode::MIP_LP)
+    options.add_highs_option("bilevel_sd_exact_row", "off");
   const auto t0 = std::chrono::steady_clock::now();
   solver.solve(options);
   const double secs = std::chrono::duration<double>(

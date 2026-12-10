@@ -115,7 +115,9 @@ def answer(instance, mode, threads, active_budget=False, sequential_lanes=False)
         env.update(BEERS_TICKS_PER_SEC='1', BEERS_HEUR_POOL_FRAC='0.0001')
     run = subprocess.run([solver, '-i', str(root / instance), '-r', mode,
                           '-t', '120', '-j', str(threads), '-V',
-                          '-o', 'bilevel_sd_exact_row=off'], env=env, text=True,
+                          # as in execute(): the pair tree under mip-lp
+                          *(['-o', 'bilevel_sd_exact_row=off']
+                            if mode == 'mip-lp' else [])], env=env, text=True,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     assert run.returncode == 0, run.stdout
     assert 'LP work budgets' in run.stdout, run.stdout
