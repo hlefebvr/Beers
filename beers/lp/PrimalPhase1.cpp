@@ -270,7 +270,6 @@ bool DualSimplex::phase1Certify() {
   rayIndex_.clear();
   rayValue_.clear();
   hasRay_ = false;
-  ++counters_.primalPhase1Unproven;
   return false;
 }
 
@@ -476,7 +475,6 @@ int DualSimplex::primalPhase1(const Request& req) {
       ++runIt;
       ++counters_.primalIterations;
       ++counters_.primalPhase1Iterations;
-      ++counters_.primalPhase1Flips;
       continue;
     }
     const double acr = av[r];

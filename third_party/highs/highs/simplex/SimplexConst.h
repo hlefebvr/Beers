@@ -136,11 +136,6 @@ const HighsInt kNoRowChosen = -1;
 const HighsInt kNoRayIndex = -1;
 const HighsInt kNoRaySign = 0;
 
-// Switch to use code to check that, unless the basis supplied by the
-// MIP solver was alien, the simplex solver starts from dual
-// feasibility.
-const bool kDebugMipNodeDualFeasible = false;
-
 enum class LpAction {
   kScale = 0,
   kNewCosts,

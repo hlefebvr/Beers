@@ -68,30 +68,6 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   force_phase2 = pass_force_phase2 ||
                  info.max_dual_infeasibility * info.max_dual_infeasibility <
                      ekk_instance_.options_->dual_feasibility_tolerance;
-  // Within the MIP solver, unless the basis supplied was alien, the
-  // simplex solver should be able to start from dual feasibility, so
-  // possibly debug this property. Note that debug_dual_feasible is
-  // set in HEkk::setBasis, and is false if kDebugMipNodeDualFeasible
-  // is false
-  if (ekk_instance_.debug_dual_feasible &&
-      !dual_feasible_with_unperturbed_costs) {
-    SimplexBasis& basis = ekk_instance_.basis_;
-    highsLogDev(
-        options.log_options, HighsLogType::kWarning,
-        "Basis should be dual feasible, but duals without cost perturbation "
-        "have num / max / sum = %4d / %g / %g infeasibilities",
-        (int)info.num_dual_infeasibilities, info.max_dual_infeasibility,
-        info.sum_dual_infeasibilities);
-    if (!force_phase2) {
-      highsLogDev(options.log_options, HighsLogType::kWarning,
-                  " !!Not forcing phase 2!! basis Id = %d; update count = %d; "
-                  "name = %s\n",
-                  (int)basis.debug_id, (int)basis.debug_update_count,
-                  basis.debug_origin_name.c_str());
-    } else {
-      highsLogDev(options.log_options, HighsLogType::kWarning, "\n");
-    }
-  }
   // Determine whether the solution is near-optimal. Values 1000 and
   // 1e-3 (ensuring sum<1) are unimportant, as the sum of primal
   // infeasibilities for near-optimal solutions is typically many

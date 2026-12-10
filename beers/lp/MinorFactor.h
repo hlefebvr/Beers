@@ -135,11 +135,8 @@ struct MinorWorkspace {
   // Solve scratch: DFS stack and reach list.
   StampSet visited;
   std::vector<int32_t> stackNode, stackPos, reach;
-  // Build profile, accumulated over the builds of this workspace:
-  // rdtsc cycles of 0 input files, 1 phase A (singletons), 2 compaction and
-  // bucket links, 3 Markowitz pivots, 4 dense tail, 5 views (finish).
+  // Build profile, accumulated over the builds of this workspace.
   struct BuildProfile {
-    uint64_t cycles[6] = {};
     int64_t builds = 0;
     int64_t dim = 0;       // sum of k
     int64_t inputNnz = 0;  // sum of minor entries

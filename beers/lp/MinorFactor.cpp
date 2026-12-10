@@ -6,7 +6,6 @@
 #include <cmath>
 #include <cstring>
 
-#include "beers/lp/Timers.h"
 #include "beers/lp/SolvePathModel.h"
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -16,7 +15,6 @@ namespace beers { namespace lp {
 
 namespace {
 enum : uint8_t { kActive = 0, kPivoted = 1, kDependent = 2 };
-inline uint64_t buildTsc() { return readTsc(); }
 // Columns of A requested ahead of the input pass of a build.
 constexpr int kInputPrefetch = 8;
 
@@ -85,7 +83,7 @@ class MinorBuilder {
   // Both files compacted to the active submatrix, lines linked.
   void compactActive();
   // Phase B: Markowitz with the dense tail switch; the dense tail's cycles.
-  uint64_t phaseMarkowitz();
+  void phaseMarkowitz();
 
   // ---- line storage -------------------------------------------------------
   void colReserve(int c, int need);
@@ -1107,8 +1105,7 @@ void MinorBuilder::compactActive() {
   }
 }
 
-uint64_t MinorBuilder::phaseMarkowitz() {
-  uint64_t denseCycles = 0;
+void MinorBuilder::phaseMarkowitz() {
   MinorWorkspace::BuildProfile& prof = w_.profile;
   MinorFactor& f = f_;
   while (activeCols_ > 0) {
@@ -1116,9 +1113,7 @@ uint64_t MinorBuilder::phaseMarkowitz() {
         double(nnzActive_) > tol_.denseSwitch * double(activeCols_) * double(activeRows_)) {
       ++prof.denseBuilds;
       prof.denseArea += int64_t(activeCols_) * int64_t(activeRows_);
-      const uint64_t td = buildTsc();
       denseTail();
-      denseCycles = buildTsc() - td;
       break;
     }
     int r = -1, s = -1;
@@ -1128,31 +1123,18 @@ uint64_t MinorBuilder::phaseMarkowitz() {
     eliminate(r, s);
     ++f.stats_.markowitzPivots;
   }
-  return denseCycles;
 }
 
 bool MinorBuilder::run(int k, const int32_t* cbeg, const int32_t* cend, const int32_t* ri, const double* va,
                        const int32_t* rowMap, MinorFactor::Spill* spill) {
-  const uint64_t tStart = buildTsc();
   setup(k);
   loadInput(cbeg, cend, ri, va, rowMap, spill);
-  const uint64_t tInput = buildTsc();
   phaseSingletons();
-  const uint64_t tPhaseA = buildTsc();
   compactActive();
-  const uint64_t tCompact = buildTsc();
-  const uint64_t denseCycles = phaseMarkowitz();
-  const uint64_t tPhaseB = buildTsc();
+  phaseMarkowitz();
   MinorFactor& f = f_;
   MinorWorkspace::BuildProfile& prof = w_.profile;
   finish();
-  const uint64_t tEnd = buildTsc();
-  prof.cycles[0] += tInput - tStart;
-  prof.cycles[1] += tPhaseA - tInput;
-  prof.cycles[2] += tCompact - tPhaseA;
-  prof.cycles[3] += tPhaseB - tCompact - denseCycles;
-  prof.cycles[4] += denseCycles;
-  prof.cycles[5] += tEnd - tPhaseB;
   ++prof.builds;
   prof.dim += k;
   prof.inputNnz += f.inputNnz_;

@@ -190,9 +190,6 @@ namespace beers
       static std::string
       exit_msg(StatusCode exit_code); // exit_msg
 
-      static std::string
-      copyright(); // copyright
-
 
     private:
 

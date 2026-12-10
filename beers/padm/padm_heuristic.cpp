@@ -341,12 +341,6 @@ PadmHeuristic::exit_msg(StatusCode exit_code)
 	  }
       }
 
-std::string
-PadmHeuristic::copyright()
-      {
-	return "(c) Martin Schmidt, Thomas Kleinert";
-      }
-
 void
 PadmHeuristic::configure(const Options& options)
       {

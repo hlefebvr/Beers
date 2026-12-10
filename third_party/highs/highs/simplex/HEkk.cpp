@@ -152,7 +152,6 @@ void HEkk::clearEkkData() {
   this->debug_solve_call_num_ = 0;
   this->debug_basis_id_ = 0;
   this->debug_initial_build_synthetic_tick_ = 0;
-  this->debug_dual_feasible = false;
   this->debug_max_relative_dual_steepest_edge_weight_error = 0;
 
   clearBadBasisChange();
@@ -1119,12 +1118,6 @@ HighsStatus HEkk::setBasis(const HighsBasis& highs_basis) {
   // internal call, but it may be a basis that's set up internally
   // with errors :-) ...
   //
-  if (kDebugMipNodeDualFeasible) {
-    // The basis should be dual feasible unless it was alien
-    debug_dual_feasible = !highs_basis.was_alien;
-  } else {
-    assert(!debug_dual_feasible);
-  }
   HighsOptions& options = *options_;
   if (debugHighsBasisConsistent(options, lp_, highs_basis) ==
       HighsDebugStatus::kLogicalError) {
@@ -3720,12 +3713,6 @@ bool HEkk::proofOfPrimalInfeasibility(HVector& row_ep, const HighsInt move_out,
   HighsInt debug_product_report = kDebugReportOff;
 
   const bool use_row_wise_matrix = status_.has_ar_matrix;
-  const bool use_iterative_refinement = false;
-  if (use_iterative_refinement) {
-    simplex_nla_.reportArray("Row e_p.0", lp.num_col_, &row_ep, true);
-    unitBtranIterativeRefinement(row_out, row_ep);
-    simplex_nla_.reportArray("Row e_p.1", lp.num_col_, &row_ep, true);
-  }
 
   // Refine row_ep by removing relatively small values
   double row_ep_scale = 0;

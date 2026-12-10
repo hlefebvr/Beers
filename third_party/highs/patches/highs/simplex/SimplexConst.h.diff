@@ -45,3 +45,15 @@
  enum class EdgeWeightMode { kDantzig = 0, kDevex, kSteepestEdge, kCount };
  
  const HighsInt kDualTasksMinConcurrency = 3;
+@@ -166,11 +135,6 @@
+ 
+ const HighsInt kNoRayIndex = -1;
+ const HighsInt kNoRaySign = 0;
+-
+-// Switch to use code to check that, unless the basis supplied by the
+-// MIP solver was alien, the simplex solver starts from dual
+-// feasibility.
+-const bool kDebugMipNodeDualFeasible = false;
+ 
+ enum class LpAction {
+   kScale = 0,

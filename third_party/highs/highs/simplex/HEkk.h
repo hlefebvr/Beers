@@ -51,7 +51,6 @@ class HEkk {
         debug_solve_call_num_(0),
         debug_basis_id_(0),
         debug_initial_build_synthetic_tick_(0),
-        debug_dual_feasible(false),
         debug_max_relative_dual_steepest_edge_weight_error(0) {}
   /**
    * @brief Interface to simplex solvers
@@ -247,7 +246,6 @@ class HEkk {
   HighsInt debug_solve_call_num_;
   HighsInt debug_basis_id_;
   HighsInt debug_initial_build_synthetic_tick_;
-  bool debug_dual_feasible;
   double debug_max_relative_dual_steepest_edge_weight_error;
 
   std::vector<HighsSimplexBadBasisChangeRecord> bad_basis_change_;

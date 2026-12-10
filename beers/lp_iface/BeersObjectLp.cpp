@@ -201,7 +201,7 @@ const uint32_t BeersObjectLp::kCapabilities =
 void BeersObjectLp::toHighsBasis(const LpBasis& from, HighsBasis& to) {
   to.valid = from.valid;
   to.alien = !from.exact;
-  // was_alien only feeds a debug assertion in HEkk::setBasis; an exact
+  // was_alien only feeds a developer log line in Highs::setBasis; an exact
   // basis from getBasis() after a solve has was_alien = false.
   to.was_alien = !from.exact;
   to.col_status.resize(from.col_status.size());
