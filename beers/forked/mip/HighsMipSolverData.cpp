@@ -3336,7 +3336,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   std::vector<ProbeProof> proofs;
   // Incumbent candidates the parallel pass buffered (always empty on the
   // serial path, whose LPs add them at once); added at the end.
-  std::vector<HighsDeferredSolution> deferred_sols;
+  std::vector<DeferredSolution> deferred_sols;
   // Parallel root pass at j>=2: fan the value-ordered scan out round-robin
   // across all j threads (private detached domains + hardened LP copies,
   // coupled through the decision bus).  (measurements: docs/compl_probe.md)
@@ -3373,7 +3373,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       std::unique_ptr<HighsProfiling> prof;
       std::vector<HighsDomainChange> dec;
       std::vector<ProbeProof> proofs;
-      std::vector<HighsDeferredSolution> sols;
+      std::vector<DeferredSolution> sols;
       double lb = -kHighsInf;
       bool proved = false;
     };
@@ -3459,7 +3459,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       for (const ProbeProof& p : w.proofs)
         if (proofs.size() < 256) proofs.push_back(p);
       num_deferred_sols += w.sols.size();
-      for (HighsDeferredSolution& sol : w.sols)
+      for (DeferredSolution& sol : w.sols)
         deferred_sols.push_back(std::move(sol));
     }
     // The clique extraction the pass's proofs skipped, now on the main
@@ -3655,7 +3655,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // decisions: an improving one may start the next pass from addIncumbent,
   // as a candidate found by the serial pass does.  An infeasible domain
   // means no improving solution exists.
-  for (const HighsDeferredSolution& sol : deferred_sols) {
+  for (const DeferredSolution& sol : deferred_sols) {
     if (getDomain().infeasible()) break;
     if (sol.checked)
       addIncumbent(sol.x, sol.objective, sol.source);
@@ -7486,7 +7486,7 @@ bool HighsMipSolverData::freeMemoryFloorReached() const {
       !memory_next_check_.compare_exchange_strong(
           next, now + kCheckIntervalSeconds, std::memory_order_relaxed))
     return false;
-  const highs_memory_probe::Reading r = highs_memory_probe::read();
+  const beers::memory_probe::Reading r = beers::memory_probe::read();
   if (!r.valid) return false;
   const double floor_mb = min_free_mb >= 0.0
                               ? min_free_mb

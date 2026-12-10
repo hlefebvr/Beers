@@ -1227,7 +1227,7 @@ namespace beers
       // The test hook BEERS_TEST_PADM_LANES_SEQUENTIAL=1 runs the same two
       // runs with the same budgets one after the other on the pass's
       // timeline after the alternate pass, at any -j (ctest
-      // beers_deterministic_backend_highs); it is no feature control.
+      // beers_deterministic_backend); it is no feature control.
       // (design record: docs/heuristics.md, "PADM twin lanes (2026-09-29)")
       void
       RootHeuristicPass::start_padm_lanes()

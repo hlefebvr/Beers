@@ -105,7 +105,7 @@ Solver::prepare(const Options& options)
 static std::string
 peak_memory_row()
       {
-        const double mb = highs_memory_probe::peakRssMb();
+        const double mb = beers::memory_probe::peakRssMb();
         if (mb < 0.0) return std::string();
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%.0f MB", mb);

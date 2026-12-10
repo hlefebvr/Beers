@@ -671,7 +671,6 @@ namespace beers::core
     return msg;
   }
 
-  // rename-to-beers: off
   std::string
   renamed_environment_name(const std::string& name)
   {
@@ -689,7 +688,6 @@ namespace beers::core
       return "BEERS_" + name;
     return "";
   }
-  // rename-to-beers: on
 
   std::string
   retired_environment_error()

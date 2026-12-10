@@ -1099,7 +1099,7 @@ struct HighsMipSolverData {
     // Parallel pass only: incumbent candidates the pass's LP copies found
     // (pre-sniff rounding).  Buffered, because no worker may write the
     // incumbent during the pass; the main thread adds them after the join.
-    std::vector<HighsDeferredSolution>* solutions = nullptr;
+    std::vector<DeferredSolution>* solutions = nullptr;
   };
   // THE one complementarity probe pass -- shared by the serial root probe and
   // the parallel pass's workers (caps + LP warm-up + column/row probing +

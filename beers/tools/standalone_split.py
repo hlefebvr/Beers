@@ -340,7 +340,7 @@ DOC_EDITS = {
 BUILD_NAMES = {"CMakeLists.txt"}
 BUILD_SUFFIXES = (".cmake", ".yml", ".yaml", ".py", ".sh")
 REWRITE_SKIP = {
-    SELF, MANIFEST, "beers/tools/rename-to-beers.py",
+    SELF, MANIFEST,
     # Records of past changes and of upstream's own paths.
     "CHANGELOG.md", "UPSTREAM_DIFF.md", VENDORED_MD, PORTS_MD,
 }
@@ -1435,20 +1435,15 @@ def cmd_move(root, args):
 
 RENAME_MAP = "beers/tools/rename-map.tsv"
 # Never rewritten by the names command: the vendored block keeps upstream's
-# names, the changelog records what was, the map and the old-layout tool
-# name the old names on purpose, and the manifest's source column records
-# where a file came from.
+# names, the changelog records what was, the map names the old names on
+# purpose, and the manifest's source column records where a file came from.
 NAMES_SKIP_PREFIX = (VENDOR + "/",)
-NAMES_SKIP = {"CHANGELOG.md", RENAME_MAP, MANIFEST,
-              "beers/tools/rename-to-beers.py"}
+NAMES_SKIP = {"CHANGELOG.md", RENAME_MAP, MANIFEST}
 NAMES_CODE_EXT = (".c", ".cc", ".cpp", ".h", ".hh", ".hpp", ".py")
 NAMES_TEXT_EXT = NAMES_CODE_EXT + (
     ".md", ".txt", ".cmake", ".sh", ".yml", ".yaml", ".in", ".html", ".tsv",
     ".json", ".cfg", ".toml")
 NAMES_TEXT_NAMES = {"CMakeLists.txt", ".gitignore"}
-KEEP_LINE = "rename-to-beers: keep"
-KEEP_OFF = "rename-to-beers: off"
-KEEP_ON = "rename-to-beers: on"
 
 
 def read_rename_map(root):
@@ -1551,22 +1546,6 @@ def literal_spans(text, python):
     return spans
 
 
-def protected_line_spans(text):
-    spans = []
-    off = False
-    pos = 0
-    for line in text.splitlines(True):
-        end = pos + len(line)
-        if KEEP_OFF in line:
-            off = True
-        if off or KEEP_LINE in line:
-            spans.append((pos, end))
-        if KEEP_ON in line:
-            off = False
-        pos = end
-    return spans
-
-
 def replace_outside(text, pattern, repl, spans):
     out = []
     last = 0
@@ -1603,7 +1582,7 @@ def rename_text(path, text, rows):
             a, b = posixpath.basename(old), posixpath.basename(new)
             pat = re.compile(r"(?<![A-Za-z0-9_.])" + re.escape(a) +
                              r"(?![A-Za-z0-9_])")
-            text = replace_outside(text, pat, b, protected_line_spans(text))
+            text = replace_outside(text, pat, b, [])
             continue
         # A token followed by a source suffix (or a brace list of them) is
         # a file name: file rows rename files.
@@ -1611,9 +1590,9 @@ def rename_text(path, text, rows):
                          r"(?![A-Za-z0-9_])(?!\.(?:h|hh|hpp|c|cc|cpp)\b|\.\{)")
         if not pat.search(text):
             continue
-        spans = protected_line_spans(text)
+        spans = []
         if code and "strings" not in flags:
-            spans = sorted(spans + literal_spans(text, python))
+            spans = literal_spans(text, python)
         text = replace_outside(text, pat, new, spans)
     return text
 

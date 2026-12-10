@@ -102,6 +102,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   upstream file, and the record of upstream ports is
   `third_party/highs/PORTS.md`; `standalone_split.py names` applies
   `beers/tools/rename-map.tsv` to a branch with the old names (#369).
+- On the upstream ports branch, the memory probe lives in
+  `beers::memory_probe`, the LP relaxation's deferred incumbent writes are
+  `DeferredSolution`, the ctest names `beers_rounding_budget_<case>`,
+  `beers_user_service_budget` and `beers_deterministic_backend` carry no
+  `highs` infix, and `beers/tools/rename-to-beers.py` with its keep markers
+  is gone (#377).
 - On the upstream ports branch, the cut helpers `HighsCutSafety.{h,cpp}` and
   `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
   forked MIP files; the vendored files that use them include them as forked

@@ -68,8 +68,8 @@ The solver reads 85 `BEERS_*` environment variables: 65 diagnostics and reports,
 (the determinism controls, heuristic budgets and a few search numbers and one Beers LP size bound), 4 test
 hooks and 2 that the solver sets for itself; the test programs read 36 more. A retired
 variable stops the run with an error that names its replacement option or says it was removed,
-and so does any variable under an old name (`HBS_*`, `HIGHS_COMPL_*`, <!-- rename-to-beers: keep -->
-`HIGHS_USERSOL_NODE_FREQ`, `PADM_DUAL_RESOLVE`, `PADM_SOLVER_LOG`), naming its `BEERS_` <!-- rename-to-beers: keep -->
+and so does any variable under an old name (`HBS_*`, `HIGHS_COMPL_*`,
+`HIGHS_USERSOL_NODE_FREQ`, `PADM_DUAL_RESOLVE`, `PADM_SOLVER_LOG`), naming its `BEERS_`
 spelling; any other misspelled name is silently ignored, so check spelling against that
 document when a variable appears to do nothing.
 

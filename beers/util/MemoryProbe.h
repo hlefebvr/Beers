@@ -30,7 +30,8 @@
 #include <sys/resource.h>
 #endif
 
-namespace highs_memory_probe {
+namespace beers {
+namespace memory_probe {
 
 constexpr double kBytesPerMb = 1048576.0;
 
@@ -188,6 +189,7 @@ inline double peakRssMb() {
   return -1.0;
 }
 
-}  // namespace highs_memory_probe
+}  // namespace memory_probe
+}  // namespace beers
 
 #endif  // BEERS_UTIL_MEMORY_PROBE_H_

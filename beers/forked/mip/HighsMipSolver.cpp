@@ -1563,7 +1563,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                   (long long)fp.keys, fp.bytes / 1048576.0,
                   peak_fp / 1048576.0);
     row("Open nodes", ob);
-    const double peak_mb = highs_memory_probe::peakRssMb();
+    const double peak_mb = beers::memory_probe::peakRssMb();
     if (!timeless_log && peak_mb >= 0.0) {
       char pb[64];
       std::snprintf(pb, sizeof(pb), "%.0f MB", peak_mb);

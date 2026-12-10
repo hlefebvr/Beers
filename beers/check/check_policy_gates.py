@@ -37,7 +37,7 @@ def solve(instance, env=None, args=(), time_limit=60):
     # (diagnostic knobs, old names that would stop the run) reaches a run.
     full_env = {k: v for k, v in os.environ.items()
                 if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
-                                     "HBS_"))}  # rename-to-beers: keep
+                                     "HBS_"))}
     full_env.update(env or {})
     proc = subprocess.run([solver, "-i", str(instance), "-r", "lp-lp", "-j", "1",
                            "-t", str(time_limit), "-V", *args],

@@ -32,7 +32,7 @@ class HighsMipWorker;
 // (parallel root probe, see HighsLpRelaxation::setDeferredSharedWrites).
 // `checked`: the rounding path's point, handed to addIncumbent with its
 // objective; otherwise a point for trySolution (unbounded-LP path).
-struct HighsDeferredSolution {
+struct DeferredSolution {
   std::vector<double> x;
   double objective;
   int source;
@@ -167,7 +167,7 @@ class HighsLpRelaxation {
   // every LP its workers solve, worker 0 included): incumbent candidates go
   // here instead of addIncumbent/trySolution, and proofs skip the clique
   // extraction.  Never copied; the owner sets it per LP.
-  std::vector<HighsDeferredSolution>* deferred_solutions_ = nullptr;
+  std::vector<DeferredSolution>* deferred_solutions_ = nullptr;
   std::string root_lp_method_ = "dual simplex";
   HighsInt root_lp_method_iters_ = -1;
   double root_lp_ipm_time_ = 0.0;
@@ -707,7 +707,7 @@ class HighsLpRelaxation {
   // clique extraction.  A side-thread LP without a sink keeps its historic
   // rule (no fractionality scan, so no candidates); with one, and with a
   // proof context, it scans against the pristine baseline domain.
-  void setDeferredSharedWrites(std::vector<HighsDeferredSolution>* sink) {
+  void setDeferredSharedWrites(std::vector<DeferredSolution>* sink) {
     deferred_solutions_ = sink;
   }
   bool sharedWritesDeferred() const {

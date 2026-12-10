@@ -79,3 +79,6 @@ token	HighsLambdaCleanupTrace	LambdaCleanupTrace
 token	HighsRootPrimal	RootPrimal
 token	HighsSdRootAggregate	SdRootAggregate
 token	HighsMemoryProbe	MemoryProbe
+# The memory probe's namespace and the deferred solutions of the LP relaxation.
+token	highs_memory_probe	beers::memory_probe
+token	HighsDeferredSolution	DeferredSolution

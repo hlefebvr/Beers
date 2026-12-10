@@ -182,20 +182,18 @@ if(BUILD_BEERS)
   add_executable(beers-test-rounding-budget TestRoundingBudget.cpp)
   target_link_libraries(beers-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-rounding-budget PRIVATE cxx_std_17)
-  # The names keep the "_highs" infix they had when more LP backends ran
-  # these cases.
-  add_test(NAME "beers_user_service_budget_highs"
+  add_test(NAME "beers_user_service_budget"
     COMMAND "$<TARGET_FILE:beers-test-user-heur>" detservice
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
       "$<TARGET_FILE:beers>")
-  set_tests_properties("beers_user_service_budget_highs" PROPERTIES
+  set_tests_properties("beers_user_service_budget" PROPERTIES
     ENVIRONMENT "BEERS_DETERMINISTIC=1;BEERS_TICKS_PER_SEC=210000000")
-  add_test(NAME "beers_deterministic_backend_highs"
+  add_test(NAME "beers_deterministic_backend"
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
       "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   foreach(_case effort retry-budget zero deadline integer invalid-rate
                 invalid-rate-inf persistent-wall)
-    set(_test "beers_rounding_budget_highs_${_case}")
+    set(_test "beers_rounding_budget_${_case}")
     set(_mode "${_case}")
     if(_case STREQUAL "invalid-rate-inf")
       set(_mode "invalid-rate")
