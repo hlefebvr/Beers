@@ -32,6 +32,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   LPs finds an improving solution. The nested pass re-solved the probe LP
   inside the outer pass's re-solve, which then read a released solution
   vector: a segmentation fault in branch-and-bound (#381).
+- Presolve fixes or removes a dual whose upper bound it committed with an outward margin at the unmargined value, on every path that fixes a column, so that the strong-duality root block cannot fold a multiplier that is off by the margin into a near-zero row that propagation turns into a wrong `Infeasible` or `Optimal` or a drifted optimum.
 - Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
 - Presolve drops the implied row-dual bounds when it releases the last
   complementarity pair, before the dual reductions start. Bounds recorded
