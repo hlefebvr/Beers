@@ -15,6 +15,8 @@
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsMipWorker.h"
 
+using namespace beers::mip;
+
 namespace beers {
 
 // Neither pairs nor the optional cleanup closure classify every dual. A free
@@ -22,7 +24,7 @@ namespace beers {
 // presolve can transform columns. Until there is a complete classification
 // for the current model, every column must be treated as possibly dual.
 std::vector<uint8_t> nodeCutDualMask(const HighsLp& model,
-                                     const HighsLambdaCleanup&) {
+                                     const LambdaCleanup&) {
   return std::vector<uint8_t>(model.num_col_, 1);
 }
 

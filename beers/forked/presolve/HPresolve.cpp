@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/presolve/HPresolve.cpp; modified for Beers.
 #include "presolve/HPresolve.h"
 
 #include "beers/data/env_flag.hpp"
@@ -30,7 +31,7 @@
 #include "mip/HighsImplications.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsObjectiveFunction.h"
-#include "beers/mip/HighsSdRootAggregate.h"
+#include "beers/mip/SdRootAggregate.h"
 #include "mip/MipTimer.h"
 #include "presolve/HighsPostsolveStack.h"
 #include "util/HFactor.h"
@@ -40,6 +41,8 @@
 #include "util/HighsMemoryAllocation.h"
 #include "util/HighsSplay.h"
 #include "util/HighsUtils.h"
+
+using namespace beers::mip;
 
 #define ENABLE_SPARSIFY_FOR_LP 0
 
@@ -1689,7 +1692,7 @@ HPresolve::Result HPresolve::shrinkProblem(
   // consistent.
   colPairIndexValid = false;
   if (!model->bilevel_.pairs.empty()) {
-    std::vector<HighsLp::HighsComplementarityPair> remapped;
+    std::vector<HighsLp::ComplementarityPair> remapped;
     remapped.reserve(model->bilevel_.pairs.size());
     for (const auto& pair : model->bilevel_.pairs) {
       const HighsInt ns = newColIndex[pair.first];
@@ -1721,7 +1724,7 @@ HPresolve::Result HPresolve::shrinkProblem(
     model->bilevel_.pairs = std::move(remapped);
   }
   if (!model->bilevel_.row_pairs.empty()) {
-    std::vector<HighsLp::HighsComplementarityRowPair> remapped;
+    std::vector<HighsLp::ComplementarityRowPair> remapped;
     remapped.reserve(model->bilevel_.row_pairs.size());
     for (const auto& pair : model->bilevel_.row_pairs) {
       const HighsInt nr = newRowIndex[pair.first];
@@ -3755,7 +3758,7 @@ void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
     // residual, scaled by |scale|, is now measured from the other field).
     // The reference VALUE needs no lockstep here -- in-presolve consumers
     // read it live from the at_upper side, and bound_val is re-synced on
-    // presolve exit (see HighsComplementarityRowPair).
+    // presolve exit (see ComplementarityRowPair).
     if (isComplRow(row))
       for (auto& rpair : model->bilevel_.row_pairs)
         if (rpair.first == row) rpair.at_upper = !rpair.at_upper;
@@ -7380,7 +7383,7 @@ static bool complPrescanLog() {
 // cost one column scan rather than two.
 // --- Early free-dual upper bounds (C3's free-dual half) --------------------
 // The follower's FREE duals -- lambda_r of the '=' LL rows, published by the
-// front end as HighsBilevelAnnotations::follower_free_duals -- belong to no
+// front end as BilevelAnnotations::follower_free_duals -- belong to no
 // complementarity pair, so commitMemberUb never bounds them.  The front
 // end's former stationarity FBBT (C3) did, and on instances whose follower
 // stationarity system is infeasible on its own (square47_50_50,
@@ -7754,7 +7757,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
       if (colDeleted[s_col] || colDeleted[lam_col]) continue;
       if (model->col_upper_[lam_col] <= eps) continue;
       // The s-side residual is `first`'s distance from the pair's reference
-      // bound (see HighsComplementarityPair): value - bound_val for a
+      // bound (see ComplementarityPair): value - bound_val for a
       // lower-side pair, bound_val - value for an upper-side one.  With a
       // materialized slack every eps test below was a bare eps on the slack
       // VALUE; the residual is that same quantity, so bare eps on the
@@ -7827,7 +7830,7 @@ HPresolve::Result HPresolve::complementarityBoundTighten(
     // at_upper; the reference bound is read LIVE from that side of the row
     // (presolve legitimately rewrites member-row bounds -- substitution
     // shifts, scaling -- and every rewrite moves bound and activity
-    // consistently; see HighsComplementarityRowPair).
+    // consistently; see ComplementarityRowPair).
     for (const auto& pair : model->bilevel_.row_pairs) {
       const HighsInt row = pair.first;
       const HighsInt lam_col = pair.second;
@@ -8455,7 +8458,7 @@ bool HPresolve::complSidePositive(HighsInt col) const {
 }
 
 bool HPresolve::complPrimalSideResolved(
-    const HighsLp::HighsComplementarityPair& pair) const {
+    const HighsLp::ComplementarityPair& pair) const {
   const double eps = primal_feastol;
   const HighsInt col = pair.first;
   const double bv = pair.bound_val;
@@ -8471,7 +8474,7 @@ bool HPresolve::complPrimalSideResolved(
 }
 
 bool HPresolve::complPrimalSidePositive(
-    const HighsLp::HighsComplementarityPair& pair) const {
+    const HighsLp::ComplementarityPair& pair) const {
   const double eps = primal_feastol;
   const HighsInt col = pair.first;
   const double bv = pair.bound_val;
@@ -8793,7 +8796,7 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
   // EARLIER pair of the same sweep is only re-examined if its index is
   // still ahead (the heap only accepts indices > the current position).
   // Same idea as HighsDomain::complAdj_ at node level.
-  const std::vector<HighsLp::HighsComplementarityPair>& cpairs =
+  const std::vector<HighsLp::ComplementarityPair>& cpairs =
       model->bilevel_.pairs;
   std::vector<HighsInt> pairAdjStart(model->num_col_ + 1, 0);
   std::vector<HighsInt> pairAdj;
@@ -9094,12 +9097,12 @@ HPresolve::Result HPresolve::complementarityProbing(HighsInt& numCommits) {
 
       // complementarity-pair rules under the overlay.  The s side is
       // measured as its residual from the pair's reference bound (see
-      // HighsComplementarityPair); for the historic lower-side bv == 0
+      // ComplementarityPair); for the historic lower-side bv == 0
       // pairs both directions reduce to the old symmetric value rule.
       rowScope.stop();
       ComplTimeScope pairScope(complTiming.probePairT);
       pairRulesPending = false;
-      auto applyPairRules = [&](const HighsLp::HighsComplementarityPair& pr) {
+      auto applyPairRules = [&](const HighsLp::ComplementarityPair& pr) {
         ++complTiming.probePairRuleCalls;
         const HighsInt s = pr.first, lam = pr.second;
         if (colDeleted[s] || colDeleted[lam]) return true;
@@ -9387,7 +9390,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
 
     // Re-sync every surviving row pair's bound_val to the live bound on its
     // (flip-maintained) at_upper side, restoring the at-rest invariant of
-    // HighsComplementarityRowPair: presolve rewrites member-row bounds
+    // ComplementarityRowPair: presolve rewrites member-row bounds
     // (substitution shifts, fixed-column removal, scaleMIP scaling -- the
     // last of which runs just above), so the registration snapshot is stale
     // by now.  Deleted rows keep readable bounds (removeRow leaves them
@@ -11113,7 +11116,7 @@ void HPresolve::ensureSdTplVetoIndex() {
   sdTplVetoActive = false;
   const HighsLp* orig = mipsolver ? mipsolver->orig_model_ : nullptr;
   if (orig != nullptr) {
-    const HighsLp::HighsSdTemplate& t = orig->bilevel_.sd_template;
+    const HighsLp::SdTemplate& t = orig->bilevel_.sd_template;
     // PROTECTION POLICY, a cost decision and not a gate: the veto forgoes
     // reductions and buys only remappability, so it is spent only where
     // the template's stored boxes already prove the block derivable
@@ -11212,10 +11215,10 @@ bool HPresolve::sdTemplateVetoesMerge(
     return true;
   }
   if (c_u && d_u) {
-    const HighsLp::HighsSdTemplate& t =
+    const HighsLp::SdTemplate& t =
         mipsolver->orig_model_->bilevel_.sd_template;
-    const HighsLp::HighsSdLink& lp_ = t.links[sdTplUcolLink[oc]];
-    const HighsLp::HighsSdLink& lq_ = t.links[sdTplUcolLink[od]];
+    const HighsLp::SdLink& lp_ = t.links[sdTplUcolLink[oc]];
+    const HighsLp::SdLink& lq_ = t.links[sdTplUcolLink[od]];
     std::map<HighsInt, double> r1, r2;
     for (size_t k = 0; k < lp_.expr_index.size(); ++k)
       r1[lp_.expr_index[k]] += double(lp_.expr_value[k]);

@@ -41,8 +41,10 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/mip/HighsSdRootAggregate.h"
+#include "beers/mip/SdRootAggregate.h"
 #include "mip/HighsLpRelaxation.h"
+
+using namespace beers::mip;
 
 namespace {
 

@@ -25,7 +25,7 @@ in this order and never overlapping (each race joins its lanes before it
 returns):
 
 1. the strong-duality root block's first LP (the presolved model with the
-   corner rows, solved on its own LP object in `HighsSdRootAggregate.cpp`),
+   corner rows, solved on its own LP object in `SdRootAggregate.cpp`),
    the only root LP solved from scratch;
 2. the block's extended formulation (EF), solved cold on its own LP object
    with its own presolve, when the test at the first LP's optimum calls

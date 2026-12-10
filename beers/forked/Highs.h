@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/Highs.h; modified for Beers.
 /**@file Highs.h
  * @brief The HiGHS class
  */
@@ -1213,18 +1214,18 @@ class Highs {
    * @brief Install a strong-duality projected-cut template (see
    * HighsLp::bilevel_.sd_template): the base linear form + per-link data
    * describing the z-free strong-duality inequality.  Consumed by
-   * HighsSdRootAggregate (the -R default) and the exact-SD build; the
+   * SdRootAggregate (the -R default) and the exact-SD build; the
    * on-demand McCormick separator that also read it is deleted.  Indices
    * are this model's columns.
    */
-  HighsStatus setSdTemplate(const HighsLp::HighsSdTemplate& tmpl);
+  HighsStatus setSdTemplate(const HighsLp::SdTemplate& tmpl);
 
   /**
    * @brief Install the lazy SD capacity-bound link data (see
-   * HighsLp::bilevel_.sd_capbound) from which HighsSdCapBoundCuts separates.
+   * HighsLp::bilevel_.sd_capbound) from which SdCapBoundCuts separates.
    * Indices are this model's columns.
    */
-  HighsStatus setSdCapBound(const HighsLp::HighsSdCapBoundData& capbound);
+  HighsStatus setSdCapBound(const HighsLp::SdCapBoundData& capbound);
 
   /**
    * @brief Publish the wall time the bilevel wrapper spent preparing the
@@ -1233,7 +1234,7 @@ class Highs {
    * its headline Timing figure and prints one sub-line per phase.
    */
   HighsStatus setBilevelPrepTime(
-      const HighsLp::HighsBilevelAnnotations::HighsBilevelPrepTime& prep);
+      const HighsLp::BilevelAnnotations::BilevelPrepTime& prep);
 
   /**
    * @brief Bilevel wrapper: the follower's objective over the model's
@@ -1241,24 +1242,24 @@ class Highs {
    * incumbent).
    */
   HighsStatus setBilevelFollowerObjective(
-      const HighsLp::HighsBilevelAnnotations::HighsBilevelFollowerObjective&
+      const HighsLp::BilevelAnnotations::BilevelFollowerObjective&
           obj);
 
   /**
    * @brief Bilevel wrapper: the follower's free duals (lambda of the '='
    * lower-level rows) as column indices of this model, stamped with its
    * width.  Scope for HPresolve's early free-dual upper-bound pass; see
-   * HighsBilevelAnnotations::HighsFollowerFreeDuals.
+   * BilevelAnnotations::FollowerFreeDuals.
    */
   HighsStatus setFollowerFreeDuals(
-      const HighsLp::HighsBilevelAnnotations::HighsFollowerFreeDuals& fd);
+      const HighsLp::BilevelAnnotations::FollowerFreeDuals& fd);
 
   /**
    * @brief Mark this model as produced by the bilevel driver.  Reporting
    * metadata: it selects the bilevel log shape, including for the two model
    * shapes that carry no complementarity pairs (the binarized exact-SD form,
    * and a lower level the bilevel presolve resolved completely).  See
-   * HighsBilevelAnnotations::from_bilevel_driver.  It routes nothing.
+   * BilevelAnnotations::from_bilevel_driver.  It routes nothing.
    */
   HighsStatus setBilevelDriverModel(const bool from_driver);
 
@@ -1269,7 +1270,7 @@ class Highs {
    * or fixes lam_col to zero, with no slack column introduced.
    *
    * `at_upper` selects which row bound the residual is measured from
-   * (see HighsLp::HighsComplementarityRowPair): 1 = upper (a <= row's
+   * (see HighsLp::ComplementarityRowPair): 1 = upper (a <= row's
    * residual ru - activity), 0 = lower (a >= row's activity - rl), -1
    * (default) = infer from the row's bound structure -- only possible for
    * one-sided rows.  A RANGED row (both bounds finite and different) must
@@ -1396,7 +1397,7 @@ class Highs {
   /**
    * @brief Fork addition: install (or, with nullptr, remove) the
    * solver-driven external heuristic hook the MIP core invokes at its
-   * native heuristic call points (see beers/mip/HighsMipHeuristicHook.h).  The
+   * native heuristic call points (see beers/mip/MipHeuristicHook.h).  The
    * hook is not owned and must outlive every subsequent run() call.
    */
   HighsStatus setMipHeuristicHook(HighsMipHeuristicHook* hook);

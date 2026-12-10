@@ -221,26 +221,26 @@ set(highs_sources
     ../beers/forked/mip/HighsMipSolver.cpp
     ../beers/forked/mip/HighsMipSolverData.cpp
     ../beers/forked/mip/HighsMipWorker.cpp
-    ../beers/mip/HighsTreeSearchDriver.cpp
+    ../beers/mip/TreeSearchDriver.cpp
     ../third_party/highs/highs/mip/HighsModkSeparator.cpp
     ../beers/forked/mip/HighsNodeQueue.cpp
     ../third_party/highs/highs/mip/HighsObjectiveFunction.cpp
     ../third_party/highs/highs/mip/HighsPathSeparator.cpp
     ../third_party/highs/highs/mip/HighsPrimalHeuristics.cpp
-    ../beers/mip/HighsRootPrimal.cpp
+    ../beers/mip/RootPrimal.cpp
     ../third_party/highs/highs/mip/HighsPseudocost.cpp
     ../third_party/highs/highs/mip/HighsRedcostFixing.cpp
     ../beers/forked/mip/HighsSearch.cpp
     ../beers/forked/mip/HighsSeparation.cpp
     ../third_party/highs/highs/mip/HighsSeparator.cpp
     ../third_party/highs/highs/mip/HighsTableauSeparator.cpp
-    ../beers/mip/HighsComplementarityBranching.cpp
-    ../beers/mip/HighsComplementarityCuts.cpp
-    ../beers/mip/HighsLambdaCleanup.cpp
-    ../beers/mip/HighsLambdaCleanupTrace.cpp
-    ../beers/mip/HighsLambdaProbe.cpp
-    ../beers/mip/HighsSdRootAggregate.cpp
-    ../beers/mip/HighsSdCapBoundCuts.cpp
+    ../beers/mip/ComplementarityBranching.cpp
+    ../beers/mip/ComplementarityCuts.cpp
+    ../beers/mip/LambdaCleanup.cpp
+    ../beers/mip/LambdaCleanupTrace.cpp
+    ../beers/mip/LambdaProbe.cpp
+    ../beers/mip/SdRootAggregate.cpp
+    ../beers/mip/SdCapBoundCuts.cpp
     ../beers/node/cut_handover.cpp
     ../beers/node/default_node_relaxation.cpp
     ../beers/node/node_relaxation_registry.cpp
@@ -265,7 +265,7 @@ set(highs_sources
     ../beers/core/version.cpp
     ../beers/data/aux_file_parser.cpp
     ../beers/data/aux_lp.cpp
-    ../beers/data/highs_model_ops.cpp
+    ../beers/data/model_ops.cpp
     ../beers/data/instance_data.cpp
     ../beers/data/instance_loader.cpp
     ../beers/data/log_layout.cpp
@@ -400,7 +400,7 @@ set(highs_headers
     ../beers/forked/mip/HighsMipSolver.h
     ../beers/forked/mip/HighsMipSolverData.h
     ../beers/forked/mip/HighsMipWorker.h
-    ../beers/mip/HighsTreeSearchDriver.h
+    ../beers/mip/TreeSearchDriver.h
     ../third_party/highs/highs/mip/HighsModkSeparator.h
     ../beers/forked/mip/HighsNodeQueue.h
     ../third_party/highs/highs/mip/HighsObjectiveFunction.h
@@ -412,13 +412,13 @@ set(highs_headers
     ../beers/forked/mip/HighsSeparation.h
     ../third_party/highs/highs/mip/HighsSeparator.h
     ../third_party/highs/highs/mip/HighsTableauSeparator.h
-    ../beers/mip/HighsComplementarityBranching.h
-    ../beers/mip/HighsComplementarityCuts.h
-    ../beers/mip/HighsAuxiliarySolve.h
-    ../beers/mip/HighsLambdaCleanup.h
-    ../beers/mip/HighsLambdaCleanupTrace.h
-    ../beers/mip/HighsLambdaProbe.h
-    ../beers/mip/HighsSdRootAggregate.h
+    ../beers/mip/ComplementarityBranching.h
+    ../beers/mip/ComplementarityCuts.h
+    ../beers/mip/AuxiliarySolve.h
+    ../beers/mip/LambdaCleanup.h
+    ../beers/mip/LambdaCleanupTrace.h
+    ../beers/mip/LambdaProbe.h
+    ../beers/mip/SdRootAggregate.h
     ../beers/node/cut_handover.h
     ../beers/node/default_node_relaxation.h
     ../beers/node/node_relaxation.h
@@ -444,7 +444,7 @@ set(highs_headers
     ../beers/core/ul_presolve.h
     ../beers/data/aux_file_parser.h
     ../beers/data/aux_lp.h
-    ../beers/data/highs_model_ops.h
+    ../beers/data/model_ops.h
     ../beers/data/instance_data.h
     ../beers/data/instance_loader.h
     ../beers/data/model_builder.h
@@ -506,7 +506,7 @@ set(highs_headers
     ../third_party/highs/highs/util/HighsSparseMatrix.h
     ../third_party/highs/highs/util/HighsSparseVectorSum.h
     ../third_party/highs/highs/util/HighsSplay.h
-    ../beers/util/HighsMemoryProbe.h
+    ../beers/util/MemoryProbe.h
     ../third_party/highs/highs/util/HighsTimer.h
     ../third_party/highs/highs/util/HighsUtils.h
     ../third_party/highs/highs/util/HSet.h

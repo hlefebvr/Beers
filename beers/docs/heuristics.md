@@ -218,7 +218,7 @@ built model, before the SD-exact path's binarization (the same in both modes);
   complementarity RINS and CLNS at restart roots.
 
 **Guessed-cutoff sub-MIP** (`bilevel_guessed_cutoff_submip`, `runGuessedCutoffSubMip`,
-`beers/mip/HighsRootPrimal.cpp`, issue #275). On these models a good enough cutoff makes the
+`beers/mip/RootPrimal.cpp`, issue #275). On these models a good enough cutoff makes the
 cutoff-driven reductions collapse the model (interKP-400-100-4-4: about 2 300 nodes under any
 cutoff up to 6 500, millions above 7 000, optimum 4 755), and the tree reaches such a cutoff only
 when an incumbent below it turns up -- after 5k to 2M nodes depending on the seed. The heuristic
@@ -316,7 +316,7 @@ interval plus half the gap to the cutoff:
   last call of its run.
 
 **Candidate one-opt** (`bilevel_candidate_one_opt`, `setupCandidateOneOpt`, `candidateOneOpt`,
-`beers/mip/HighsRootPrimal.cpp`, issue #281). On the generalized-interdiction family each leader
+`beers/mip/RootPrimal.cpp`, issue #281). On the generalized-interdiction family each leader
 row has its own binary that relaxes it (coefficient -1e5 in the row, objective cost 1e5), so the
 objective counts relaxed leader rows in units of 1e5 plus a fine part far below one unit. The
 incumbents keep the same set of relaxed rows; a point that relaxes one row of that set fewer is
@@ -1837,7 +1837,7 @@ regression (x1.028; the 1-10 s bin is x1.004).
 **Review pass (2026-09-26, branch rev2-design).**  One umbrella
 switch replaced the 13-knob configuration (values: the MID
 arm above; `beers/core/root_primal.hpp`), settled A/B knobs became
-constants, and CLNS / the root overlay moved into `beers/mip/HighsRootPrimal.cpp`
+constants, and CLNS / the root overlay moved into `beers/mip/RootPrimal.cpp`
 (knob table: `solver_options.md`).  Measured changes (M2, `-j 1`, 2 jobs,
 MID config, primal-lab `runs/rv-*`):
 

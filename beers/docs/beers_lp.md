@@ -67,7 +67,7 @@ repository and are not part of this repository.
 ### 1.1 Layers
 
 ```
-MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe,
+MIP / bilevel layer      HighsLpRelaxation, LambdaCleanup, face lane, probe,
         |                auxiliary and PADM block LPs
         |  request hints, LpSolveResult::route, retained iterate,
         |  keepStart / releaseStart / preferStart, retainedBytes, deferred duals
@@ -159,7 +159,7 @@ MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
 `beersLpProbe*`, the face lane `FaceLaneEnv`),
 `HighsMipSolverData::probePass` (rebase policy, `ProbeEnvConfig`),
 `HighsSearch` / `HighsNodeQueue` (`LpStartTag` per open node),
-`HighsLambdaCleanup` and `HighsLambdaCleanupTrace` (the cleanup trace for
+`LambdaCleanup` and `LambdaCleanupTrace` (the cleanup trace for
 `beers-lp-cleanup-replay`).
 
 Configuration: `beers::lp::Config` (`lp/Config.h`) holds the engine's 70
@@ -1040,7 +1040,7 @@ not counted either.
 `bilevel_node_lp_cold_solves=off` drops the hint.
 
 The same control routes the two LPs of the strong-duality root block
-(`HighsSdRootAggregate.cpp`), each built as a routed LP when it is on and
+(`SdRootAggregate.cpp`), each built as a routed LP when it is on and
 solved once with the cold hint alone (the workspace settings of models
 outside the pair-tree route): the first root LP (presolved model and
 corner rows), whose optimum decides the test and whose basis seeds the root
@@ -1383,7 +1383,7 @@ answer, refined values and effort charge.
 |---|---|---|---|---|
 | Kelley LP of the strategy-value root cuts (only with `bilevel_strategy_value_cuts=on`; off by default) | `strategy cuts` | `strategy_cuts::add_root_cuts` (`beers/core/strategy_cuts.cpp`) | the high-point relaxation without integrality, presolve off: a first solve from the slack basis, then up to 400 rounds that append one or more cut rows (`addRows`) and re-solve warm, all under the closure's work deadline | status (it stops at anything but Optimal), objective, column values |
 | dual completion LP of the user-heuristic services | `user duals` | `KktHeuristics::user_complete_duals` (`beers/core/kkt_heuristics.cpp`), behind `submit_primal` and the other completions of a user heuristic's points | the KKT LP with zero costs, loaded once (auxiliary preset, one thread, presolve off); each completion sets the bounds of every column (the primal block fixed at the point, the multipliers of slack sides pinned at 0) and solves once on a thread of its own under its work limit | status (only Optimal completes), column values |
-| dual repair LP of a rejected point | `user duals` | `HighsLambdaCleanup::repairAtFixedPrimal` (`beers/mip/HighsLambdaCleanup.cpp`): a user or heuristic point the feasibility gate rejected on its duals, and the λ completion before a leaf claim of a node relaxation without joint-feasible duals | the elastic closure LP of the λ-cleanup (presolve off, one thread, iteration cap max(10000, 20 x columns)), built once per closure generation (`make_owned_lp`); each repair fixes the complementarity pins and the row bounds at the point and solves warm, then once cold if that is not Optimal, under the cleanup's time limit and work deadline | status (Optimal repairs, Infeasible is a verdict), column values (the elastic slacks' residual) |
+| dual repair LP of a rejected point | `user duals` | `LambdaCleanup::repairAtFixedPrimal` (`beers/mip/LambdaCleanup.cpp`): a user or heuristic point the feasibility gate rejected on its duals, and the λ completion before a leaf claim of a node relaxation without joint-feasible duals | the elastic closure LP of the λ-cleanup (presolve off, one thread, iteration cap max(10000, 20 x columns)), built once per closure generation (`make_owned_lp`); each repair fixes the complementarity pins and the row bounds at the point and solves warm, then once cold if that is not Optimal, under the cleanup's time limit and work deadline | status (Optimal repairs, Infeasible is a verdict), column values (the elastic slacks' residual) |
 | direction LP of the follower unboundedness check | `follower check` | `check_follower_unboundedness` (`beers/core/follower_unboundedness.cpp`) | one solve: the follower's recession cone over the box [-1, 1] (0 on a finite side), maximising the follower objective, LP presolve on, dual simplex, the run's thread count, the check's work and time limit | status, objective (an exact 0 is the "no improving direction" verdict), column values (the direction, certified in exact arithmetic by the caller) |
 
 - **Factory.** The Kelley LP takes the auxiliary preset
@@ -2033,7 +2033,7 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
   cells x seeds 0-4, 300 s): B&B 0.961, no seed-robust loss, wins
   interKP-500-100-4-1 0.50 (root probe decides more sides) and h80x6320d
   0.96. The λ-probe's yield and deep gates price node LPs in these ticks
-  (`HighsLambdaProbeWorker::kWorkPerTick`, 0.4 probe work units per tick
+  (`LambdaProbeWorker::kWorkPerTick`, 0.4 probe work units per tick
   since 2026-11-15, calibrated on native rates): the engine route's probe work
   per charged tick is 0.95-1.08x native's on the OR / general30 probe
   cells, with the four outliers above at 0.79-1.82x.

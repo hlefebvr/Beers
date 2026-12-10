@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsMipWorker.h; modified for Beers.
 #ifndef HIGHS_MIP_WORKER_H_
 #define HIGHS_MIP_WORKER_H_
 

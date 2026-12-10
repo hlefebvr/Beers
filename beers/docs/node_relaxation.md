@@ -103,7 +103,7 @@ implementation the search stays correct through these rules:
 - **Lambda completion before a leaf claim.** A leaf point (primal feasible, integral, every
   pair satisfied) whose lambda is not `kJointFeasible` is not claimed as it is: the search
   re-derives its lambda at the point's fixed primal part
-  (`HighsLambdaCleanup::repairAtFixedPrimal`, model bounds, minimal violation) and offers
+  (`LambdaCleanup::repairAtFixedPrimal`, model bounds, minimal violation) and offers
   the completed point as incumbent. Without a completion the node stays open.
 - **No closure without attainment.** After an accepted leaf, the node is closed only if
   `bound_valid` and `point_attains_bound`. Otherwise the subtree may still hold a better

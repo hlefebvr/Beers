@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/mip/HighsSdCapBoundCuts.h
+/**@file beers/mip/SdCapBoundCuts.h
  * @brief Lazy capacity-bound tightening of the exact-SD McCormick rows.
  *
  * The SD reformulation installs, per capped follower row, the static
@@ -35,8 +35,8 @@
  * the cut pool.
  */
 
-#ifndef MIP_HIGHS_SD_CAPBOUND_CUTS_H_
-#define MIP_HIGHS_SD_CAPBOUND_CUTS_H_
+#ifndef BEERS_MIP_SD_CAP_BOUND_CUTS_H_
+#define BEERS_MIP_SD_CAP_BOUND_CUTS_H_
 
 #include <limits>
 #include <vector>
@@ -45,9 +45,12 @@
 
 class HighsMipWorker;
 
+namespace beers {
+namespace mip {
+
 const std::string kSdCapBoundSepaString = "Separation: SD capacity bound";
 
-class HighsSdCapBoundCuts : public HighsSeparator {
+class SdCapBoundCuts : public HighsSeparator {
  public:
   void separateLpSolution(HighsLpRelaxation& lpRelaxation,
                           HighsLpAggregator& lpAggregator,
@@ -61,7 +64,7 @@ class HighsSdCapBoundCuts : public HighsSeparator {
   // whereas the shared field is written concurrently while separation runs.
   // A TORN read there would yield an invalid Z, and an invalid Z is a
   // wrong-answer path, not a statistics glitch.
-  HighsSdCapBoundCuts(const HighsMipSolver& mipsolver,
+  SdCapBoundCuts(const HighsMipSolver& mipsolver,
                       const HighsMipWorker& mipworker)
       : HighsSeparator(mipsolver, kSdCapBoundSepaString),
         mipworker_(&mipworker) {}
@@ -79,5 +82,8 @@ class HighsSdCapBoundCuts : public HighsSeparator {
   HighsInt cached_generation_ = -2;
   const HighsMipWorker* mipworker_ = nullptr;
 };
+
+}  // namespace mip
+}  // namespace beers
 
 #endif

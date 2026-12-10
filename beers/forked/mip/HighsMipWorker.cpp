@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsMipWorker.cpp; modified for Beers.
 #include "mip/HighsMipWorker.h"
 
 #include "beers/node/node_relaxation_registry.h"

@@ -31,7 +31,7 @@
 #include "Highs.h"
 
 #include <beers/core/gated_network_structure.h>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/sparse_vector.hpp>
 

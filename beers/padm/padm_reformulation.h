@@ -30,7 +30,7 @@
 #include <beers/data/pbc.hpp>
 #include <beers/data/model_builder.h>
 #include <beers/data/model_sanity_checker.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/hgs_options.hpp>
 #include <beers/data/solver_parameters.hpp>
 

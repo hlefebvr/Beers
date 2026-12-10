@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsDomain.cpp; modified for Beers.
 #include "mip/HighsDomain.h"
 
 #include <algorithm>
@@ -3956,7 +3957,7 @@ bool HighsDomain::propagateComplementarity() {
       const HighsInt lam = pair.second;
       if (s < 0 || s >= numCol || lam < 0 || lam >= numCol) return;
       // The s side is measured as its residual from the pair's reference
-      // bound (see HighsComplementarityPair): residual provably positive
+      // bound (see ComplementarityPair): residual provably positive
       // means the local domain keeps the column strictly away from that
       // bound; pinning the s side means moving the column's far bound ONTO
       // the reference bound.  bound_val == 0 with lower side reproduces the

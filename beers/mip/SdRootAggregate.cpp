@@ -3,7 +3,7 @@
 /*                                                                       */
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
-#include "beers/mip/HighsSdRootAggregate.h"
+#include "beers/mip/SdRootAggregate.h"
 
 #include "beers/data/env_flag.hpp"
 #include "beers/data/log_layout.hpp"
@@ -24,10 +24,13 @@
 #include "mip/HighsCutSense.h"
 #include "mip/HighsMipSolverData.h"
 
+namespace beers {
+namespace mip {
+
 // The EF's block rows (BlockRow::index, HighsInt) go to the LP interface's
 // addRows unconverted.
 static_assert(std::is_same<LpIndex, HighsInt>::value,
-              "HighsSdRootAggregate passes HighsInt index arrays as LpIndex");
+              "SdRootAggregate passes HighsInt index arrays as LpIndex");
 
 namespace {
 
@@ -247,7 +250,7 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
 // (u = u_scale*w[u_col] + u_shift, or u_form'w + u_shift; expr = f'w +
 // expr_shift; v = expr2'w + expr2_shift).  v stays [-inf, inf] without the
 // compl-substituted form.
-void sdLinkBoxes(const HighsLp& base, const HighsLp::HighsSdLink& lk,
+void sdLinkBoxes(const HighsLp& base, const HighsLp::SdLink& lk,
                  double& u_lo, double& u_hi, double& e_lo, double& e_hi,
                  double& v_lo, double& v_hi) {
   HighsBoxInterval ubox(lk.u_shift);
@@ -311,14 +314,14 @@ void sdLinkBoxes(const HighsLp& base, const HighsLp::HighsSdLink& lk,
 // folded; `out` is filled only when that is > 0, with the base form merged
 // through an accumulation map (zeros dropped).
 HighsInt foldConstantSdLinks(const HighsLp& base,
-                             const HighsLp::HighsSdTemplate& tmpl,
-                             HighsLp::HighsSdTemplate& out) {
+                             const HighsLp::SdTemplate& tmpl,
+                             HighsLp::SdTemplate& out) {
   std::vector<char> fold(tmpl.links.size(), 0);
   std::map<HighsInt, HighsCDouble> acc;
   HighsCDouble cst = 0.0;
   HighsInt nfold = 0;
   for (size_t p = 0; p < tmpl.links.size(); ++p) {
-    const HighsLp::HighsSdLink& lk = tmpl.links[p];
+    const HighsLp::SdLink& lk = tmpl.links[p];
     double ul, uh, el, eh, vl, vh;
     sdLinkBoxes(base, lk, ul, uh, el, eh, vl, vh);
     if (ul == uh && ul > -kHighsInf && ul < kHighsInf) {
@@ -380,7 +383,7 @@ HighsInt foldConstantSdLinks(const HighsLp& base,
 // fails (a link without a classic facet leaves its z unbounded above and
 // makes lin_sd vacuous for EVERY link).
 bool deriveSdBlockAndCorners(const HighsLp& base,
-                             const HighsLp::HighsSdTemplate& tmpl,
+                             const HighsLp::SdTemplate& tmpl,
                              double max_drop_shift, bool corners,
                              SdAggDerivation& out) {
   const HighsInt nrow0 = base.num_row_;
@@ -415,7 +418,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   const bool gate_mix =
       beers::util::beers_env_on("BEERS_SD_GATE_MIX", true);
   for (HighsInt p = 0; p < nl; ++p) {
-    const HighsLp::HighsSdLink& lk = tmpl.links[p];
+    const HighsLp::SdLink& lk = tmpl.links[p];
     const bool have1 = e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf;
     const bool have2 = u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf;
     const bool have3 = gate_mix && lk.has_compl_form &&
@@ -478,7 +481,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   // c * u_shift is handled at the call sites): single-column recovery adds
   // c * u_scale on u_col, a multi-column u-form adds c * coef per entry.
   auto addUTerm = [](std::map<HighsInt, HighsCDouble>& G,
-                     const HighsLp::HighsSdLink& lk, const HighsCDouble& c) {
+                     const HighsLp::SdLink& lk, const HighsCDouble& c) {
     if (lk.u_form_index.empty()) {
       G[lk.u_col] += c * lk.u_scale;
     } else {
@@ -489,7 +492,7 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   HighsInt nfac[5] = {0, 0, 0, 0, 0};
   std::vector<HighsInt> link_facets(nl, 0);
   for (HighsInt p = 0; p < nl; ++p) {
-    const HighsLp::HighsSdLink& lk = tmpl.links[p];
+    const HighsLp::SdLink& lk = tmpl.links[p];
     const double h = lk.u_shift;
     const HighsCDouble g = lk.expr_shift;
     // OE1:  z <= Eu*u + Ul*expr - Ul*Eu   (family 1)
@@ -686,10 +689,10 @@ bool sdRootAggIndicesDeliverable(const HighsLogOptions& log_options,
 
 }  // namespace
 
-bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl) {
+bool sdTemplateCoveredOnStoredBoxes(const HighsLp::SdTemplate& tmpl) {
   const bool gate_mix =
       beers::util::beers_env_on("BEERS_SD_GATE_MIX", true);
-  for (const HighsLp::HighsSdLink& lk : tmpl.links) {
+  for (const HighsLp::SdLink& lk : tmpl.links) {
     const double ul = lk.u_lb, uh = lk.u_ub;
     const double el = lk.expr_lb, eh = lk.expr_ub;
     // Constant factor: the root folds it (foldConstantSdLinks).
@@ -842,7 +845,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   if (mipsolver.submip) return 0;
   if (!mipsolver.options_mip_->bilevel_sd_root_block) return 0;
   if (mipdata.sd_root_agg_rows_done) return 0;
-  const HighsLp::HighsSdTemplate& tmpl0 =
+  const HighsLp::SdTemplate& tmpl0 =
       mipsolver.model_->bilevel_.sd_template;
   if (!tmpl0.aggregate_root) return 0;
   // Rows are appended to the presolved model IN PLACE, so this path needs
@@ -856,17 +859,17 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // layout, the corners, the first LP's test margin, the EF -- reads the
   // folded template `tmpl`, never tmpl0.  A local copy only when something
   // folded; the solving model's template itself is left as remapped.
-  HighsLp::HighsSdTemplate folded_tmpl;
+  HighsLp::SdTemplate folded_tmpl;
   const HighsInt n_folded =
       foldConstantSdLinks(mipdata.presolvedModel, tmpl0, folded_tmpl);
-  const HighsLp::HighsSdTemplate& tmpl = n_folded > 0 ? folded_tmpl : tmpl0;
+  const HighsLp::SdTemplate& tmpl = n_folded > 0 ? folded_tmpl : tmpl0;
 
   // -V census of the lambda boxes the block is built over: how many links
   // reach the root with a finite u upper / lower corner (live presolved box
   // intersected with the stored one).  Diagnostic only.
   if (sdVerbose() && !tmpl.links.empty()) {
     HighsInt n_uhi = 0, n_ulo = 0;
-    for (const HighsLp::HighsSdLink& lk : tmpl.links) {
+    for (const HighsLp::SdLink& lk : tmpl.links) {
       double ul, uh, el, eh, vl, vh;
       sdLinkBoxes(mipdata.presolvedModel, lk, ul, uh, el, eh, vl, vh);
       if (uh < kHighsInf) ++n_uhi;
@@ -1522,3 +1525,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       (int)appended_projection);
   return nnew;
 }
+
+}  // namespace mip
+}  // namespace beers

@@ -19,7 +19,7 @@
 #include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "beers/lp_iface/LpRouteTally.h"
-#include "beers/mip/HighsAuxiliarySolve.h"
+#include "beers/mip/AuxiliarySolve.h"
 #include "simplex/SimplexConst.h"
 
 namespace {
@@ -668,7 +668,7 @@ LpReturn BeersObjectLp::applyThreadPolicy() {
   HighsStatus status = HighsStatus::kOk;
   // Applied at solve time, not restored; only an actual change is written.
   if (settings_.threads == LpThreads::kSerial) {
-    const HighsInt threads = auxiliarySolveThreads();
+    const HighsInt threads = beers::mip::auxiliarySolveThreads();
     if (options.threads != threads)
       status = worseStatus(status, lp_.setOptionValue("threads", threads));
     if (options.parallel != kHighsOffString)

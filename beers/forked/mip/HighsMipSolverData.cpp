@@ -5,9 +5,10 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsMipSolverData.cpp; modified for Beers.
 #include "mip/HighsMipSolverData.h"
 
-#include "beers/util/HighsMemoryProbe.h"
+#include "beers/util/MemoryProbe.h"
 
 #include <algorithm>
 #include <atomic>
@@ -30,16 +31,18 @@
 #include "beers/data/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "beers/lp_iface/BeersObjectLp.h"
-#include "beers/mip/HighsComplementarityBranching.h"
+#include "beers/mip/ComplementarityBranching.h"
 #include "mip/HighsCutSafety.h"
-#include "beers/mip/HighsMipHeuristicHook.h"
+#include "beers/mip/MipHeuristicHook.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
-#include "beers/mip/HighsSdRootAggregate.h"
+#include "beers/mip/SdRootAggregate.h"
 #include "mip/MipTimer.h"
 #include "parallel/HighsParallel.h"
 #include "presolve/HPresolve.h"
 #include "util/HighsIntegers.h"
+
+using namespace beers::mip;
 
 thread_local bool tl_probe_side_thread = false;
 static std::atomic<int64_t> g_probe_side_thread_hits{0};
@@ -403,8 +406,8 @@ static inline double clampToDomain(const HighsDomain* clampdom, HighsInt col,
                   std::min(v, clampdom->col_upper_[col]));
 }
 // A pair's primal side: the residual of the column value or row activity
-// from the pair's reference bound (see HighsComplementarityPair /
-// HighsComplementarityRowPair).
+// from the pair's reference bound (see ComplementarityPair /
+// ComplementarityRowPair).
 static inline double pairPrimalResidual(bool at_upper, double bound_val,
                                         double value) {
   return at_upper ? bound_val - value : value - bound_val;
@@ -444,7 +447,7 @@ HighsMipSolverData::complementarityPairValue(
         pair.second >= numcol)
       return value;
     // The primal side is the column's residual from the pair's reference
-    // bound (see HighsComplementarityPair); bound_val == 0 with lower side
+    // bound (see ComplementarityPair); bound_val == 0 with lower side
     // reproduces the historic "residual = value" exactly.  The pin the
     // primal-tight child imposes is recorded alongside, mirroring the
     // row-pair fields below.
@@ -480,7 +483,7 @@ HighsMipSolverData::complementarityPairValue(
     // The residual and the branch bound stay measured against the pair's
     // stored reference bound -- the MODEL row bound on its at_upper side
     // (model_ is at rest here, so they coincide; see
-    // HighsComplementarityRowPair): the primal-tight child must make the
+    // ComplementarityRowPair): the primal-tight child must make the
     // ORIGINAL row active AT THAT BOUND.  An upper-side pair's child raises
     // row_lower to it, a lower-side pair's child lowers row_upper.
     value.row_activity = activity;
@@ -2727,7 +2730,7 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
     const HighsInt s = pairs[i].first, lam = pairs[i].second;
     if (s < 0 || s >= num_col || lam < 0 || lam >= num_col) continue;
     // The s-side pin moves the column ONTO the pair's reference bound (see
-    // HighsComplementarityPair); skip when the s side is already pinned
+    // ComplementarityPair); skip when the s side is already pinned
     // there or the dual is already zero.  bound_val == 0 with lower side
     // reproduces the historic "col_upper <= feastol" skip exactly.
     const double bv_i = pairs[i].bound_val;
@@ -3783,7 +3786,7 @@ void HighsMipSolverData::runMipPresolve(
     presolve_status = presolve.getPresolveStatus();
     remapComplementarityPairs();
     // The free-dual scope list is read from orig_model_ through the
-    // postsolve stack only (HighsFollowerFreeDuals); the copy okSetInput
+    // postsolve stack only (FollowerFreeDuals); the copy okSetInput
     // carried onto presolvedModel holds ORIGINAL indices, so drop it rather
     // than leave stale indices on the presolved model.
     presolvedModel.bilevel_.follower_free_duals.clear();
@@ -3804,7 +3807,7 @@ void HighsMipSolverData::runMipPresolve(
     // So key it on the template being PRESENT: a base form is the thing the
     // consumers actually read, and `aggregate_root` marks the -R carrier
     // even before anything else is filled in.
-    const HighsLp::HighsSdTemplate& orig_sd_template =
+    const HighsLp::SdTemplate& orig_sd_template =
         mipsolver.orig_model_->bilevel_.sd_template;
     if (!orig_sd_template.links.empty() ||
         !orig_sd_template.base_index.empty() ||
@@ -3813,7 +3816,7 @@ void HighsMipSolverData::runMipPresolve(
       remapSdTemplate();
       sd_remap_secs = mipsolver.timer_.read() - t_remap;
     }
-    // Same treatment for the capacity-bound links, so HighsSdCapBoundCuts
+    // Same treatment for the capacity-bound links, so SdCapBoundCuts
     // runs with presolve and restarts ON. This single hook covers the root
     // presolve, every restart, and the presolve-only path.
     if (!mipsolver.orig_model_->bilevel_.sd_capbound.links.empty())
@@ -4031,7 +4034,7 @@ void HighsMipSolverData::remapComplementarityPairs() {
           // (ranged rows never reach the pipeline), which identifies the
           // side unambiguously; ranged-row support needs presolve to hand
           // its flip-maintained side through this boundary (see
-          // HighsComplementarityRowPair).  This also subsumes the
+          // ComplementarityRowPair).  This also subsumes the
           // "registration bound tightened strictly inside" deduction the
           // column pairs make from their frozen snapshot: for rows that
           // deduction lives where it is decidable, in HPresolve's
@@ -4245,7 +4248,7 @@ void HighsMipSolverData::runSetup() {
 
   redcostfixing = HighsRedcostFixing();
   // Fresh globalization kill-switch regime for this search phase (see
-  // HighsMipSolverData.h / HighsComplementarityCuts). Matches the old
+  // HighsMipSolverData.h / ComplementarityCuts). Matches the old
   // per-separator lifetime, which reset on each restart.
   globalize_attempts_.store(0);
   globalize_margin_dead_.store(0);
@@ -4365,7 +4368,7 @@ void HighsMipSolverData::runSetup() {
   else
     // build() is what records why it did not build, so the one path that
     // never calls it has to record its own reason.
-    lambda_cleanup_.build_status = HighsLambdaCleanup::BuildStatus::kDisabled;
+    lambda_cleanup_.build_status = LambdaCleanup::BuildStatus::kDisabled;
   if (mipsolver.options_mip_->bilevel_lambda_probing &&
       numComplementarityPairs() > 0)
     lambda_probe_.build(*this);
@@ -6488,7 +6491,7 @@ bool HighsMipSolverData::runRootHeuristicsPass(
     HighsMipWorker& worker, HighsSeparation& sepa, HighsProfiling* profiling,
     HighsLpRelaxation::Status& status, HighsInt& nseparounds) {
   if (rootlpsol.empty()) return false;
-  // Complementarity RINS (bilevel_clns, HighsRootPrimal.cpp)
+  // Complementarity RINS (bilevel_clns, RootPrimal.cpp)
   if (runComplementarityLnsLadder(worker)) return true;
   if (upper_limit != kHighsInf && !moreHeuristicsAllowed()) return false;
 
@@ -7178,7 +7181,7 @@ restart:
   // whose complementarity pairs happen to be root-satisfied never entered
   // the loop and the SD cut never got its root shot.  That separator is
   // GONE -- `separators` now holds tableau / path / mod-k /
-  // HighsComplementarityCuts / HighsSdCapBoundCuts, and the only remaining
+  // ComplementarityCuts / SdCapBoundCuts, and the only remaining
   // sd_template consumer is addSdRootAggregateModelRows, which has already
   // run (inside finalizeRootModel) by the time we get here.  So this is no
   // longer a gate in front of a template consumer; it is a plain "take root
@@ -7207,7 +7210,7 @@ restart:
   // the block derivable (sdTemplateCoveredOnStoredBoxes).  A template that
   // fails that test is still installed and still judged at the root -- it
   // just does not buy root rounds before the root has spoken.
-  const HighsLp::HighsSdTemplate& orig_sdt =
+  const HighsLp::SdTemplate& orig_sdt =
       mipsolver.orig_model_->bilevel_.sd_template;
   const bool hasSdTemplate =
       !orig_sdt.links.empty() && sdTemplateCoveredOnStoredBoxes(orig_sdt);
@@ -7726,7 +7729,7 @@ void HighsMipSolverData::remapCapBoundLinks() {
       ++dropped;
       continue;
     }
-    HighsLp::HighsSdCapBoundLink out = lk;
+    HighsLp::SdCapBoundLink out = lk;
     out.u_col = pu;
     out.h_col = ph;
     out.y_col = py;
@@ -7770,10 +7773,10 @@ bool cdoubleToDouble(HighsCDouble x, double& out) {
 struct SdTemplateRemapper {
   using AffinePrimalMap = presolve::HighsPostsolveStack::AffinePrimalMap;
 
-  explicit SdTemplateRemapper(const HighsLp::HighsSdTemplate& src)
+  explicit SdTemplateRemapper(const HighsLp::SdTemplate& src)
       : src(src) {}
 
-  const HighsLp::HighsSdTemplate& src;
+  const HighsLp::SdTemplate& src;
   AffinePrimalMap amap;
 
   // Precise disable diagnostics (item: sound template mapping).  Records
@@ -7788,7 +7791,7 @@ struct SdTemplateRemapper {
     HighsInt col = -1;            // first offending original column
   } fail;
 
-  HighsLp::HighsSdTemplate out;
+  HighsLp::SdTemplate out;
   // The base form's coefficients and constant in double-double: publish()
   // rounds each coefficient once and pays its residual on base_const.
   HighsCDouble base_cst = 0.0;
@@ -7815,10 +7818,10 @@ struct SdTemplateRemapper {
                      HighsCDouble& out_const);
   void mapBaseForm();
   void mapRowChannel();
-  void publish(HighsLp::HighsSdTemplate& dst, const std::vector<double>& lower,
+  void publish(HighsLp::SdTemplate& dst, const std::vector<double>& lower,
                const std::vector<double>& upper);
   void report(const HighsLogOptions& log_options,
-              const HighsLp::HighsSdTemplate& dst) const;
+              const HighsLp::SdTemplate& dst) const;
 };
 
 // Collect the support of every original form the template references and ask
@@ -8091,7 +8094,7 @@ void SdTemplateRemapper::mapRowChannel() {
           usable = false;
           return;
         }
-        HighsLp::HighsSdLink m;
+        HighsLp::SdLink m;
         HighsCDouble cstm = 0.0;
         if (!transformForm(L_p.expr_index, L_p.expr_value, m.expr_index,
                            m.expr_value, cstm)) {
@@ -8202,7 +8205,7 @@ void SdTemplateRemapper::mapRowChannel() {
       return;
     }
     const auto& ue = uit->second;
-    HighsLp::HighsSdLink out_lk;
+    HighsLp::SdLink out_lk;
     HighsCDouble cst = 0.0;
     if (!transformForm(lk.expr_index, lk.expr_value, out_lk.expr_index,
                        out_lk.expr_value, cst)) {
@@ -8272,7 +8275,7 @@ void SdTemplateRemapper::mapRowChannel() {
     if (ue.lin.size() != 1) {
       // Multi-column affine lambda recovery: exactly representable via
       // the link's u-form vectors, but only the aggregate-root consumer
-      // (HighsSdRootAggregate) reads them -- the projected-cuts
+      // (SdRootAggregate) reads them -- the projected-cuts
       // separator is single-column.  The separator is never armed for
       // aggregate_root templates (HighsSeparation/HighsMipSolver gate),
       // so store the composed form there and fail closed elsewhere.
@@ -8349,7 +8352,7 @@ void SdTemplateRemapper::mapRowChannel() {
 // the side -base_const over the presolved column box [lower, upper]
 // (highsRoundCoefficientOverBox), and base_const is rounded up.  A
 // coefficient on a free column that is not a double disables the template.
-void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst,
+void SdTemplateRemapper::publish(HighsLp::SdTemplate& dst,
                                  const std::vector<double>& lower,
                                  const std::vector<double>& upper) {
   if (usable &&
@@ -8382,7 +8385,7 @@ void SdTemplateRemapper::publish(HighsLp::HighsSdTemplate& dst,
 }
 
 void SdTemplateRemapper::report(const HighsLogOptions& log_options,
-                               const HighsLp::HighsSdTemplate& dst) const {
+                               const HighsLp::SdTemplate& dst) const {
   // Always-on disable report for the root-aggregation carrier: the user
   // decision on this path is "no SD rows at all when presolve breaks the
   // template, but MEASURE how often that happens" (docs/sd_aggregation.md).
@@ -8453,7 +8456,7 @@ void HighsMipSolverData::remapSdTemplate() {
   // place whenever the call-site gate had already let such a template
   // through unmapped.
   if (!src.links.empty() || !src.base_index.empty()) {
-    dst = HighsLp::HighsSdTemplate();
+    dst = HighsLp::SdTemplate();
     SdTemplateRemapper remap(src);
     if (!remap.buildAffineMap(postSolveStack)) {
       if (src.aggregate_root)
@@ -8466,7 +8469,7 @@ void HighsMipSolverData::remapSdTemplate() {
     remap.mapRowChannel();
     remap.publish(dst, presolvedModel.col_lower_, presolvedModel.col_upper_);
     // The remap only ever DROPS links relative to the original template
-    // (see the CONTRACT on HighsSdTemplate::links); a grown count would
+    // (see the CONTRACT on SdTemplate::links); a grown count would
     // mean a consumer-visible index-space invention.
     assert(dst.links.size() <= src.links.size());
     remap.report(mipsolver.options_mip_->log_options, dst);
@@ -8481,7 +8484,7 @@ void HighsMipSolverData::remapSdTemplate() {
   // sum is not a valid inequality.)  Template consumers read the SOLVING
   // model only and have no fallback to orig_model_, so an empty template
   // means they stay silent rather than reverting to original-space indices.
-  dst = HighsLp::HighsSdTemplate();
+  dst = HighsLp::SdTemplate();
 }
 
 void HighsMipSolverData::saveReportMipSolution(const double new_upper_limit) {
@@ -8802,7 +8805,7 @@ void HighsMipSolverData::queryExternalSolution(
   assert(!mipsolver.submip);
   HighsCallback* callback = mipsolver.callback_;
   // Two consumers share this dispatcher.  The solver-driven heuristic hook
-  // (beers/mip/HighsMipHeuristicHook.h) is invoked at the four seed-publishing
+  // (beers/mip/MipHeuristicHook.h) is invoked at the four seed-publishing
   // origins -- mapped onto its call points below -- and takes precedence;
   // the kCallbackMipUserSolution user callback remains the external-API
   // channel and fires at every origin when no hook is installed.
@@ -8827,7 +8830,7 @@ void HighsMipSolverData::queryExternalSolution(
       break;
   }
   const bool use_hook = callback->mip_heuristic_hook && is_hook_point;
-  // Root lambda overlay (bilevel_root_dual_overlay, HighsRootPrimal.cpp)
+  // Root lambda overlay (bilevel_root_dual_overlay, RootPrimal.cpp)
   if (use_hook) rootLambdaOverlayAtHook(external_solution_query_origin);
   const bool use_callback =
       !use_hook && callback->user_callback &&
@@ -9153,7 +9156,7 @@ bool HighsMipSolverData::certifyUserSolution(
     // duality-fixed sides, elastic lambda pins, dominated bounds).  Its
     // PRIMAL part is usually fine -- often the optimum.  So do not throw
     // the candidate away: re-derive the duals at this fixed (x, y) and
-    // re-certify.  See HighsLambdaCleanup::repairAtFixedPrimal.
+    // re-certify.  See LambdaCleanup::repairAtFixedPrimal.
     // Re-deriving duals can only fix violations in the DUAL block -- bound
     // violations on pinned duals, stationarity rows, complementarity.  An
     // INTEGRALITY violation is on an integer, hence primal, column and is
@@ -9163,7 +9166,7 @@ bool HighsMipSolverData::certifyUserSolution(
     // mipdata's feastol mirror, because it is the CERTIFICATION gate's
     // tolerance that has to govern here -- the same one
     // repairAtFixedPrimal builds its fixings and its residual test
-    // against (see the contract in HighsLambdaCleanup.h).
+    // against (see the contract in LambdaCleanup.h).
     const double certtol = mipsolver.options_mip_->mip_feasibility_tolerance;
     // Provisional: the reasons it could not even be attempted.  If it does
     // run, the note is replaced by what the LP actually said, so an

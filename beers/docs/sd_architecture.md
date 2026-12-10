@@ -1,14 +1,14 @@
 # SD root machinery: architecture and why it is what it is
 
 The design distilled to its load-bearing, measured facts.  Code:
-`beers/mip/HighsSdRootAggregate.cpp/.h` (derivation + delivery), the
+`beers/mip/SdRootAggregate.cpp/.h` (derivation + delivery), the
 `finalizeRootModel()` phase, which `HighsMipSolver::run` invokes right
 after it prints the presolve wall-clock line (moved out of the tail of
 `HighsMipSolverData::runMipPresolve` on 2026-09-20 so the log reads
 presolve -- with its total -- then extended formulation, and so the EF
 solve is no longer charged to the presolve figure printed above it; the
 restart rebuild and the presolve-only API path call it themselves), and the
-`HighsSdTemplate` carrier in `beers/forked/lp_data/HighsLp.h`.  Measurement
+`SdTemplate` carrier in `beers/forked/lp_data/HighsLp.h`.  Measurement
 history and per-arm numbers live in `sd_aggregation.md`, which also covers
 the retired model-resident z-block; the capacity-bound
 sibling is `sd_capacity_bound.md`.  This file states WHY the architecture

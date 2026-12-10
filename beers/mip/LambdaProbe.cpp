@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#include "beers/mip/HighsLambdaProbe.h"
+#include "beers/mip/LambdaProbe.h"
 
 #include <algorithm>
 #include <atomic>
@@ -17,6 +17,9 @@
 #include "beers/data/env_flag.hpp"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolverData.h"
+
+namespace beers {
+namespace mip {
 
 // BEERS_LAMBDA_PROBE_STATS: process totals of the probe's decisions, printed
 // at exit, with the wall time spent in lambdaProbeNode after the incremental
@@ -123,7 +126,7 @@ void lambdaProbeStatsLp(int route, bool first, double ticks, double secs) {
                                 std::memory_order_relaxed);
 }
 
-void HighsLambdaProbe::build(const HighsMipSolverData& mipdata) {
+void LambdaProbe::build(const HighsMipSolverData& mipdata) {
   const HighsLp& model = *mipdata.mipsolver.model_;
   const HighsInt ncol = model.num_col_;
   is_dual.assign(ncol, 0);
@@ -199,11 +202,11 @@ static HighsDomainChange primalPin(const HighsLp& model, HighsInt i) {
       /*isRow=*/true);
 }
 
-// Survivor skip (see HighsLambdaProbeWorker::kSurvivorMaxAge).  Keeps the
+// Survivor skip (see LambdaProbeWorker::kSurvivorMaxAge).  Keeps the
 // marks only when the node with domain-change stack `stack` descends from
 // the node that set them (its stack extends theirs) and clears them
 // otherwise; returns whether it descends.
-static bool survivorPrepare(HighsLambdaProbeWorker& worker, HighsInt np,
+static bool survivorPrepare(LambdaProbeWorker& worker, HighsInt np,
                             const std::vector<HighsDomainChange>& stack) {
   if (worker.surv_mark.size() != (size_t)np) {
     worker.surv_mark.assign(np, 0);
@@ -233,16 +236,16 @@ static bool survivorPrepare(HighsLambdaProbeWorker& worker, HighsInt np,
 
 // Deep probing is costly here: the mean deep work per deep probe is at
 // least kSurvivorMinDeepWork.
-static bool survivorsCostly(const HighsLambdaProbeWorker& worker) {
+static bool survivorsCostly(const LambdaProbeWorker& worker) {
   return worker.deep_n > 0 &&
-         worker.deep_spent >= HighsLambdaProbeWorker::kSurvivorMinDeepWork *
+         worker.deep_spent >= LambdaProbeWorker::kSurvivorMinDeepWork *
                                   double(worker.deep_n);
 }
 
 // Replaces the marks by `next` and records the stack they belong to, unless
 // the node's probes left the domain infeasible (then no mark survives).
 static void survivorCommit(
-    HighsLambdaProbeWorker& worker,
+    LambdaProbeWorker& worker,
     const std::vector<std::pair<HighsInt, uint8_t>>& next,
     const std::vector<HighsDomainChange>& stack, bool infeasible) {
   for (HighsInt i : worker.surv_marked) worker.surv_mark[i] = 0;
@@ -255,12 +258,12 @@ static void survivorCommit(
   worker.surv_stack.assign(stack.begin(), stack.end());
 }
 
-HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
+HighsInt lambdaProbeNode(HighsMipSolverData& md, LambdaProbeWorker& worker,
                          HighsDomain& localdom, const std::vector<double>& sol,
                          HighsInt node_pos) {
-  const HighsLambdaProbe& probe = md.lambda_probe_;
+  const LambdaProbe& probe = md.lambda_probe_;
   if (worker.generation != probe.generation) {
-    worker = HighsLambdaProbeWorker();
+    worker = LambdaProbeWorker();
     worker.generation = probe.generation;
   }
 
@@ -301,7 +304,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
                              : std::chrono::steady_clock::time_point()};
   if (stats) stats->evals.fetch_add(1, std::memory_order_relaxed);
   ++worker.evals;
-  const bool exploring = worker.evals % HighsLambdaProbeWorker::kExplore == 0;
+  const bool exploring = worker.evals % LambdaProbeWorker::kExplore == 0;
   const bool gated = worker.yieldGated();
   if (gated && worker.evals % worker.explore_every != 0) return 0;
   if (stats) {
@@ -383,12 +386,12 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     LambdaProbeStats::raise(stats->gated_found_max, (int64_t)cand.size());
   }
   if (gated &&
-      cand.size() > (size_t)HighsLambdaProbeWorker::kGatedCandCap) {
+      cand.size() > (size_t)LambdaProbeWorker::kGatedCandCap) {
     size_t s0 = 0;
     while (s0 < cand.size() && cand[s0].first < worker.gated_cursor) ++s0;
     if (s0 == cand.size()) s0 = 0;
     std::rotate(cand.begin(), cand.begin() + s0, cand.end());
-    cand.resize(HighsLambdaProbeWorker::kGatedCandCap);
+    cand.resize(LambdaProbeWorker::kGatedCandCap);
     worker.gated_cursor = cand.back().first + 1;
     if (stats) stats->gated_capped.fetch_add(1, std::memory_order_relaxed);
   }
@@ -409,7 +412,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
     return worker.deepWanted() ||
            (exploring &&
             explore_work <
-                HighsLambdaProbeWorker::kDeepExploreLps * worker.meanLpWork());
+                LambdaProbeWorker::kDeepExploreLps * worker.meanLpWork());
   };
   // Tentatively apply chg, propagate, undo; true when the propagation proved
   // the domain infeasible.
@@ -462,7 +465,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
       continue;
     }
     if (mark && costly &&
-        int(mark) <= HighsLambdaProbeWorker::kSurvivorMaxAge) {
+        int(mark) <= LambdaProbeWorker::kSurvivorMaxAge) {
       // a costly survivor: not probed here, aged by one
       if (stats)
         stats->survivor_skips.fetch_add(1, std::memory_order_relaxed);
@@ -510,10 +513,10 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
 
   survivorCommit(worker, next, stack, localdom.infeasible());
   worker.recordYield(gated, nfix);
-  worker.probe_n = HighsLambdaProbeWorker::kYieldDecay * worker.probe_n +
+  worker.probe_n = LambdaProbeWorker::kYieldDecay * worker.probe_n +
                    (double)cand.size();
   worker.pin_n =
-      HighsLambdaProbeWorker::kYieldDecay * worker.pin_n + (double)nfix;
+      LambdaProbeWorker::kYieldDecay * worker.pin_n + (double)nfix;
 
   if (nfix == 0 && !localdom.infeasible()) {
     worker.last_pos = (HighsInt)stack.size();
@@ -532,7 +535,7 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
             (int)(topin.size() - tr_ref), (long long)tr_ref,
             (long long)tr_deep, (long long)tr_deep_ref, (int)nfix,
             worker.meanLpWork(), worker.deep_spent,
-            HighsLambdaProbeWorker::kWorkPerTick * worker.lp_ticks_all,
+            LambdaProbeWorker::kWorkPerTick * worker.lp_ticks_all,
             worker.deep_hits);
   if (stats) {
     stats->probed.fetch_add(1, std::memory_order_relaxed);
@@ -548,3 +551,6 @@ HighsInt lambdaProbeNode(HighsMipSolverData& md, HighsLambdaProbeWorker& worker,
   }
   return nfix;
 }
+
+}  // namespace mip
+}  // namespace beers

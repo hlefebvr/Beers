@@ -215,7 +215,7 @@ class HighsBoxInterval {
 };
 
 /// One-sided exact accumulation of one term a * x, x in [lo, up], over a box
-/// (HighsComplementarityCuts's rowResidualUpperBound): adds to acc the term's minimum (want_min == true)
+/// (ComplementarityCuts's rowResidualUpperBound): adds to acc the term's minimum (want_min == true)
 /// or maximum over x in [lo, up] in exact HighsCDouble arithmetic.  Returns
 /// false when the selected bound is infinite -- the side is unbounded and the
 /// caller must give up on the accumulation.  Deliberately NO a == 0

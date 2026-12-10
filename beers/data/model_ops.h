@@ -16,13 +16,13 @@
 ///         cached senses/RHS without any per-model cache.
 // -----------------------------------------------------------------------------
 
-#ifndef BEERS_DATA_HIGHS_MODEL_OPS_H
-#define BEERS_DATA_HIGHS_MODEL_OPS_H 1
+#ifndef BEERS_DATA_MODEL_OPS_H
+#define BEERS_DATA_MODEL_OPS_H 1
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
-#include "beers/mip/HighsAuxiliarySolve.h"
+#include "beers/mip/AuxiliarySolve.h"
 #pragma clang diagnostic pop
 
 #include <vector>
@@ -592,7 +592,7 @@ namespace beers
         }
       // A serial model (threads=1) solved on a thread whose scheduler has
       // more threads would make run() refuse the solve -- silently for a
-      // silent model (see beers/mip/HighsAuxiliarySolve.h).  The callers left
+      // silent model (see beers/mip/AuxiliarySolve.h).  The callers left
       // are the KKT MIP and the PADM blocks (the auxiliary LPs run on the LP
       // interface, whose LpThreads::kSerial does the same per solve);
       // should a serial one be solved on a scheduler thread, run it
@@ -750,4 +750,4 @@ namespace beers
   } // namespace util
 } // namespace beers
 
-#endif // BEERS_DATA_HIGHS_MODEL_OPS_H
+#endif // BEERS_DATA_MODEL_OPS_H

@@ -96,7 +96,7 @@ namespace beers
 
     // The capacity bound h_v <= w_v + phi(y) max(outdeg(v) / Lambda, 1) is
     // OPTIMALITY-valid only; it is applied lazily from the real incumbent by
-    // HighsSdCapBoundCuts (docs/sd_capacity_bound.md).
+    // SdCapBoundCuts (docs/sd_capacity_bound.md).
   }  // namespace core
 }  // namespace beers
 

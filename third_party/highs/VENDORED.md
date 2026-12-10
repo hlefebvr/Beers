@@ -9,7 +9,7 @@ upstream's `README.md`, `AUTHORS`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and
 | | |
 |---|---|
 | **Base** | HiGHS v1.15.1, `04024d701` (ERGO-Code/HiGHS, merge of PR #3127) |
-| **Ports** | single fixes ported from later releases, recorded in [`UPSTREAM_PORTS.md`](../../UPSTREAM_PORTS.md) |
+| **Ports** | single fixes ported from later releases, recorded in [`PORTS.md`](PORTS.md) |
 | **Forked files** | the upstream files Beers changed most live in [`beers/forked/`](../../beers/forked) and are Beers code, not patches |
 
 Every file here is verbatim v1.15.1, carries a patch recorded below, is a file

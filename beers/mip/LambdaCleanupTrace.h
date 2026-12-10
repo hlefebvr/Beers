@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsLambdaCleanupTrace.h
+/**@file mip/LambdaCleanupTrace.h
  * @brief BEERS_LAMBDA_CLEANUP_TRACE=<path>: open-loop capture of the
  * branching cleanup LP stream for beers-lp-cleanup-replay
  * (beers/check/BeersLpCleanupReplay.cpp).
@@ -28,10 +28,10 @@
  * every solve whatever the solver did.  parent = trace call id of the
  * nearest ancestor call by depth (-1 none).  Elastic repair LPs are not
  * traced.  Off unless the variable
- * names a file; HighsLambdaCleanup::run calls in here only then.
+ * names a file; LambdaCleanup::run calls in here only then.
  */
-#ifndef MIP_HIGHS_LAMBDA_CLEANUP_TRACE_H_
-#define MIP_HIGHS_LAMBDA_CLEANUP_TRACE_H_
+#ifndef BEERS_MIP_LAMBDA_CLEANUP_TRACE_H_
+#define BEERS_MIP_LAMBDA_CLEANUP_TRACE_H_
 
 #include <cstdint>
 #include <string>
@@ -42,7 +42,10 @@
 #include "mip/HighsMipSolverData.h"
 
 class BeersObjectLp;
-struct HighsLambdaCleanupWorker;
+namespace beers {
+namespace mip {
+
+struct LambdaCleanupWorker;
 
 namespace lambda_cleanup_trace {
 
@@ -50,12 +53,12 @@ namespace lambda_cleanup_trace {
 bool enabled();
 // The M record of a worker's (non-elastic) cleanup LP build; assigns the
 // worker its trace id on its first build.
-void model(HighsLambdaCleanupWorker& worker, int64_t generation,
+void model(LambdaCleanupWorker& worker, int64_t generation,
            const LpModel& model, LpCount iteration_limit,
            bool rows_self_contained, double feastol,
            const std::vector<HighsInt>& mixed_rows);
 // The Q record: the caller's outcome of the worker's last traced run().
-void outcome(HighsLambdaCleanupWorker& worker, bool changed,
+void outcome(LambdaCleanupWorker& worker, bool changed,
              int64_t num_candidates);
 
 // One traced run(): the C and K records at begin(), the edit, solve and
@@ -70,7 +73,7 @@ class Call {
   // Starts the record (on is set): call id, parent by depth, the LP's
   // basis hash, the raw-violated pairs.
   void begin(
-      HighsLambdaCleanupWorker& worker, BeersObjectLp& lp,
+      LambdaCleanupWorker& worker, BeersObjectLp& lp,
       const std::vector<HighsMipSolverData::ComplementarityPairValue>& pv,
       HighsInt numpairs, const std::vector<HighsInt>& pair_dual_col,
       double feastol);
@@ -100,5 +103,8 @@ class Call {
 };
 
 }  // namespace lambda_cleanup_trace
+
+}  // namespace mip
+}  // namespace beers
 
 #endif

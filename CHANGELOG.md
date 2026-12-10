@@ -93,6 +93,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - On the upstream ports branch, the Beers Catch test cases run in their own
   binary `beers-unit-tests` under `beers/check/`, alone and in any order;
   the upstream test files they lived in are verbatim upstream (#212).
+- On the upstream ports branch, the Beers files and types lose the HiGHS-style
+  prefix (`beers/mip/ComplementarityBranching.h`, `beers/util/MemoryProbe.h`,
+  `beers/data/model_ops.h`, `LambdaCleanup`, `HighsLp::SdTemplate`, ...),
+  the Beers MIP features live in `namespace beers::mip`,
+  the 116 ctest names ending in `_highs_bnb` drop that suffix, the banner
+  reads "Beers <version> based on HiGHS 1.15.1", each forked file names its
+  upstream file, and the record of upstream ports is
+  `third_party/highs/PORTS.md`; `standalone_split.py names` applies
+  `beers/tools/rename-map.tsv` to a branch with the old names (#369).
 - On the upstream ports branch, the cut helpers `HighsCutSafety.{h,cpp}` and
   `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
   forked MIP files; the vendored files that use them include them as forked

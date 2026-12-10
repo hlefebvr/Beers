@@ -5,8 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#ifndef MIP_HIGHS_LAMBDA_PROBE_H_
-#define MIP_HIGHS_LAMBDA_PROBE_H_
+#ifndef BEERS_MIP_LAMBDA_PROBE_H_
+#define BEERS_MIP_LAMBDA_PROBE_H_
 
 #include <cstdint>
 #include <vector>
@@ -16,6 +16,9 @@
 
 class HighsDomain;
 struct HighsMipSolverData;
+
+namespace beers {
+namespace mip {
 
 // Lambda-side node probing with pins.  DEFAULT ON (the option
 // bilevel_lambda_probing=off disables it).  Bilevel models only: it runs where the
@@ -45,7 +48,7 @@ struct HighsMipSolverData;
 //   interKP / OR5x500).
 // - Shallow / deep: a probe propagates one round of HighsDomain::propagate's
 //   queue loop; a survivor continues to the fixpoint while the deep gate
-//   (HighsLambdaProbeWorker) says deep probing pays or is cheap.
+//   (LambdaProbeWorker) says deep probing pays or is cheap.
 // - Incremental skip: a node whose parent was the last node probed in full
 //   is skipped when no pair dual column changed since (the dual side is the
 //   parent's, so every dual-side cascade repeats).
@@ -67,7 +70,7 @@ bool lambdaProbeStatsOn();
 void lambdaProbeStatsLp(int route, bool first, double ticks, double secs);
 
 // Shared structure (mipdata), rebuilt by runSetup after every (re)presolve.
-struct HighsLambdaProbe {
+struct LambdaProbe {
   // model column -> 1 if it is the dual member of some complementarity pair
   std::vector<uint8_t> is_dual;
   int64_t generation = 0;
@@ -77,7 +80,7 @@ struct HighsLambdaProbe {
 // Per-HighsSearch state: the incremental skip, the yield gate and the deep
 // gate, all judged on THIS search's probes and node LPs (fed by
 // HighsSearch::evaluateNode).
-struct HighsLambdaProbeWorker {
+struct LambdaProbeWorker {
   int64_t generation = -1;
   // stack size and last stack entry when the last probe ended without a
   // pin, a capped gated one included; last_pos = -1 when it pinned (the
@@ -277,7 +280,10 @@ struct HighsLambdaProbeWorker {
 // applied; the probes' own bound changes are undone.  The caller re-evaluates
 // the node on a pin and prunes it when a pin left the domain infeasible.
 HighsInt lambdaProbeNode(HighsMipSolverData& mipdata,
-                         HighsLambdaProbeWorker& worker, HighsDomain& localdom,
+                         LambdaProbeWorker& worker, HighsDomain& localdom,
                          const std::vector<double>& sol, HighsInt node_pos);
+
+}  // namespace mip
+}  // namespace beers
 
 #endif

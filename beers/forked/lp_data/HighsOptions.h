@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/lp_data/HighsOptions.h; modified for Beers.
 /**@file lp_data/HighsOptions.h
  * @brief
  */
@@ -1022,7 +1023,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_string = new OptionRecordString(
         "mip_complementarity_branching_policy",
         "Named complementarity branching policy (see "
-        "beers/mip/HighsComplementarityBranching.h for the registry): "
+        "beers/mip/ComplementarityBranching.h for the registry): "
         "\"max-product\", \"pseudocost\", \"probe\", \"maxminviolation\" or "
         "any policy registered by the application. Empty (default) = "
         "\"max-product\"",
@@ -1032,7 +1033,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_string = new OptionRecordString(
         "mip_complementarity_branching_point",
         "Complementarity branching-point strategy (see "
-        "beers/mip/HighsComplementarityBranching.h): the point pair-branching "
+        "beers/mip/ComplementarityBranching.h): the point pair-branching "
         "candidates are built from, before the policy scores them. "
         "\"node\" (the node LP point), \"face\" (the canonical point of the "
         "node LP's optimal face), \"auto\" (decides once per solve) or any "

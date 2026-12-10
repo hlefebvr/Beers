@@ -41,7 +41,7 @@
 #include <beers/data/env_flag.hpp>
 #include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/data/solver_parameters.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/ll_row_view.hpp>
 
 #include "beers/lp_iface/BeersObjectLp.h"

@@ -271,7 +271,7 @@ if(BUILD_BEERS)
 
   macro(_beers_test TEST_NAME INSTANCE_RELPATH TIME_LIMIT SUFFIX)
     add_test(
-      NAME "${TEST_NAME}${SUFFIX}_highs_bnb"
+      NAME "${TEST_NAME}${SUFFIX}"
       COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
               --kkt-solver     "$<TARGET_FILE:beers>"
               --instance       "${BEERS_INSTANCE_ROOT}/${INSTANCE_RELPATH}"
@@ -529,7 +529,7 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-async-tree-incumbent-pause PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-async-tree-incumbent-pause PRIVATE cxx_std_17)
   set_target_properties(beers-test-async-tree-incumbent-pause PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
+  add_test(NAME beers_interdiction45-3_miplp_j4_incumbent_check
     COMMAND beers-test-async-tree-incumbent-pause check
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction45-3"
       5 40000 558.691176471)
@@ -667,27 +667,27 @@ if(BUILD_BEERS)
   # trigger in the single-worker pre-phase restarts before the fan-out and
   # has no such report (seed 0 fires there, a live control).  The run ends
   # Optimal at 5593, the -r mip-lp optimum, in about 2 s.
-  add_test(NAME beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
+  add_test(NAME beers_interKP-400-100-5-5_miplp_j4_incumbent_restart
     COMMAND beers-test-async-tree-incumbent-pause trigger
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-5-5"
       3 100000 5593)
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
-    beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
-    beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
-    beers_interKP-400-100-4-3_miplp_restart_free_sides_highs_bnb
-    beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
-    beers_weish11.dat-50_miplp_incumbent_check_probe_highs_bnb
-    beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
-    beers_interKP-400-100-4-4_miplp_guessed_cutoff_highs_bnb
-    beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
-    beers_K5050W12.KNP_miplp_sd_restart_highs_bnb
-    beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
-    beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
+    beers_interKP-400-100-4-3_miplp_restart_policy
+    beers_interKP-400-100-4-3_miplp_restart_policy_off
+    beers_interKP-400-100-4-3_miplp_restart_free_sides
+    beers_interdiction45-3_miplp_j4_incumbent_check
+    beers_weish11.dat-50_miplp_incumbent_check_probe
+    beers_interKP-400-100-5-5_miplp_j4_incumbent_restart
+    beers_interKP-400-100-4-4_miplp_guessed_cutoff
+    beers_miblp_20_20_50_0110_15_5_miplp_restarts
+    beers_K5050W12.KNP_miplp_sd_restart
+    beers_h80x6320d_0_100_miplp_heuristics_on
+    beers_bmilplib_110_10_miplp_heuristics_off
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
-  set_tests_properties(beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
-    beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
+  set_tests_properties(beers_interKP-400-100-5-5_miplp_j4_incumbent_restart
+    beers_interdiction45-3_miplp_j4_incumbent_check
     PROPERTIES PROCESSORS 4)
 
   # Fractional bounds on integer leader columns (issue #165).  UL row
@@ -711,8 +711,8 @@ if(BUILD_BEERS)
             --threads 1 --require-optimal
             --reference-optimum 4.454545454545)
   set_tests_properties(
-    beers_synth_intbound_fbbt_miplp_highs_bnb
-    beers_synth_intbound_frac_miplp_highs_bnb
+    beers_synth_intbound_fbbt_miplp
+    beers_synth_intbound_frac_miplp
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
   # Cut and conflict propagation after a restart.  Under mip-lp the
@@ -737,7 +737,7 @@ if(BUILD_BEERS)
               --require "^.pair-restart. #2 "
               --forbid "^ *Status +Infeasible")
     set_tests_properties(
-      beers_exp-1-500-5-5_0_100_miplp_restart_pools_s${_seed}_highs_bnb
+      beers_exp-1-500-5-5_0_100_miplp_restart_pools_s${_seed}
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
   endforeach()
 
@@ -1029,13 +1029,13 @@ if(BUILD_BEERS)
   _beers_test(beers_synth_c1c     "synthetic/synth_c1c"     30 "_llpoff" ${_beers_llpoff})
   _beers_test(beers_synth_glstand "synthetic/synth_glstand" 30 "_llpoff" ${_beers_llpoff})
   set_tests_properties(
-    beers_synth_dualfix_llpoff_highs_bnb
-    beers_synth_deadrow_llpoff_highs_bnb
-    beers_synth_elastic_llpoff_highs_bnb
-    beers_synth_emptyd_llpoff_highs_bnb
-    beers_synth_release_llpoff_highs_bnb
-    beers_synth_c1c_llpoff_highs_bnb
-    beers_synth_glstand_llpoff_highs_bnb
+    beers_synth_dualfix_llpoff
+    beers_synth_deadrow_llpoff
+    beers_synth_elastic_llpoff
+    beers_synth_emptyd_llpoff
+    beers_synth_release_llpoff
+    beers_synth_c1c_llpoff
+    beers_synth_glstand_llpoff
     PROPERTIES ENVIRONMENT
       "BEERS_COMPL_FBBT_ROUNDS=0")
 
@@ -1076,7 +1076,7 @@ if(BUILD_BEERS)
   # reference_optima.txt.
   _beers_test(beers_synth_ulfix "synthetic/synth_ulfix" 30 "_dualfix"
             --require "non-member columns fixed by locks: 2$")
-  set_tests_properties(beers_synth_ulfix_dualfix_highs_bnb PROPERTIES ENVIRONMENT
+  set_tests_properties(beers_synth_ulfix_dualfix PROPERTIES ENVIRONMENT
     "BEERS_PRESOLVE_TIMING=1")
   # The exemption's finite-bound guard: XF is decoupled and lock-free UPWARD
   # but has no upper bound, so it must NOT be fixed (fixing it at +inf made
@@ -1084,13 +1084,13 @@ if(BUILD_BEERS)
   # Mutation check: without the guard this instance reports exactly that.
   _beers_test(beers_synth_dualfix_inf "synthetic/synth_dualfix_inf" 30 ""
             --require "non-member columns fixed by locks: 1$")
-  set_tests_properties(beers_synth_dualfix_inf_highs_bnb PROPERTIES ENVIRONMENT
+  set_tests_properties(beers_synth_dualfix_inf PROPERTIES ENVIRONMENT
     "BEERS_PRESOLVE_TIMING=1")
 
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
   # corner), so the classic-only gate discards the whole -R block while the
-  # default gate keeps it.  The gate is the ROOT one (HighsSdRootAggregate;
+  # default gate keeps it.  The gate is the ROOT one (SdRootAggregate;
   # the build-time gate is deleted).  The default arm exercises it AND the
   # builder's C1 emission; the _classicgate arm (BEERS_SD_GATE_MIX=0) exercises
   # the root's "skipped: link N has no overestimator" path.  BOTH must return
@@ -1099,7 +1099,7 @@ if(BUILD_BEERS)
   add_beers_test(beers_synth_gatemix "synthetic/synth_gatemix" 30)
   _beers_test(beers_synth_gatemix "synthetic/synth_gatemix" 30 "_classicgate")
   set_tests_properties(
-    beers_synth_gatemix_classicgate_highs_bnb
+    beers_synth_gatemix_classicgate
     PROPERTIES ENVIRONMENT "BEERS_SD_GATE_MIX=0")
 
   # Gate budget row of the gated-network detector (issue #181; derivations
@@ -1123,7 +1123,7 @@ if(BUILD_BEERS)
               --forbid "[[]strat-cuts[]] consensus structure")
   endforeach()
 
-  # Auxiliary solves at -j >= 2 (beers/mip/HighsAuxiliarySolve.h).  Every case
+  # Auxiliary solves at -j >= 2 (beers/mip/AuxiliarySolve.h).  Every case
   # above runs at -j 1, where a private Highs with threads=1 matches the
   # scheduler; at -j >= 2 run() refuses it, and the SD probe (so the EF row)
   # and every lambda-cleanup LP ran dead -- no objective changes, only the
@@ -1141,7 +1141,7 @@ if(BUILD_BEERS)
             --forbid  "SD root block +.*first LP solve failed"
             --forbid  "error=[1-9]")
   set_tests_properties(
-    beers_OR10x100-0.50_10.dat-50_j2_highs_bnb
+    beers_OR10x100-0.50_10.dat-50_j2
     PROPERTIES ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1;BEERS_DETERMINISTIC=0")
   # The node-LP engine end to end on the parallel tree (-j 3, wall mode):
   # tree workers each solve their node LPs on their own engine.  The run
@@ -1153,7 +1153,7 @@ if(BUILD_BEERS)
             --require "^BEERS_LP_NODE_SPARSE loads=.* status=opt:[1-9]"
             --forbid  "error=[1-9]")
   set_tests_properties(
-    beers_general20-20-20-20-20-2_j3_engine_highs_bnb
+    beers_general20-20-20-20-20-2_j3_engine
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
   # The tree a -j 2 run gets: the asynchronous tree on a model with pairs
   # and integer columns (until 2026-11-27 the serial tree, while the
@@ -1252,8 +1252,8 @@ if(BUILD_BEERS)
             --forbid  "[[]probe-par[]]"
             --solver-arg=-o --solver-arg=bilevel_parallel_root_probe=off)
   set_tests_properties(
-    beers_bmilplib_410_8_j2_parallel_probe_highs_bnb
-    beers_bmilplib_410_8_j2_parallel_probe_off_highs_bnb
+    beers_bmilplib_410_8_j2_parallel_probe
+    beers_bmilplib_410_8_j2_parallel_probe_off
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1")
   # The parallel pass's side workers must not touch shared MIP state (issue
   # #125; compl_probe.md, "Side workers never touch shared MIP state"): every
@@ -1286,10 +1286,10 @@ if(BUILD_BEERS)
             --forbid  "shared state touched on a side thread"
             --solver-arg=--serial-tree
             --solver-arg=--highs-option --solver-arg=mip_max_nodes=1000)
-  set_tests_properties(beers_bmilplib_410_8_lplp_j4_probe_side_threads_highs_bnb
+  set_tests_properties(beers_bmilplib_410_8_lplp_j4_probe_side_threads
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
       PROCESSORS 4)
-  set_tests_properties(beers_bmilplib_410_8_miplp_j4_probe_side_threads_highs_bnb
+  set_tests_properties(beers_bmilplib_410_8_miplp_j4_probe_side_threads
     PROPERTIES ENVIRONMENT
       "BEERS_ALLOW_MIP_LP=1;BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
       PROCESSORS 4)
@@ -1453,7 +1453,7 @@ if(BUILD_BEERS)
               "benchmark-mixed-integer/${_inst}" 30 ""
               --require-optimal
               --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
-    set_tests_properties(beers_lp_probe_route_${_inst}_highs_bnb PROPERTIES
+    set_tests_properties(beers_lp_probe_route_${_inst} PROPERTIES
       ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
   endforeach()
 
@@ -1520,7 +1520,7 @@ if(BUILD_BEERS)
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum -165.947368 --solver-arg=-V
             --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 unanswered")
-  set_tests_properties(beers_lp_cold_solves_miblp_20_15_50_0110_10_10_mip-lp_highs_bnb
+  set_tests_properties(beers_lp_cold_solves_miblp_20_15_50_0110_10_10_mip-lp
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
 
   # The split between the built-in simplex and the node-LP engine.  With
@@ -1555,8 +1555,8 @@ if(BUILD_BEERS)
                 --forbid "^  LP routes ")
       if(_split_relax STREQUAL "mip-lp")  # internal relaxation
         set_tests_properties(
-          beers_lp_builtin_simplex_${_split_name}_mip-lp_highs_bnb
-          beers_lp_builtin_simplex_${_split_name}_mip-lp_simplex_highs_highs_bnb
+          beers_lp_builtin_simplex_${_split_name}_mip-lp
+          beers_lp_builtin_simplex_${_split_name}_mip-lp_simplex_highs
           PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
       endif()
     endforeach()
@@ -1577,7 +1577,7 @@ if(BUILD_BEERS)
                 --solver-arg=-V
                 --require "^ +built-in simplex: 0 solves, 0 it$")
       if(_split_relax STREQUAL "mip-lp")  # internal relaxation
-        set_tests_properties(beers_lp_builtin_simplex_${_split_name}_mip-lp_j2_highs_bnb
+        set_tests_properties(beers_lp_builtin_simplex_${_split_name}_mip-lp_j2
           PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
       endif()
     endforeach()
@@ -1728,7 +1728,7 @@ if(BUILD_BEERS)
             --require-optimal
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
-  set_tests_properties(beers_lp_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_rebase_interKP-400-100-4-3 PROPERTIES
     ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
 
   # The probe route keeps the fixings of informative idle batches: the
@@ -1748,7 +1748,7 @@ if(BUILD_BEERS)
             --require-optimal
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "value-gate=5 idle/moving batches=[0-9]+/[1-9][0-9]*")
-  set_tests_properties(beers_lp_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_value_gate_interKP-400-100-4-3 PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1")
 
   # The value gate stops a pass whose decisions are idle in every sense --
@@ -1764,7 +1764,7 @@ if(BUILD_BEERS)
             "benchmark-pure-integer/ns1688347_0_100" 60 ""
             --require-optimal
             --require "value-gate=5 idle/moving batches=[1-9][0-9]*/0 ")
-  set_tests_properties(beers_lp_probe_value_gate_ns1688347_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_value_gate_ns1688347 PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1")
 
   # The route's cap-out run counts misses: a forced side that converges
@@ -1789,7 +1789,7 @@ if(BUILD_BEERS)
                  "${_beers_neos5050}.mps.gz" COPYONLY)
   configure_file("${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_50_50.aux"
                  "${_beers_neos5050}.aux" COPYONLY)
-  add_test(NAME beers_lp_probe_capout_missrun_neos-1337307_highs_bnb
+  add_test(NAME beers_lp_probe_capout_missrun_neos-1337307
     COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
             --kkt-solver     "$<TARGET_FILE:beers>"
             --instance       "${_beers_neos5050}"
@@ -1800,7 +1800,7 @@ if(BUILD_BEERS)
             --solver-arg=-o --solver-arg=bilevel_node_lp_cold_solves=off
             --require "LP paused again for [0-9]+ evals after a converged miss"
             --require "Compl. probe +[1-9][0-9]* sides? decided")
-  set_tests_properties(beers_lp_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_capout_missrun_neos-1337307 PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1;BEERS_LP_PERTURB_MAX_ROWS=10000")
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
@@ -1928,7 +1928,7 @@ if(BUILD_BEERS)
   # (TestSdRootAggDelivery.cpp).  synth_nolink's lower level has no row
   # mentioning a leader variable, so setup_sd_aggregate_root_template
   # installs a template with a full base form and ZERO links -- the
-  # degenerate-linear delivery branch of HighsSdRootAggregate, which no
+  # degenerate-linear delivery branch of SdRootAggregate, which no
   # curated instance reaches.  That branch used to set its one-shot latch and
   # log a successful append without checking addRow's return, while being fed
   # an UNMAPPED (original-KKT-space) template, because remapSdTemplate was
@@ -2004,7 +2004,7 @@ if(BUILD_BEERS)
               --require-optimal --expect-exit 0
               --reference-optimum 0.666666666667)
   set_tests_properties(
-    beers_synth_sdjoint_capmut0.5_highs_bnb
+    beers_synth_sdjoint_capmut0.5
     PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.5")
 
   # ---------------------------------------------------------------------------
@@ -2296,7 +2296,7 @@ if(BUILD_BEERS)
             --solver-arg=-V
             --require "^ +PADM [(]nodes[)] +[1-9]"
             --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
-  set_tests_properties(beers_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb
+  set_tests_properties(beers_user_heur_general20-20-10-20-20-4_nobuiltin
     PROPERTIES ENVIRONMENT "BEERS_NODE_HEUR_START=0")
   add_beers_test_nobuiltin(beers_user_heur_bmilplib_110_10   "benchmark-mixed-integer/bmilplib_110_10"  30)
   add_beers_test_nobuiltin(beers_user_heur_miblp_20_20_50_0110_15_5
@@ -2313,7 +2313,7 @@ if(BUILD_BEERS)
       PASS_REGULAR_EXPRESSION "status Optimal, objective -201[.]51")
   endif()
 
-  # ComplementarityBranchingPolicy (beers/mip/HighsComplementarityBranching.h):
+  # ComplementarityBranchingPolicy (beers/mip/ComplementarityBranching.h):
   # registry + option resolution, the built-in rules on controlled candidate
   # lists (tie-breaking, tiny products, pseudocost fallback, lambda-cleanup
   # re-rank, leverage promotion), and end-to-end solves of small pair models

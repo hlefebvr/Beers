@@ -1,6 +1,6 @@
 # Lambda-probe propagation cost
 
-The lambda-side node probe (`bilevel_lambda_probing`, `beers/mip/HighsLambdaProbe.cpp`)
+The lambda-side node probe (`bilevel_lambda_probing`, `beers/mip/LambdaProbe.cpp`)
 tentatively sets `lambda_i <= 0` for each candidate pair, propagates, and
 backtracks. Its gates (deep gate, yield gate, exploration backoff) count
 deterministic work: `HighsDomain::getScanWork` (the matrix entries of

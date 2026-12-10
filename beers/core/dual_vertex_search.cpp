@@ -9,7 +9,7 @@
 #include <unordered_set>
 
 #include <beers/data/aux_lp.h>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 
 #include "beers/lp_iface/BeersObjectLp.h"
 

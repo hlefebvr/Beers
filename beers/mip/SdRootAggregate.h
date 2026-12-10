@@ -3,13 +3,13 @@
 /*                                                                       */
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
-/**@file beers/mip/HighsSdRootAggregate.h
+/**@file beers/mip/SdRootAggregate.h
  * @brief One-shot root aggregation of the strong-duality z-block, derived
  * in PRESOLVED space (the -R default; the former mode switch is retired,
  * on/off is bilevel_sd_root_block).
  *
  * The bilevel wrapper installs the mapped SD template as pure bookkeeping
- * (HighsSdTemplate::aggregate_root); remapSdTemplate pushes it through the
+ * (SdTemplate::aggregate_root); remapSdTemplate pushes it through the
  * affine postsolve map.  At the MIP root, AFTER the first root LP solve,
  * this routine rebuilds the block the pre-presolve mode-1 path would have
  * built -- one free zero-cost z column per link, the lin_sd row
@@ -26,8 +26,8 @@
  * twice; the certificate differs (derived on the presolved model), which
  * is the measured trade.  Design + measurements: beers/docs/sd_aggregation.md.
  */
-#ifndef MIP_HIGHS_SD_ROOT_AGGREGATE_H_
-#define MIP_HIGHS_SD_ROOT_AGGREGATE_H_
+#ifndef BEERS_MIP_SD_ROOT_AGGREGATE_H_
+#define BEERS_MIP_SD_ROOT_AGGREGATE_H_
 
 #include "lp_data/HighsLp.h"
 #include "util/HighsInt.h"
@@ -35,6 +35,9 @@
 #include "beers/lp_iface/BeersObjectLp.h"
 
 struct HighsMipSolverData;
+
+namespace beers {
+namespace mip {
 
 /// Is every link of `tmpl` covered on its STORED (original-space) boxes
 /// alone -- a constant factor, or a box admitting one of the four facet
@@ -53,7 +56,7 @@ struct HighsMipSolverData;
 /// nursesched-sprint02_0_100: Optimal -> time limit at -t 60).  An
 /// unprotected template still reaches the root whenever presolve leaves it
 /// mappable (6 of the 45 such espresso templates got a root block).
-bool sdTemplateCoveredOnStoredBoxes(const HighsLp::HighsSdTemplate& tmpl);
+bool sdTemplateCoveredOnStoredBoxes(const HighsLp::SdTemplate& tmpl);
 
 /// The single inequality the strong-duality extended formulation projects
 /// onto when every link keeps exactly one facet  z_p + G_p'w <= up_p
@@ -122,5 +125,8 @@ bool sdAggregateExtendedFormulationRow(
 /// row it is the first LP itself, with one it is a warm re-solve across
 /// that row.  Returns the number of rows appended.
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata);
+
+}  // namespace mip
+}  // namespace beers
 
 #endif

@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsMipSolver.cpp; modified for Beers.
 #include "mip/HighsMipSolver.h"
 
 #include <atomic>
@@ -24,7 +25,7 @@
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCliqueTable.h"
-#include "beers/mip/HighsComplementarityBranching.h"
+#include "beers/mip/ComplementarityBranching.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
 #include "beers/lp_iface/BeersObjectLp.h"
@@ -36,14 +37,16 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsSearch.h"
 #include "mip/HighsSeparation.h"
-#include "beers/mip/HighsTreeSearchDriver.h"
+#include "beers/mip/TreeSearchDriver.h"
 #include "mip/MipTimer.h"
-#include "beers/util/HighsMemoryProbe.h"
+#include "beers/util/MemoryProbe.h"
 #include "presolve/HPresolve.h"
 #include "presolve/HighsPostsolveStack.h"
 #include "presolve/PresolveComponent.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsIntegers.h"
+
+using namespace beers::mip;
 
 using std::fabs;
 
@@ -125,7 +128,7 @@ void HighsMipSolver::reportRunBanner() {
   const bool has_pairs = !model_->bilevel_.pairs.empty() ||
                          !model_->bilevel_.row_pairs.empty();
   const bool tree_on = getMaxNumWorkers() > 1;
-  // The loop HighsTreeSearchDriver selects.
+  // The loop TreeSearchDriver selects.
   const bool tree_async = tree_on && has_pairs;
   std::cout << "[parallel] threads=" << nthreads
             << "  tree-search=" << (tree_on ? "on" : "off");
@@ -632,9 +635,9 @@ restart:
                                  : kSolutionSourceNone);
 
   // The tree search itself (workers, per-node steps, sync, restarts, both
-  // loops) lives in HighsTreeSearchDriver; one instance per root evaluation.
+  // loops) lives in TreeSearchDriver; one instance per root evaluation.
   {
-    HighsTreeSearchDriver driver(*this, master_worker);
+    TreeSearchDriver driver(*this, master_worker);
     if (driver.run()) goto restart;
   }
 

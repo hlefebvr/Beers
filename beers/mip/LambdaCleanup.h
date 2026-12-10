@@ -5,8 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#ifndef MIP_HIGHS_LAMBDA_CLEANUP_H_
-#define MIP_HIGHS_LAMBDA_CLEANUP_H_
+#ifndef BEERS_MIP_LAMBDA_CLEANUP_H_
+#define BEERS_MIP_LAMBDA_CLEANUP_H_
 
 #include <atomic>
 #include <cstdint>
@@ -22,26 +22,29 @@ class HighsDomain;
 struct HighsMipSolverData;
 struct HighsComplementarityPairValue;
 
+namespace beers {
+namespace mip {
+
 // A statistics counter the parallel tree's workers bump concurrently (they
-// share one HighsLambdaCleanup through mipdata): relaxed atomic adds, read
+// share one LambdaCleanup through mipdata): relaxed atomic adds, read
 // by value.  Copyable, unlike std::atomic, so the owning struct keeps its
 // value semantics.  C++11 has no atomic<double>::fetch_add, hence the CAS.
 template <typename T>
-class HighsRelaxedStat {
+class RelaxedStat {
  public:
-  HighsRelaxedStat(T x = T()) : v_(x) {}
-  HighsRelaxedStat(const HighsRelaxedStat& o) : v_(o.get()) {}
-  HighsRelaxedStat& operator=(const HighsRelaxedStat& o) {
+  RelaxedStat(T x = T()) : v_(x) {}
+  RelaxedStat(const RelaxedStat& o) : v_(o.get()) {}
+  RelaxedStat& operator=(const RelaxedStat& o) {
     v_.store(o.get(), std::memory_order_relaxed);
     return *this;
   }
-  HighsRelaxedStat& operator+=(T d) {
+  RelaxedStat& operator+=(T d) {
     T cur = v_.load(std::memory_order_relaxed);
     while (!v_.compare_exchange_weak(cur, cur + d, std::memory_order_relaxed))
       ;
     return *this;
   }
-  HighsRelaxedStat& operator++() { return *this += T(1); }
+  RelaxedStat& operator++() { return *this += T(1); }
   // Raise the value to at least x (an atomic maximum).
   void storeMax(T x) {
     T cur = v_.load(std::memory_order_relaxed);
@@ -74,7 +77,7 @@ class HighsRelaxedStat {
 // incumbent candidate.
 //
 // Pair scoring then uses |raw primal| * |cleaned dual|
-// (complBranchCleanupRerank in HighsComplementarityBranching.cpp).
+// (complBranchCleanupRerank in ComplementarityBranching.cpp).
 //
 // Soundness contract: cleaned values are used ONLY for (a) pair scoring,
 // (b) assembling incumbent candidates that addIncumbent independently
@@ -93,14 +96,14 @@ class HighsRelaxedStat {
 // instead of discarding the candidate (bilevel_user_solution_dual_repair),
 // with the cleanup structure, which is built whenever any of its consumers
 // is on.  See
-// HighsLambdaCleanup::repairAtFixedPrimal.
+// LambdaCleanup::repairAtFixedPrimal.
 
 // Per-search solver state: a persistent LP on its own solver object
 // (BeersObjectLp) so the warm basis survives
 // across nodes (per call only costs and bounds change).  Owned by the
 // search's node relaxation (beers::DefaultNodeRelaxation), not the shared
 // mipdata, so concurrent workers never share an LP.
-struct HighsLambdaCleanupWorker {
+struct LambdaCleanupWorker {
   std::unique_ptr<BeersObjectLp> lp;
   // Effort clamp for a search that owns this worker (the root overlay;
   // complementarityLns under BEERS_DETERMINISTIC): while `clamp` is set, every
@@ -153,12 +156,12 @@ struct HighsLambdaCleanupWorker {
   // use these mirrors.
   std::vector<double> applied_lb, applied_ub, applied_cost;
   std::vector<double> applied_rl, applied_ru;
-  // Per-call scratch buffers of HighsLambdaCleanup::run, persisted here so
+  // Per-call scratch buffers of LambdaCleanup::run, persisted here so
   // their heap capacity is reused across nodes.  Opaque: the pair-value
   // element type lives in HighsMipSolverData.h, which includes this header.
   struct Scratch;
   std::unique_ptr<Scratch> scratch;
-  // BEERS_LAMBDA_CLEANUP_TRACE capture (see HighsLambdaCleanup.cpp): this
+  // BEERS_LAMBDA_CLEANUP_TRACE capture (see LambdaCleanup.cpp): this
   // worker's id in the trace (-1 before its first traced build), the tree
   // depth of the node the next run() call serves (set by the caller; -1 =
   // no tree node, e.g. the root overlay), and the trace call ids of the
@@ -174,11 +177,11 @@ struct HighsLambdaCleanupWorker {
   // record.
   int64_t node_iters = -1;
   std::vector<int64_t> trace_path;
-  HighsLambdaCleanupWorker();
-  ~HighsLambdaCleanupWorker();
+  LambdaCleanupWorker();
+  ~LambdaCleanupWorker();
 };
 
-struct HighsLambdaCleanup {
+struct LambdaCleanup {
   // One row of the closure R, with its support split into float entries
   // (columns of the cleanup LP) and fixed entries (model columns held at the
   // node solution, folded into the RHS per call).
@@ -258,52 +261,52 @@ struct HighsLambdaCleanup {
 
   // Cumulative stats, reported once at end of solve.  Written from the
   // search -- by every worker of the parallel tree at once -- hence relaxed
-  // atomics (HighsRelaxedStat).
-  HighsRelaxedStat<int64_t> calls_ = 0;
-  HighsRelaxedStat<int64_t> lp_iters_ = 0;
-  HighsRelaxedStat<double> time_ = 0.0;
+  // atomics (RelaxedStat).
+  RelaxedStat<int64_t> calls_ = 0;
+  RelaxedStat<int64_t> lp_iters_ = 0;
+  RelaxedStat<double> time_ = 0.0;
   // Collected only when BEERS_LAMBDA_CLEANUP_STATS is set.  Disjoint from
   // main-node LP timing: update_time_ is description/options
   // work after worker construction; solve_time_ includes the LP's
   // full solve and final validation for warm/cold/probe solves.
   // Their sum excludes construction, scoring, and result extraction.
-  HighsRelaxedStat<double> update_time_ = 0.0;
-  HighsRelaxedStat<double> solve_time_ = 0.0;
+  RelaxedStat<double> update_time_ = 0.0;
+  RelaxedStat<double> solve_time_ = 0.0;
   // The pair-value pass of the calls that reach the LP (neither all pairs
   // satisfied nor skipped by the backoff), and the result extraction after
   // an Optimal solve (cleaned_float / cleaned_dual).
-  HighsRelaxedStat<double> pass_time_ = 0.0;
-  HighsRelaxedStat<double> extract_time_ = 0.0;
-  HighsRelaxedStat<int64_t> solve_calls_ = 0;
-  HighsRelaxedStat<int64_t> sparse_calls_ = 0;
+  RelaxedStat<double> pass_time_ = 0.0;
+  RelaxedStat<double> extract_time_ = 0.0;
+  RelaxedStat<int64_t> solve_calls_ = 0;
+  RelaxedStat<int64_t> sparse_calls_ = 0;
   // Entries submitted / left unchanged by the sparse main-call updates.
-  HighsRelaxedStat<int64_t> bounds_changed_ = 0;
-  HighsRelaxedStat<int64_t> costs_changed_ = 0;
-  HighsRelaxedStat<int64_t> rows_changed_ = 0;
-  HighsRelaxedStat<int64_t> bounds_skipped_ = 0;
-  HighsRelaxedStat<int64_t> costs_skipped_ = 0;
-  HighsRelaxedStat<int64_t> rows_skipped_ = 0;
-  HighsRelaxedStat<int64_t> fallbacks_ = 0;
-  HighsRelaxedStat<int64_t> fallback_infeasible_ = 0;
-  HighsRelaxedStat<int64_t> fallback_iterlimit_ = 0;
-  HighsRelaxedStat<int64_t> fallback_timelimit_ = 0;
-  // Calls the backoff skipped (see HighsLambdaCleanupWorker::futile_streak);
+  RelaxedStat<int64_t> bounds_changed_ = 0;
+  RelaxedStat<int64_t> costs_changed_ = 0;
+  RelaxedStat<int64_t> rows_changed_ = 0;
+  RelaxedStat<int64_t> bounds_skipped_ = 0;
+  RelaxedStat<int64_t> costs_skipped_ = 0;
+  RelaxedStat<int64_t> rows_skipped_ = 0;
+  RelaxedStat<int64_t> fallbacks_ = 0;
+  RelaxedStat<int64_t> fallback_infeasible_ = 0;
+  RelaxedStat<int64_t> fallback_iterlimit_ = 0;
+  RelaxedStat<int64_t> fallback_timelimit_ = 0;
+  // Calls the backoff skipped (see LambdaCleanupWorker::futile_streak);
   // not in calls_ or fallbacks_.
-  HighsRelaxedStat<int64_t> backoff_skips_ = 0;
+  RelaxedStat<int64_t> backoff_skips_ = 0;
   // run() refused or failed outright (kError): the LP could not be set up,
   // or a solve failed -- never expected.
-  HighsRelaxedStat<int64_t> fallback_error_ = 0;
-  HighsRelaxedStat<int64_t> retries_cold_ = 0;
-  HighsRelaxedStat<int64_t> infeas_prunes_ = 0;
+  RelaxedStat<int64_t> fallback_error_ = 0;
+  RelaxedStat<int64_t> retries_cold_ = 0;
+  RelaxedStat<int64_t> infeas_prunes_ = 0;
   // Prune verdicts re-checked at the full (pre-#36) widening.
-  HighsRelaxedStat<int64_t> prune_rechecks_ = 0;
-  HighsRelaxedStat<int64_t> refused_ = 0;
-  HighsRelaxedStat<int64_t> gapzero_nodes_ = 0;
-  HighsRelaxedStat<int64_t> incumbent_attempts_ = 0;
-  HighsRelaxedStat<int64_t> incumbents_ = 0;
-  HighsRelaxedStat<int64_t> picks_changed_ = 0;
-  HighsRelaxedStat<int64_t> pairs_zeroed_ = 0;
-  HighsRelaxedStat<int64_t> pairs_violated_ = 0;
+  RelaxedStat<int64_t> prune_rechecks_ = 0;
+  RelaxedStat<int64_t> refused_ = 0;
+  RelaxedStat<int64_t> gapzero_nodes_ = 0;
+  RelaxedStat<int64_t> incumbent_attempts_ = 0;
+  RelaxedStat<int64_t> incumbents_ = 0;
+  RelaxedStat<int64_t> picks_changed_ = 0;
+  RelaxedStat<int64_t> pairs_zeroed_ = 0;
+  RelaxedStat<int64_t> pairs_violated_ = 0;
   // repairAtFixedPrimal (user-solution dual re-derivation) -- kept apart from
   // the SEARCH-side counters above so the two paths never blur.  That means
   // ALL of them, effort included: the repair used to add its simplex
@@ -312,22 +315,22 @@ struct HighsLambdaCleanup {
   // is the repair's own "no usable verdict" counter and covers all four.
   // Relaxed atomics too: the search's lambda completion of leaf points
   // calls repairAtFixedPrimal from every worker of the parallel tree.
-  HighsRelaxedStat<int64_t> repair_attempts_ = 0;  // repair LP set up (every
+  RelaxedStat<int64_t> repair_attempts_ = 0;  // repair LP set up (every
                                                    // failure below is one)
-  HighsRelaxedStat<int64_t> repair_lp_failed_ = 0;  // no usable LP verdict
+  RelaxedStat<int64_t> repair_lp_failed_ = 0;  // no usable LP verdict
                                                     // (setup/kError/kUnknown/
                                                     // infeasible-columns)
-  HighsRelaxedStat<int64_t> repair_lp_iters_ = 0;  // simplex iterations, this
+  RelaxedStat<int64_t> repair_lp_iters_ = 0;  // simplex iterations, this
                                                    // path only
-  HighsRelaxedStat<int64_t> repair_retries_cold_ = 0;
-  HighsRelaxedStat<double> repair_time_ = 0.0;
-  HighsRelaxedStat<int64_t> repair_within_tol_ = 0;  // residual <= the
+  RelaxedStat<int64_t> repair_retries_cold_ = 0;
+  RelaxedStat<double> repair_time_ = 0.0;
+  RelaxedStat<int64_t> repair_within_tol_ = 0;  // residual <= the
                                                      // certification tolerance
-  HighsRelaxedStat<int64_t> repair_over_tol_ = 0;  // a completion exists, but
+  RelaxedStat<int64_t> repair_over_tol_ = 0;  // a completion exists, but
                                                    // not a tight one
-  HighsRelaxedStat<int64_t> repair_accepted_ = 0;  // and the incumbent gate
+  RelaxedStat<int64_t> repair_accepted_ = 0;  // and the incumbent gate
                                                    // then took it
-  HighsRelaxedStat<double> repair_max_residual_ = 0.0;
+  RelaxedStat<double> repair_max_residual_ = 0.0;
 
   // Precompute the float set F and row closure R for the current (presolved)
   // model.  Called from runSetup after the row-wise matrix and the integral
@@ -352,13 +355,13 @@ struct HighsLambdaCleanup {
   // traced run() ('Q' record: pick changed by the cleaned duals, number of
   // branching candidates).  No-op when tracing is off or the last run()
   // wrote no record.
-  static void traceOutcome(HighsLambdaCleanupWorker& worker, bool changed,
+  static void traceOutcome(LambdaCleanupWorker& worker, bool changed,
                            int64_t num_candidates);
 
   // cleaned_float may be nullptr: the values then stay readable through
   // cleanedFloat(worker) until the worker's next run().
   Result run(const HighsMipSolverData& mipdata, const HighsDomain& localdom,
-             const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
+             const std::vector<double>& sol, LambdaCleanupWorker& worker,
              std::vector<double>& cleaned_dual,
              std::vector<double>* cleaned_float);
 
@@ -366,7 +369,7 @@ struct HighsLambdaCleanup {
   // cleanup column), without a copy; nullptr when the worker has no LP.
   // Valid until the worker's next run() / repairAtFixedPrimal.
   static const std::vector<double>* cleanedFloat(
-      const HighsLambdaCleanupWorker& worker);
+      const LambdaCleanupWorker& worker);
 
   // ---------------------------------------------------------------------
   // Re-derive a candidate's DUALS at a fixed primal point.
@@ -433,7 +436,7 @@ struct HighsLambdaCleanup {
   // ---------------------------------------------------------------------
   bool repairAtFixedPrimal(const HighsMipSolverData& mipdata,
                            const std::vector<double>& sol,
-                           HighsLambdaCleanupWorker& worker,
+                           LambdaCleanupWorker& worker,
                            std::vector<double>& repaired, double& residual);
 
   // What the LAST repairAtFixedPrimal call concluded.  `residual` alone cannot
@@ -448,7 +451,7 @@ struct HighsLambdaCleanup {
     kOverTolerance,    // a completion exists, but outside the gate's tolerance
     kWithinTolerance,  // duals re-derived; `repaired` is filled
   };
-  HighsRelaxedStat<RepairVerdict> last_repair_verdict =
+  RelaxedStat<RepairVerdict> last_repair_verdict =
       RepairVerdict::kNotAttempted;
 
   // One sentence for the user-solution discard report.
@@ -469,17 +472,20 @@ struct HighsLambdaCleanup {
   }
 };
 
-// The clamped pair values the last HighsLambdaCleanup::run call on `worker`
+// The clamped pair values the last LambdaCleanup::run call on `worker`
 // computed at the node solution `sol` (same vector object) and its local
 // domain, or nullptr.  The caller guarantees the local domain did not change
 // since that call.
 const std::vector<HighsComplementarityPairValue>* lambdaCleanupPairValues(
-    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol);
+    const LambdaCleanupWorker& worker, const std::vector<double>& sol);
 // For the pair values lambdaCleanupPairValues returns, one byte per pair,
 // nonzero exactly when the pair passes the branching loop's candidate test
 // (valid and !(violation <= feastol), feastol = mipdata.feastol), or nullptr
 // when the last run() did not maintain the flags.
 const uint8_t* lambdaCleanupCandidateFlags(
-    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol);
+    const LambdaCleanupWorker& worker, const std::vector<double>& sol);
+
+}  // namespace mip
+}  // namespace beers
 
 #endif

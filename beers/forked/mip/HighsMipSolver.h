@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsMipSolver.h; modified for Beers.
 #ifndef MIP_HIGHS_MIP_SOLVER_H_
 #define MIP_HIGHS_MIP_SOLVER_H_
 
@@ -25,6 +26,11 @@ struct HighsPseudocostInitialization;
 class HighsCliqueTable;
 class HighsImplications;
 class HighsMipWorker;
+namespace beers {
+namespace mip {
+class TreeSearchDriver;
+}  // namespace mip
+}  // namespace beers
 
 struct HighsTerminator {
   HighsInt num_instance;
@@ -241,9 +247,9 @@ class HighsMipSolver {
                            double root_timing_presolve,
                            double root_timing_setup);
   // The tree search (workers, per-node steps, sync, restart votes, the
-  // barrier and asynchronous loops) is HighsTreeSearchDriver, which reads
+  // barrier and asynchronous loops) is TreeSearchDriver, which reads
   // the solver's state directly.
-  friend class HighsTreeSearchDriver;
+  friend class beers::mip::TreeSearchDriver;
 };
 
 // ORIGINAL-SPACE complementarity pair judgement (issue #38).  A pair's

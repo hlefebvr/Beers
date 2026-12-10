@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsMipSolverData.h; modified for Beers.
 
 #ifndef HIGHS_MIP_SOLVER_DATA_H_
 #define HIGHS_MIP_SOLVER_DATA_H_
@@ -23,8 +24,8 @@
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
-#include "beers/mip/HighsLambdaCleanup.h"
-#include "beers/mip/HighsLambdaProbe.h"
+#include "beers/mip/LambdaCleanup.h"
+#include "beers/mip/LambdaProbe.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipWorker.h"
 #include "mip/HighsNodeQueue.h"
@@ -102,7 +103,7 @@ enum MipSolutionSource : int {
   kSolutionSourceBilevelPolish,       // O -- polish of a completion point
   kSolutionSourceBilevelPadm,         // A -- PADM (ADM alternation)
   // Not a heuristic lane: the lambda-cleanup overlay accepted at a gap-zero
-  // node (HighsSearch::branch, via HighsLambdaCleanup).  It shared "B" with
+  // node (HighsSearch::branch, via LambdaCleanup).  It shared "B" with
   // upstream's strong-branching byproduct, which made the fork's own
   // contribution unmeasurable -- "B" owns the final primal on 76 of 434
   // instances and improves on the root by a median 6.3%, with no way to say
@@ -111,7 +112,7 @@ enum MipSolutionSource : int {
   // Dual-vertex search (bilevel_dvs_seeded, beers/core/dual_vertex_search): walks
   // pivots of the follower's dual polyhedron from a root point.
   kSolutionSourceBilevelVertex,  // W
-  // Complementarity RINS (bilevel_clns, HighsRootPrimal.cpp): pins the pairs the
+  // Complementarity RINS (bilevel_clns, RootPrimal.cpp): pins the pairs the
   // incumbent and the root LP agree on and searches the restricted pair tree.
   // It publishes through a HighsSearch dive, so before this letter existed it
   // arrived as upstream's generic kSolutionSourceHeuristic ("H") and was
@@ -176,7 +177,7 @@ struct HighsComplementarityPairValue {
 };
 
 // Per-solve state of the complementarity branching-point strategy
-// (beers/mip/HighsComplementarityBranching.h,
+// (beers/mip/ComplementarityBranching.h,
 // ComplementarityBranchingPointStrategy).
 // Written only by the strategy; shared by every search (worker, dive) of one
 // solve and kept across restarts, so a decision taken once holds for the
@@ -232,7 +233,7 @@ struct HighsMipSolverData {
   // family pathology that the single serial sample correctly disables -- which
   // freezes the bound. Aggregating here makes every worker decide as serial does.
   // phase: 0 = probing, 1 = active, 2 = disabled. Reset per search phase in
-  // runSetup(). See HighsComplementarityCuts.
+  // runSetup(). See ComplementarityCuts.
   std::atomic<HighsInt> globalize_attempts_{0};
   std::atomic<HighsInt> globalize_margin_dead_{0};
   std::atomic<int> globalize_phase_{0};
@@ -530,18 +531,18 @@ struct HighsMipSolverData {
   // λ-cleanup (bilevel_dual_cleanup): precomputed float-set/row-closure
   // structure plus cumulative stats. Rebuilt by runSetup after every
   // (re)presolve; each search's node relaxation owns its persistent cleanup
-  // LP (see HighsLambdaCleanupWorker), keyed to this structure's generation.
-  HighsLambdaCleanup lambda_cleanup_;
+  // LP (see LambdaCleanupWorker), keyed to this structure's generation.
+  beers::mip::LambdaCleanup lambda_cleanup_;
   // lambda-side node probing (bilevel_lambda_probing): the pair dual-column map,
   // rebuilt by runSetup after every (re)presolve.
-  HighsLambdaProbe lambda_probe_;
+  beers::mip::LambdaProbe lambda_probe_;
   // bilevel_root_dual_overlay (default on, root primal stack): the lambda overlay of
   // HighsSearch's node evaluation, run on the ROOT LP point (global domain)
   // right before the first-root-LP and end-of-root heuristic call points, so
   // an overlay incumbent -- the tree's node-0 "D" -- is in hand before the
   // root portfolio / fallback spend anything.  Own cleanup worker
   // (persistent LP, warm across the two calls).
-  HighsLambdaCleanupWorker root_overlay_worker_;
+  beers::mip::LambdaCleanupWorker root_overlay_worker_;
   // cost of the instance's root LP: the main LP's cumulative simplex ticks
   // at the end of the first round's root LP plus root_seed_ticks_ (a cold
   // solve done elsewhere for a seeded root); kept across restarts
@@ -584,7 +585,7 @@ struct HighsMipSolverData {
   // guessed-cutoff point asks for its restart on the same share of the gap
   // at its call.  0.10 fires on 13 instances and hurts.
   static constexpr double kIncumbentRestartGapShare = 0.25;
-  // The guessed-cutoff sub-MIP (HighsRootPrimal.cpp), called from the tree
+  // The guessed-cutoff sub-MIP (RootPrimal.cpp), called from the tree
   // search: on the serial tree's worker, and in the asynchronous tree on
   // worker 0 only, which passes the tree's stop flag (tree_stop).  It runs
   // when the solve's LP work (iterations outside heuristics) has reached
@@ -621,7 +622,7 @@ struct HighsMipSolverData {
   // The guessed-cutoff sub-MIP applies: bilevel_guessed_cutoff_submip on, a
   // main MIP with integer columns and pairs.
   bool guessedCutoffApplies() const;
-  // Candidate one-opt (bilevel_candidate_one_opt, HighsRootPrimal.cpp):
+  // Candidate one-opt (bilevel_candidate_one_opt, RootPrimal.cpp):
   // before a candidate point is offered, every integer column with an
   // objective cost that no complementarity pair holds and that is in no row
   // of a row pair moves towards its cheaper bound as far as its rows allow.
@@ -648,7 +649,7 @@ struct HighsMipSolverData {
   // and this path runs from the callback, off the search threads.  It also
   // carries a structurally different LP -- the elastic min-violation build,
   // exact row bounds plus slack columns -- which run() must never inherit.
-  HighsLambdaCleanupWorker user_solution_cleanup_worker_;
+  beers::mip::LambdaCleanupWorker user_solution_cleanup_worker_;
   // Outcome of the last user-solution CERTIFICATION (feasibility gate plus,
   // where it applies, the dual re-derivation).  A callback that holds several
   // candidates certifies them one by one through
@@ -842,7 +843,7 @@ struct HighsMipSolverData {
   // space); empty when the probe did not run.
   std::vector<HighsInt> compl_leverage_pairs_;
   // The complementarity branching-point strategy's per-solve state (the
-  // "auto" face-canonical decision; see HighsComplementarityBranching.h)
+  // "auto" face-canonical decision; see ComplementarityBranching.h)
   // and the engine's statistics of the strategy points.
   HighsComplBranchPointSolveState compl_branch_point_;
   HighsComplBranchPointStats compl_branch_point_stats_;
@@ -1183,7 +1184,7 @@ struct HighsMipSolverData {
   // the base form.  See remapSdTemplate.
   void remapSdTemplate();
   // Push the ORIGINAL-space capacity-bound links through the cumulative
-  // postsolve map into presolved space, so HighsSdCapBoundCuts can run WITH
+  // postsolve map into presolved space, so SdCapBoundCuts can run WITH
   // presolve and restarts enabled. Unlike the SD template -- whose channels
   // partition a single summed identity, so losing one term invalidates the
   // whole inequality -- each capbound link is an INDEPENDENT strengthening

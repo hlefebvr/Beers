@@ -563,9 +563,9 @@ or owns one (every other LP: silent, `infinite_bound` = `kLpInfiniteBound`,
 | face LP | same | `setUpRouted` | `run` | ticks |
 | root race lane / its engine finish | same | host simplex solver, tuning, callback chain (end of IPM) / `setUpRouted`, tuning | `run` | ticks |
 | interior point recovery | same | host simplex solver, profiling, barrier solver | `optimizeLp` | ticks |
-| SD root probe, extended formulation | `beers/mip/HighsSdRootAggregate.cpp` | `setUpRouted` with the cold route on, the host simplex solver otherwise | `run` | ticks |
+| SD root probe, extended formulation | `beers/mip/SdRootAggregate.cpp` | `setUpRouted` with the cold route on, the host simplex solver otherwise | `run` | ticks |
 | repair LP | `beers/forked/mip/HighsMipSolverData.cpp` | as the SD LPs, class `repair` | `optimizeLp` | ticks |
-| λ-cleanup LP / its elastic repair LP | `beers/mip/HighsLambdaCleanup.cpp` | `setUpRouted` / `set_up_owned_lp` (class `user duals`) | `run` | ticks |
+| λ-cleanup LP / its elastic repair LP | `beers/mip/LambdaCleanup.cpp` | `setUpRouted` / `set_up_owned_lp` (class `user duals`) | `run` | ticks |
 | auxiliary LPs (DVS, completion, polish, strategy cuts, user duals) | `beers/data/aux_lp.*` (`make_aux_lp`) | engine routes when the owner's control routes it, auxiliary preset, host simplex solver, owner's class | `run` | auxiliary |
 | follower unboundedness direction LP | same (`make_owned_lp`) | as above without the preset | `run` | ticks |
 | PADM continuous blocks | same (`make_lp_from`), `beers/padm/padm_block.cpp` | engine routes with `bilevel_node_lp_padm_blocks`, class `padm block`, the block's options | `run` | block |
@@ -704,7 +704,7 @@ the repair LP) give the object the host's value
 (`BeersObjectLp::selectSimplexSolver`); so do the object's own helper objects (the
 `repairSolution` clone of the callback, the analytic centre's object). The route tally checks it: under `highs` the LP routes
 block shows no engine solve in a solver object (ctests
-`beers_lp_builtin_simplex_*_highs_bnb`, which forbid the block), under
+`beers_lp_builtin_simplex_*`, which forbid the block), under
 `beers-lp` no built-in solve (`beers_simplex_never_builtin_*`).
 
 **The HiGHS `third_party/highs/check/` suite** tests the built-in simplex (iteration counts,

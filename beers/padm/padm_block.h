@@ -27,7 +27,7 @@
 
 #include "beers/lp_iface/BeersObjectLp.h"
 
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/mip_solver_exit_codes.hpp>
 
 namespace beers

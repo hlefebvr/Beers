@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/presolve/HighsPostsolveStack.cpp; modified for Beers.
 #include "presolve/HighsPostsolveStack.h"
 
 #include <set>

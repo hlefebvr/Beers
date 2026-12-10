@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/mip/HighsAuxiliarySolve.h
+/**@file beers/mip/AuxiliarySolve.h
  * @brief The `threads` value of a serial auxiliary Highs solve.
  *
  * The task scheduler is per thread: the thread that ran the outer solve and
@@ -24,11 +24,14 @@
  * threads=1 was for.  On a thread with no scheduler (a fresh std::thread)
  * threads=1 creates a private one-thread executor, exactly as before.
  */
-#ifndef MIP_HIGHS_AUXILIARY_SOLVE_H_
-#define MIP_HIGHS_AUXILIARY_SOLVE_H_
+#ifndef BEERS_MIP_AUXILIARY_SOLVE_H_
+#define BEERS_MIP_AUXILIARY_SOLVE_H_
 
 #include "parallel/HighsParallel.h"
 #include "util/HighsInt.h"
+
+namespace beers {
+namespace mip {
 
 // The `threads` value a serial auxiliary Highs must carry to run on the
 // calling thread.
@@ -36,5 +39,8 @@ inline HighsInt auxiliarySolveThreads() {
   const int attached = highs::parallel::attached_num_threads();
   return attached > 0 ? (HighsInt)attached : 1;
 }
+
+}  // namespace mip
+}  // namespace beers
 
 #endif

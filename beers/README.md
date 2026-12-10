@@ -101,7 +101,7 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `aux_file_parser.h` | `.aux` parsing — the MibS/BOBILib convention naming the follower's rows, columns and objective. |
 | `instance_data.h` | The bilevel instance struct. Note `dl` (follower objective) is stored in **maximize** convention. |
 | `model_builder.h` | Builds the HPR and the lower-level dual/KKT blocks. |
-| `highs_model_ops.h` | Free functions over a fork-native `Highs`/`HighsLp` — the layer that replaced the old wrapper facade. |
+| `model_ops.h` | Free functions over a fork-native `Highs`/`HighsLp` — the layer that replaced the old wrapper facade. |
 | `aux_lp.h` | The auxiliary LPs, each on its own solver object (`BeersObjectLp`, `beers/lp_iface/`): the preset (`aux_lp_settings`, `make_aux_lp`), the block LPs of PADM (`make_lp_from`), the `hgs_*` edit mirrors and the LP outcome mapping; see [simplex_interface.md, LPs on their solver objects](docs/simplex_interface.md#lps-on-their-solver-objects). |
 | `ll_row_view.hpp` | Shared per-follower-row view of the `C` (leader) and `D` (follower) blocks. |
 | `solution_handler.h` | Solution extraction, reporting, and writing. |
@@ -142,14 +142,14 @@ for it, it is here:
 
 | Concern | Files |
 |---|---|
-| **The annotations** that carry bilevel structure into the solver | `beers/forked/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
+| **The annotations** that carry bilevel structure into the solver | `beers/forked/lp_data/HighsLp.h` — `BilevelAnnotations` |
 | **Complementarity presolve** | `beers/forked/presolve/HPresolve.cpp` — the `compl*` routines |
 | **Propagation and row-active branching** | `beers/forked/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h` |
-| **Pair branching** | `beers/mip/HighsComplementarityBranching.{h,cpp}` — the engine step, the `ComplementarityBranchingPolicy` registry and the `ComplementarityBranchingPointStrategy` registry (`node` / `face` / `auto`, option `mip_complementarity_branching_point`; how to add either: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it; the face LP is `HighsLpRelaxation::faceCanonicalPoint` |
-| **Cuts** | `beers/mip/HighsComplementarityCuts`, `HighsSdCapBoundCuts`, `HighsSdRootAggregate`; the cut helpers `beers/forked/mip/HighsCutSafety.{h,cpp}` and `HighsCutSense.h` |
+| **Pair branching** | `beers/mip/ComplementarityBranching.{h,cpp}` — the engine step, the `ComplementarityBranchingPolicy` registry and the `ComplementarityBranchingPointStrategy` registry (`node` / `face` / `auto`, option `mip_complementarity_branching_point`; how to add either: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it; the face LP is `HighsLpRelaxation::faceCanonicalPoint` |
+| **Cuts** | `beers/mip/ComplementarityCuts`, `SdCapBoundCuts`, `SdRootAggregate`; the cut helpers `beers/forked/mip/HighsCutSafety.{h,cpp}` and `HighsCutSense.h` |
 | **Node relaxation** of the tree search (what solves a node; how to plug in your own) | `beers/node/` — see [`docs/node_relaxation.md`](docs/node_relaxation.md) |
-| **Dual degeneracy** | `beers/mip/HighsLambdaCleanup.{h,cpp}` |
-| **MIP-layer primal heuristics** (complementarity RINS, the guessed-cutoff sub-MIP, the candidate one-opt) | `beers/mip/HighsRootPrimal.cpp` — see [`docs/heuristics.md`](docs/heuristics.md) |
+| **Dual degeneracy** | `beers/mip/LambdaCleanup.{h,cpp}` |
+| **MIP-layer primal heuristics** (complementarity RINS, the guessed-cutoff sub-MIP, the candidate one-opt) | `beers/mip/RootPrimal.cpp` — see [`docs/heuristics.md`](docs/heuristics.md) |
 | **Pair remapping across presolve** | `beers/forked/mip/HighsMipSolverData.cpp` — `remap*` |
 | **LP / simplex groundwork** | see [`docs/lp_groundwork.md`](docs/lp_groundwork.md) |
 | **LPs on their solver objects** (every LP of the MIP and bilevel layers) | `beers/lp_iface/` — `BeersObjectLp` (the per-solve recipe: set-up and restore, refusals, status mapping, work clocks, checked loads and adds, basis in the tree's form, the engine's factory registration), `LpSolverTypes.h` (the neutral request, result and basis types, request hints), `LpRequestDump` (the `BEERS_LP_DUMP` request dumps, replayed by `beers/check/BeersLpReplay.cpp`, [`docs/lp_request_dump.md`](docs/lp_request_dump.md)); see [`docs/simplex_interface.md`](docs/simplex_interface.md#lps-on-their-solver-objects) |

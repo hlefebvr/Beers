@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsSeparation.cpp; modified for Beers.
 #include <cstdio>
 #include <cstdlib>
 #include "mip/HighsSeparation.h"
@@ -24,8 +25,10 @@
 #include "mip/HighsPathSeparator.h"
 #include "mip/HighsTableauSeparator.h"
 #include "mip/HighsTransformedLp.h"
-#include "beers/mip/HighsComplementarityCuts.h"
-#include "beers/mip/HighsSdCapBoundCuts.h"
+#include "beers/mip/ComplementarityCuts.h"
+#include "beers/mip/SdCapBoundCuts.h"
+
+using namespace beers::mip;
 
 // TEMPORARY INSTRUMENTATION (BEERS_DEPTHSTAT=1): where in the tree do node
 // separation rounds happen, and where do they actually lift the node LP
@@ -111,7 +114,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   } else if (beers::core::compl_cuts_enabled(
                  *mipsolver.options_mip_) &&
              mipsolver.options_mip_->mip_complementarity_cut_frequency > 0) {
-    separators.emplace_back(new HighsComplementarityCuts(mipsolver));
+    separators.emplace_back(new ComplementarityCuts(mipsolver));
   }
   // Lazy capacity-bound tightening of the exact-SD McCormick rows: fires
   // only once an incumbent exists and re-fires on each improvement, so it
@@ -119,7 +122,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // link data, which the bilevel wrapper fills only under
   // bilevel_sd_capacity_bounds.
   if (!mipsolver.model_->bilevel_.sd_capbound.links.empty())
-    separators.emplace_back(new HighsSdCapBoundCuts(mipsolver, mipworker));
+    separators.emplace_back(new SdCapBoundCuts(mipsolver, mipworker));
 
   // Publish the node-depth slot to every separator (see HighsSeparator).
   for (const std::unique_ptr<HighsSeparator>& sep : separators)

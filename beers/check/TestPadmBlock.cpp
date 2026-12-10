@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/data/highs_model_ops.h"
+#include "beers/data/model_ops.h"
 #include "beers/data/instance_loader.h"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"

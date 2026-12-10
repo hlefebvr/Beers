@@ -27,7 +27,7 @@
 #include <beers/data/aux_file_parser.h>
 #include <beers/data/default_exception.hpp>
 #include <beers/data/env_flag.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>

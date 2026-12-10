@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/mip/HighsComplementarityBranching.h
+/**@file beers/mip/ComplementarityBranching.h
  * @brief Complementarity pair branching: the selection POLICY interface, its
  * name -> factory registry, the built-in rules, and the engine-side state.
  *
@@ -13,7 +13,7 @@
  * -------------
  * HighsSearch::branch() branches on an integer column first; only when it
  * selected none (and the model registers complementarity pairs) does it call
- * HighsSearch::complementarityBranch (defined in HighsComplementarityBranching
+ * HighsSearch::complementarityBranch (defined in ComplementarityBranching
  * .cpp).  That ENGINE function owns everything with a correctness contract:
  *
  *   0. The BRANCHING-POINT STRATEGY (ComplementarityBranchingPointStrategy,
@@ -61,14 +61,14 @@
  *   class MyPolicy : public ComplementarityBranchingPolicy {
  *    public:
  *     const char* name() const override { return "my-rule"; }
- *     HighsComplBranchSelection select(
- *         const HighsComplBranchContext& ctx) override {
+ *     ComplBranchSelection select(
+ *         const ComplBranchContext& ctx) override {
  *       // e.g. the largest dual among the violated candidates
- *       HighsComplBranchSelection sel;
+ *       ComplBranchSelection sel;
  *       for (size_t k = 0; k < ctx.candidates.size(); ++k)
- *         if (sel.source == HighsComplBranchSelection::Source::kNone ||
+ *         if (sel.source == ComplBranchSelection::Source::kNone ||
  *             ctx.candidates[k].value.dual > sel.score) {
- *           sel.source = HighsComplBranchSelection::Source::kViolated;
+ *           sel.source = ComplBranchSelection::Source::kViolated;
  *           sel.index = (HighsInt)k;
  *           sel.score = ctx.candidates[k].value.dual;
  *         }
@@ -109,7 +109,7 @@
  * REMAP the pair index space, so stale per-pair state would be wrong).
  * Workers never share an instance, so a policy's OWN state needs no
  * locking; that does not extend to solver state reachable through the
- * context (see HighsComplBranchContext::localdom).  The registry itself is
+ * context (see ComplBranchContext::localdom).  The registry itself is
  * locked and may be used from any thread, but policies should be registered
  * before a solve starts.
  *
@@ -117,8 +117,8 @@
  * and uses the int rule's built-in instead (the root probe's pseudocost
  * seeding still follows the registered entry's flag).
  */
-#ifndef MIP_HIGHS_COMPLEMENTARITY_BRANCHING_H_
-#define MIP_HIGHS_COMPLEMENTARITY_BRANCHING_H_
+#ifndef BEERS_MIP_COMPLEMENTARITY_BRANCHING_H_
+#define BEERS_MIP_COMPLEMENTARITY_BRANCHING_H_
 
 #include <functional>
 #include <memory>
@@ -134,11 +134,14 @@ class HighsMipSolver;
 class HighsPseudocost;
 class HighsOptions;
 
+namespace beers {
+namespace mip {
+
 // One engine-validated branching candidate.
-struct HighsComplBranchCandidate {
+struct ComplBranchCandidate {
   // Flat pair index: [0, #column pairs) are column pairs, the rest row pairs
   // (HighsMipSolverData::numComplementarityPairs).  Also the index into
-  // HighsComplBranchContext::cleaned_dual.
+  // ComplBranchContext::cleaned_dual.
   HighsInt pair_index = -1;
   // Raw pair value at the node LP point, CLAMPED to the local domain
   // (HighsMipSolverData::complementarityPairValue with the local domain).
@@ -162,15 +165,15 @@ struct HighsComplBranchCandidate {
 };
 
 // Read-only decision context handed to a policy.
-struct HighsComplBranchContext {
+struct ComplBranchContext {
   // Violated pairs (min(|s|,|lam|) > feastol) whose primal-tight child
   // strictly tightens the local domain, in flat pair-index order.  Never
   // empty when a policy is asked to select.
-  const std::vector<HighsComplBranchCandidate>& candidates;
+  const std::vector<ComplBranchCandidate>& candidates;
   // Probe-promoted open pairs (compl_leverage_pairs_ order, best first): both
   // children strictly tighten, but the node LP may satisfy the pair.  Empty
   // when the root probe published no leverage pairs.
-  const std::vector<HighsComplBranchCandidate>& promoted;
+  const std::vector<ComplBranchCandidate>& promoted;
   // lambda-cleanup's canonical duals, indexed by flat pair index; nullptr
   // unless the cleanup ran and produced them at this node.
   const std::vector<double>* cleaned_dual;
@@ -198,9 +201,9 @@ struct HighsComplBranchContext {
   const std::vector<double>* point;
   bool strategy_point;
 
-  HighsComplBranchContext(
-      const std::vector<HighsComplBranchCandidate>& candidates_,
-      const std::vector<HighsComplBranchCandidate>& promoted_, double feastol_)
+  ComplBranchContext(
+      const std::vector<ComplBranchCandidate>& candidates_,
+      const std::vector<ComplBranchCandidate>& promoted_, double feastol_)
       : candidates(candidates_),
         promoted(promoted_),
         cleaned_dual(nullptr),
@@ -213,7 +216,7 @@ struct HighsComplBranchContext {
 };
 
 // What a policy returns: an index into one of the context's lists.
-struct HighsComplBranchSelection {
+struct ComplBranchSelection {
   enum class Source { kNone, kViolated, kPromoted };
   Source source = Source::kNone;
   HighsInt index = -1;
@@ -232,62 +235,62 @@ class ComplementarityBranchingPolicy {
   virtual const char* name() const = 0;
   // Pick one candidate.  Returning an empty or out-of-range selection is
   // allowed (abstain): the engine then branches on its max-product fallback.
-  virtual HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) = 0;
+  virtual ComplBranchSelection select(
+      const ComplBranchContext& ctx) = 0;
 };
 
 // ---------------------------------------------------------------------------
 // Composable stages (the built-in rules are made of these).
 // ---------------------------------------------------------------------------
-typedef double (*HighsComplBranchScorer)(const HighsComplBranchContext& ctx,
-                                         const HighsComplBranchCandidate& c);
+typedef double (*ComplBranchScorer)(const ComplBranchContext& ctx,
+                                         const ComplBranchCandidate& c);
 
 // |s| * |lam| (rule 0).
-double complBranchScoreProduct(const HighsComplBranchContext& ctx,
-                               const HighsComplBranchCandidate& c);
+double complBranchScoreProduct(const ComplBranchContext& ctx,
+                               const ComplBranchCandidate& c);
 // min(|s|, |lam|) (rule 3).
-double complBranchScoreMinViolation(const HighsComplBranchContext& ctx,
-                                    const HighsComplBranchCandidate& c);
+double complBranchScoreMinViolation(const ComplBranchContext& ctx,
+                                    const ComplBranchCandidate& c);
 // Pseudocost product (rules 1 and 2); the product for row pairs, and for
 // every pair while the average pseudocost is still zero (or unavailable).
-double complBranchScorePseudocost(const HighsComplBranchContext& ctx,
-                                  const HighsComplBranchCandidate& c);
+double complBranchScorePseudocost(const ComplBranchContext& ctx,
+                                  const ComplBranchCandidate& c);
 
 // Argmax over ctx.candidates in list order with a STRICT > from -inf, so the
 // first of equal scores wins and a NaN score never wins.  Returns -1 if no
 // candidate scored above -inf; *best_score receives the winning score.
-HighsInt complBranchArgmax(const HighsComplBranchContext& ctx,
-                           HighsComplBranchScorer scorer, double* best_score);
+HighsInt complBranchArgmax(const ComplBranchContext& ctx,
+                           ComplBranchScorer scorer, double* best_score);
 
 // lambda-cleanup re-rank of the violated candidates (post-pass of the
 // product rule).  Returns the new pick, or `current` when there are no
 // cleaned duals or the cleanup zeroed every candidate's dual.  *changed
 // reports whether the pick moved to a different pair.
-HighsInt complBranchCleanupRerank(const HighsComplBranchContext& ctx,
+HighsInt complBranchCleanupRerank(const ComplBranchContext& ctx,
                                   HighsInt current, bool* changed);
 
 // Leverage promotion: replace a NON-EMPTY selection by the first promoted
 // pair, if any.  An empty selection stays empty.
-void complBranchPromote(const HighsComplBranchContext& ctx,
-                        HighsComplBranchSelection& sel);
+void complBranchPromote(const ComplBranchContext& ctx,
+                        ComplBranchSelection& sel);
 
 // The built-in rules: score, optionally re-rank with cleaned duals, then
 // promote.
-class HighsComplBranchingScoredPolicy : public ComplementarityBranchingPolicy {
+class ComplBranchingScoredPolicy : public ComplementarityBranchingPolicy {
  public:
-  HighsComplBranchingScoredPolicy(const char* name,
-                                  HighsComplBranchScorer scorer,
+  ComplBranchingScoredPolicy(const char* name,
+                                  ComplBranchScorer scorer,
                                   bool cleanup_rerank, bool promote)
       : name_(name),
         scorer_(scorer),
         cleanup_rerank_(cleanup_rerank),
         promote_(promote) {}
   const char* name() const override { return name_; }
-  HighsComplBranchSelection select(const HighsComplBranchContext& ctx) override;
+  ComplBranchSelection select(const ComplBranchContext& ctx) override;
 
  private:
   const char* name_;
-  HighsComplBranchScorer scorer_;
+  ComplBranchScorer scorer_;
   bool cleanup_rerank_;
   bool promote_;
 };
@@ -364,14 +367,14 @@ class ComplementarityBranchingPolicyRegistrar {
 //     node point: they are the pairs the original-space check rejected
 //     there.
 //
-// LP work a strategy needs goes through HighsComplBranchPointLp, a service
+// LP work a strategy needs goes through ComplBranchPointLp, a service
 // the engine implements over the node relaxation (the face LP runs on the
 // MIP's selected solver object; HighsLpRelaxation::faceCanonicalPoint).
 
 // The LP service of a branching-point strategy.
-class HighsComplBranchPointLp {
+class ComplBranchPointLp {
  public:
-  virtual ~HighsComplBranchPointLp() {}
+  virtual ~ComplBranchPointLp() {}
   // The node LP's last solve ended Optimal.
   virtual bool optimal() const = 0;
   // The node LP's cumulative work (LP work units), for work gates.
@@ -390,7 +393,7 @@ class HighsComplBranchPointLp {
 // record (HighsMipSolverData::compl_branch_point_), shared by the concurrent
 // searches of the parallel tree: hold solve_state.mutex while reading or
 // writing it.
-struct HighsComplBranchPointContext {
+struct ComplBranchPointContext {
   const HighsMipSolver& mipsolver;
   // The node LP's column values.
   const std::vector<double>& node_point;
@@ -400,7 +403,7 @@ struct HighsComplBranchPointContext {
   // The search is a heuristic dive.
   bool in_heuristic;
   // nullptr when no LP service is available (unit tests).
-  HighsComplBranchPointLp* lp;
+  ComplBranchPointLp* lp;
   HighsComplBranchPointSolveState& solve_state;
   // The search's upper limit (HighsSearch::getUpperLimit): infinite while
   // the solve has neither an incumbent nor an objective cutoff set by the
@@ -409,7 +412,7 @@ struct HighsComplBranchPointContext {
 };
 
 // A strategy's answer.
-struct HighsComplBranchPoint {
+struct ComplBranchPoint {
   // lambda-cleanup for a strategy point: kRun as for the node point; kSkip
   // no cleanup LP at all (no overlay incumbent, no infeasibility prune, no
   // cleaned duals).  Applies only while the strategy point is used; the
@@ -425,7 +428,7 @@ struct HighsComplBranchPoint {
 };
 
 // What the engine did with a strategy point (statistics only).
-enum class HighsComplBranchPointOutcome {
+enum class ComplBranchPointOutcome {
   kUsed,        // candidates were built from it
   kFallback,    // no branchable candidate there: node point used
   kIncumbent,   // a resolving point was accepted as incumbent
@@ -436,9 +439,9 @@ class ComplementarityBranchingPointStrategy {
  public:
   virtual ~ComplementarityBranchingPointStrategy() {}
   virtual const char* name() const = 0;
-  virtual HighsComplBranchPoint prepare(
-      const HighsComplBranchPointContext& ctx) = 0;
-  virtual void outcome(HighsComplBranchPointOutcome) {}
+  virtual ComplBranchPoint prepare(
+      const ComplBranchPointContext& ctx) = 0;
+  virtual void outcome(ComplBranchPointOutcome) {}
 };
 
 // Registry: name -> factory, the same rules as the policy registry (case-
@@ -487,11 +490,14 @@ std::string complementarityBranchingCheckOptions(const HighsOptions& options);
 // Engine-side state a HighsSearch keeps for complementarity branching: the
 // strategy and policy instances and reusable candidate buffers.  Not part of
 // the policy interface.
-struct HighsComplBranchingState {
+struct ComplBranchingState {
   std::unique_ptr<ComplementarityBranchingPointStrategy> point_strategy;
   std::unique_ptr<ComplementarityBranchingPolicy> policy;
-  std::vector<HighsComplBranchCandidate> candidates;
-  std::vector<HighsComplBranchCandidate> promoted;
+  std::vector<ComplBranchCandidate> candidates;
+  std::vector<ComplBranchCandidate> promoted;
 };
+
+}  // namespace mip
+}  // namespace beers
 
 #endif

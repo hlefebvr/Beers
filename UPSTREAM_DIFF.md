@@ -8,8 +8,9 @@ PDLP and no QP solver, and `Highs::run` refuses a model with a quadratic objecti
 
 Almost every file the fork adds lives under `beers/` or `website/`. The others are the
 repository's own `README.md`, `AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`,
-`UPSTREAM_PORTS.md`, `CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`,
-`.github/workflows/ci.yml`, and the few files written for Beers that live in the vendored
+`CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`,
+`.github/workflows/ci.yml`, the ports record [`third_party/highs/PORTS.md`](third_party/highs/PORTS.md),
+and the few files written for Beers that live in the vendored
 block `third_party/highs/` and are listed in
 [`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md).
 
@@ -25,7 +26,7 @@ and `HighsCutSense.h`).
 |---|---|
 | **Upstream baseline** | `04024d701` — ERGO-Code/HiGHS, v1.15.1, merge of PR #3127 |
 | **Last upstream sync** | `608932cfb` — everything after it is fork work |
-| **Upstream ports** | since the hard fork, single ports; [`UPSTREAM_PORTS.md`](UPSTREAM_PORTS.md) records what was examined and ported |
+| **Upstream ports** | since the hard fork, single ports; [`third_party/highs/PORTS.md`](third_party/highs/PORTS.md) records what was examined and ported |
 
 ```bash
 git diff 04024d701 HEAD      # the fork, exactly: the baseline is an ancestor of HEAD
@@ -44,7 +45,7 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 | Module map, conventions, and the documentation index | [`beers/README.md`](beers/README.md) |
 | The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](beers/docs/untuned_lp_side.md) |
 | Other changes below the MIP layer, which affect *every* model | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) |
-| How bilevel structure reaches the solver | `beers/forked/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
+| How bilevel structure reaches the solver | `beers/forked/lp_data/HighsLp.h` — `BilevelAnnotations` |
 
 ---
 

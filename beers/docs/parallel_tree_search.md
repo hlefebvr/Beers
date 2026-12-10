@@ -13,7 +13,7 @@ models without pairs keep upstream's barrier loop.  Until 2026-11-30
 through the barrier loop (with a 2 s / 5000-node deferred ramp, a worker cap
 of threads + 1 and 15-node plunges once the cut-use detector confirmed
 cuts); that role is removed, and the option keeps only its upstream meaning
-for models without pairs.  Code: `HighsTreeSearchDriver::run` (`beers/mip/HighsTreeSearchDriver.cpp`;
+for models without pairs.  Code: `TreeSearchDriver::run` (`beers/mip/TreeSearchDriver.cpp`;
 since 2026-09-22 the whole tree search -- workers, per-node steps, sync
 primitives, restart vote, barrier loop and async loop -- lives there and
 `HighsMipSolver::run` only constructs the driver), plus `async_upper_limit_` / `publishAsyncLimits` in
@@ -260,7 +260,7 @@ stock vote is what the serial tree solves with: reproduced with
 weish10.dat-100 1.4 s against 14.9 / 9.2 s; plusBCPIns_8_7_1 3.5 s against
 21.1 / 11.3 s.
 
-Design (`HighsTreeSearchDriver::run`, the asynchronous loop; only on a model
+Design (`TreeSearchDriver::run`, the asynchronous loop; only on a model
 where `restartAllowed()` holds when the loop starts -- it never turns true
 later -- so on a pure-pair model the loop is unchanged):
 
@@ -297,7 +297,7 @@ later -- so on a pure-pair model the loop is unchanged):
    whose constructor destroys the old workers (`destroyOldWorkers`, as after
    a barrier-loop restart) and re-bases the lock-free incumbent limits, the
    serial pre-phase, the frontier gate, a new fan-out.
-   `HighsTreeSearchDriver::performRestart` switches the lock-free limits off
+   `TreeSearchDriver::performRestart` switches the lock-free limits off
    (and to +inf) before the re-presolve, on every restart path: they are in
    the old presolved space, and nothing after the restart may prune against
    them before the next driver re-bases them.  The heuristic hook's deferred
@@ -419,7 +419,7 @@ test-only relaxation (node_relaxation.md, section 8).
 columns** (2026-11-23 to 2026-11-27, issue #82).  While the asynchronous tree
 had no restarts, a model with complementarity pairs AND integer columns (in
 practice `-r mip-lp`) kept one worker at any `-j` by default
-(`HighsTreeSearchDriver::serialTreeReason`, latched in `runSetup`), and only
+(`TreeSearchDriver::serialTreeReason`, latched in `runSetup`), and only
 a run that named the parallel tree (`--parallel-tree`, `-o
 bilevel_parallel_tree=on`, a raw `parallel=on`, passed to the MIP solver by
 `Highs::setBilevelParallelTreeRequest`) got the asynchronous tree there.  The

@@ -21,12 +21,14 @@
 #include "beers/core/det_effort.hpp"
 #include "beers/core/root_primal.hpp"
 #include "beers/data/log_layout.hpp"
-#include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/mip/LambdaCleanup.h"
 #include "beers/node/default_node_relaxation.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsPrimalHeuristics.h"
 #include "mip/HighsSearch.h"
+
+using namespace beers::mip;
 
 bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   // COMPLEMENTARITY RINS (bilevel_clns, default on): pin the pairs on which
@@ -542,7 +544,7 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
   // (neos-848589_0_100, neos-5114902-kasavu_50_50: 25-27 s each) summed to
   // 95 s for nothing.
   const double clamp_factor = 0.02;
-  HighsLambdaCleanupWorker& w = root_overlay_worker_;
+  LambdaCleanupWorker& w = root_overlay_worker_;
   const double ticks0 = w.ticks();
   const double rticks0 = repair_ticks_;
   if (clamp_factor > 0.0) {
@@ -554,17 +556,17 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
     res = "lp-point";
   } else {
     std::vector<double> lc_dual, lc_float;
-    const HighsLambdaCleanup::Result r = lambda_cleanup_.run(
+    const LambdaCleanup::Result r = lambda_cleanup_.run(
         *this, getDomain(), sol, root_overlay_worker_, lc_dual, &lc_float);
-    if (r == HighsLambdaCleanup::Result::kCleaned) {
-      const HighsLambdaCleanup& lc = lambda_cleanup_;
+    if (r == LambdaCleanup::Result::kCleaned) {
+      const LambdaCleanup& lc = lambda_cleanup_;
       for (size_t c = 0; c < lc.float_cols.size(); ++c) {
         const HighsInt mc = lc.float_cols[c];
         if (mc >= 0 && mc < (HighsInt)overlay.size() && c < lc_float.size())
           overlay[mc] = lc_float[c];
       }
       res = complementarityFeasible(overlay) ? "overlay" : "gap";
-    } else if (r == HighsLambdaCleanup::Result::kInfeasiblePrune) {
+    } else if (r == LambdaCleanup::Result::kInfeasiblePrune) {
       res = "infeasible";
     }
   }
@@ -744,11 +746,11 @@ int HighsPrimalHeuristics::complementarityLns(
   const double lp_size = double(heurlp.numNonzeros() + heurlp.numRows() +
                                 heurlp.numCols());
   // The node lambda-cleanup LPs of this search (its relaxation's own
-  // HighsLambdaCleanupWorker) are clamped like the node LPs; their usual
+  // LambdaCleanupWorker) are clamped like the node LPs; their usual
   // cost is small and inside the per-node charge, so their ticks are not
   // charged separately -- the clamp is what bounds the pathological case
   // (sing326_50_50: 90 s of cleanup LPs inside one 9-node dive).
-  HighsLambdaCleanupWorker& lcw = heurRelaxation->cleanupWorker();
+  LambdaCleanupWorker& lcw = heurRelaxation->cleanupWorker();
   lcw.clamp = det;
   const double ticks0 = heurlp.effort();
   const double rticks0 = md.repair_ticks_;
@@ -818,7 +820,7 @@ int HighsPrimalHeuristics::complementarityLns(
     }
     // dive() takes an ABSOLUTE cumulative node limit (it tests
     // `nnodes >= nodeLim` against the search's running count), not a
-    // remaining budget -- HighsTreeSearchDriver converts the same way.
+    // remaining budget -- TreeSearchDriver converts the same way.
     // Passing the remainder made the limit already true on entry after the
     // first dive, so each call processed a node or two and returned
     // kBranched: the rung's work was unchanged but it was split into ~n/2

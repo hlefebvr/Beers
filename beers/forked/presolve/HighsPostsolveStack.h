@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/presolve/HighsPostsolveStack.h; modified for Beers.
 /**@file HighsPostsolveStack.h
  * @brief Class to hold all information for postsolve and can transform back
  * primal and dual solutions.

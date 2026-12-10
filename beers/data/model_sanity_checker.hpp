@@ -15,7 +15,7 @@
 
 #include <iostream>
 
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 
 // ----------------------------------------------------------------------------

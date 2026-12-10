@@ -400,7 +400,7 @@ profiler) counts every access made on such a thread, and asserts in a
 Debug build.  `BEERS_PROBE_TRACE` prints the per-pass count in the
 `[probe-par] ... decisions merged` line, together with the side-worker
 proofs and the deferred solutions.  It also prints the first accesses by
-name.  ctest `beers_bmilplib_410_8_{lplp,miplp}_j4_probe_side_threads_highs_bnb`
+name.  ctest `beers_bmilplib_410_8_{lplp,miplp}_j4_probe_side_threads`
 require the count to be 0 while the formerly racing paths run.
 
 **History.**  Until 2026-11-27 the side workers' proofs ran the clique
@@ -464,7 +464,7 @@ Mid-search passes (bit 3) are opt-in: their cutoff-valid decisions reshape
 the tree with instance-dependent sign (interdiction40-7 bound 48->58 at 60s,
 interdiction40-9 48->35, both reproducible).
 
-## Leverage-promoted branching candidates (from HighsMipSolverData.cpp, complementarityRootProbe / HighsComplementarityBranching.cpp, complBranchPromote)
+## Leverage-promoted branching candidates (from HighsMipSolverData.cpp, complementarityRootProbe / ComplementarityBranching.cpp, complBranchPromote)
 
 **The gap.** `HighsSearch::complementarityBranch` only considers pairs the
 node LP *violates* (`pairval.violation <= feastol` -> `continue`). On a KKT
@@ -1446,7 +1446,7 @@ at full cost** (probe time 1.61 s either way), so the probe pass is not the
 expense -- its output is.  Direct separation cost is negligible (0.01 ->
 1.15 s); the cost is downstream.
 
-Aging does not reclaim these.  `HighsComplementarityCuts` adds through
+Aging does not reclaim these.  `ComplementarityCuts` adds through
 `cutpool.addCut`, so the full pool machinery applies (duplicate rejection,
 `agelim_`, the `softlimit_` pressure loop, `performAging()` from
 `HighsSeparation.cpp:428` and three sites in `HighsSearch`).  But a cut

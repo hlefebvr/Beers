@@ -8,7 +8,7 @@
 
 #include "Highs.h"
 #include "beers/core/bilevel_rounding.h"
-#include "beers/data/highs_model_ops.h"
+#include "beers/data/model_ops.h"
 
 using Rounding = beers::core::rounding::BilevelRounding;
 

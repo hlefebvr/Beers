@@ -5,7 +5,7 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 
 **Where it runs.** The clean-up is the ranking lambda of the default node relaxation
 (`beers::DefaultNodeRelaxation`, [node_relaxation.md](node_relaxation.md)): the relaxation
-owns the search's `HighsLambdaCleanupWorker`, one per instance, created with it, and answers
+owns the search's `LambdaCleanupWorker`, one per instance, created with it, and answers
 `branchingDuals` with the cleaned duals, the bound-exceeding prune of a self-contained
 infeasible system, and the pair values the candidate loop reuses. The incumbent overlay and
 the prunes stay in the search. CLNS clamps the clean-up LPs of its dive through its own
@@ -14,7 +14,7 @@ library, with workers of their own.
 
 # Staged from source comments: lambda cleanup
 
-## Default-ON flip: the full-corpus measurement (from HighsLambdaCleanup.cpp, lambdaCleanupEnabled)
+## Default-ON flip: the full-corpus measurement (from LambdaCleanup.cpp, lambdaCleanupEnabled)
 
 bilevel_dual_cleanup was flipped to default ON after measuring it on the full
 curated set (434 instances, -t 300, -j 1) against the same binary with the
@@ -29,7 +29,7 @@ The eight gains are bab2_0_100, bab6_0_100, ex10_0_100, ex10_50_50,
 lseu-0.900000, mod010-0.500000, nursesched-sprint02_0_100 and
 satellites2-40_0_100, every one of them a 300s timeout turned into a proof.
 
-## Uniform vs gap weighting (from HighsLambdaCleanup.cpp, objective swap in run)
+## Uniform vs gap weighting (from LambdaCleanup.cpp, objective swap in run)
 
 The weights are uniform: w_i = 1.0 per violated-partner pair (the gap
 weighting's switch was retired on 2026-11-14).  The alternative measured
@@ -52,7 +52,7 @@ the price of mod010-0.500000 (257s of a 300s budget, i.e. the marginal one)
 -- a 2-for-1 trade.
 # Lambda cleanup — notes on the MIP-layer code
 
-## Rank-mode measurements and the guarded dead end (from HighsComplementarityBranching.cpp, complBranchCleanupRerank; formerly HighsSearch.cpp)
+## Rank-mode measurements and the guarded dead end (from ComplementarityBranching.cpp, complBranchCleanupRerank; formerly HighsSearch.cpp)
 
 Two ranking modes over the raw survivors, measured when the rank mode was
 still switchable; product is the only rule since 2026-11-19. Two
@@ -106,7 +106,7 @@ picks DO have a positive cleaned dual -- it just orders them badly. The win
 and the blowup share one cause, the cleaned dual in the score, and no
 admissibility filter separates them.
 
-## Committing the cleaned winner (from HighsComplementarityBranching.cpp, cleaned-winner commit; formerly HighsSearch.cpp)
+## Committing the cleaned winner (from ComplementarityBranching.cpp, cleaned-winner commit; formerly HighsSearch.cpp)
 
 Committing a different column with the raw winner's pin branches the wrong
 bound spec, which makes no-op children (observed as an openNodesToQueue
@@ -116,7 +116,7 @@ pin (col_boundtype/col_boundval). Branching points stay the RAW clamped
 values: they feed pseudocost observations, which must describe the node the
 child was actually cut from -- only the RANKING used cleaned duals.
 
-## The col_value branching-point bug (from HighsComplementarityBranching.cpp, cleaned-winner commit; formerly HighsSearch.cpp)
+## The col_value branching-point bug (from ComplementarityBranching.cpp, cleaned-winner commit; formerly HighsSearch.cpp)
 
 The branching POINT is the column VALUE, not the residual (pseudocost deltas
 are boundval - point). They coincide only for the historic at_upper=false,

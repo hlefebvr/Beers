@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/mip/HighsComplementarityCuts.h
+/**@file beers/mip/ComplementarityCuts.h
  * @brief Balas (1971) intersection cuts for complementarity pairs.
  *
  * For LP-LP bilevel problems solved via KKT reformulation, the model has
@@ -21,8 +21,8 @@
  * disjunction alone.
  */
 
-#ifndef MIP_HIGHS_COMPLEMENTARITY_CUTS_H_
-#define MIP_HIGHS_COMPLEMENTARITY_CUTS_H_
+#ifndef BEERS_MIP_COMPLEMENTARITY_CUTS_H_
+#define BEERS_MIP_COMPLEMENTARITY_CUTS_H_
 
 #include <cstdint>
 #include <map>
@@ -33,7 +33,10 @@
 #include "mip/HighsCutSense.h"
 #include "mip/HighsSeparator.h"
 
-class HighsComplementarityCuts : public HighsSeparator {
+namespace beers {
+namespace mip {
+
+class ComplementarityCuts : public HighsSeparator {
   // Adaptive kill-switch for node-cut globalization: during the probing
   // window would-be-pooled cuts are BUFFERED here, not pooled -- nothing
   // may enter the pool until the margin-death regime is known.  The regime
@@ -157,8 +160,11 @@ class HighsComplementarityCuts : public HighsSeparator {
     bpc_pooled_ = 0;
   }
 
-  HighsComplementarityCuts(const HighsMipSolver& mipsolver)
+  ComplementarityCuts(const HighsMipSolver& mipsolver)
       : HighsSeparator(mipsolver, "Separation: Complementarity") {}
 };
+
+}  // namespace mip
+}  // namespace beers
 
 #endif

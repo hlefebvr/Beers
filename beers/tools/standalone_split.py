@@ -60,6 +60,10 @@ Commands
   move --step S [--docs] [--check]
                             carry out move S (vendored or beers); with
                             --docs only the Markdown path rewrite
+  names [--check]           apply beers/tools/rename-map.tsv to the Beers
+                            tree: git mv of the renamed files and the token
+                            rewrite of every tracked text file outside
+                            third_party/highs/ (read_rename_map says how)
   check [--upstream DIR] [--require-base]
                             what the tests and CI run: the manifest covers
                             the tree (tracked and untracked files), each move
@@ -95,6 +99,7 @@ FORKED = "beers/forked"
 SELF = "beers/tools/standalone_split.py"
 MANIFEST = "beers/tools/split-manifest.tsv"
 VENDORED_MD = VENDOR + "/VENDORED.md"
+PORTS_MD = VENDOR + "/PORTS.md"
 PATCH_DIR = VENDOR + "/patches"
 
 STEPS = ("vendored", "beers")
@@ -337,7 +342,7 @@ BUILD_SUFFIXES = (".cmake", ".yml", ".yaml", ".py", ".sh")
 REWRITE_SKIP = {
     SELF, MANIFEST, "beers/tools/rename-to-beers.py",
     # Records of past changes and of upstream's own paths.
-    "CHANGELOG.md", "UPSTREAM_DIFF.md", "UPSTREAM_PORTS.md", VENDORED_MD,
+    "CHANGELOG.md", "UPSTREAM_DIFF.md", VENDORED_MD, PORTS_MD,
 }
 CXX_SUFFIXES = (".h", ".hh", ".hpp", ".c", ".cc", ".cpp")
 
@@ -414,7 +419,7 @@ def source_of(path):
     exp = explicit_sources()
     if path in exp:
         return exp[path]
-    if path in COPIES.values() or path == VENDORED_MD \
+    if path in COPIES.values() or path in (VENDORED_MD, PORTS_MD) \
             or path.startswith(PATCH_DIR + "/"):
         return None
     if path.startswith(VENDOR + "/"):
@@ -717,7 +722,7 @@ upstream's `README.md`, `AUTHORS`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and
 | | |
 |---|---|
 | **Base** | HiGHS v1.15.1, `04024d701` (ERGO-Code/HiGHS, merge of PR #3127) |
-| **Ports** | single fixes ported from later releases, recorded in [`UPSTREAM_PORTS.md`](../../UPSTREAM_PORTS.md) |
+| **Ports** | single fixes ported from later releases, recorded in [`PORTS.md`](PORTS.md) |
 | **Forked files** | the upstream files Beers changed most live in [`beers/forked/`](../../beers/forked) and are Beers code, not patches |
 
 Every file here is verbatim v1.15.1, carries a patch recorded below, is a file
@@ -1426,10 +1431,241 @@ def cmd_move(root, args):
 
 # ---------------------------------------------------------------- main
 
+# ---------------------------------------------------------------- names
+
+RENAME_MAP = "beers/tools/rename-map.tsv"
+# Never rewritten by the names command: the vendored block keeps upstream's
+# names, the changelog records what was, the map and the old-layout tool
+# name the old names on purpose, and the manifest's source column records
+# where a file came from.
+NAMES_SKIP_PREFIX = (VENDOR + "/",)
+NAMES_SKIP = {"CHANGELOG.md", RENAME_MAP, MANIFEST,
+              "beers/tools/rename-to-beers.py"}
+NAMES_CODE_EXT = (".c", ".cc", ".cpp", ".h", ".hh", ".hpp", ".py")
+NAMES_TEXT_EXT = NAMES_CODE_EXT + (
+    ".md", ".txt", ".cmake", ".sh", ".yml", ".yaml", ".in", ".html", ".tsv",
+    ".json", ".cfg", ".toml")
+NAMES_TEXT_NAMES = {"CMakeLists.txt", ".gitignore"}
+KEEP_LINE = "rename-to-beers: keep"
+KEEP_OFF = "rename-to-beers: off"
+KEEP_ON = "rename-to-beers: on"
+
+
+def read_rename_map(root):
+    """Rows (kind, old, new, flags) of beers/tools/rename-map.tsv.
+
+    kind file:  old and new are paths in one directory; the file moves
+                (git mv) and every mention of its base name follows,
+                inside strings too (include lines are strings).
+    kind token: an identifier; replaced on word boundaries.  In C, C++ and
+                Python files only outside string and character literals,
+                unless flags holds "strings".  A row with a "scope=DIR/"
+                flag applies only below DIR/, one with "outside=DIR/" only
+                outside it.
+    Rows apply in file order; file rows run before token rows.
+    """
+    path = os.path.join(root, RENAME_MAP)
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            line = line.rstrip("\n")
+            if not line or line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            if len(cols) < 3 or cols[0] not in ("file", "token"):
+                raise SplitError("%s:%d: bad row" % (RENAME_MAP, n))
+            flags = set(cols[3].split(",")) if len(cols) > 3 and cols[3] else set()
+            rows.append((cols[0], cols[1], cols[2], flags))
+    for kind, old, new, _ in rows:
+        if kind == "file":
+            if posixpath.dirname(old) != posixpath.dirname(new):
+                raise SplitError("file row leaves its directory: %s" % old)
+            for p in (old, new):
+                if p.startswith(NAMES_SKIP_PREFIX):
+                    raise SplitError("file row inside %s: %s" % (VENDOR, p))
+        elif not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", old):
+            raise SplitError("token row is not an identifier: %s" % old)
+    return rows
+
+
+def names_targets(root):
+    out = []
+    for p in tracked(root):
+        if p in NAMES_SKIP or p.startswith(NAMES_SKIP_PREFIX):
+            continue
+        if posixpath.basename(p) in NAMES_TEXT_NAMES or p.endswith(NAMES_TEXT_EXT):
+            out.append(p)
+    return out
+
+
+def literal_spans(text, python):
+    """Spans (start, end) of string and character literals."""
+    spans = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if python and c == "#":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if not python and text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if not python and text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if not python and c == "R" and text.startswith('R"', i) and (
+                i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            m = re.match(r'R"([^(\s]{0,16})\(', text[i:])
+            if m:
+                close = ")" + m.group(1) + '"'
+                j = text.find(close, i + m.end())
+                j = n if j < 0 else j + len(close)
+                spans.append((i, j))
+                i = j
+                continue
+        if c in "\"'":
+            if not python and c == "'" and i > 0 and text[i - 1].isalnum():
+                i += 1  # digit separator
+                continue
+            q = c
+            if python and text.startswith(q * 3, i):
+                q = q * 3
+            j = i + len(q)
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text.startswith(q, j):
+                    j += len(q)
+                    break
+                if len(q) == 1 and text[j] == "\n":
+                    break
+                j += 1
+            spans.append((i, j))
+            i = j
+            continue
+        i += 1
+    return spans
+
+
+def protected_line_spans(text):
+    spans = []
+    off = False
+    pos = 0
+    for line in text.splitlines(True):
+        end = pos + len(line)
+        if KEEP_OFF in line:
+            off = True
+        if off or KEEP_LINE in line:
+            spans.append((pos, end))
+        if KEEP_ON in line:
+            off = False
+        pos = end
+    return spans
+
+
+def replace_outside(text, pattern, repl, spans):
+    out = []
+    last = 0
+    k = 0
+    for m in pattern.finditer(text):
+        s = m.start()
+        while k < len(spans) and spans[k][1] <= s:
+            k += 1
+        if k < len(spans) and spans[k][0] <= s < spans[k][1]:
+            continue
+        out.append(text[last:s])
+        out.append(repl)
+        last = m.end()
+    out.append(text[last:])
+    return "".join(out)
+
+
+def in_scope(path, flags):
+    for f in flags:
+        if f.startswith("scope=") and not path.startswith(f[6:]):
+            return False
+        if f.startswith("outside=") and path.startswith(f[8:]):
+            return False
+    return True
+
+
+def rename_text(path, text, rows):
+    code = path.endswith(NAMES_CODE_EXT)
+    python = path.endswith(".py")
+    for kind, old, new, flags in rows:
+        if not in_scope(path, flags):
+            continue
+        if kind == "file":
+            a, b = posixpath.basename(old), posixpath.basename(new)
+            pat = re.compile(r"(?<![A-Za-z0-9_.])" + re.escape(a) +
+                             r"(?![A-Za-z0-9_])")
+            text = replace_outside(text, pat, b, protected_line_spans(text))
+            continue
+        # A token followed by a source suffix (or a brace list of them) is
+        # a file name: file rows rename files.
+        pat = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(old) +
+                         r"(?![A-Za-z0-9_])(?!\.(?:h|hh|hpp|c|cc|cpp)\b|\.\{)")
+        if not pat.search(text):
+            continue
+        spans = protected_line_spans(text)
+        if code and "strings" not in flags:
+            spans = sorted(spans + literal_spans(text, python))
+        text = replace_outside(text, pat, new, spans)
+    return text
+
+
+def cmd_names(root, args):
+    rows = read_rename_map(root)
+    files = [r for r in rows if r[0] == "file"]
+    have = set(tracked(root))
+    moves = []
+    for _, old, new, _ in files:
+        if old in have and new in have:
+            raise SplitError("both %s and %s exist" % (old, new))
+        if old in have:
+            moves.append((old, new))
+        elif new not in have:
+            raise SplitError("neither %s nor %s exists" % (old, new))
+    targets = names_targets(root)
+    changed = []
+    for p in targets:
+        data = read_bytes(root, p)
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        post = p
+        for old, new in moves:
+            if p == old:
+                post = new
+        new_text = rename_text(post, text, rows)
+        if new_text != text:
+            changed.append((p, new_text))
+    for old, new in moves:
+        print("move %s -> %s" % (old, new))
+    for p, _ in changed:
+        print("rewrite %s" % p)
+    if args.check:
+        return 1 if (moves or changed) else 0
+    for old, new in moves:
+        run_git(root, "mv", old, new)
+    for p, new_text in changed:
+        for old, new in moves:
+            if p == old:
+                p = new
+        write_bytes(root, p, new_text.encode("utf-8"))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=("manifest", "records", "move", "check"))
+    ap.add_argument("command", choices=("manifest", "records", "move", "names",
+                                        "check"))
     ap.add_argument("--root", help="work tree (default: the one holding this "
                     "script)")
     ap.add_argument("--check", action="store_true",
@@ -1459,6 +1695,8 @@ def main(argv=None):
             return cmd_records(root, args)
         if args.command == "move":
             return cmd_move(root, args)
+        if args.command == "names":
+            return cmd_names(root, args)
         return cmd_check(root, args)
     except SplitError as e:
         print("error: %s" % e)

@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/lp_data/HighsInterface.cpp; modified for Beers.
 /**@file lp_data/HighsInterface.cpp
  * @brief
  */
@@ -533,7 +534,7 @@ static std::vector<HighsInt> buildDeleteIndexMap(
 
 // Push a column and/or row deletion through lp.bilevel_.
 //
-// Every index in HighsBilevelAnnotations addresses THIS LP (see the
+// Every index in BilevelAnnotations addresses THIS LP (see the
 // INDEX-SPACE CONTRACT on HighsLp::bilevel_), so a deletion that compacts the
 // column or row space silently re-points them at unrelated columns/rows --
 // exactly the failure the struct exists to prevent.  Nothing else in
@@ -564,7 +565,7 @@ static void deleteBilevelAnnotations(HighsLp& lp,
 
   HighsInt num_dropped = 0;
   if (!lp.bilevel_.pairs.empty()) {
-    std::vector<HighsLp::HighsComplementarityPair> kept;
+    std::vector<HighsLp::ComplementarityPair> kept;
     kept.reserve(lp.bilevel_.pairs.size());
     for (const auto& pair : lp.bilevel_.pairs) {
       const HighsInt first = map_index(col_map, pair.first);
@@ -578,7 +579,7 @@ static void deleteBilevelAnnotations(HighsLp& lp,
     lp.bilevel_.pairs.swap(kept);
   }
   if (!lp.bilevel_.row_pairs.empty()) {
-    std::vector<HighsLp::HighsComplementarityRowPair> kept;
+    std::vector<HighsLp::ComplementarityRowPair> kept;
     kept.reserve(lp.bilevel_.row_pairs.size());
     for (const auto& pair : lp.bilevel_.row_pairs) {
       const HighsInt first = map_index(row_map, pair.first);
@@ -617,7 +618,7 @@ static void deleteBilevelAnnotations(HighsLp& lp,
     fd.published_num_col = stamped ? lp.num_col_ : -1;
   }
 
-  // Exactly the three disjuncts HighsBilevelAnnotations::empty() tests, so
+  // Exactly the three disjuncts BilevelAnnotations::empty() tests, so
   // empty() can never early-out of a clear this would have performed.
   // Deliberately coarse on the row path: the base form carries only COLUMN
   // indices, so a pure row deletion cannot invalidate it, yet it is
@@ -629,7 +630,7 @@ static void deleteBilevelAnnotations(HighsLp& lp,
                             !lp.bilevel_.sd_template.base_index.empty();
   if (had_cut_data) {
     lp.bilevel_.sd_capbound.clear();
-    lp.bilevel_.sd_template = HighsLp::HighsSdTemplate();
+    lp.bilevel_.sd_template = HighsLp::SdTemplate();
     highsLogUser(log_options, HighsLogType::kWarning,
                  "deleteCols/deleteRows: strong-duality cut data is indexed "
                  "against the pre-deletion model and has been discarded\n");

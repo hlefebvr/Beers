@@ -72,7 +72,7 @@ HighsLp buildModel() {
   sd.base_index = {0};
   sd.base_value = {1};
   sd.base_const = 0;
-  HighsLp::HighsSdLink lk;
+  HighsLp::SdLink lk;
   lk.u_col = 0;
   lk.expr_index = {1, 2};
   lk.expr_value = {0.1, 0.3};
@@ -98,7 +98,7 @@ bool sameValue(const HighsCDouble& a, const HighsCDouble& b) {
 // The presolved model after runMipPresolve, with or without the root block.
 struct Presolved {
   HighsLp model;
-  HighsLp::HighsSdTemplate tmpl;
+  HighsLp::SdTemplate tmpl;
   std::map<HighsInt, HighsCDouble> composed;  // the form through the map
   HighsCDouble composed_const = 0.0;
   bool map_ok = false;
@@ -169,7 +169,7 @@ int main() {
   check(bare.tmpl.links.size() == 1,
         "the presolved template keeps the link");
   if (bare.tmpl.links.size() != 1) return 1;
-  const HighsLp::HighsSdLink& lk = bare.tmpl.links[0];
+  const HighsLp::SdLink& lk = bare.tmpl.links[0];
   bool form_exact = lk.expr_index.size() == bare.composed.size() &&
                     sameValue(HighsCDouble(lk.expr_shift),
                               bare.composed_const);
@@ -193,14 +193,14 @@ int main() {
   // base + R - G >= -base_const with the stored boxes:
   //   OE1: base + Eu*u + Ul*e - Ul*Eu >= -base_const
   //   OE2: base + El*u + Uh*e - Uh*El >= -base_const
-  const HighsLp::HighsSdTemplate& tm = with.tmpl;
+  const HighsLp::SdTemplate& tm = with.tmpl;
   auto exactCorner = [&](double cu, double ce, double cc,
                          std::map<HighsInt, HighsCDouble>& row,
                          HighsCDouble& side) {
     row.clear();
     for (size_t k = 0; k < tm.base_index.size(); ++k)
       row[tm.base_index[k]] += tm.base_value[k];
-    const HighsLp::HighsSdLink& l = tm.links[0];
+    const HighsLp::SdLink& l = tm.links[0];
     row[l.u_col] += HighsCDouble(cu) * l.u_scale;
     for (size_t k = 0; k < l.expr_index.size(); ++k)
       row[l.expr_index[k]] += HighsCDouble(ce) * HighsCDouble(l.expr_value[k]);

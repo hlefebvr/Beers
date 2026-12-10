@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsDomain.h; modified for Beers.
 #ifndef HIGHS_DOMAIN_H_
 #define HIGHS_DOMAIN_H_
 

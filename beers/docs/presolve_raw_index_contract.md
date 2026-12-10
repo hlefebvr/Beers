@@ -42,7 +42,7 @@ remapped — see the audit below.
 ## The contract for new publishers
 
 1. **Publish into `HighsLp::bilevel_`**, not as a loose `HighsLp` field. See the
-   comment block above `HighsBilevelAnnotations` in `beers/forked/lp_data/HighsLp.h`.
+   comment block above `BilevelAnnotations` in `beers/forked/lp_data/HighsLp.h`.
    The migration is complete: the pairs, the row pairs and the SD template sit
    there as `bilevel_.pairs`, `bilevel_.row_pairs` and `bilevel_.sd_template`
    (history at the end of this file).
@@ -234,9 +234,9 @@ Commit `1dbcac2b3` closed the immediate exposure while the branch still existed:
   `seedCutPool()`, and the `runMipPresolve()` call site.
 * `beers/forked/presolve/HighsPostsolveStack.h` — `getOrigColsIndex()`,
   `origColTransformed()`, `buildAffinePrimalMap()`.
-* `beers/mip/HighsSdCapBoundCuts.cpp`, `highs/mip/HighsProductMcCormickCuts.cpp`,
+* `beers/mip/SdCapBoundCuts.cpp`, `highs/mip/HighsProductMcCormickCuts.cpp`,
   `beers/forked/mip/HighsDomain.cpp` — consumer-side guards.
-* `beers/forked/lp_data/HighsLp.h` — `HighsBilevelAnnotations` and its index-space
+* `beers/forked/lp_data/HighsLp.h` — `BilevelAnnotations` and its index-space
   contract comment.
 
 ---
@@ -245,7 +245,7 @@ Commit `1dbcac2b3` closed the immediate exposure while the branch still existed:
 
 # presolve_raw_index_contract narrative moved from core lp_data source comments
 
-## Bilevel annotations struct: migration history (from beers/forked/lp_data/HighsLp.h, HighsBilevelAnnotations)
+## Bilevel annotations struct: migration history (from beers/forked/lp_data/HighsLp.h, BilevelAnnotations)
 
 The migration into the bilevel annotations struct is COMPLETE.
 complementarity_pairs_, complementarity_row_pairs_, product_triples_ and

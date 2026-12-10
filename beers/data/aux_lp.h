@@ -7,7 +7,7 @@
 ///         the thread swap and status mapping of hgs_optimize / hgs_status.
 ///
 ///         The edit helpers mirror the hgs_* model operations of
-///         highs_model_ops.h one to one (they reach the very same Highs
+///         model_ops.h one to one (they reach the very same Highs
 ///         calls), which keeps a migrated site bitwise neutral.
 ///
 ///         Design: beers/docs/simplex_interface.md, "LPs on their solver

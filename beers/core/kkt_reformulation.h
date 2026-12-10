@@ -37,7 +37,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
-#include "beers/mip/HighsMipHeuristicHook.h"
+#include "beers/mip/MipHeuristicHook.h"
 #pragma clang diagnostic pop
 
 #include <beers/data/env_flag.hpp>
@@ -51,7 +51,7 @@
 #include <beers/data/solution_handler.h>
 #include <beers/data/solver_parameters.hpp>
 #include <beers/data/default_exception.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/hgs_options.hpp>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>
@@ -286,7 +286,7 @@ namespace beers
       enable_sd_exact_mode();
 
       // Publish the per-link data the LAZY capacity-bound separator needs
-      // (HighsSdCapBoundCuts). The static McCormick rows keep the globally
+      // (SdCapBoundCuts). The static McCormick rows keep the globally
       // valid reachability M; the separator re-derives the sharper
       // phi-aware bound whenever the incumbent improves and adds a stronger
       // row, which is what makes this work WITHOUT knowing an incumbent at
@@ -448,7 +448,7 @@ namespace beers
       // install the mapped SD template as PURE BOOKKEEPING -- no z column,
       // no lin_sd row, no overestimator touches model_.  remapSdTemplate
       // pushes the forms through the affine postsolve map, and
-      // HighsSdRootAggregate rebuilds the z-block in PRESOLVED space at the
+      // SdRootAggregate rebuilds the z-block in PRESOLVED space at the
       // root -- inside a throwaway SIDE aux LP, never the solved model --
       // solves it once warm from the root basis, and pools the
       // dual-aggregated row + regime corners as cuts.
@@ -495,7 +495,7 @@ namespace beers
       // Fill the four corner arrays ONCE -- the ORIGINAL-space boxes the
       // template stores per link (expr_lb/ub, u_lb/ub), read from the
       // committed column bounds and the lambda oracle.  The coverage gate is
-      // NOT decided here: HighsSdRootAggregate decides it at the root, on
+      // NOT decided here: SdRootAggregate decides it at the root, on
       // these boxes intersected with the live presolved ones, after folding
       // every link whose factor box is a single point into the base form.
       void
@@ -600,7 +600,7 @@ namespace beers
 
       // Publish the follower's FREE duals -- lambda_r of every '=' LL row
       // whose facts lb is -inf -- onto the KKT model
-      // (HighsBilevelAnnotations::follower_free_duals), right after
+      // (BilevelAnnotations::follower_free_duals), right after
       // dual_lower_level created them.  HPresolve commits their finite
       // scratch-FBBT upper bounds before its initial sweep
       // (complFreeDualUbPass).  Bound duals (mu) are never listed: the
@@ -765,7 +765,7 @@ namespace beers
       // 178 nodes -> 253013), while OE1 carries the COLLAPSE under branching
       // (with lambda_lo = 0 it reads z_p <= Cix_max*lambda_p, so branching
       // lambda_p to 0 forces z_p <= 0).  The regime-corner aggregates in
-      // HighsSdRootAggregate keep them apart for exactly this reason.
+      // SdRootAggregate keep them apart for exactly this reason.
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
 
       // Per LL row: the ClosedFormLambdaProvider bound, or -1.  Audit only

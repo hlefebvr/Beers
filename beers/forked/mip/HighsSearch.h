@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsSearch.h; modified for Beers.
 #ifndef HIGHS_SEARCH_H_
 #define HIGHS_SEARCH_H_
 
@@ -16,8 +17,8 @@
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
-#include "beers/mip/HighsLambdaCleanup.h"
-#include "beers/mip/HighsLambdaProbe.h"
+#include "beers/mip/LambdaCleanup.h"
+#include "beers/mip/LambdaProbe.h"
 #include "beers/node/node_relaxation.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolver.h"
@@ -32,8 +33,12 @@ class HighsMipSolver;
 class HighsMipWorker;
 class HighsImplications;
 class HighsCliqueTable;
-struct HighsComplBranchingState;
-struct HighsComplBranchCandidate;
+namespace beers {
+namespace mip {
+struct ComplBranchingState;
+struct ComplBranchCandidate;
+}  // namespace mip
+}  // namespace beers
 
 class HighsSearch {
  public:
@@ -149,11 +154,11 @@ class HighsSearch {
   // (not reset by a lambda-probe re-evaluation); -1 before the first.
   int64_t nodeEvalIters0_ = -1;
   // lambda-side node probing (bilevel_lambda_probing): this search's skip state.
-  HighsLambdaProbeWorker lambdaProbeWorker_;
-  // Complementarity pair branching (beers/mip/HighsComplementarityBranching.h):
+  beers::mip::LambdaProbeWorker lambdaProbeWorker_;
+  // Complementarity pair branching (beers/mip/ComplementarityBranching.h):
   // this search's policy instance and candidate buffers, created on the
   // first pair branch.  shared_ptr only because the type is incomplete here.
-  std::shared_ptr<HighsComplBranchingState> complBranching_;
+  std::shared_ptr<beers::mip::ComplBranchingState> complBranching_;
   // Pairs (numComplementarityPairs() indices) violated in the ORIGINAL space
   // by the current node's LP point, filled by evaluateNode when a leaf that
   // passed the presolved complementarity test was rejected after postsolve.
@@ -182,7 +187,7 @@ class HighsSearch {
   double evalSharedOptimalityLimit_ = kHighsInf;
 
   // Engine side of complementarity pair branching, defined in
-  // HighsComplementarityBranching.cpp.  complementarityBranch returns true
+  // ComplementarityBranching.cpp.  complementarityBranch returns true
   // iff it pruned the node (`result` set); otherwise the node either carries
   // a pair branching decision or none was possible.
   bool complementarityBranch(NodeData& currnode, double childLb,
@@ -195,7 +200,7 @@ class HighsSearch {
   // Sets the pair branching decision of `pick` on the node (primal-tight
   // child first; openComplementaritySibling makes the dual-zero child).
   void applyPairBranching(NodeData& currnode,
-                          const HighsComplBranchCandidate& pick,
+                          const beers::mip::ComplBranchCandidate& pick,
                           double childLb);
   // Turn a complementarity node's remaining child into the sibling child
   // (dual column fixed to 0).  Returns false for any other node.
@@ -222,7 +227,7 @@ class HighsSearch {
   NodeResult recoverWithJointRelaxation();
   // Lambda completion of leaf points (completeLeafLambda), created at its
   // first use: the elastic clean-up LP of this search.
-  std::unique_ptr<HighsLambdaCleanupWorker> completionWorker_;
+  std::unique_ptr<beers::mip::LambdaCleanupWorker> completionWorker_;
   std::vector<double> completedLeaf_;
 
  private:

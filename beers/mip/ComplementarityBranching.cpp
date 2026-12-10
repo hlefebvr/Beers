@@ -5,13 +5,13 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/mip/HighsComplementarityBranching.cpp
+/**@file beers/mip/ComplementarityBranching.cpp
  * @brief Complementarity pair branching: the engine side
  * (HighsSearch::complementarityBranch, HighsSearch::openComplementaritySibling)
  * and the policy side (built-in rules, stages, registry).  Overview and the
- * how-to for new policies: HighsComplementarityBranching.h.
+ * how-to for new policies: ComplementarityBranching.h.
  */
-#include "beers/mip/HighsComplementarityBranching.h"
+#include "beers/mip/ComplementarityBranching.h"
 
 #include <algorithm>
 #include <cassert>
@@ -28,18 +28,21 @@
 #include "io/HighsIO.h"
 #include "lp_data/HighsOptions.h"
 #include "mip/HighsDomain.h"
-#include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/mip/LambdaCleanup.h"
 #include "beers/node/default_node_relaxation.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsSearch.h"
 
+namespace beers {
+namespace mip {
+
 // ====================================================================
 // Policy side: scorers, stages, built-in rules.
 // ====================================================================
-double complBranchScoreProduct(const HighsComplBranchContext&,
-                               const HighsComplBranchCandidate& c) {
+double complBranchScoreProduct(const ComplBranchContext&,
+                               const ComplBranchCandidate& c) {
   return std::fabs(c.value.primal) * std::fabs(c.value.dual);
 }
 
@@ -48,8 +51,8 @@ double complBranchScoreProduct(const HighsComplBranchContext&,
 // the most two-sided-infeasible pair. Unlike the product, a large-magnitude
 // side cannot inflate the score of a pair that is nearly satisfied on its
 // other side (scale-robust).
-double complBranchScoreMinViolation(const HighsComplBranchContext&,
-                                    const HighsComplBranchCandidate& c) {
+double complBranchScoreMinViolation(const ComplBranchContext&,
+                                    const ComplBranchCandidate& c) {
   return c.value.violation;
 }
 
@@ -59,8 +62,8 @@ double complBranchScoreMinViolation(const HighsComplBranchContext&,
 // the estimates are warm from node 1 and then update dynamically like any
 // pseudocost.  Row pairs, and every pair while the average pseudocost is
 // still zero, are scored by the product.
-double complBranchScorePseudocost(const HighsComplBranchContext& ctx,
-                                  const HighsComplBranchCandidate& c) {
+double complBranchScorePseudocost(const ComplBranchContext& ctx,
+                                  const ComplBranchCandidate& c) {
   const HighsPseudocost* pc = ctx.pseudocost;
   if (pc == nullptr || !(pc->getAvgPseudocost() > 0.0) || c.value.is_row)
     return complBranchScoreProduct(ctx, c);
@@ -76,8 +79,8 @@ double complBranchScorePseudocost(const HighsComplBranchContext& ctx,
   return score_s * score_lam;
 }
 
-HighsInt complBranchArgmax(const HighsComplBranchContext& ctx,
-                           HighsComplBranchScorer scorer, double* best_score) {
+HighsInt complBranchArgmax(const ComplBranchContext& ctx,
+                           ComplBranchScorer scorer, double* best_score) {
   // The score is only a preference: every candidate is a violated pair that
   // MUST be branchable (a violated pair with a sub-feastol *product*, e.g.
   // s ~ 2e-6, lambda ~ 1e-2 on badly scaled instances, must still be
@@ -95,7 +98,7 @@ HighsInt complBranchArgmax(const HighsComplBranchContext& ctx,
   return best_k;
 }
 
-HighsInt complBranchCleanupRerank(const HighsComplBranchContext& ctx,
+HighsInt complBranchCleanupRerank(const ComplBranchContext& ctx,
                                   HighsInt current, bool* changed) {
   if (changed) *changed = false;
   if (ctx.cleaned_dual == nullptr || ctx.candidates.empty()) return current;
@@ -114,7 +117,7 @@ HighsInt complBranchCleanupRerank(const HighsComplBranchContext& ctx,
   HighsInt lc_best = -1;
   double lc_max_dual = 0.0;
   for (size_t k = 0; k < ctx.candidates.size(); ++k) {
-    const HighsComplBranchCandidate& c = ctx.candidates[k];
+    const ComplBranchCandidate& c = ctx.candidates[k];
     const double cd = std::fabs(lc_dual[c.pair_index]);
     lc_max_dual = std::max(lc_max_dual, cd);
     const double cscore = std::fabs(c.value.primal) * cd;
@@ -145,8 +148,8 @@ HighsInt complBranchCleanupRerank(const HighsComplBranchContext& ctx,
   return lc_best;
 }
 
-void complBranchPromote(const HighsComplBranchContext& ctx,
-                        HighsComplBranchSelection& sel) {
+void complBranchPromote(const ComplBranchContext& ctx,
+                        ComplBranchSelection& sel) {
   // LEVERAGE-PROMOTED PICK.  The candidate list only holds pairs the node LP
   // VIOLATES.  A complementarity pair is a valid dichotomy either way (one
   // child pins the primal member at its reference bound, the other zeroes
@@ -167,18 +170,18 @@ void complBranchPromote(const HighsComplBranchContext& ctx,
   // to the all-fixed prune in branch() -- and turning that into a branch
   // would spend nodes re-deriving the same prune.
   if (sel.empty() || ctx.promoted.empty()) return;
-  sel.source = HighsComplBranchSelection::Source::kPromoted;
+  sel.source = ComplBranchSelection::Source::kPromoted;
   sel.index = 0;
 }
 
-HighsComplBranchSelection HighsComplBranchingScoredPolicy::select(
-    const HighsComplBranchContext& ctx) {
-  HighsComplBranchSelection sel;
+ComplBranchSelection ComplBranchingScoredPolicy::select(
+    const ComplBranchContext& ctx) {
+  ComplBranchSelection sel;
   HighsInt pick = complBranchArgmax(ctx, scorer_, &sel.score);
   if (cleanup_rerank_)
     pick = complBranchCleanupRerank(ctx, pick, &sel.cleanup_changed_pick);
   if (pick >= 0) {
-    sel.source = HighsComplBranchSelection::Source::kViolated;
+    sel.source = ComplBranchSelection::Source::kViolated;
     sel.index = pick;
   }
   if (promote_) complBranchPromote(ctx, sel);
@@ -218,10 +221,10 @@ std::string registryKey(const std::string& name) {
 }
 
 ComplementarityBranchingPolicyRegistry::Factory scoredFactory(
-    const char* name, HighsComplBranchScorer scorer, bool cleanup_rerank) {
+    const char* name, ComplBranchScorer scorer, bool cleanup_rerank) {
   return [name, scorer, cleanup_rerank] {
     return std::unique_ptr<ComplementarityBranchingPolicy>(
-        new HighsComplBranchingScoredPolicy(name, scorer, cleanup_rerank,
+        new ComplBranchingScoredPolicy(name, scorer, cleanup_rerank,
                                             /*promote=*/true));
   };
 }
@@ -353,7 +356,7 @@ std::string complementarityBranchingCheckOptions(const HighsOptions& options) {
 }
 
 // ====================================================================
-// Engine side (HighsSearch members; see HighsComplementarityBranching.h).
+// Engine side (HighsSearch members; see ComplementarityBranching.h).
 // ====================================================================
 namespace {
 
@@ -395,10 +398,10 @@ bool primalChildTightens(
                : localdom.col_lower_[pv.primal_col] >= pv.col_boundval);
 }
 
-HighsComplBranchCandidate makeCandidate(
+ComplBranchCandidate makeCandidate(
     const HighsDomain& localdom, HighsInt pair_index,
     const HighsMipSolverData::ComplementarityPairValue& pv, bool pin_flipped) {
-  HighsComplBranchCandidate c;
+  ComplBranchCandidate c;
   c.pair_index = pair_index;
   c.value = pv;
   c.pin_flipped = pin_flipped;
@@ -420,7 +423,7 @@ HighsComplBranchCandidate makeCandidate(
 void tryAddCandidate(const HighsDomain& localdom, HighsInt i,
                      HighsMipSolverData::ComplementarityPairValue pairval,
                      double feastol,
-                     std::vector<HighsComplBranchCandidate>& out) {
+                     std::vector<ComplBranchCandidate>& out) {
   // A pair is a branching candidate only if it fails the same per-part
   // test the leaf check uses; the product is used only for scoring.
   if (!pairval.valid || pairval.violation <= feastol) return;
@@ -477,7 +480,7 @@ void tryAddCandidate(const HighsDomain& localdom, HighsInt i,
   out.push_back(makeCandidate(localdom, i, pairval, pin_flipped));
 }
 
-// ---- Branching-point strategies (HighsComplementarityBranching.h) ---------
+// ---- Branching-point strategies (ComplementarityBranching.h) ---------
 // Face canonicalisation: the minimiser of a hashed generic dual-side
 // objective over the node LP's optimal face, used for branching only.
 // Face objective constants (measured as one setting; no knob):
@@ -520,7 +523,7 @@ struct FaceCostCache {
     ar = d.ARindex_.size();
   }
 };
-bool faceCanonPoint(const HighsMipSolver& mipsolver, HighsComplBranchPointLp& lp,
+bool faceCanonPoint(const HighsMipSolver& mipsolver, ComplBranchPointLp& lp,
                     HighsInt ncol, std::vector<double>& out,
                     FaceCostCache& cache) {
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
@@ -572,8 +575,8 @@ HighsInt countViolatedPairs(const HighsMipSolverData& mipdata,
 class NodePointStrategy : public ComplementarityBranchingPointStrategy {
  public:
   const char* name() const override { return "node"; }
-  HighsComplBranchPoint prepare(const HighsComplBranchPointContext&) override {
-    return HighsComplBranchPoint();
+  ComplBranchPoint prepare(const ComplBranchPointContext&) override {
+    return ComplBranchPoint();
   }
 };
 
@@ -594,11 +597,11 @@ class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
   explicit FaceCanonicalStrategy(bool auto_select)
       : auto_select_(auto_select) {}
   const char* name() const override { return auto_select_ ? "auto" : "face"; }
-  HighsComplBranchPoint prepare(const HighsComplBranchPointContext& ctx) override;
+  ComplBranchPoint prepare(const ComplBranchPointContext& ctx) override;
 
  private:
   // Called with ctx.solve_state.mutex held.
-  void decide(const HighsComplBranchPointContext& ctx);
+  void decide(const ComplBranchPointContext& ctx);
   bool auto_select_;
   std::vector<double> point_;
   FaceCostCache cost_cache_;
@@ -635,7 +638,7 @@ constexpr HighsInt kAutoMinCoupledRows = 2;
 // point and loses (interKP); where it exposes more violated pairs than the
 // vertex (OR) it wins.
 constexpr double kAutoFaceRatio = 1.05;
-void FaceCanonicalStrategy::decide(const HighsComplBranchPointContext& ctx) {
+void FaceCanonicalStrategy::decide(const ComplBranchPointContext& ctx) {
   const HighsMipSolver& mipsolver = ctx.mipsolver;
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
   HighsComplBranchPointSolveState& ss = ctx.solve_state;
@@ -687,9 +690,9 @@ void FaceCanonicalStrategy::decide(const HighsComplBranchPointContext& ctx) {
                (int)nviol_face);
 }
 
-HighsComplBranchPoint FaceCanonicalStrategy::prepare(
-    const HighsComplBranchPointContext& ctx) {
-  HighsComplBranchPoint bp;
+ComplBranchPoint FaceCanonicalStrategy::prepare(
+    const ComplBranchPointContext& ctx) {
+  ComplBranchPoint bp;
   if (ctx.lp == nullptr) return bp;
   const HighsMipSolver& mipsolver = ctx.mipsolver;
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
@@ -724,7 +727,7 @@ HighsComplBranchPoint FaceCanonicalStrategy::prepare(
     }
   }
   bp.point = &point_;
-  bp.cleanup = HighsComplBranchPoint::Cleanup::kSkip;
+  bp.cleanup = ComplBranchPoint::Cleanup::kSkip;
   bp.resolves_all = !any_violated;
   return bp;
 }
@@ -861,7 +864,7 @@ std::unique_ptr<ComplementarityBranchingPointStrategy> createConfiguredStrategy(
 
 // The engine's LP service for the strategy: the node relaxation's joint LP.
 // The face-LP statistics go to `stats` (the node's tally, below).
-class JointLpPointService : public HighsComplBranchPointLp {
+class JointLpPointService : public ComplBranchPointLp {
  public:
   JointLpPointService(HighsLpRelaxation& lp, HighsInt depth,
                       HighsLpRelaxation::FaceCanonStats& stats)
@@ -903,12 +906,12 @@ class BranchPointTally {
     sink_.prunes += prunes_;
     sink_.resolved += resolved_;
   }
-  void outcome(HighsComplBranchPointOutcome o) {
+  void outcome(ComplBranchPointOutcome o) {
     switch (o) {
-      case HighsComplBranchPointOutcome::kUsed: ++used_; break;
-      case HighsComplBranchPointOutcome::kFallback: ++fallback_; break;
-      case HighsComplBranchPointOutcome::kIncumbent: ++incumbents_; break;
-      case HighsComplBranchPointOutcome::kPruned: ++prunes_; break;
+      case ComplBranchPointOutcome::kUsed: ++used_; break;
+      case ComplBranchPointOutcome::kFallback: ++fallback_; break;
+      case ComplBranchPointOutcome::kIncumbent: ++incumbents_; break;
+      case ComplBranchPointOutcome::kPruned: ++prunes_; break;
     }
     strategy_.outcome(o);
   }
@@ -948,12 +951,17 @@ bool rejectedPairBranchable(
 
 // The clean-up worker of the default relaxation (its trace fields), or
 // nullptr for any other relaxation.
-HighsLambdaCleanupWorker* defaultCleanupWorker(beers::NodeRelaxation& r) {
+LambdaCleanupWorker* defaultCleanupWorker(beers::NodeRelaxation& r) {
   auto* d = dynamic_cast<beers::DefaultNodeRelaxation*>(&r);
   return d ? &d->cleanupWorker() : nullptr;
 }
 
 }  // namespace
+
+}  // namespace mip
+}  // namespace beers
+
+using namespace beers::mip;
 
 void HighsSearch::filterBranchableRejectedPairs(
     const std::vector<double>& sol) {
@@ -981,10 +989,10 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   HighsMipSolverData& mipdata = *mipsolver.mipdata_;
 
   if (!complBranching_)
-    complBranching_ = std::make_shared<HighsComplBranchingState>();
-  HighsComplBranchingState& state = *complBranching_;
+    complBranching_ = std::make_shared<ComplBranchingState>();
+  ComplBranchingState& state = *complBranching_;
 
-  // ---- Branching-point strategy (HighsComplementarityBranching.h) --------
+  // ---- Branching-point strategy (ComplementarityBranching.h) --------
   // The strategy proposes the point the candidates are built from: the node
   // LP point (strategy "node", or nothing proposed) or another point of the
   // node LP's optimal face ("face", "auto": the minimiser of a generic
@@ -997,7 +1005,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     state.point_strategy = createConfiguredStrategy(*mipsolver.options_mip_);
   BranchPointTally point_tally(mipdata.compl_branch_point_stats_,
                                *state.point_strategy);
-  HighsComplBranchPoint bpoint;
+  ComplBranchPoint bpoint;
   {
     // Without a joint LP the strategy has no LP service and proposes the
     // node point.
@@ -1006,7 +1014,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     if (joint)
       point_lp.reset(
           new JointLpPointService(*joint, getCurrentDepth(), point_tally.lp));
-    const HighsComplBranchPointContext pctx{
+    const ComplBranchPointContext pctx{
         mipsolver,   rawsol,         localdom, (HighsInt)getCurrentDepth(),
         inheuristic, point_lp.get(), mipdata.compl_branch_point_,
         getUpperLimit()};
@@ -1023,10 +1031,10 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
         if (addIncumbent(facesol, outcome.objective,
                          kSolutionSourceBilevelLambdaOverlay))
           point_tally.outcome(
-              HighsComplBranchPointOutcome::kIncumbent);
+              ComplBranchPointOutcome::kIncumbent);
         if (getUpperLimit() < cutoffbnd) relaxation_->setCutoff(getUpperLimit());
         if (outcome.bound_valid && outcome.bound >= getUpperLimit()) {
-          point_tally.outcome(HighsComplBranchPointOutcome::kPruned);
+          point_tally.outcome(ComplBranchPointOutcome::kPruned);
           addBoundExceedingConflict();
           mipdata.debugSolution.nodePruned(localdom);
           treeweight += std::ldexp(1.0, 1 - getCurrentDepth());
@@ -1042,8 +1050,8 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   }
   // The cleanup behaviour the strategy chose for its point; the node point
   // always gets the ordinary cleanup.
-  const HighsComplBranchPoint::Cleanup point_cleanup =
-      solp != &rawsol ? bpoint.cleanup : HighsComplBranchPoint::Cleanup::kRun;
+  const ComplBranchPoint::Cleanup point_cleanup =
+      solp != &rawsol ? bpoint.cleanup : ComplBranchPoint::Cleanup::kRun;
   const auto& sol = *solp;
 
   // ---- Engine pre-selection step: lambda-cleanup ------------------------
@@ -1051,14 +1059,14 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // pivot luck (zero cost, pinned only by stationarity), so re-derive
   // canonical duals as the min-complementarity-gap point of the small
   // auxiliary LP before scoring pairs.  Cleaned values feed ONLY the policy
-  // (read-only, HighsComplBranchContext::cleaned_dual) and the incumbent
+  // (read-only, ComplBranchContext::cleaned_dual) and the incumbent
   // overlay here -- never the LP solution, pseudocosts, or the domain (see
-  // HighsLambdaCleanup.h).
+  // LambdaCleanup.h).
   beers::BranchingDuals duals;
-  if (point_cleanup != HighsComplBranchPoint::Cleanup::kSkip) {
+  if (point_cleanup != ComplBranchPoint::Cleanup::kSkip) {
     // The default relaxation's clean-up trace (the node's depth and LP
     // iterations of its evaluation) for the call it is about to make.
-    if (HighsLambdaCleanupWorker* trace = defaultCleanupWorker(*relaxation_)) {
+    if (LambdaCleanupWorker* trace = defaultCleanupWorker(*relaxation_)) {
       trace->trace_depth = (int)getCurrentDepth();
       trace->node_iters = nodeEvalIters0_ >= 0 && lp
                               ? lp->getNumLpIterations() - nodeEvalIters0_
@@ -1099,7 +1107,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     // original-space feasibility, so a rejected overlay just falls through
     // to raw branching.
     std::vector<double> overlay(sol);
-    HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
+    LambdaCleanup& lc = mipdata.lambda_cleanup_;
     if (relaxation_->overlayBranchingDuals(overlay) &&
         mipdata.complementarityFeasible(overlay)) {
       lc_pv = nullptr;
@@ -1134,8 +1142,8 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
 
   if (!state.policy)
     state.policy = createConfiguredPolicy(*mipsolver.options_mip_);
-  std::vector<HighsComplBranchCandidate>& candidates = state.candidates;
-  std::vector<HighsComplBranchCandidate>& promoted = state.promoted;
+  std::vector<ComplBranchCandidate>& candidates = state.candidates;
+  std::vector<ComplBranchCandidate>& promoted = state.promoted;
   candidates.clear();
   promoted.clear();
 
@@ -1164,7 +1172,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // node (no tightening child) must not turn a branching node into an
   // all-fixed prune: fall back to the raw vertex's candidates.
   if (candidates.empty() && solp != &rawsol) {
-    point_tally.outcome(HighsComplBranchPointOutcome::kFallback);
+    point_tally.outcome(ComplBranchPointOutcome::kFallback);
     lc_ok = false;
     solp = &rawsol;
     for (HighsInt i = 0; i < numpairs; ++i)
@@ -1173,7 +1181,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
                       feastol, candidates);
   }
   if (solp != &rawsol)
-    point_tally.outcome(HighsComplBranchPointOutcome::kUsed);
+    point_tally.outcome(ComplBranchPointOutcome::kUsed);
 
   // ---- Rejected leaf: pairs violated in the original space --------------
   // evaluateNode kept this node open because its LP point passed the
@@ -1213,9 +1221,9 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   }
 
   // ---- Selection (policy) -----------------------------------------------
-  HighsComplBranchSelection sel;
+  ComplBranchSelection sel;
   if (!candidates.empty()) {
-    HighsComplBranchContext ctx(candidates, promoted, feastol);
+    ComplBranchContext ctx(candidates, promoted, feastol);
     ctx.cleaned_dual = lc_ok ? duals.per_pair : nullptr;
     ctx.pseudocost = &pseudocost;
     ctx.localdom = &localdom;
@@ -1224,13 +1232,13 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
     ctx.strategy_point = solp != &rawsol;
     sel = state.policy->select(ctx);
     relaxation_->noteBranchingSelection(sel.cleanup_changed_pick);
-    if (HighsLambdaCleanupWorker* trace = defaultCleanupWorker(*relaxation_))
-      HighsLambdaCleanup::traceOutcome(*trace, sel.cleanup_changed_pick,
+    if (LambdaCleanupWorker* trace = defaultCleanupWorker(*relaxation_))
+      LambdaCleanup::traceOutcome(*trace, sel.cleanup_changed_pick,
                                        (int64_t)candidates.size());
     const bool sel_ok =
-        (sel.source == HighsComplBranchSelection::Source::kViolated &&
+        (sel.source == ComplBranchSelection::Source::kViolated &&
          sel.index >= 0 && sel.index < (HighsInt)candidates.size()) ||
-        (sel.source == HighsComplBranchSelection::Source::kPromoted &&
+        (sel.source == ComplBranchSelection::Source::kPromoted &&
          sel.index >= 0 && sel.index < (HighsInt)promoted.size());
     if (!sel_ok) {
       // SAFETY NET: violated pairs remain, so this node MUST branch -- the
@@ -1240,15 +1248,15 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
       double score = -kHighsInf;
       HighsInt k = complBranchArgmax(ctx, complBranchScoreProduct, &score);
       if (k < 0) k = 0;
-      sel.source = HighsComplBranchSelection::Source::kViolated;
+      sel.source = ComplBranchSelection::Source::kViolated;
       sel.index = k;
       sel.score = score;
     }
   }
 
-  const HighsComplBranchCandidate* pick =
+  const ComplBranchCandidate* pick =
       sel.empty() ? nullptr
-      : sel.source == HighsComplBranchSelection::Source::kViolated
+      : sel.source == ComplBranchSelection::Source::kViolated
           ? &candidates[sel.index]
           : &promoted[sel.index];
 
@@ -1269,9 +1277,9 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
 }
 
 void HighsSearch::applyPairBranching(NodeData& currnode,
-                                     const HighsComplBranchCandidate& pick,
+                                     const ComplBranchCandidate& pick,
                                      double childLb) {
-  // See HighsComplBranchCandidate::no_pseudocost: a branching point equal to
+  // See ComplBranchCandidate::no_pseudocost: a branching point equal to
   // the bound value makes every pseudocost site skip the observation.
   const bool no_pc = pick.no_pseudocost;
 
@@ -1320,7 +1328,7 @@ bool HighsSearch::branchOnOpenPair(NodeData& currnode, double childLb) {
   // can still be positive and a primal-tight child (the standard pin or the
   // flipped one) strictly tightens the domain.
   const std::vector<double> origin(size_t(mipsolver.numCol()), 0.0);
-  std::vector<HighsComplBranchCandidate> open;
+  std::vector<ComplBranchCandidate> open;
   for (HighsInt i = 0; i < numpairs; ++i) {
     auto pv = mipdata.complementarityPairValue(i, origin, &localdom);
     if (!pv.valid || pv.dual_col < 0 ||

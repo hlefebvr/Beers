@@ -108,7 +108,7 @@ synth_dualfix_inf             -4.0
 # the optimum is -2 + 1 = -1.
 synth_nolink                  -1.0
 
-# SD link-gate C1/C2 coverage (the root gate in HighsSdRootAggregate).
+# SD link-gate C1/C2 coverage (the root gate in SdRootAggregate).
 # Constructed so the one lower-level link is covered ONLY by the complementarity-
 # substituted family C1, never by the classic OE1/OE2: its C_p x box is open on
 # both sides while its D_p y box is closed.  Derivation by hand:

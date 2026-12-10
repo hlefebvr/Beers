@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/mip/LambdaCleanup.h"
 
 #include <algorithm>
 #include <cassert>
@@ -23,9 +23,12 @@
 #include "beers/data/env_flag.hpp"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "mip/HighsDomain.h"
-#include "beers/mip/HighsLambdaCleanupTrace.h"
+#include "beers/mip/LambdaCleanupTrace.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
+
+namespace beers {
+namespace mip {
 
 // The input is nonzero. Keep a portable implementation for compilers that
 // do not expose the GCC/Clang intrinsic, including MSVC.
@@ -64,7 +67,7 @@ static int64_t lastRunIters(const LpSolveResult& result) {
 // kTimeLimit, which every caller treats as a sound fallback -- never a prune
 // or a repair.  An infinite outer limit leaves the limit alone.
 static LpSolveRequest cleanupRequest(const HighsMipSolverData& mipdata,
-                                     const HighsLambdaCleanupWorker& worker,
+                                     const LambdaCleanupWorker& worker,
                                      LpStart start) {
   LpSolveRequest request;
   request.start = start;
@@ -75,7 +78,7 @@ static LpSolveRequest cleanupRequest(const HighsMipSolverData& mipdata,
   return request;
 }
 
-void HighsLambdaCleanup::traceOutcome(HighsLambdaCleanupWorker& worker,
+void LambdaCleanup::traceOutcome(LambdaCleanupWorker& worker,
                                       bool changed, int64_t num_candidates) {
   lambda_cleanup_trace::outcome(worker, changed, num_candidates);
 }
@@ -93,10 +96,10 @@ static inline bool sameCleanupValue(const double a, const double b) {
   return (x == y) & (a == a);
 }
 
-// Per-call scratch of HighsLambdaCleanup::run (see the header comment).
+// Per-call scratch of LambdaCleanup::run (see the header comment).
 // Every buffer is assigned/resized at the start of the code that uses it;
 // no state is carried between calls, only capacity.
-struct HighsLambdaCleanupWorker::Scratch {
+struct LambdaCleanupWorker::Scratch {
   std::vector<HighsMipSolverData::ComplementarityPairValue> pv;
   std::vector<double> lb, ub;
   std::vector<double> w, vals;
@@ -209,9 +212,9 @@ static bool sameBits(double a, double b) {
 
 // Fill sc.pv for every pair at (sol, localdom), incrementally (see Scratch).
 static void pairValuesIncremental(
-    const HighsMipSolverData& mipdata, const HighsLambdaCleanup& lc,
+    const HighsMipSolverData& mipdata, const LambdaCleanup& lc,
     const HighsDomain& localdom, const std::vector<double>& sol,
-    const double feastol, HighsLambdaCleanupWorker::Scratch& sc) {
+    const double feastol, LambdaCleanupWorker::Scratch& sc) {
   const HighsLp& model = *mipdata.mipsolver.model_;
   const auto& pairs = model.bilevel_.pairs;
   const auto& row_pairs = model.bilevel_.row_pairs;
@@ -514,25 +517,25 @@ static void pairValuesIncremental(
 }
 
 const std::vector<HighsMipSolverData::ComplementarityPairValue>*
-lambdaCleanupPairValues(const HighsLambdaCleanupWorker& worker,
+lambdaCleanupPairValues(const LambdaCleanupWorker& worker,
                         const std::vector<double>& sol) {
-  const HighsLambdaCleanupWorker::Scratch* sc = worker.scratch.get();
+  const LambdaCleanupWorker::Scratch* sc = worker.scratch.get();
   return sc && sc->pv_filled && sc->pv_sol == &sol ? &sc->pv : nullptr;
 }
 
 const uint8_t* lambdaCleanupCandidateFlags(
-    const HighsLambdaCleanupWorker& worker, const std::vector<double>& sol) {
-  const HighsLambdaCleanupWorker::Scratch* sc = worker.scratch.get();
+    const LambdaCleanupWorker& worker, const std::vector<double>& sol) {
+  const LambdaCleanupWorker::Scratch* sc = worker.scratch.get();
   return sc && sc->pv_filled && sc->pv_sol == &sol && sc->cand_ok &&
                  sc->cand.size() == sc->pv.size()
              ? sc->cand.data()
              : nullptr;
 }
 
-HighsLambdaCleanupWorker::HighsLambdaCleanupWorker() : scratch(new Scratch()) {}
-HighsLambdaCleanupWorker::~HighsLambdaCleanupWorker() = default;
+LambdaCleanupWorker::LambdaCleanupWorker() : scratch(new Scratch()) {}
+LambdaCleanupWorker::~LambdaCleanupWorker() = default;
 
-void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
+void LambdaCleanup::build(const HighsMipSolverData& mipdata) {
   built = false;
   build_status = BuildStatus::kNeverBuilt;
   ++generation;
@@ -725,11 +728,11 @@ void HighsLambdaCleanup::build(const HighsMipSolverData& mipdata) {
   }
 }
 
-double HighsLambdaCleanupWorker::lpEffort() const {
+double LambdaCleanupWorker::lpEffort() const {
   return lp ? lp->effort() : 0.0;
 }
 
-double HighsLambdaCleanupWorker::ticks() const {
+double LambdaCleanupWorker::ticks() const {
   return ticks_retired + lpEffort();
 }
 
@@ -744,9 +747,9 @@ double HighsLambdaCleanupWorker::ticks() const {
 // unit-priced slack column, so the LP measures the smallest achievable row
 // violation instead of being handed feastol of it for free.  run() passes
 // false and gets the feastol-widened pure-feasibility LP it has always had.
-static bool buildWorkerLp(const HighsLambdaCleanup& lc,
+static bool buildWorkerLp(const LambdaCleanup& lc,
                           const HighsMipSolverData& mipdata,
-                          HighsLambdaCleanupWorker& worker, bool elastic,
+                          LambdaCleanupWorker& worker, bool elastic,
                           LpCount iteration_limit) {
   if (worker.lp) worker.ticks_retired += worker.lp->effort();
   // The elastic LP is the dual repair LP of repairAtFixedPrimal: an LP of
@@ -904,9 +907,9 @@ static bool buildWorkerLp(const HighsLambdaCleanup& lc,
   return true;
 }
 
-HighsLambdaCleanup::Result HighsLambdaCleanup::run(
+LambdaCleanup::Result LambdaCleanup::run(
     const HighsMipSolverData& mipdata, const HighsDomain& localdom,
-    const std::vector<double>& sol, HighsLambdaCleanupWorker& worker,
+    const std::vector<double>& sol, LambdaCleanupWorker& worker,
     std::vector<double>& cleaned_dual, std::vector<double>* cleaned_float) {
   worker.scratch->pv_filled = false;
   worker.scratch->cand_ok = false;
@@ -940,7 +943,7 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   worker.scratch->pv_sol = &sol;
   if (num_violated == 0) return Result::kFallback;
 
-  // Backoff (see HighsLambdaCleanupWorker::futile_streak): the skip comes
+  // Backoff (see LambdaCleanupWorker::futile_streak): the skip comes
   // after the pair pass, which keeps the pair values and the incremental
   // mirrors current for the branching loop and the next call.  The state
   // belongs to the LP structure of one generation, so a restart clears it.
@@ -973,8 +976,8 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   }
   BeersObjectLp& lp = *worker.lp;
   const HighsInt n = (HighsInt)float_cols.size();
-  HighsLambdaCleanupWorker::Scratch& sc = *worker.scratch;
-  // BEERS_LAMBDA_CLEANUP_TRACE (HighsLambdaCleanupTrace.h): this call's
+  LambdaCleanupWorker::Scratch& sc = *worker.scratch;
+  // BEERS_LAMBDA_CLEANUP_TRACE (LambdaCleanupTrace.h): this call's
   // record, written once by the guard at every return.
   lambda_cleanup_trace::Call trace;
   if (lambda_cleanup_trace::enabled() && worker.trace_id >= 0)
@@ -1606,14 +1609,14 @@ HighsLambdaCleanup::Result HighsLambdaCleanup::run(
   return Result::kCleaned;
 }
 
-const std::vector<double>* HighsLambdaCleanup::cleanedFloat(
-    const HighsLambdaCleanupWorker& worker) {
+const std::vector<double>* LambdaCleanup::cleanedFloat(
+    const LambdaCleanupWorker& worker) {
   return worker.lp ? &worker.lp->colValues() : nullptr;
 }
 
-bool HighsLambdaCleanup::repairAtFixedPrimal(
+bool LambdaCleanup::repairAtFixedPrimal(
     const HighsMipSolverData& mipdata, const std::vector<double>& sol,
-    HighsLambdaCleanupWorker& worker, std::vector<double>& repaired,
+    LambdaCleanupWorker& worker, std::vector<double>& repaired,
     double& residual) {
   residual = kHighsInf;
   last_repair_verdict = RepairVerdict::kNotAttempted;
@@ -1840,3 +1843,6 @@ bool HighsLambdaCleanup::repairAtFixedPrimal(
   repair_time_ += mipdata.mipsolver.timer_.read() - t0;
   return true;
 }
+
+}  // namespace mip
+}  // namespace beers

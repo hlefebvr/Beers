@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#include "beers/mip/HighsSdCapBoundCuts.h"
+#include "beers/mip/SdCapBoundCuts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +19,9 @@
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsMipWorker.h"
+
+namespace beers {
+namespace mip {
 
 namespace {
 // A column-space refusal disables this separator for the WHOLE solve, so it
@@ -39,7 +42,7 @@ void reportCapBoundRefusal(HighsInt model_num_col, HighsInt published_num_col) {
 }
 }  // namespace
 
-void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
+void SdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                                              HighsLpAggregator& lpAggregator,
                                              HighsTransformedLp& transLp,
                                              HighsCutPool& cutpool) {
@@ -191,3 +194,6 @@ void HighsSdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
                  "McCormick rows\n",
                  Z, lambda, (int)added);
 }
+
+}  // namespace mip
+}  // namespace beers

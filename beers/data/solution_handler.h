@@ -18,7 +18,7 @@
 
 #include <beers/data/default_exception.hpp>
 #include <beers/data/solver_parameters.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 
 // ----------------------------------------------------------------------------

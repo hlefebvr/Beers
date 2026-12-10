@@ -4,7 +4,7 @@ How to add a new rule for choosing **which complementarity pair to branch on**, 
 through on one example: *branch on the violated pair with the smallest index*.
 
 The interface and registry live in
-[`beers/mip/HighsComplementarityBranching.h`](../mip/HighsComplementarityBranching.h);
+[`beers/mip/ComplementarityBranching.h`](../mip/ComplementarityBranching.h);
 its header comment is the reference, and this page is the walkthrough. Integer branching
 is not affected: it is upstream HiGHS code, and pair branching only runs at a node where
 no integer column was selected.
@@ -40,7 +40,7 @@ policy can make the search slow, but it can't make it wrong.
 
 ## 2. What a policy sees
 
-`select()` receives a read-only `HighsComplBranchContext`:
+`select()` receives a read-only `ComplBranchContext`:
 
 | Field | Meaning |
 |---|---|
@@ -54,7 +54,7 @@ policy can make the search slow, but it can't make it wrong.
 | `point` | The column values the candidates were built from (`nullptr` in unit tests). |
 | `strategy_point` | `point` is the branching-point strategy's point, not the node LP point. Always `false` with strategy `node`. |
 
-Each `HighsComplBranchCandidate` carries:
+Each `ComplBranchCandidate` carries:
 - `pair_index`: the flat pair index. Column pairs come first (`[0, #column pairs)`), then
   row pairs.
 - `value`: a `ComplementarityPairValue` with the primal and dual values clamped to the
@@ -74,19 +74,19 @@ Because candidates already arrive in index order this is always entry 0, but the
 does not rely on that, so the rule keeps its meaning if the order ever changes.
 
 ```cpp
-#include "mip/HighsComplementarityBranching.h"
+#include "mip/ComplementarityBranching.h"
 
 class SmallestIndexPolicy : public ComplementarityBranchingPolicy {
  public:
   const char* name() const override { return "smallest-index"; }
 
-  HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) override {
-    HighsComplBranchSelection sel;  // empty = abstain
+  ComplBranchSelection select(
+      const ComplBranchContext& ctx) override {
+    ComplBranchSelection sel;  // empty = abstain
     for (size_t k = 0; k < ctx.candidates.size(); ++k) {
       const HighsInt pair = ctx.candidates[k].pair_index;
       if (sel.empty() || pair < ctx.candidates[(size_t)sel.index].pair_index) {
-        sel.source = HighsComplBranchSelection::Source::kViolated;
+        sel.source = ComplBranchSelection::Source::kViolated;
         sel.index = (HighsInt)k;
         sel.score = -(double)pair;  // diagnostic only (BEERS_BRANCH_TRACE)
       }
@@ -116,7 +116,7 @@ Notes on the example:
 - **Reusable stages.** `complBranchArgmax` (with a scorer such as
   `complBranchScoreProduct`), `complBranchCleanupRerank` and `complBranchPromote` are
   public, so a rule can be "built-in X with a different scorer" in a few lines.
-  `HighsComplBranchingScoredPolicy` composes them.
+  `ComplBranchingScoredPolicy` composes them.
 - **State.** A policy object may keep state (counters, per-pair history). One instance
   exists per `HighsSearch`, which means per worker and per heuristic dive. It is created
   on the first pair branch and discarded on every restart, because restarts re-presolve
@@ -150,7 +150,7 @@ or a name already taken (in any case). The four built-ins can't be replaced. A f
 ### b) As a built-in of the library (in tree, so `beers` can use it)
 
 The stock `beers` binary only knows the rules compiled into it. To ship the rule,
-add the class to `beers/mip/HighsComplementarityBranching.{h,cpp}` and one entry next to
+add the class to `beers/mip/ComplementarityBranching.{h,cpp}` and one entry next to
 the four existing ones in `registry()` in the .cpp:
 
 ```cpp
@@ -191,7 +191,7 @@ a rule that reads `ctx.pseudocost`.
 ## 6. Testing a new rule
 
 - **Unit level.** Build a candidate list by hand, wrap it in a
-  `HighsComplBranchContext`, call `select()` and check the index. The `colCand` and
+  `ComplBranchContext`, call `select()` and check the index. The `colCand` and
   `rowCand` helpers in `TestComplementarityBranching.cpp` do this.
 - **End to end.** Solve a small pair model with the rule selected and compare against an
   optimum enumerated over all pair sides (`enumerateOptimum` in the same file). A rule
@@ -263,7 +263,7 @@ rest:
 - If the auxiliary solve fails (not Optimal, iteration or time limit, objective check
   failed), the strategy proposes no point and the node takes the ordinary path.
 
-The strategy reaches the LP only through `HighsComplBranchPointLp`, which the engine
+The strategy reaches the LP only through `ComplBranchPointLp`, which the engine
 implements over the node relaxation's joint LP (`JointLpPointService`,
 `HighsLpRelaxation::faceCanonicalPoint`). A node relaxation without a joint LP
 ([node_relaxation.md](node_relaxation.md)) gives the strategy no LP service, and the strategy
@@ -312,5 +312,5 @@ Carried over from the extension list of the former `architecture_flow.html`
 
 - **Pseudocosts for row pairs.** Row-active branches carry no pseudocost
   history: the `pseudocost` and `probe` rules score a row pair by max-product
-  (`complBranchScorePseudocost` in `HighsComplementarityBranching.cpp`), and
+  (`complBranchScorePseudocost` in `ComplementarityBranching.cpp`), and
   the pseudocost store is indexed by columns.

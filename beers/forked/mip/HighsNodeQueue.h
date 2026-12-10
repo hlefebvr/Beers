@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsNodeQueue.h; modified for Beers.
 
 #ifndef HIGHS_NODE_QUEUE_H_
 #define HIGHS_NODE_QUEUE_H_

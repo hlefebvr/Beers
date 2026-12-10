@@ -20,7 +20,7 @@
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "lp_data/HighsSimplex.h"
-#include "beers/mip/HighsAuxiliarySolve.h"
+#include "beers/mip/AuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
 namespace {
@@ -32,7 +32,7 @@ enum class BeersTestEntry { kRun = 0, kOptimizeLp };
 // former runAuxiliary): `threads` fitted to the calling thread's scheduler,
 // no intra-solve parallelism, then Highs::run().
 HighsStatus rawSerialRun(Highs& h) {
-  h.setOptionValue("threads", auxiliarySolveThreads());
+  h.setOptionValue("threads", beers::mip::auxiliarySolveThreads());
   h.setOptionValue("parallel", kHighsOffString);
   return h.run();
 }

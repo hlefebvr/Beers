@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/presolve/HPresolve.h; modified for Beers.
 /**@file presolve/HPresolve.h
  * @brief
  */
@@ -557,7 +558,7 @@ class HPresolve {
   // the definition): commits finite scratch ubs on the follower's free
   // duals so complInfeasiblePrescan can read them.
   Result complFreeDualUbPass(HighsPostsolveStack& postsolve_stack);
-  // ORIGINAL-space mask of HighsBilevelAnnotations::follower_free_duals,
+  // ORIGINAL-space mask of BilevelAnnotations::follower_free_duals,
   // built in okSetInput(mipsolver) from orig_model_; empty = pass off.
   std::vector<uint8_t> complFreeDualOrig_;
 
@@ -682,13 +683,13 @@ class HPresolve {
 
   // Residual-based twins for the PRIMAL side of a (possibly bound-aware)
   // pair: the residual is `first`'s distance from the pair's reference
-  // bound (see HighsLp::HighsComplementarityPair), and these test that
+  // bound (see HighsLp::ComplementarityPair), and these test that
   // residual where the col-based twins test the value.  For a historic
   // lower-side pair with bound_val == 0 they reduce to the twins exactly.
   bool complPrimalSideResolved(
-      const HighsLp::HighsComplementarityPair& pair) const;
+      const HighsLp::ComplementarityPair& pair) const;
   bool complPrimalSidePositive(
-      const HighsLp::HighsComplementarityPair& pair) const;
+      const HighsLp::ComplementarityPair& pair) const;
 
   // Probing on complementarity pairs: tentatively impose each side of a
   // pair's disjunction (dual = 0 / slack = 0 or row active), propagate with a

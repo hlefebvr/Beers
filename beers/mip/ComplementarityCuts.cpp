@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/mip/HighsComplementarityCuts.cpp
+/**@file beers/mip/ComplementarityCuts.cpp
  * @brief Balas (1971) intersection cuts from complementarity disjunctions.
  *
  * Complementarity is represented in two forms:
@@ -86,7 +86,7 @@
  * it anywhere in the tree.  It is the ONLY sink for a node candidate.
  */
 
-#include "beers/mip/HighsComplementarityCuts.h"
+#include "beers/mip/ComplementarityCuts.h"
 
 #include <algorithm>
 #include <cassert>
@@ -109,6 +109,9 @@
 #include "util/HighsCDouble.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
+
+namespace beers {
+namespace mip {
 
 // Relative threshold for tableau / B^{-1} entries to suppress numerical noise.
 // Applied as ε_rel * max(1, |variable_value|) to handle large dual values.
@@ -177,7 +180,7 @@ static constexpr HighsInt kCandidateMult = 1;
 // build's -- a far-shifted (weak) global cut only churns the tree.
 // (family split behind the gate: docs/intersection_cuts.md)
 static constexpr double kGlobalizeMinRelScore = 0.5;
-// Adaptive kill-switch (see HighsComplementarityCuts.h): disable
+// Adaptive kill-switch (see ComplementarityCuts.h): disable
 // globalization for the rest of the search phase once at least
 // kGlobalizeMinAttempts attempts have been made and more than this fraction
 // died at the margin check.
@@ -512,7 +515,7 @@ struct ApexShift {
 // Per-call context: everything the extracted phases of separateLpSolution
 // share.  The references are bound once per call; the vectors are per-call
 // state produced by one phase and consumed by later ones.
-struct HighsComplementarityCuts::SepCtx {
+struct ComplementarityCuts::SepCtx {
   HighsLpRelaxation& lpRelaxation;
   HighsCutPool& cutpool;
   const HighsMipSolver& mip;
@@ -543,7 +546,7 @@ struct HighsComplementarityCuts::SepCtx {
 };
 
 // Node-cut candidates kept for scoring/selection after the build loop.
-struct HighsComplementarityCuts::Candidate {
+struct ComplementarityCuts::Candidate {
   std::vector<HighsInt> inds;
   std::vector<double> vals;
   double rhs;
@@ -558,7 +561,7 @@ struct HighsComplementarityCuts::Candidate {
 };
 
 // One built cut variant for a given tilt configuration.
-struct HighsComplementarityCuts::BuiltCut {
+struct ComplementarityCuts::BuiltCut {
   std::vector<HighsInt> inds;
   std::vector<double> vals;
   double rhs;
@@ -599,7 +602,7 @@ static double colResidualUpperBound(const HighsDomain& gdom, HighsInt col,
 // static model bound on the pair's side; row-active pins only move the
 // OPPOSITE side, so no live row-bound read belongs here).  Returns
 // kHighsInf when the activity is unbounded on the relevant side.
-double HighsComplementarityCuts::rowResidualUpperBound(const SepCtx& ctx,
+double ComplementarityCuts::rowResidualUpperBound(const SepCtx& ctx,
                                                        HighsInt row,
                                                        double s_sign,
                                                        double bound_val,
@@ -628,7 +631,7 @@ double HighsComplementarityCuts::rowResidualUpperBound(const SepCtx& ctx,
 // Pool a globally valid cut held in the buffer's canonical a'x >= rhs
 // form.  The pool normalizes to its own storage form; nothing is negated
 // here.  addCut reorders its arguments in place, hence the non-const refs.
-void HighsComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
+void ComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
                                                   std::vector<HighsInt>& inds,
                                                   std::vector<double>& vals,
                                                   double rhs, bool is_bpc) {
@@ -654,7 +657,7 @@ void HighsComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
 // reaches the pool before the margin-death regime is known (see header).
 // Callers state the sense they derived; the buffer's canonical form is
 // a'x >= rhs, so a kLe cut is normalized here, once, on the way in.
-void HighsComplementarityCuts::poolGlobalCut(SepCtx& ctx,
+void ComplementarityCuts::poolGlobalCut(SepCtx& ctx,
                                              std::vector<HighsInt> inds,
                                              std::vector<double> vals,
                                              double rhs, HighsCutSense sense,
@@ -680,7 +683,7 @@ void HighsComplementarityCuts::poolGlobalCut(SepCtx& ctx,
 
 // Discard or flush this worker's probing-window buffer once the shared regime
 // is decided.
-void HighsComplementarityCuts::drainGlobalBuffer(bool pool, SepCtx& ctx) {
+void ComplementarityCuts::drainGlobalBuffer(bool pool, SepCtx& ctx) {
   if (gbuf_inds_.empty()) return;
   if (pool)
     for (size_t i = 0; i < gbuf_inds_.size(); ++i)
@@ -706,7 +709,7 @@ void HighsComplementarityCuts::drainGlobalBuffer(bool pool, SepCtx& ctx) {
 //  - The kill-switch is re-evaluatable: probing->active->disabled is allowed
 //    (never the reverse), so a family whose death rate only reveals itself at
 //    depth is still shut off rather than locked active by a lucky start.
-void HighsComplementarityCuts::decideGlobalizePhase(SepCtx& ctx) {
+void ComplementarityCuts::decideGlobalizePhase(SepCtx& ctx) {
   auto& md = *ctx.mip.mipdata_;
   int cur = md.globalize_phase_.load(std::memory_order_relaxed);
   if (cur == 2) return;  // terminal
@@ -735,7 +738,7 @@ void HighsComplementarityCuts::decideGlobalizePhase(SepCtx& ctx) {
 // sub-lines of the family total; the entries are DELIVERY STAGES, so they
 // are not meant to sum to it.
 std::vector<std::pair<std::string, int64_t>>
-HighsComplementarityCuts::cutBreakdown() const {
+ComplementarityCuts::cutBreakdown() const {
   return {{"intersection (root, pooled)", ic_root_pooled_},
           {"intersection (global companion, pooled)", ic_global_},
           {"bound-product (emitted)", bpc_emitted_},
@@ -755,7 +758,7 @@ HighsComplementarityCuts::cutBreakdown() const {
 // over the FULL violated list (before the candidate resize), only when
 // violated at the current point, and re-emitted only when a bound
 // improved by >1% since the pair's last emission.
-void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
+void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
   // Root BPC is measurably causally inert: rootnobpc-300 vs rootcuts-300
   // put a bound-product line in 115 of 434 logs (~16k cuts) with sgeo
   // 0.9991, zero status changes -- pure work for no effect.  Skipped at
@@ -972,7 +975,7 @@ void HighsComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
 // GLOBAL cone, and collects the apex displacements (ctx.shifted_cols /
 // ctx.shifted_rows) of every nonbasic entity whose anchor differs from its
 // LP value.
-void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
+void ComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
   const HighsLpRelaxation& lp = ctx.lpRelaxation;
   const HighsDomain& gdom = ctx.gdom;
   const HighsLpRelaxation::Solution& sol = ctx.sol;
@@ -1104,7 +1107,7 @@ void HighsComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
 // global == true derives the shifted-apex globally valid variant: rays
 // and bounds come from the globalization tables (v_s / v_l must already
 // be the margins at the SHIFTED apex).
-bool HighsComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
+bool ComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
                                                double beta, double v_s,
                                                double v_l, double s_sign,
                                                bool global, BuiltCut& out) {
@@ -1592,7 +1595,7 @@ bool debugNodeContainsReference(const HighsMipSolver& mip,
 // on the λ side and the s side -- and how large the λ bounds are.  Bounds
 // are read from the LP at the first separation call (root bounds unless
 // node cuts fire first).
-void HighsComplementarityCuts::reportComplAnalytics(const SepCtx& ctx) const {
+void ComplementarityCuts::reportComplAnalytics(const SepCtx& ctx) const {
   static bool analytics_done = false;
   if (analytics_done || !std::getenv("BEERS_COMPL_ANALYTICS")) return;
   analytics_done = true;
@@ -1654,7 +1657,7 @@ void HighsComplementarityCuts::reportComplAnalytics(const SepCtx& ctx) const {
 // Evaluate phase: collect violated pairs sorted by product s * λ (largest
 // first); see ViolatedPair (file scope) for the member semantics.  Reads the
 // basis-position maps built by the caller.
-void HighsComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
+void ComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
   const HighsMipSolver& mip = ctx.mip;
   const auto& pairs = mip.model_->bilevel_.pairs;
   const auto& row_pairs = mip.model_->bilevel_.row_pairs;
@@ -1741,7 +1744,7 @@ void HighsComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
 // parallel to an already accepted cut.  Only the globally valid shifted-apex
 // variant of an accepted candidate reaches the pool; the local row itself is
 // not delivered anywhere.
-void HighsComplementarityCuts::selectNodeCuts(SepCtx& ctx,
+void ComplementarityCuts::selectNodeCuts(SepCtx& ctx,
                                               std::vector<Candidate>& candidates,
                                               HighsInt node_depth,
                                               HighsInt effective_limit,
@@ -1836,7 +1839,7 @@ void HighsComplementarityCuts::selectNodeCuts(SepCtx& ctx,
 // reported as VIOLATED when the reference still lies inside the current
 // global domain (a definite validity bug for global/root cuts);
 // otherwise it is reported informationally as excluded-by-domain.
-void HighsComplementarityCuts::debugCheckCut(const SepCtx& ctx, size_t vi,
+void ComplementarityCuts::debugCheckCut(const SepCtx& ctx, size_t vi,
                                              const BuiltCut& c,
                                              const char* tag) const {
   const ViolatedPair& vp = ctx.violated[vi];
@@ -1913,7 +1916,7 @@ void HighsComplementarityCuts::debugCheckCut(const SepCtx& ctx, size_t vi,
 // bounds relative to the shifted margins.
 // Returns true and fills `gcut` when a globally valid variant survived; the
 // caller only invokes this when globalization is armed for the round.
-bool HighsComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
+bool ComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
                                                       BuiltCut& gcut) {
   const ViolatedPair& vp = ctx.violated[vi];
   const double s_val = vp.s_val;
@@ -2022,7 +2025,7 @@ static double denseCutLength(HighsInt numCol) {
   return std::max(0.3 * double(numCol), 200.0);
 }
 
-void HighsComplementarityCuts::buildCutCandidates(
+void ComplementarityCuts::buildCutCandidates(
     SepCtx& ctx, bool globalize, std::vector<Candidate>& candidates,
     HighsInt& cutsAdded) {
   HighsLpRelaxation& lp = ctx.lpRelaxation;
@@ -2267,7 +2270,7 @@ void HighsComplementarityCuts::buildCutCandidates(
   }
 }
 
-void HighsComplementarityCuts::separateLpSolution(
+void ComplementarityCuts::separateLpSolution(
     HighsLpRelaxation& lpRelaxation, HighsLpAggregator& /*lpAggregator*/,
     HighsTransformedLp& /*transLp*/, HighsCutPool& cutpool) {
   if (!lpRelaxation.hasFactorization()) return;
@@ -2521,3 +2524,6 @@ void HighsComplementarityCuts::separateLpSolution(
     cdepth.cuts[cutDepthBucket(node_depth)] +=
         (long)(cutsAdded - cstat_added_before);
 }
+
+}  // namespace mip
+}  // namespace beers

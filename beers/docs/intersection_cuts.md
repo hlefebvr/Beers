@@ -308,7 +308,7 @@ The Tier-1 model shrink replaced slack columns for LL primal constraints with
 **row-based pairs** $(r, \lambda_i)$: the residual of inequality row $r$
 (distance of the activity $a_r^T x$ from its finite bound) must be
 complementary to the dual column $\lambda_i$. The intersection-cut separator
-(`HighsComplementarityCuts.cpp`) handles both pair forms. The "s side" of a
+(`ComplementarityCuts.cpp`) handles both pair forms. The "s side" of a
 row pair is the row's **basic logical variable** instead of a structural
 column; everything else in the derivation is unchanged.
 
@@ -422,7 +422,7 @@ the tilt-fraction of the s margin** ($\beta(\bar\lambda-\lambda^*) =
 \text{tilt}\cdot s^*$ identically) while a far bound buys negligible slope
 — with 1e5–4e7-scale dual bounds it exploded gen-10-4 to 200k+ nodes. The
 λ̄-side tilt was therefore reduced, NOT disabled: `kTiltLambdaFraction`
-is **0.5** (`HighsComplementarityCuts.cpp`), with a far-bound guard
+is **0.5** (`ComplementarityCuts.cpp`), with a far-bound guard
 `kTiltFarBound`.  The s̄-side
 (α) tilt is best-of-two since 2026-07-31,
 not unconditionally on.  Both claims read "off by default" / "remains on"
@@ -558,7 +558,7 @@ when the root loop leaves the bound unmoved".
 
 # Staged from source comments: intersection cuts
 
-## Shifted-apex certificate: the three wrong-optimum incidents (from HighsComplementarityCuts.cpp, file header + buildCut/rayStep)
+## Shifted-apex certificate: the three wrong-optimum incidents (from ComplementarityCuts.cpp, file header + buildCut/rayStep)
 
 The margin-scaled eps_s/eps_l floors alone are NOT a valid certificate for
 dropping a ray or treating a side as non-binding, for ANY entity of ANY build
@@ -599,7 +599,7 @@ The diagnostic counter cdiag.g_eps_rescued counts rays whose rate is below
 the margin-scaled floor but which the range-aware rule binds -- the exact
 regime of the fixed bug.
 
-## Best-of-three tilt selection (from HighsComplementarityCuts.cpp, formerly tiltBestOf)
+## Best-of-three tilt selection (from ComplementarityCuts.cpp, formerly tiltBestOf)
 
 The beta (lambda-bound) tilt was already applied "best
 of both" -- built with and without, better score wins -- because sacrificing
@@ -625,7 +625,7 @@ lambda bounds (interKP-400-100-4-3, interKP-500-100-1-2) keep bit-identical
 dual bounds -- this only ever keeps the better of two candidate cuts, so it
 cannot lose ground.
 
-## Node-cut candidate multiplier stays at 1 (from HighsComplementarityCuts.cpp, kCandidateMult)
+## Node-cut candidate multiplier stays at 1 (from ComplementarityCuts.cpp, kCandidateMult)
 
 A/B experiments (general20-20-10-20-20-4, general20-20-20-20-8) showed that
 expanding the candidate set (a candidate multiplier above 1) and picking by
@@ -634,7 +634,7 @@ pairs, the same disjunctions branching resolves; geometrically deeper cuts
 elsewhere leave those pairs open.  The scoring then only orders the set and
 feeds the parallelism/dynamism filters.
 
-## Mode-2 pooling gate: the family split (from HighsComplementarityCuts.cpp, globalizeMinRelScore)
+## Mode-2 pooling gate: the family split (from ComplementarityCuts.cpp, globalizeMinRelScore)
 
 A large apex shift (deeply tightened node domain, e.g. the general*
 interdiction family) leaves a weak far-shifted cut whose tree-wide
@@ -645,7 +645,7 @@ relative-score gate (`kGlobalizeMinRelScore`, 0.5) pools only global variants
 whose efficacy score at the deriving vertex is at least that fraction of the
 local cut's.
 
-## Probing-window sizing and buffering (from HighsComplementarityCuts.cpp, kGlobalizeMinAttempts / HighsComplementarityCuts.h)
+## Probing-window sizing and buffering (from ComplementarityCuts.cpp, kGlobalizeMinAttempts / ComplementarityCuts.h)
 
 The margin-death regime decision separates cleanly: wins run 0-8%
 margin-dead, losses >25%.  Cuts built during the probing window are
@@ -661,7 +661,7 @@ HighsMipSolverData: a per-separator sample fragments across parallel workers
 and diverges from serial, wrongly re-enabling the general* pathology.  The
 cut buffer stays per-worker.
 
-## Anchor-side choice minimizes the apex shift, default ON (from HighsComplementarityCuts.cpp, anchorMinShift)
+## Anchor-side choice minimizes the apex shift, default ON (from ComplementarityCuts.cpp, anchorMinShift)
 
 When a nonbasic entity has finite global bounds on BOTH sides, either bound
 is an equally valid anchor for the shifted-apex cone (the ray simply points
@@ -689,7 +689,7 @@ cuts: they did not.  They merely supplied the finite M that the old anchor
 rule then grabbed.  With lambda_ub = +inf there was no finite upper bound to
 anchor at, so the pathology could not occur.
 
-## Nonbasic pair sides and the slack-encoding gap (from HighsComplementarityCuts.cpp, ViolatedPair)
+## Nonbasic pair sides and the slack-encoding gap (from ComplementarityCuts.cpp, ViolatedPair)
 
 Under the slack encoding a nonbasic violated s side was unreachable (a
 violated slack, ub = +inf, is always basic), so cuts silently required a
@@ -697,7 +697,7 @@ basic s member.  Bound pairs make "y nonbasic at its OTHER bound, pair
 violated" routine -- measured on cclw interdiction as a 25x node blowup from
 the lost cuts before the synthetic unit-tableau-row path existed.
 
-## Unit-row sign convention bug (from HighsComplementarityCuts.cpp, cut build loop)
+## Unit-row sign convention bug (from ComplementarityCuts.cpp, cut build loop)
 
 The synthetic tableau row for a nonbasic pair member must be -e_col, not
 +e_col: the machinery's convention is "a basic entity's value moves as
@@ -706,7 +706,7 @@ along its own ray.  Using +1 inverts the member's own ray direction and
 produced invalid cuts: interdiction50-1 claimed Optimal 509.167 against the
 zero-gap-verified 507.5745.
 
-## Bound-product cuts follow the globalization regime (from HighsComplementarityCuts.cpp, BPC block)
+## Bound-product cuts follow the globalization regime (from ComplementarityCuts.cpp, BPC block)
 
 The BPC sweep showed the same family split as shifted-apex globalization:
 2-3x wins where local cones transfer, general*-family churn (2 fresh TLs)
@@ -715,7 +715,7 @@ where they don't.  So BPC pooling routes through the same phase-aware sink
 globalization disabled entirely there is no regime signal and the cut is
 pooled directly.
 
-## Tiny-coefficient drop compensation: measurements (from HighsComplementarityCuts.cpp, buildCut nonzero collection)
+## Tiny-coefficient drop compensation: measurements (from ComplementarityCuts.cpp, buildCut nonzero collection)
 
 The cut is assembled in the a'x >= rhs form, so dropping a term a_j*x_j is
 sound only after weakening the rhs by that term's MAXIMUM over a box valid
@@ -755,7 +755,7 @@ Root-vs-node must be decided by the explicit root-eval window
 plunge completes, so it reads 0 for every node of the FIRST plunge.  Those
 calls took the root branch and POOLED their facets globally -- the same
 wrong-Optimal trap fixed in HighsSdProjectedCuts.cpp and
-HighsComplementarityCuts.cpp.  In the product separator it is not a
+ComplementarityCuts.cpp.  In the product separator it is not a
 soundness bug only because the McCormick box is the GLOBAL domain at both
 sinks, so the facet is globally valid wherever it lands; but the predicate
 is wrong regardless and must not be reintroduced.  Corollary: do NOT switch

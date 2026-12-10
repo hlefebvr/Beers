@@ -42,7 +42,7 @@
 
 #include <beers/data/env_flag.hpp>
 #include <beers/data/instance_data.h>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/core/bilevel_greedy.h>
 #include <beers/core/bilevel_rounding.h>
 #include <beers/padm/padm_reformulation.h>

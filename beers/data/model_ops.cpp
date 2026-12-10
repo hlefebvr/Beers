@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Out-of-line bodies for the two non-trivial MPS roundtrip helpers
-///         declared in highs_model_ops.h (hgs_read -- the gunzip/temp-file
+///         declared in model_ops.h (hgs_read -- the gunzip/temp-file
 ///         fallback for .mps.gz -- and its hgs_shell_quote helper).  Every
 ///         other hgs_* operation is a small inline util and stays in the
 ///         header (vanilla util-header style).
@@ -9,7 +9,7 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 
 namespace beers
 {

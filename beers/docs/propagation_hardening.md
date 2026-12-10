@@ -835,7 +835,7 @@ worked on their own merits.
    fails both certificates in the safe direction. Accepted as inherited design.
 
 7. **Clean, do not "fix":** minimum-improvement thresholds are present where
-   they matter; `HighsSdCapBoundCuts` guards `submip`, column-space width, and
+   they matter; `SdCapBoundCuts` guards `submip`, column-space width, and
    `leader_obj >= lower_obj - feastol`; cap-bound and McCormick cuts emit with
    `propagate=false`; OBBT safe rounding as noted in item 2.
 
@@ -1108,7 +1108,7 @@ pruned the true optimum and let the solve claim Optimal 335 against a true
 150. Stock HiGHS never had row changes on the domain stack; the filter
 restores that invariant for the harvest.
 
-## The no-op-child infinite dive (from HighsComplementarityBranching.cpp, candidate no-op guard; formerly HighsSearch.cpp)
+## The no-op-child infinite dive (from ComplementarityBranching.cpp, candidate no-op guard; formerly HighsSearch.cpp)
 
 What the removed loop was: HighsDomain::changeBound ACCEPTS a non-tightening
 bound when the reason is kBranching, so a child that changes nothing still
@@ -1123,7 +1123,7 @@ a column pair whose primal side has a NEGATIVE lower bound, where
 exclude (such a pair is malformed anyway: that child expresses "s = 0" only
 for a nonnegative s).
 
-## Complementarity backtrack must fix the sibling, never the integer flip (from HighsComplementarityBranching.cpp, openComplementaritySibling; formerly HighsSearch.cpp backtrack)
+## Complementarity backtrack must fix the sibling, never the integer flip (from ComplementarityBranching.cpp, openComplementaritySibling; formerly HighsSearch.cpp backtrack)
 
 The second child of a complementarity branch fixes the sibling (dual)
 variable -- never the integer-complement flip, which would turn the

@@ -1,0 +1,81 @@
+# Renames of Beers-owned names, applied by
+#   python3 beers/tools/standalone_split.py names
+# to every tracked text file outside third_party/highs/ (see the names
+# command of standalone_split.py for the row kinds).  A branch that still
+# has the old names runs the command, commits, and then merges the renamed
+# base.
+#
+# kind	old	new	flags
+# Beers files with a HiGHS-style prefix.
+file	beers/mip/HighsAuxiliarySolve.h	beers/mip/AuxiliarySolve.h
+file	beers/mip/HighsComplementarityBranching.cpp	beers/mip/ComplementarityBranching.cpp
+file	beers/mip/HighsComplementarityBranching.h	beers/mip/ComplementarityBranching.h
+file	beers/mip/HighsComplementarityCuts.cpp	beers/mip/ComplementarityCuts.cpp
+file	beers/mip/HighsComplementarityCuts.h	beers/mip/ComplementarityCuts.h
+file	beers/mip/HighsLambdaCleanup.cpp	beers/mip/LambdaCleanup.cpp
+file	beers/mip/HighsLambdaCleanup.h	beers/mip/LambdaCleanup.h
+file	beers/mip/HighsLambdaCleanupTrace.cpp	beers/mip/LambdaCleanupTrace.cpp
+file	beers/mip/HighsLambdaCleanupTrace.h	beers/mip/LambdaCleanupTrace.h
+file	beers/mip/HighsLambdaProbe.cpp	beers/mip/LambdaProbe.cpp
+file	beers/mip/HighsLambdaProbe.h	beers/mip/LambdaProbe.h
+file	beers/mip/HighsMipHeuristicHook.h	beers/mip/MipHeuristicHook.h
+file	beers/mip/HighsRootPrimal.cpp	beers/mip/RootPrimal.cpp
+file	beers/mip/HighsSdCapBoundCuts.cpp	beers/mip/SdCapBoundCuts.cpp
+file	beers/mip/HighsSdCapBoundCuts.h	beers/mip/SdCapBoundCuts.h
+file	beers/mip/HighsSdRootAggregate.cpp	beers/mip/SdRootAggregate.cpp
+file	beers/mip/HighsSdRootAggregate.h	beers/mip/SdRootAggregate.h
+file	beers/mip/HighsTreeSearchDriver.cpp	beers/mip/TreeSearchDriver.cpp
+file	beers/mip/HighsTreeSearchDriver.h	beers/mip/TreeSearchDriver.h
+file	beers/util/HighsMemoryProbe.h	beers/util/MemoryProbe.h
+file	beers/data/highs_model_ops.h	beers/data/model_ops.h
+file	beers/data/highs_model_ops.cpp	beers/data/model_ops.cpp
+# Include guards of the renamed files.
+token	MIP_HIGHS_AUXILIARY_SOLVE_H_	BEERS_MIP_AUXILIARY_SOLVE_H_
+token	MIP_HIGHS_COMPLEMENTARITY_BRANCHING_H_	BEERS_MIP_COMPLEMENTARITY_BRANCHING_H_
+token	MIP_HIGHS_COMPLEMENTARITY_CUTS_H_	BEERS_MIP_COMPLEMENTARITY_CUTS_H_
+token	MIP_HIGHS_LAMBDA_CLEANUP_H_	BEERS_MIP_LAMBDA_CLEANUP_H_
+token	MIP_HIGHS_LAMBDA_CLEANUP_TRACE_H_	BEERS_MIP_LAMBDA_CLEANUP_TRACE_H_
+token	MIP_HIGHS_LAMBDA_PROBE_H_	BEERS_MIP_LAMBDA_PROBE_H_
+token	HIGHS_MIP_HEURISTIC_HOOK_H_	BEERS_MIP_MIP_HEURISTIC_HOOK_H_
+token	MIP_HIGHS_SD_CAPBOUND_CUTS_H_	BEERS_MIP_SD_CAP_BOUND_CUTS_H_
+token	MIP_HIGHS_SD_ROOT_AGGREGATE_H_	BEERS_MIP_SD_ROOT_AGGREGATE_H_
+token	HIGHS_TREE_SEARCH_DRIVER_H_	BEERS_MIP_TREE_SEARCH_DRIVER_H_
+token	UTIL_HIGHS_MEMORY_PROBE_H_	BEERS_UTIL_MEMORY_PROBE_H_
+token	BEERS_DATA_HIGHS_MODEL_OPS_H	BEERS_DATA_MODEL_OPS_H
+# Beers types of beers/mip/ with a HiGHS-style prefix.
+token	HighsComplBranchCandidate	ComplBranchCandidate
+token	HighsComplBranchContext	ComplBranchContext
+token	HighsComplBranchPointContext	ComplBranchPointContext
+token	HighsComplBranchPointLp	ComplBranchPointLp
+token	HighsComplBranchPointOutcome	ComplBranchPointOutcome
+token	HighsComplBranchPoint	ComplBranchPoint
+token	HighsComplBranchScorer	ComplBranchScorer
+token	HighsComplBranchSelection	ComplBranchSelection
+token	HighsComplBranchingScoredPolicy	ComplBranchingScoredPolicy
+token	HighsComplBranchingState	ComplBranchingState
+token	HighsComplementarityCuts	ComplementarityCuts
+token	HighsLambdaCleanupWorker	LambdaCleanupWorker
+token	HighsLambdaCleanup	LambdaCleanup
+token	HighsLambdaProbeWorker	LambdaProbeWorker
+token	HighsLambdaProbe	LambdaProbe
+token	HighsRelaxedStat	RelaxedStat
+token	HighsSdCapBoundCuts	SdCapBoundCuts
+token	HighsTreeSearchDriver	TreeSearchDriver
+# Beers types nested in HighsLp (beers/forked/lp_data/HighsLp.h).
+token	HighsBilevelAnnotations	BilevelAnnotations
+token	HighsBilevelPrepTime	BilevelPrepTime
+token	HighsBilevelFollowerObjective	BilevelFollowerObjective
+token	HighsFollowerFreeDuals	FollowerFreeDuals
+token	HighsComplementarityPair	ComplementarityPair
+token	HighsComplementarityRowPair	ComplementarityRowPair
+token	HighsSdTemplate	SdTemplate
+token	HighsSdLink	SdLink
+token	HighsSdCapBoundLink	SdCapBoundLink
+token	HighsSdCapBoundData	SdCapBoundData
+# Module names of the renamed files, as prose names them.
+token	HighsAuxiliarySolve	AuxiliarySolve
+token	HighsComplementarityBranching	ComplementarityBranching
+token	HighsLambdaCleanupTrace	LambdaCleanupTrace
+token	HighsRootPrimal	RootPrimal
+token	HighsSdRootAggregate	SdRootAggregate
+token	HighsMemoryProbe	MemoryProbe

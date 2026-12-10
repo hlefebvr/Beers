@@ -9,7 +9,7 @@ campaign.
 
 Ports are rewritten against the fork's sources, not cherry-picked, so git cannot tell which
 upstream changes were looked at or why one was left out. This file records that.
-[`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) describes the fork's base and its own changes.
+[`UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md) describes the fork's base and its own changes.
 
 ## Examined range
 

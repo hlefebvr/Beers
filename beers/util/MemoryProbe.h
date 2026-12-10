@@ -5,15 +5,15 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/util/HighsMemoryProbe.h
+/**@file beers/util/MemoryProbe.h
  * @brief Live memory readings for the MIP memory stop.
  *
  * Linux only; everywhere else the probe reports "unknown" (infinite
  * headroom) and the stop never fires.  A reading costs two or three small
  * /proc reads, so callers rate-limit it (see HighsMipSolverData::checkLimits).
  */
-#ifndef UTIL_HIGHS_MEMORY_PROBE_H_
-#define UTIL_HIGHS_MEMORY_PROBE_H_
+#ifndef BEERS_UTIL_MEMORY_PROBE_H_
+#define BEERS_UTIL_MEMORY_PROBE_H_
 
 #include <cstdint>
 #include <cstdio>
@@ -190,4 +190,4 @@ inline double peakRssMb() {
 
 }  // namespace highs_memory_probe
 
-#endif  // UTIL_HIGHS_MEMORY_PROBE_H_
+#endif  // BEERS_UTIL_MEMORY_PROBE_H_

@@ -5,10 +5,10 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsLambdaCleanupTrace.cpp
- * @brief BEERS_LAMBDA_CLEANUP_TRACE capture (format: HighsLambdaCleanupTrace.h).
+/**@file mip/LambdaCleanupTrace.cpp
+ * @brief BEERS_LAMBDA_CLEANUP_TRACE capture (format: LambdaCleanupTrace.h).
  */
-#include "beers/mip/HighsLambdaCleanupTrace.h"
+#include "beers/mip/LambdaCleanupTrace.h"
 
 #include <cmath>
 #include <cstdio>
@@ -16,7 +16,10 @@
 #include <mutex>
 
 #include "beers/lp_iface/BeersObjectLp.h"
-#include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/mip/LambdaCleanup.h"
+
+namespace beers {
+namespace mip {
 
 namespace lambda_cleanup_trace {
 namespace detail {
@@ -55,7 +58,7 @@ static void write(const std::string& text) {
 
 bool enabled() { return detail::file().f != nullptr; }
 
-void model(HighsLambdaCleanupWorker& worker, int64_t generation,
+void model(LambdaCleanupWorker& worker, int64_t generation,
            const LpModel& model, LpCount iteration_limit,
            bool rows_self_contained, double feastol,
            const std::vector<HighsInt>& mixed_rows) {
@@ -100,7 +103,7 @@ void model(HighsLambdaCleanupWorker& worker, int64_t generation,
   std::fflush(t.f);
 }
 
-void outcome(HighsLambdaCleanupWorker& worker, bool changed,
+void outcome(LambdaCleanupWorker& worker, bool changed,
              int64_t num_candidates) {
   const int64_t call = worker.trace_last_call;
   worker.trace_last_call = -1;
@@ -129,7 +132,7 @@ Call::~Call() {
 }
 
 void Call::begin(
-    HighsLambdaCleanupWorker& worker, BeersObjectLp& lp,
+    LambdaCleanupWorker& worker, BeersObjectLp& lp,
     const std::vector<HighsMipSolverData::ComplementarityPairValue>& pv,
     HighsInt numpairs, const std::vector<HighsInt>& pair_dual_col,
     double feastol) {
@@ -223,3 +226,6 @@ void Call::node(int64_t node_iters, int64_t weighted) {
 }
 
 }  // namespace lambda_cleanup_trace
+
+}  // namespace mip
+}  // namespace beers

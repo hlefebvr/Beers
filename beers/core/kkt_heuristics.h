@@ -47,7 +47,7 @@
 #include "Highs.h"
 #pragma clang diagnostic pop
 
-#include "beers/mip/HighsMipHeuristicHook.h"
+#include "beers/mip/MipHeuristicHook.h"
 
 // The complete KktReformulation: KktHeuristics names its (private, friend-
 // accessible) nested types -- HeurCandidate, SdExactLink, ComplKind,
@@ -219,7 +219,7 @@ namespace beers
       // ---- Solver-driven heuristic entry (HighsMipHeuristicHook) ----------
       //
       // The MIP core invokes run_heuristics at its native heuristic call
-      // points (beers/mip/HighsMipHeuristicHook.h), publishing the
+      // points (beers/mip/MipHeuristicHook.h), publishing the
       // postsolved LP point for each in data_out->mip_solution.  The
       // user-solution callback is no longer the mechanism -- KktReformulation
       // installs an adapter (heur_hook_) through Highs::setMipHeuristicHook --

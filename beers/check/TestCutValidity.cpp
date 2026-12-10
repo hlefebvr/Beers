@@ -63,7 +63,7 @@
 
 #include <beers/core/kkt_reformulation.h>
 #include <beers/data/file_handling.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/model_builder.h>
 
 #include "TestUtil.hpp"
@@ -101,13 +101,13 @@ namespace
   // The pair's primal-side residual at `sol` (column pairs: distance of
   // `first`'s value from the pair's reference bound; row pairs: distance
   // of the row activity from the pair's reference row bound).
-  double col_pair_residual(const HighsLp::HighsComplementarityPair& p,
+  double col_pair_residual(const HighsLp::ComplementarityPair& p,
                            const std::vector<double>& sol)
   {
     return p.at_upper ? p.bound_val - sol[p.first]
                       : sol[p.first] - p.bound_val;
   }
-  double row_pair_residual(const HighsLp::HighsComplementarityRowPair& p,
+  double row_pair_residual(const HighsLp::ComplementarityRowPair& p,
                            const std::vector<double>& act)
   {
     return p.at_upper ? p.bound_val - act[p.first]
@@ -225,7 +225,7 @@ main(int argc, char** argv)
   // The bare KKT LP (no pair annotations): the sampler, the dual-completion
   // LP and the verifier all work on this.
   HighsLp bare = lp;
-  bare.bilevel_ = HighsLp::HighsBilevelAnnotations();
+  bare.bilevel_ = HighsLp::BilevelAnnotations();
   bare.integrality_.assign(bare.num_col_, HighsVarType::kContinuous);
 
   int points_used = 0;

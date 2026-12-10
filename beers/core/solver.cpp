@@ -18,8 +18,10 @@
 #include <beers/data/log_layout.hpp>
 #include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsLpRelaxation.h"
-#include "beers/mip/HighsComplementarityBranching.h"
-#include "beers/util/HighsMemoryProbe.h"
+#include "beers/mip/ComplementarityBranching.h"
+#include "beers/util/MemoryProbe.h"
+
+using namespace beers::mip;
 
 namespace beers
 {
@@ -291,7 +293,7 @@ Solver::build_reformulation(const Options& options,
 
         // The Single-level Reformulation block stays open: HiGHS appends its
         // Presolve / Compl. presolve / SD root block rows to it as those
-        // phases finish (HighsMipSolver, HighsSdRootAggregate), and the Root
+        // phases finish (HighsMipSolver, SdRootAggregate), and the Root
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
         // A feature control that this instance's state overrides, which the
@@ -327,14 +329,14 @@ Solver::build_reformulation(const Options& options,
             // (the coverage gate -- one uncovered link makes the aggregated
             // row vacuous for every link) is decided at the MIP root, on the
             // PRESOLVED boxes and after folding the links whose factor box
-            // is a single point (HighsSdRootAggregate,
+            // is a single point (SdRootAggregate,
             // deriveSdBlockAndCorners), and reported there as the
             // "SD root block" row.
             problem_.prepare_sd_corners();
             // Root-aggregation mode (the only mode): NOTHING is built here,
             // only the mapped SD template is installed as bookkeeping, and
             // the z-block is rebuilt in presolved space at the MIP root
-            // (HighsSdRootAggregate).
+            // (SdRootAggregate).
             problem_.setup_sd_aggregate_root_template();
           }
 
@@ -435,7 +437,7 @@ Solver::exit_msg(StatusCode code)
 std::string
 Solver::algorithm_info()
       {
-        return "Beers " + version() + " using " +
+        return "Beers " + version() + " based on " +
           ::beers::util::hgs_version() + ".";
       }
 

@@ -5,6 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+// Forked from HiGHS 1.15.1 highs/mip/HighsDebugSol.cpp; modified for Beers.
 #include "mip/HighsDebugSol.h"
 
 #ifdef HIGHS_DEBUGSOL

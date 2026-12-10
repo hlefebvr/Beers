@@ -5,8 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#ifndef HIGHS_TREE_SEARCH_DRIVER_H_
-#define HIGHS_TREE_SEARCH_DRIVER_H_
+#ifndef BEERS_MIP_TREE_SEARCH_DRIVER_H_
+#define BEERS_MIP_TREE_SEARCH_DRIVER_H_
 
 #include <cstdint>
 #include <vector>
@@ -16,6 +16,9 @@
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsMipWorker.h"
 #include "parallel/HighsParallel.h"
+
+namespace beers {
+namespace mip {
 
 // The branch-and-bound tree search after a completed root evaluation:
 // worker management, the per-node steps (evaluate, prune, separate, dive,
@@ -32,9 +35,9 @@
 // locals are the members of the same name.  One driver instance serves one
 // root evaluation: run() returns true when the search restarted and the
 // caller must re-evaluate the root and construct a fresh driver.
-class HighsTreeSearchDriver {
+class TreeSearchDriver {
  public:
-  HighsTreeSearchDriver(HighsMipSolver& mipsolver, HighsMipWorker& master_worker);
+  TreeSearchDriver(HighsMipSolver& mipsolver, HighsMipWorker& master_worker);
   // Runs the tree search to completion or to a restart (returns true).
   // The caller runs cleanupSolve() on false.
   bool run();
@@ -125,5 +128,8 @@ class HighsTreeSearchDriver {
                      int64_t* pending_queries = nullptr);
   bool parallelArmed();
 };
+
+}  // namespace mip
+}  // namespace beers
 
 #endif
