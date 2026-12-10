@@ -3728,6 +3728,44 @@ The numbers that decided them:
   (the pre-M7b cadence of a fixed interval) is what the screen
   replaced: 33 of its 49 xu checks failed.
 
+### Exact rows of a declared-binary leader: forms tried (2026-12-09)
+
+The declared-binary gate of `bilevel_sd_exact_row` (solver_options.md) went
+through four forms before the one kept. All numbers: motherbase, `-r mip-lp
+-t 300`, one thread, pinned binaries, the 80 instances where the gate fires;
+40 of them solve with the option off.
+
+- **Rows without pairs (plain MIP on the rows).** 46 solved, 11 gained and 5
+  lost. The five losses are knapsack interdiction instances with 400 and 500
+  items whose root gap the rows close by 0 to 31 % (79 to 95 % on the gains);
+  off solves them in 2 to 33 s through the pair machinery.
+- **Rows next to the pairs, generic separators and stock heuristics still
+  off.** On a sample of 36: recovers the five losses and loses five of the
+  gains, which need 4 800 to 20 000 path-aggregation cuts.
+- **Rows next to the pairs with generic separators and stock heuristics**
+  (no further rule): 52 solved, none lost. `interKP-500-100-2-4` takes
+  266 s (off 33 s): 136 s of it are path aggregation at the roots of nested
+  sub-MIPs, outside the LP-iteration budget of the heuristics. Hence the
+  rule kept: a sub-MIP of such a model runs without the generic separators.
+- **Root tailing-off rule** (a separation round counts as improving only
+  above 0.5 % of the lift since the first root LP; five rounds below that
+  end the loop). Seed panel, 18 instances that need more than 1 s, seeds 0
+  to 2 (solved per seed, total time, shifted geometric mean): no rule
+  17/18/18, 4051 s, 20.84 s; sub-MIP rule alone 18/18/18, 3181 s, 18.96 s;
+  root rule alone 17/16/17, 4057 s, 19.99 s; both 18/17/17, 3452 s, 18.14 s.
+  The root rule stays inside the seed spread (15 to 30 % of the total time)
+  and costs two solves on `OR30x250-0.50_7.dat-0`; it helps
+  `interKP-400-100-4-4` (22 s to 8 to 18 s) by seconds. Removed. The
+  sub-MIP rule carries the gain (`interKP-500-100-2-4` 268 to 294 s without
+  it, 96 to 127 s with it) and costs `OR5x250-0.75_8.dat-100` on all three
+  seeds (2 to 9 s without it, 13 to 20 s with it).
+- **Wall timers** per separator and per stock heuristic in the solving
+  report, and a pair-branching counter (`BEERS_PAIR_BRANCH_STATS`): the
+  instruments of these rounds, removed with them. What they showed: path
+  aggregation is 96 % of the root separation time on the 400- and 500-item
+  instances (0.4 to 0.7 s per round whatever the round yields), and no
+  tree node of any run was branched on a pair.
+
 ## 2. Unsound reductions — do not re-enable
 
 **Forcing a row active from an implied λ bound.** Triggering on `implColLower[λ_i] > ε` and

@@ -30,7 +30,11 @@ ASYNC_RE = re.compile(r"^\[async-tree\] workers=(\d+) .*\)( restart)?$", re.M)
 
 def run(instance, relax, threads, limit, *args, codes=(0,)):
     p = subprocess.run([solver, "-i", str(root / instance), "-r", relax,
-                        "-j", str(threads), "-t", str(limit), "-V", *args],
+                        "-j", str(threads), "-t", str(limit), "-V",
+                        # under mip-lp the pair tree is under test, not
+                        # the exact strong-duality formulation
+                        *(["-o", "bilevel_sd_exact_row=off"]
+                          if relax == "mip-lp" else []), *args],
                        env=ENV, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=600)
     assert p.returncode in codes, p.stdout

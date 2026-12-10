@@ -3466,6 +3466,11 @@ HighsStatus Highs::setBilevelDriverModel(const bool from_driver) {
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setSdExactRows(const bool sd_exact_rows) {
+  model_.lp_.bilevel_.sd_exact_rows = sd_exact_rows;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::addComplementarityRowPair(HighsInt row, HighsInt lam_col,
                                              HighsInt at_upper) {
   if (row < 0 || row >= model_.lp_.num_row_ || lam_col < 0 ||

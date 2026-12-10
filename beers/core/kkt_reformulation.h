@@ -285,6 +285,30 @@ namespace beers
       void
       enable_sd_exact_mode();
 
+      // The exact formulation without a structural certificate, outside
+      // lp-lp: every linking leader column is a DECLARED integer column
+      // with a box inside [0, 1], and every follower row dual that
+      // multiplies one has a finite box on the model.  Then each product
+      // lambda_p * x_j is linearized exactly with one column and two rows,
+      // and the strong-duality row is exact at every integer leader point.
+      // The complementarity pairs stay registered: the rows replace the
+      // root strong-duality block only.  No zero-sum certificate is
+      // needed: that one only supports the implied-binary argument.
+      // Called by enable_sd_exact_mode() when the structural chain does
+      // not fire; does nothing when no product would be built.
+      void
+      enable_sd_exact_mode_declared_binary();
+
+      // The box [lo, hi] of follower row dual p that the strong-duality
+      // rows are stated for: the model column's lower bound, and the
+      // derived upper bound where one exists, else the column's.
+      std::pair<Real, Real>
+      sd_dual_box(Index p) const;
+      // The structural chain of enable_sd_exact_mode(): true when it built
+      // the exact row.
+      bool
+      enable_sd_exact_mode_structural();
+
       // Publish the per-link data the LAZY capacity-bound separator needs
       // (HighsSdCapBoundCuts). The static McCormick rows keep the globally
       // valid reachability M; the separator re-derives the sharper
@@ -297,7 +321,22 @@ namespace beers
       publish_capbound_links(const gated_network::Consensus& S);
 
       // Whether bilevel_sd_exact_row fired for this instance.
-      bool sd_exact_mode() const { return sd_exact_mode_; }
+      // Which exact strong-duality formulation the build chose.
+      //   Structural:     certified implied-binary leader; the exact row
+      //                   REPLACES the complementarity pairs (none are
+      //                   registered).
+      //   DeclaredBinary: declared-binary leader under mip-lp; the exact
+      //                   rows sit NEXT TO the pairs and replace only the
+      //                   root strong-duality block.
+      enum class SdExactMode { None, Structural, DeclaredBinary };
+      // Exact rows are on the model (either mode): the root
+      // strong-duality block is not installed.
+      bool sd_exact_rows_present() const
+      { return sd_exact_mode_ != SdExactMode::None; }
+      // The exact row replaced the pairs: nothing that works on pairs has
+      // anything to work on.
+      bool sd_exact_without_pairs() const
+      { return sd_exact_mode_ == SdExactMode::Structural; }
 
       // Whether derive_and_apply_lambda_bounds() applied the closed form
       // although bilevel_derived_dual_bounds is off, because the exact SD
@@ -785,16 +824,18 @@ namespace beers
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
-      // bilevel_sd_exact_row (add_exact_sd_row()/enable_sd_exact_mode()): whether it
-      // fired for this instance (leader binarized, complementarity dropped,
-      // exact SD row present). Guards add_complementarity_pairs()'s
-      // registration and assemble_kkt_solution()'s solution-filling branch.
-      bool sd_exact_mode_ = false;
+      // bilevel_sd_exact_row: which exact formulation fired for this
+      // instance, if any (see SdExactMode).
+      SdExactMode sd_exact_mode_ = SdExactMode::None;
       // See derived_dual_bounds_forced().
       bool derived_dual_bounds_forced_ = false;
       bool bilevel_presolve_done_ = false;
       struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
       std::vector<SdExactLink> sd_exact_links_by_row_;
+      // The product columns of enable_sd_exact_mode_declared_binary():
+      // w_col carries lambda_row * x_col.
+      struct SdExactProduct { Index w_col = -1; Index row = -1; Index x_col = -1; };
+      std::vector<SdExactProduct> sd_exact_products_;
 
       // ALL root/node heuristic state -- engines, flags, seeds, latches,
       // budgets, node backoff, results -- lives on the manager (see

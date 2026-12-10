@@ -168,6 +168,9 @@ int main(int argc, char** argv) {
   options.threads(kThreads);
   options.random_seed(seed);
   options.add_highs_option("mip_max_nodes", node_limit);
+  // The pair tree is under test: without this the instance gets the exact
+  // strong-duality formulation (declared-binary leader, bounded duals).
+  options.add_highs_option("bilevel_sd_exact_row", "off");
   solver.solve(options);
   unsetenv("BEERS_VERBOSE");
   std::fflush(stdout);

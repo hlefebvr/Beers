@@ -206,6 +206,7 @@ int main(int argc, char** argv) {
                  "usage: %s <instance> <solution file>[,...]|none "
                  "<moment>[,...]|none <seed> <node limit> <optimum> "
                  "[--require-optimal] [--require-incumbent] [--lp-lp] "
+                 "[--other-width] "
                  "[--stop-after <n> <pattern>] "
                  "[--stop-at-lp-iterations <n>] [--echo] "
                  "[--preset <name>] [-o <option>=<value>]... <pattern>...\n",
@@ -248,6 +249,9 @@ int main(int argc, char** argv) {
   bool lp_lp = false;
   bool require_incumbent = false;
   bool echo = false;
+  // The points need not have the width of the KKT model (the solver must
+  // decline such a point).
+  bool other_width = false;
   for (int a = 7; a < argc; ++a) {
     if (std::strcmp(argv[a], "--preset") == 0 && a + 1 < argc) {
       const beers::app::Preset* preset = beers::app::find_preset(argv[++a]);
@@ -275,6 +279,10 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(argv[a], "--echo") == 0) {
       echo = true;
+      continue;
+    }
+    if (std::strcmp(argv[a], "--other-width") == 0) {
+      other_width = true;
       continue;
     }
     if (std::strcmp(argv[a], "--lp-lp") == 0) {
@@ -368,7 +376,7 @@ int main(int argc, char** argv) {
   const std::string out = buf.str();
 
   for (const auto& point : offer.points)
-    check((HighsInt)point.size() == model.getNumCol(),
+    check(other_width || (HighsInt)point.size() == model.getNumCol(),
           "the solution file holds every column of the KKT model (" +
               std::to_string(point.size()) + " of " +
               std::to_string(model.getNumCol()) + ")");

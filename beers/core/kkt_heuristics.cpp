@@ -1804,7 +1804,8 @@ namespace beers
                               const char* tag, const char* row)
       {
         const RootPrimalConfig& rpc = root_primal_config();
-        if (!r_.heur_.features_.bilevel_dvs_seeded || r_.sd_exact_mode())
+        if (!r_.heur_.features_.bilevel_dvs_seeded
+            || r_.sd_exact_without_pairs())
           return;
         // dvs_max_nnz: the seeded walk is DEAD on big models, so do not
         // pay its start LP there.  Measured over rpb-lean-434 and
@@ -1880,7 +1881,7 @@ namespace beers
                                 double cap, bool presolve, bool ipm,
                                 const char* row)
       {
-        if (r_.sd_exact_mode())
+        if (r_.sd_exact_without_pairs())
           return;
         const RealVector& seed = r_.heur_.heur_root_seed_;
         if (Dimension(seed.size()) != ::beers::util::hgs_num_vars(r_.model_))
@@ -3341,11 +3342,12 @@ namespace beers
         for (Index k = 0; k < n_duals; ++k)
           sol[r_.first_dual_var_idx_ + k] = duals[k];
 
-        // bilevel_sd_exact_row fired: there are no complementarity slack columns to
-        // fill (add_complementarity_pairs()'s sd_exact_mode_ early-out), so
-        // instead fill the u_v McCormick columns directly from the incoming
-        // xy/duals -- no LP solve, no side model (see add_exact_sd_row()).
-        if (r_.sd_exact_mode_)
+        // bilevel_sd_exact_row fired: fill the auxiliary columns of the
+        // exact rows directly from the incoming xy/duals -- no LP solve, no
+        // side model.  The structural mode has the u_v McCormick columns
+        // (add_exact_sd_row()), the declared-binary mode the product
+        // columns; each list is empty in the other mode.
+        if (r_.sd_exact_rows_present())
           {
             for (Index r = 0; r < (Index) r_.sd_exact_links_by_row_.size(); ++r)
               {
@@ -3353,6 +3355,8 @@ namespace beers
                 if (link.u_col < 0) continue;
                 sol[link.u_col] = std::max(Real(0), duals[r] - link.M * xy[link.x_col]);
               }
+            for (const auto& pr : r_.sd_exact_products_)
+              sol[pr.w_col] = duals[pr.row] * xy[pr.x_col];
           }
         // else: no slack columns exist (bound pairs sit on y directly) and
         // the model carries no z auxiliaries (the static lin_sd block is
