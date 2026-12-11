@@ -291,8 +291,10 @@ set(highs_sources
     ../third_party/highs/highs/model/HighsModel.cpp
     ../third_party/highs/highs/parallel/HighsTaskExecutor.cpp
     ../beers/forked/presolve/HighsPostsolveStack.cpp
+    ../beers/presolve/PostsolveAffineMap.cpp
     ../third_party/highs/highs/presolve/HighsSymmetry.cpp
     ../beers/forked/presolve/HPresolve.cpp
+    ../beers/presolve/ComplementarityPresolve.cpp
     ../third_party/highs/highs/presolve/HPresolveAnalysis.cpp
     ../third_party/highs/highs/presolve/HPresolveTest.cpp
     ../third_party/highs/highs/presolve/ICrashX.cpp
