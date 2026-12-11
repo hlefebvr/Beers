@@ -22,6 +22,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 ### Changed
 
 - Website: Bar staff drops the Tasters section (benchmark runs and reference machine).
+- Website: Brewing history shows the `isdm-benchmark` results of every minor
+  release, run on the ISDM cluster, in place of the placeholder `curated-434`
+  data, and says where and how its instances were chosen; Bar staff
+  acknowledges the support of the Fondation Mathématique Jacques Hadamard
+  (program Gaspard Monge).
 - The website build checks its exit-code and flag tables against the solver's source, and `beers --help` names the time limit's default (3600 s).
 - Website: links that leave the site open in a new tab.
 - Website: the Tap list shows the command-line flags first, then the presets and the full option list under its own heading.
