@@ -137,11 +137,13 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 
 The complementarity machinery sits in the fork's own MIP-layer units under `mip/` and
 `lp_iface/` here, and in the upstream files Beers owns under `forked/`. The member
-functions written for Beers of the forked node queue, search, separation, debug solution and
-MIP solver data are defined in Beers files under `mip/` (`NodeQueueMembers.cpp`,
-`SearchMembers.cpp`, `SeparationMembers.cpp`, `DebugSolMembers.cpp`, `MipSolverDataMembers.cpp`,
-`MipSolverDataProbe.cpp`, `MipSolverDataRemap.cpp`, `RootPrimal.cpp`); those forked files keep
-the upstream members and the calls. The smaller changes to
+functions written for Beers of the forked node queue, search, separation, debug solution, MIP
+solver, MIP solver data and domain are defined in Beers files under `mip/`
+(`NodeQueueMembers.cpp`, `SearchMembers.cpp`, `SeparationMembers.cpp`, `DebugSolMembers.cpp`,
+`MipSolverMembers.cpp`, `MipSolverDataMembers.cpp`, `MipSolverDataProbe.cpp`,
+`MipSolverDataRemap.cpp`, `RootPrimal.cpp`, `DomainMembers.cpp`); those forked files keep the
+upstream members, the calls, and the Beers members that need a file-local helper of the forked
+file. The smaller changes to
 upstream files are patches recorded in `../third_party/highs/VENDORED.md`. If you are looking
 for it, it is here:
 
@@ -149,7 +151,7 @@ for it, it is here:
 |---|---|
 | **The annotations** that carry bilevel structure into the solver | `beers/forked/lp_data/HighsLp.h` — `BilevelAnnotations` |
 | **Complementarity presolve** | `beers/forked/presolve/HPresolve.cpp` — the `compl*` routines |
-| **Propagation and row-active branching** | `beers/forked/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h` |
+| **Propagation and row-active branching** | `beers/forked/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h`; complementarity propagation and row-bound changes in `beers/mip/DomainMembers.cpp` |
 | **Pair branching** | `beers/mip/ComplementarityBranching.{h,cpp}` — the engine step, the `ComplementarityBranchingPolicy` registry and the `ComplementarityBranchingPointStrategy` registry (`node` / `face` / `auto`, option `bilevel_complementarity_branching_point`; how to add either: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it; the face LP is `HighsLpRelaxation::faceCanonicalPoint` |
 | **Cuts** | `beers/mip/ComplementarityCuts`, `SdCapBoundCuts`, `SdRootAggregate`; the cut helpers `beers/forked/mip/HighsCutSafety.{h,cpp}` and `HighsCutSense.h` |
 | **Node relaxation** of the tree search (what solves a node; how to plug in your own) | `beers/node/` — see [`docs/node_relaxation.md`](docs/node_relaxation.md) |

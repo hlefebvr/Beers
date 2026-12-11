@@ -213,6 +213,7 @@ set(highs_sources
     ../beers/forked/mip/HighsDebugSol.cpp
     ../beers/mip/DebugSolMembers.cpp
     ../beers/forked/mip/HighsDomain.cpp
+    ../beers/mip/DomainMembers.cpp
     ../third_party/highs/highs/mip/HighsDynamicRowMatrix.cpp
     ../third_party/highs/highs/mip/HighsFeasibilityJump.cpp
     ../third_party/highs/highs/mip/HighsGFkSolve.cpp
@@ -220,6 +221,7 @@ set(highs_sources
     ../third_party/highs/highs/mip/HighsLpAggregator.cpp
     ../beers/forked/mip/HighsLpRelaxation.cpp
     ../beers/forked/mip/HighsMipSolver.cpp
+    ../beers/mip/MipSolverMembers.cpp
     ../beers/forked/mip/HighsMipSolverData.cpp
     ../beers/mip/MipSolverDataMembers.cpp
     ../beers/mip/MipSolverDataProbe.cpp
