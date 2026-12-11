@@ -54,6 +54,7 @@ and the page leaves out whatever a file does not have.
 
 | Field | Meaning |
 |---|---|
+| `variant` | set when the run is a release under non-default settings, e.g. `"literature"` for `beers-v0.4.0-literature`: Brewing history shows it in its own colour, outside the line of releases, and never as the previous release of another |
 | `machine` | the reference machine: an object with any of `cpu`, `memory`, `os`, `compiler`, `notes`, or (schema 1) one line of text |
 | `commit` | the Beers commit that was benchmarked |
 | `command` | the command line of one run, with `<instance>` for the instance path |

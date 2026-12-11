@@ -864,6 +864,27 @@ if(BUILD_BEERS)
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
   endforeach()
 
+  # Strong-duality root rows appended to a nearly empty presolved model.
+  # Presolve leaves one row with two nonzeros, and the corner rows carry more
+  # nonzeros than that, so Highs::addRow stores the matrix row-wise; the
+  # domain propagation read its row starts as column starts.  With fewer rows
+  # than columns (lb01997, lb02104, mix10714) the transpose read past its
+  # arrays: a segmentation fault.  With more rows (ub02086, ub03936) it built
+  # a different matrix whose first row, -0.5 x2 = -0.5 on ub02086, forced a
+  # column above its upper bound: a wrong Infeasible.  The instances come
+  # from the random check (beers/tools/random_bilevel_check.py); the optima
+  # are its brute-force values with integer leaders, which equal the lp-lp
+  # optima here (presolve off and the literature preset give the same).
+  foreach(_case lb01997:69 lb02104:13.4 mix10714:47 ub02086:-61 ub03936:-16)
+    string(REPLACE ":" ";" _parts "${_case}")
+    list(GET _parts 0 _name)
+    list(GET _parts 1 _opt)
+    _beers_test(beers_synth_sd_rowwise_${_name}
+              "synthetic/synth_sd_rowwise_${_name}" 30 "_lplp"
+              --threads 1 --require-optimal
+              --reference-optimum ${_opt})
+  endforeach()
+
   # Folded multipliers in the strong-duality root block.  Presolve removes a
   # follower dual whose stationarity row it deletes as a forcing row, and
   # fixes it at a committed upper bound that carries the bound's outward
@@ -873,8 +894,8 @@ if(BUILD_BEERS)
   # the run ended Optimal at -27.2, on _inf and _lit (under --preset
   # literature) it ended Infeasible.  The optima are the brute-force values
   # (leader enumeration, follower LP, optimistic leader LP); the lp-lp optima
-  # equal them on these instances.  Presolve fixes such a column at the
-  # unmargined bound (beers/docs/ll_presolve_spec.md, component C3).
+  # equal them on these instances.  Presolve commits dual bounds without a
+  # margin (beers/docs/ll_presolve_spec.md, component C3).
   foreach(_relax miplp lplp)
     if(_relax STREQUAL "miplp")
       set(_relax_args --relaxation mip-lp)
@@ -926,6 +947,33 @@ if(BUILD_BEERS)
     beers_synth_sd_margin_singleton_b_miplp_preset_literature
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
+  # The same margined dual bound moved by a doubleton equation (issue #397):
+  # the free dual of f0 gets the margined upper bound 1e-9, a doubleton
+  # equation substitutes it out and gives that bound to the stay column, and
+  # the stay column is fixed there.  The folded strong-duality row reads
+  # 2e-9 x0 - 4e-9 x2 - 5e-9 x3 >= 7e-9; the built-in simplex scales it to
+  # order 1 and declares the root LP Infeasible, and the run returns the
+  # heuristic incumbent: Optimal -35 (lp-lp, optimum -37.571 with presolve
+  # off) and -14.5 (mip-lp, brute-force optimum -37).
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+      set(_ref -37)
+    else()
+      set(_relax_args)
+      set(_ref -37.571428571429)
+    endif()
+    _beers_test(beers_synth_sd_margin_doubleton
+              "synthetic/synth_sd_margin_doubleton" 30
+              "_${_relax}_preset_literature"
+              ${_relax_args} --threads 1 --require-optimal
+              --solver-arg=--preset --solver-arg=literature
+              --reference-optimum ${_ref})
+  endforeach()
+  set_tests_properties(
+    beers_synth_sd_margin_doubleton_miplp_preset_literature
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
   # Cut and conflict propagation after a restart.  Under mip-lp the
   # strong-duality root block skips at the first root of
   # exp-1-500-5-5_0_100 and appends its corner rows only after the first pair
@@ -963,6 +1011,21 @@ if(BUILD_BEERS)
       "$<TARGET_FILE:beers>"
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
       "${CMAKE_CURRENT_BINARY_DIR}/start_solution_file")
+
+  # Small random bilevel instances against an exact brute force
+  # (beers/docs/random_bilevel_check.md): the suite panel, one test per arm.
+  # A wrong answer or a crash fails the test; undecided runs and drift are
+  # printed.  The instances are generated from fixed seeds at test time and
+  # kept in the build directory for a failing case.
+  foreach(_arm mip-lp mip-lp-literature lp-lp lp-lp-literature)
+    string(REPLACE "-" "_" _arm_name "${_arm}")
+    add_test(NAME beers_random_bilevel_${_arm_name}
+      COMMAND ${Python3_EXECUTABLE}
+        "${PROJECT_SOURCE_DIR}/beers/tools/random_bilevel_check.py" run
+        --beers "$<TARGET_FILE:beers>" --panel suite --arms ${_arm}
+        --time-limit 30
+        --keep "${CMAKE_CURRENT_BINARY_DIR}/random_bilevel_${_arm_name}")
+  endforeach()
 
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
   # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;

@@ -153,6 +153,8 @@ export function loadBench() {
 
     const releases = runs.map((run, k) => ({
       tag: run.tag,
+      // A release under non-default settings (data/README.md); not in the release line.
+      variant: run.variant ?? null,
       date: run.date,
       commit: run.commit ?? null,
       command: run.command ?? null,

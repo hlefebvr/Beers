@@ -839,6 +839,20 @@ static void rebuildGlobalDomainWithPools(HighsMipSolverData& mipdata) {
   mipdata.getDomain().addConflictPool(mipdata.getConflictPool());
 }
 
+// Adopts the wrapper's model, with the rows just appended, as the presolved
+// model.  Highs::addRow stores the matrix row-wise when the new rows carry
+// more nonzeros than the matrix held before (HighsSparseMatrix::addRows), which
+// happens when presolve has reduced the model to a few nonzeros.  Every reader
+// of the presolved model (the row-wise transpose of setupDomainPropagation, the
+// LP relaxation, the cut and conflict pools) takes the matrix to be
+// column-wise: read as column starts, row starts address past the index
+// array or give a different matrix.
+static void adoptModelWithAppendedRows(HighsMipSolverData& mipdata,
+                                       const Highs& h) {
+  mipdata.presolvedModel = h.getLp();
+  mipdata.presolvedModel.ensureColwise();
+}
+
 HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   HighsMipSolver& mipsolver = mipdata.mipsolver;
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
@@ -970,7 +984,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     }
     // Only NOW is the delivery real: latch the one-shot, adopt the model.
     mipdata.sd_root_agg_rows_done = true;
-    mipdata.presolvedModel = h.getLp();
+    adoptModelWithAppendedRows(mipdata, h);
     // Keep a stable postsolve index for the appended model row across restarts.
     mipdata.postSolveStack.appendRowsToModel(1);
     // Same domain-rebuild rule as below: presolve already sized the
@@ -1469,7 +1483,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // is easier to reason about than "a failed append is a no-op except for
     // the parts that are idempotent".
     if (nnew > 0) {
-      mipdata.presolvedModel = h.getLp();
+      adoptModelWithAppendedRows(mipdata, h);
       // Keep stable postsolve indices for the appended model rows.
       mipdata.postSolveStack.appendRowsToModel(nnew);
       // The domain, row-wise matrix and propagation coefficients were built

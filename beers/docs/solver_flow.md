@@ -128,7 +128,7 @@ Inside every fast loop: a scratch propagation over all live columns, pair member
 Implied bounds are deliberately not recorded for pair members, so ordinary one-hop reasoning misses anything that runs through a member. The scratch pass sees it.
 
 1. **Pairs that can never be tight.** A bound tightened strictly inside a pair's frozen bound value proves the primal side is never zero, so λ := 0.
-2. **Dual upper bounds.** Finite upper bounds on the pairs' dual members, tighten-only with an outward margin.
+2. **Dual upper bounds.** Finite upper bounds on the pairs' dual members, tighten-only and committed exactly.
 3. **Pair-rule fixpoint.** A side fixed to zero, the partner forced to zero, rows pinned.
 4. **Vacuous duals.** λ := 0 where every feasible point maps to one of equal objective with λ = 0, certified row by row.
 5. **Pair release.** Pairs whose disjunction is decided are released and dropped.

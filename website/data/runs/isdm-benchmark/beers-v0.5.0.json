@@ -1,0 +1,4020 @@
+{
+ "schema": 2,
+ "tag": "beers-v0.5.0",
+ "date": "2026-12-09",
+ "set": "isdm-benchmark",
+ "machine": {
+  "cpu": "AMD EPYC 9654 96-Core Processor",
+  "memory": "16 GB per run (nodes: 1511 GB)",
+  "os": "Rocky Linux 9.8 (Blue Onyx)",
+  "compiler": "gcc (GCC) 11.5.0 20240719 (Red Hat 11.5.0-14), Release, BUILD_TESTING=OFF",
+  "notes": "ISDM cluster, SLURM partition cpu-dedicated: one core per run, at most 50 runs at a time, on 13 nodes"
+ },
+ "commit": "0250446046",
+ "command": "beers -i <instance> -r lp-lp -t 3600 -j 1",
+ "seed": 0,
+ "time_limit": 3600,
+ "threads": 1,
+ "results": [
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2010/beasleyC3_0_100",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": 6844.0,
+   "known_optimum": null,
+   "primal_bound": 6844.0,
+   "dual_bound": 6844.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2010/neos-916792_0_100",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 4.3,
+   "objective": 26.2035958136,
+   "known_optimum": null,
+   "primal_bound": 26.2035958136,
+   "dual_bound": 26.2035958136
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2010/neos-934278_0_100",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 27.05,
+   "objective": 259.5,
+   "known_optimum": null,
+   "primal_bound": 259.5,
+   "dual_bound": 259.5
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2010/neos-934278_50_50",
+   "family": "miplib2010",
+   "status": "time_limit",
+   "time": 3600.03,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 8261.0,
+   "dual_bound": 259.5
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2010/pg5_34_50_50",
+   "family": "miplib2010",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": -11929.7708821,
+   "dual_bound": -12156.8384845
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2010/timtab1_50_50",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 0.09,
+   "objective": 146597.333333,
+   "known_optimum": null,
+   "primal_bound": 146597.333333,
+   "dual_bound": 146597.333333
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/atlanta-ip_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 6.64,
+   "objective": 81.2482032836,
+   "known_optimum": null,
+   "primal_bound": 81.2482032836,
+   "dual_bound": 81.2431988094
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/cmflsp50-24-8-8_50_50",
+   "family": "miplib2017",
+   "status": "infeasible",
+   "time": 50.95,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/drayage-25-23_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 161494.625587,
+   "dual_bound": 11714.1419792
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/exp-1-500-5-5_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 773854.847342,
+   "dual_bound": 502151.545776
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/exp-1-500-5-5_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 843387.488978,
+   "dual_bound": 646245.201807
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/h80x6320d_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 818.63,
+   "objective": 37418.3755972,
+   "known_optimum": null,
+   "primal_bound": 37418.3755972,
+   "dual_bound": 37414.6346373
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/ic97_potential_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 59.85,
+   "objective": 3987.0,
+   "known_optimum": null,
+   "primal_bound": 3987.0,
+   "dual_bound": 3987.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/lotsize_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 0.86,
+   "objective": 4870214.9606,
+   "known_optimum": null,
+   "primal_bound": 4870214.9606,
+   "dual_bound": 4869912.95712
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/momentum1_50_50",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 1.22,
+   "objective": 531439.997885,
+   "known_optimum": null,
+   "primal_bound": 531439.997885,
+   "dual_bound": 531439.997885
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-1122047_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.01,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 433.431409446,
+   "dual_bound": 161.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-2978193-inde_50_50",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 0.69,
+   "objective": 68.683601064,
+   "known_optimum": null,
+   "primal_bound": 68.683601064,
+   "dual_bound": 68.683601064
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-3754224-navua_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3601.39,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-3754480-nidda_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": 17460.3257824
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-4763324-toguru_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.06,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 3749.31295725,
+   "dual_bound": 1120.98606209
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-5049753-cuanza_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.19,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": 464.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-5049753-cuanza_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3619.64,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": 464.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-5104907-jarama_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3601.02,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": 639.917148703
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-5104907-jarama_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.27,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": 639.917148703
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-5188808-nattai_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.01,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 11.617881081,
+   "dual_bound": 0.002284925
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-848589_0_100",
+   "family": "miplib2017",
+   "status": "memory_limit",
+   "time": 931.69,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-860300_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.01,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 2590.50761314,
+   "dual_bound": 1676.53901102
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-933966_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.04,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 320.0,
+   "dual_bound": 318.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos-933966_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.01,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 10820.0,
+   "dual_bound": 318.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/neos5_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 39.0,
+   "known_optimum": null,
+   "primal_bound": 39.0,
+   "dual_bound": 39.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/nexp-150-20-8-5_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 7817.0,
+   "dual_bound": 7816.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/s250r10_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.09,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": -0.16088837502,
+   "dual_bound": -0.172677041905
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/satellites2-40_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 2.92,
+   "objective": -30.0,
+   "known_optimum": null,
+   "primal_bound": -30.0,
+   "dual_bound": -30.0
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/sing326_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 8.24,
+   "objective": 7717674.80119,
+   "known_optimum": null,
+   "primal_bound": 7717674.80119,
+   "dual_bound": 7717674.80119
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/sing326_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.08,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 22716408.1814,
+   "dual_bound": 7717674.80119
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/sing44_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 10.4,
+   "objective": 8102513.2194,
+   "known_optimum": null,
+   "primal_bound": 8102513.2194,
+   "dual_bound": 8102513.2194
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/miplib2017/sing44_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.01,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": 8102513.2194
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xularge/xuLarge500-10",
+   "family": "xularge",
+   "status": "optimal",
+   "time": 2.07,
+   "objective": -175.946251292,
+   "known_optimum": null,
+   "primal_bound": -175.946251292,
+   "dual_bound": -175.946251292
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xularge/xuLarge600-9",
+   "family": "xularge",
+   "status": "optimal",
+   "time": 3.18,
+   "objective": -167.914533916,
+   "known_optimum": null,
+   "primal_bound": -167.914533916,
+   "dual_bound": -167.914812209
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xularge/xuLarge700-10",
+   "family": "xularge",
+   "status": "optimal",
+   "time": 4.13,
+   "objective": -139.894447608,
+   "known_optimum": null,
+   "primal_bound": -139.894447608,
+   "dual_bound": -139.894447608
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xularge/xuLarge700-2",
+   "family": "xularge",
+   "status": "optimal",
+   "time": 4.59,
+   "objective": -144.673981284,
+   "known_optimum": null,
+   "primal_bound": -144.673981284,
+   "dual_bound": -144.687143358
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xularge/xuLarge700-3",
+   "family": "xularge",
+   "status": "optimal",
+   "time": 4.58,
+   "objective": -144.011670802,
+   "known_optimum": null,
+   "primal_bound": -144.011670802,
+   "dual_bound": -144.011670802
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xuwang/bmilplib_10_3",
+   "family": "xuwang",
+   "status": "optimal",
+   "time": 0.1,
+   "objective": -456.746987952,
+   "known_optimum": null,
+   "primal_bound": -456.746987952,
+   "dual_bound": -456.746987952
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xuwang/bmilplib_10_5",
+   "family": "xuwang",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": -307.89010989,
+   "known_optimum": null,
+   "primal_bound": -307.89010989,
+   "dual_bound": -307.89010989
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xuwang/bmilplib_10_7",
+   "family": "xuwang",
+   "status": "optimal",
+   "time": 0.01,
+   "objective": -280.409470752,
+   "known_optimum": null,
+   "primal_bound": -280.409470752,
+   "dual_bound": -280.409470752
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xuwang/bmilplib_310_1",
+   "family": "xuwang",
+   "status": "optimal",
+   "time": 0.65,
+   "objective": -150.871748954,
+   "known_optimum": null,
+   "primal_bound": -150.871748954,
+   "dual_bound": -150.871748954
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xuwang/bmilplib_310_3",
+   "family": "xuwang",
+   "status": "optimal",
+   "time": 0.73,
+   "objective": -171.310825763,
+   "known_optimum": null,
+   "primal_bound": -171.310825763,
+   "dual_bound": -171.310825763
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xuwang/bmilplib_360_5",
+   "family": "xuwang",
+   "status": "optimal",
+   "time": 1.1,
+   "objective": -197.861982476,
+   "known_optimum": null,
+   "primal_bound": -197.861982476,
+   "dual_bound": -197.861982476
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xuwang/bmilplib_360_8",
+   "family": "xuwang",
+   "status": "optimal",
+   "time": 1.38,
+   "objective": -138.130884035,
+   "known_optimum": null,
+   "primal_bound": -138.130884035,
+   "dual_bound": -138.13120826
+  },
+  {
+   "instance": "general-bilevel/mixed-integer/xuwang/bmilplib_410_8",
+   "family": "xuwang",
+   "status": "optimal",
+   "time": 1.26,
+   "objective": -163.319412139,
+   "known_optimum": null,
+   "primal_bound": -163.319412139,
+   "dual_bound": -163.319412139
+  },
+  {
+   "instance": "general-bilevel/pure-integer/denegre/miblp_20_20_50_0110_5_10",
+   "family": "denegre",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": -378.959289324,
+   "known_optimum": null,
+   "primal_bound": -378.959289324,
+   "dual_bound": -378.959289324
+  },
+  {
+   "instance": "general-bilevel/pure-integer/denegre/milp_30_30_30_2310_10_10",
+   "family": "denegre",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": -1024.78580415,
+   "known_optimum": null,
+   "primal_bound": -1024.78580415,
+   "dual_bound": -1024.78580415
+  },
+  {
+   "instance": "general-bilevel/pure-integer/denegre/milp_30_30_30_2310_10_25",
+   "family": "denegre",
+   "status": "optimal",
+   "time": 0.01,
+   "objective": -1024.78580415,
+   "known_optimum": null,
+   "primal_bound": -1024.78580415,
+   "dual_bound": -1024.78580415
+  },
+  {
+   "instance": "general-bilevel/pure-integer/denegre/milp_30_30_30_2310_5_0",
+   "family": "denegre",
+   "status": "optimal",
+   "time": 0.01,
+   "objective": -18456.925855,
+   "known_optimum": null,
+   "primal_bound": -18456.925855,
+   "dual_bound": -18456.925855
+  },
+  {
+   "instance": "general-bilevel/pure-integer/denegre/milp_30_30_30_2310_5_18",
+   "family": "denegre",
+   "status": "optimal",
+   "time": 0.01,
+   "objective": -18456.925855,
+   "known_optimum": null,
+   "primal_bound": -18456.925855,
+   "dual_bound": -18456.925855
+  },
+  {
+   "instance": "general-bilevel/pure-integer/denegre/milp_30_30_30_2310_5_25",
+   "family": "denegre",
+   "status": "optimal",
+   "time": 0.06,
+   "objective": -18456.925855,
+   "known_optimum": null,
+   "primal_bound": -18456.925855,
+   "dual_bound": -18456.925855
+  },
+  {
+   "instance": "general-bilevel/pure-integer/denegre/milp_30_30_30_2310_5_8",
+   "family": "denegre",
+   "status": "optimal",
+   "time": 0.01,
+   "objective": -18456.925855,
+   "known_optimum": null,
+   "primal_bound": -18456.925855,
+   "dual_bound": -18456.925855
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/air04_0_100",
+   "family": "miplib2010",
+   "status": "time_limit",
+   "time": 3600.01,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 55926.9948418,
+   "dual_bound": 55582.0983659
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/eil33-2_0_100",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 3.68,
+   "objective": 811.782299828,
+   "known_optimum": null,
+   "primal_bound": 811.782299828,
+   "dual_bound": 811.782299828
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/mine-166-5_50_50",
+   "family": "miplib2010",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": -764738559.519
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/neos-1337307_0_100",
+   "family": "miplib2010",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": -201272.0,
+   "dual_bound": -202937.416667
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/neos-686190_0_100",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 113.85,
+   "objective": 5737.17948718,
+   "known_optimum": null,
+   "primal_bound": 5737.17948718,
+   "dual_bound": 5736.61514683
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/neos18_0_100",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 0.22,
+   "objective": 62.0,
+   "known_optimum": null,
+   "primal_bound": 62.0,
+   "dual_bound": 62.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/opm2-z7-s2_0_100",
+   "family": "miplib2010",
+   "status": "time_limit",
+   "time": 3600.02,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": -12480.1505329,
+   "dual_bound": -12865.7109202
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/reblock67_0_100",
+   "family": "miplib2010",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": -26975521.1617,
+   "dual_bound": -39016420.6831
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/sp98ic_0_100",
+   "family": "miplib2010",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 25062576306.1,
+   "dual_bound": 25052646974.7
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/sp98ir_0_100",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 0.19,
+   "objective": 242711596.8,
+   "known_optimum": null,
+   "primal_bound": 242711596.8,
+   "dual_bound": 242711596.8
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2010/vpphard_50_50",
+   "family": "miplib2010",
+   "status": "optimal",
+   "time": 2.12,
+   "objective": 20699.0,
+   "known_optimum": null,
+   "primal_bound": 20699.0,
+   "dual_bound": 20699.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/bab2_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 38.97,
+   "objective": -432165.726559,
+   "known_optimum": null,
+   "primal_bound": -432165.726559,
+   "dual_bound": -432165.726559
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/eilA101-2_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 2894.39,
+   "objective": 804.053212885,
+   "known_optimum": null,
+   "primal_bound": 804.053212885,
+   "dual_bound": 803.972859537
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/ex10_50_50",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 46.97,
+   "objective": 100.0,
+   "known_optimum": null,
+   "primal_bound": 100.0,
+   "dual_bound": 100.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/neos-3083819-nubu_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 0.63,
+   "objective": 6295352.8791,
+   "known_optimum": null,
+   "primal_bound": 6295352.8791,
+   "dual_bound": 6295189.1242
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/neos-5052403-cygnet_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.04,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": 3114.5
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/neos-631710_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.04,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 556.0,
+   "dual_bound": 188.25
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/neos-662469_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.01,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 6093662.30682,
+   "dual_bound": 261340.629649
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/neos-950242_0_100",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 15.38,
+   "objective": 2.0,
+   "known_optimum": null,
+   "primal_bound": 2.0,
+   "dual_bound": 2.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/neos-950242_50_50",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 0.95,
+   "objective": 24.0,
+   "known_optimum": null,
+   "primal_bound": 24.0,
+   "dual_bound": 24.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/neos-957323_0_100",
+   "family": "miplib2017",
+   "status": "memory_limit",
+   "time": 2913.71,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/neos-957323_50_50",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 1.19,
+   "objective": -150.824434569,
+   "known_optimum": null,
+   "primal_bound": -150.824434569,
+   "dual_bound": -150.824434569
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/qap10_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 340.0,
+   "dual_bound": 332.566227654
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/s100_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.06,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": -0.158613690565,
+   "dual_bound": -0.171094786575
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/sp97ar_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.06,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 23733207456.3,
+   "dual_bound": 23724785405.6
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/sp97ar_50_50",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 1.12,
+   "objective": 23733207456.3,
+   "known_optimum": null,
+   "primal_bound": 23733207456.3,
+   "dual_bound": 23733207456.3
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/sp98ar_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.09,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 16000531211.2,
+   "dual_bound": 15992846186.8
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/sp98ar_50_50",
+   "family": "miplib2017",
+   "status": "optimal",
+   "time": 1.26,
+   "objective": 16000531211.2,
+   "known_optimum": null,
+   "primal_bound": 16000531211.2,
+   "dual_bound": 16000531211.2
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/square41_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.15,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 479.113815258,
+   "dual_bound": 8.83961248654
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/square47_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.27,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 645.154069767,
+   "dual_bound": 8.75581395349
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/supportcase6_0_100",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.05,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 45167.5149707,
+   "dual_bound": 45101.4400636
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib2017/tbfp-network_50_50",
+   "family": "miplib2017",
+   "status": "time_limit",
+   "time": 3600.03,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 23.3969726562,
+   "dual_bound": 23.343532986
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/air03-0.100000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 380352.0,
+   "dual_bound": 362523.333333
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/air04-0.500000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 57531.0215257,
+   "dual_bound": 55535.4363882
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/air04-0.900000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.01,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 79298.3922533,
+   "dual_bound": 55535.4363882
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/air05-0.500000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 27924.0412851,
+   "dual_bound": 26104.2225376
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/air05-0.900000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 34151.6375831,
+   "dual_bound": 25928.898713
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/cap6000-0.900000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": -581073.835,
+   "dual_bound": -592971.55821
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/enigma-0.900000",
+   "family": "miplib3",
+   "status": "optimal",
+   "time": 318.87,
+   "objective": 7.0,
+   "known_optimum": null,
+   "primal_bound": 7.0,
+   "dual_bound": 7.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/fast0507-0.900000",
+   "family": "miplib3",
+   "status": "optimal",
+   "time": 1.41,
+   "objective": 109916.0,
+   "known_optimum": null,
+   "primal_bound": 109916.0,
+   "dual_bound": 109916.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/lseu-0.900000",
+   "family": "miplib3",
+   "status": "optimal",
+   "time": 3.27,
+   "objective": 5891.1,
+   "known_optimum": null,
+   "primal_bound": 5891.1,
+   "dual_bound": 5890.63448276
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/mod010-0.900000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 7337.11111111,
+   "dual_bound": 6540.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/nw04-0.900000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.05,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 67907.1111111,
+   "dual_bound": 16310.6666667
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/p0201-0.500000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 13615.4166667,
+   "dual_bound": 13187.5
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/p0201-0.900000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 15025.0,
+   "dual_bound": 13310.0
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/p0548-0.500000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 13978.0739006,
+   "dual_bound": 10083.8482772
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/p2756-0.900000",
+   "family": "miplib3",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 34921.0522469,
+   "dual_bound": 12649.9
+  },
+  {
+   "instance": "general-bilevel/pure-integer/miplib3/seymour-0.500000",
+   "family": "miplib3",
+   "status": "optimal",
+   "time": 0.16,
+   "objective": 803.430267812,
+   "known_optimum": null,
+   "primal_bound": 803.430267812,
+   "dual_bound": 803.430267812
+  },
+  {
+   "instance": "general-bilevel/pure-integer/zhang/T1-10-3",
+   "family": "zhang",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": -195.483333333,
+   "known_optimum": null,
+   "primal_bound": -195.483333333,
+   "dual_bound": -195.483333333
+  },
+  {
+   "instance": "general-bilevel/pure-integer/zhang/T1-9-2",
+   "family": "zhang",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": -193.85,
+   "known_optimum": null,
+   "primal_bound": -193.85,
+   "dual_bound": -193.85
+  },
+  {
+   "instance": "interdiction/assignment-interdiction/inter-assig/2AP05-19",
+   "family": "inter-assig",
+   "status": "optimal",
+   "time": 1.54,
+   "objective": -42.3333333333,
+   "known_optimum": null,
+   "primal_bound": -42.3333333333,
+   "dual_bound": -42.3333333333
+  },
+  {
+   "instance": "interdiction/assignment-interdiction/inter-assig/2AP05-25",
+   "family": "inter-assig",
+   "status": "optimal",
+   "time": 1.58,
+   "objective": -45.3333333333,
+   "known_optimum": null,
+   "primal_bound": -45.3333333333,
+   "dual_bound": -45.3333333333
+  },
+  {
+   "instance": "interdiction/assignment-interdiction/inter-assig/2AP05-5",
+   "family": "inter-assig",
+   "status": "optimal",
+   "time": 0.68,
+   "objective": -40.8,
+   "known_optimum": null,
+   "primal_bound": -40.8,
+   "dual_bound": -40.8
+  },
+  {
+   "instance": "interdiction/assignment-interdiction/inter-assig/2AP05-7",
+   "family": "inter-assig",
+   "status": "optimal",
+   "time": 0.6,
+   "objective": -52.0,
+   "known_optimum": null,
+   "primal_bound": -52.0,
+   "dual_bound": -52.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/bcpins/BCPIns_12_7_6.txt_trad.txt_K12",
+   "family": "bcpins",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 6.0,
+   "known_optimum": null,
+   "primal_bound": 6.0,
+   "dual_bound": 6.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/bcpins/BCPIns_12_9_5.txt_trad.txt_K15",
+   "family": "bcpins",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 6.0,
+   "known_optimum": null,
+   "primal_bound": 6.0,
+   "dual_bound": 6.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/bcpins/BCPIns_15_9_1.txt_trad.txt_K24",
+   "family": "bcpins",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": 7.5,
+   "known_optimum": null,
+   "primal_bound": 7.5,
+   "dual_bound": 7.5
+  },
+  {
+   "instance": "interdiction/clique-interdiction/bcpins/BCPIns_15_9_2.txt_trad.txt_K24",
+   "family": "bcpins",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 7.5,
+   "known_optimum": null,
+   "primal_bound": 7.5,
+   "dual_bound": 7.5
+  },
+  {
+   "instance": "interdiction/clique-interdiction/bcpins/BCPIns_8_7_2.txt_trad.txt_K5",
+   "family": "bcpins",
+   "status": "optimal",
+   "time": 0.01,
+   "objective": 4.0,
+   "known_optimum": null,
+   "primal_bound": 4.0,
+   "dual_bound": 4.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/bcpins/BCPIns_8_9_5.txt_trad.txt_K7",
+   "family": "bcpins",
+   "status": "optimal",
+   "time": 0.01,
+   "objective": 4.0,
+   "known_optimum": null,
+   "primal_bound": 4.0,
+   "dual_bound": 4.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/clique/normalClique40-70-10",
+   "family": "clique",
+   "status": "optimal",
+   "time": 0.11,
+   "objective": 20.0,
+   "known_optimum": null,
+   "primal_bound": 20.0,
+   "dual_bound": 20.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/clique/normalClique40-90-7",
+   "family": "clique",
+   "status": "optimal",
+   "time": 0.29,
+   "objective": 20.0,
+   "known_optimum": null,
+   "primal_bound": 20.0,
+   "dual_bound": 20.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/clique/normalClique50-70-6",
+   "family": "clique",
+   "status": "optimal",
+   "time": 0.16,
+   "objective": 25.0,
+   "known_optimum": null,
+   "primal_bound": 25.0,
+   "dual_bound": 25.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/clique/normalClique50-90-10",
+   "family": "clique",
+   "status": "optimal",
+   "time": 0.13,
+   "objective": 25.0,
+   "known_optimum": null,
+   "primal_bound": 25.0,
+   "dual_bound": 25.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/clique/normalClique60-70-8",
+   "family": "clique",
+   "status": "optimal",
+   "time": 0.16,
+   "objective": 30.0,
+   "known_optimum": null,
+   "primal_bound": 30.0,
+   "dual_bound": 30.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/clique/normalClique60-90-10",
+   "family": "clique",
+   "status": "optimal",
+   "time": 0.12,
+   "objective": 30.0,
+   "known_optimum": null,
+   "primal_bound": 30.0,
+   "dual_bound": 30.0
+  },
+  {
+   "instance": "interdiction/clique-interdiction/plusbcpins/plusBCPIns_10_9_3",
+   "family": "plusbcpins",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 4.5,
+   "known_optimum": null,
+   "primal_bound": 4.5,
+   "dual_bound": 4.5
+  },
+  {
+   "instance": "interdiction/clique-interdiction/plusbcpins/plusBCPIns_10_9_4",
+   "family": "plusbcpins",
+   "status": "optimal",
+   "time": 0.07,
+   "objective": 4.5,
+   "known_optimum": null,
+   "primal_bound": 4.5,
+   "dual_bound": 4.5
+  },
+  {
+   "instance": "interdiction/clique-interdiction/plusbcpins/plusBCPIns_15_9_7",
+   "family": "plusbcpins",
+   "status": "optimal",
+   "time": 0.05,
+   "objective": 5.5,
+   "known_optimum": null,
+   "primal_bound": 5.5,
+   "dual_bound": 5.5
+  },
+  {
+   "instance": "interdiction/clique-interdiction/plusbcpins/plusBCPIns_8_7_8",
+   "family": "plusbcpins",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": 3.0,
+   "known_optimum": null,
+   "primal_bound": 3.0,
+   "dual_bound": 3.0
+  },
+  {
+   "instance": "interdiction/generalized-interdiction/generalized/general20-30-10-20-20-7",
+   "family": "generalized",
+   "status": "optimal",
+   "time": 0.15,
+   "objective": 502.29250831,
+   "known_optimum": null,
+   "primal_bound": 502.29250831,
+   "dual_bound": 502.29250831
+  },
+  {
+   "instance": "interdiction/generalized-interdiction/generalized/general20-30-20-20-20-9",
+   "family": "generalized",
+   "status": "optimal",
+   "time": 0.25,
+   "objective": 243.825,
+   "known_optimum": null,
+   "primal_bound": 243.825,
+   "dual_bound": 243.825
+  },
+  {
+   "instance": "interdiction/generalized-interdiction/generalized/general30-20-20-20-20-1",
+   "family": "generalized",
+   "status": "optimal",
+   "time": 0.19,
+   "objective": 147.993247588,
+   "known_optimum": null,
+   "primal_bound": 147.993247588,
+   "dual_bound": 147.993247588
+  },
+  {
+   "instance": "interdiction/generalized-interdiction/generalized/general30-30-20-20-20-5",
+   "family": "generalized",
+   "status": "optimal",
+   "time": 0.12,
+   "objective": 254.861239593,
+   "known_optimum": null,
+   "primal_bound": 254.861239593,
+   "dual_bound": 254.861239593
+  },
+  {
+   "instance": "interdiction/generalized-interdiction/generalized/general30-30-20-20-20-8",
+   "family": "generalized",
+   "status": "optimal",
+   "time": 0.17,
+   "objective": 186.097560976,
+   "known_optimum": null,
+   "primal_bound": 186.097560976,
+   "dual_bound": 186.097560976
+  },
+  {
+   "instance": "interdiction/generalized-interdiction/generalized/general30-30-30-20-20-3",
+   "family": "generalized",
+   "status": "optimal",
+   "time": 0.35,
+   "objective": -83.7616769196,
+   "known_optimum": null,
+   "primal_bound": -83.7616769196,
+   "dual_bound": -83.7616769196
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/cclw/interdiction35-2",
+   "family": "cclw",
+   "status": "optimal",
+   "time": 0.07,
+   "objective": 470.757987421,
+   "known_optimum": null,
+   "primal_bound": 470.757987421,
+   "dual_bound": 470.757987421
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/cclw/interdiction35-6",
+   "family": "cclw",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 259.95505618,
+   "known_optimum": null,
+   "primal_bound": 259.95505618,
+   "dual_bound": 259.95505618
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/cclw/interdiction40-7",
+   "family": "cclw",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 148.393939394,
+   "known_optimum": null,
+   "primal_bound": 148.393939394,
+   "dual_bound": 148.393939394
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/cclw/interdiction50-5",
+   "family": "cclw",
+   "status": "optimal",
+   "time": 0.11,
+   "objective": 761.475632184,
+   "known_optimum": null,
+   "primal_bound": 761.475632184,
+   "dual_bound": 761.475632184
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/cclw/interdiction55-9",
+   "family": "cclw",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": 98.3333333333,
+   "known_optimum": null,
+   "primal_bound": 98.3333333333,
+   "dual_bound": 98.3333333333
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/inter-kp/K5020W15.KNP",
+   "family": "inter-kp",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 1699.17647059,
+   "known_optimum": null,
+   "primal_bound": 1699.17647059,
+   "dual_bound": 1699.17647059
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/inter-kp/K5030W13.KNP",
+   "family": "inter-kp",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 2949.4673913,
+   "known_optimum": null,
+   "primal_bound": 2949.4673913,
+   "dual_bound": 2949.4673913
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/inter-kp/K5030W14.KNP",
+   "family": "inter-kp",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": 2140.65222349,
+   "known_optimum": null,
+   "primal_bound": 2140.65222349,
+   "dual_bound": 2140.65222349
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/inter-kp/K5030W19.KNP",
+   "family": "inter-kp",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": 4963.12402235,
+   "known_optimum": null,
+   "primal_bound": 4963.12402235,
+   "dual_bound": 4963.12402235
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/inter-kp/K5040W17.KNP",
+   "family": "inter-kp",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": 3890.58064516,
+   "known_optimum": null,
+   "primal_bound": 3890.58064516,
+   "dual_bound": 3890.58064516
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/inter-kp/K5050W15.KNP",
+   "family": "inter-kp",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 4590.38744076,
+   "known_optimum": null,
+   "primal_bound": 4590.38744076,
+   "dual_bound": 4590.38744076
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-100-100-3-10",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 261.814814815,
+   "known_optimum": null,
+   "primal_bound": 261.814814815,
+   "dual_bound": 261.814814815
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-100-100-6-4",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.06,
+   "objective": 1522.38888889,
+   "known_optimum": null,
+   "primal_bound": 1522.38888889,
+   "dual_bound": 1522.38888889
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-100-100-7-7",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 667.129411765,
+   "known_optimum": null,
+   "primal_bound": 667.129411765,
+   "dual_bound": 667.129411765
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-100-100-7-9",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 266.75,
+   "known_optimum": null,
+   "primal_bound": 266.75,
+   "dual_bound": 266.75
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-200-100-1-8",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.05,
+   "objective": 456.418604651,
+   "known_optimum": null,
+   "primal_bound": 456.418604651,
+   "dual_bound": 456.418604651
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-200-100-1-9",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 141.37254902,
+   "known_optimum": null,
+   "primal_bound": 141.37254902,
+   "dual_bound": 141.37254902
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-200-100-2-4",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": 3010.55813953,
+   "known_optimum": null,
+   "primal_bound": 3010.55813953,
+   "dual_bound": 3010.55813953
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-200-100-5-1",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.29,
+   "objective": 1300.5567867,
+   "known_optimum": null,
+   "primal_bound": 1300.5567867,
+   "dual_bound": 1300.5567867
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-200-100-5-8",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.05,
+   "objective": 751.510204082,
+   "known_optimum": null,
+   "primal_bound": 751.510204082,
+   "dual_bound": 751.510204082
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-200-100-6-1",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.09,
+   "objective": 927.0,
+   "known_optimum": null,
+   "primal_bound": 927.0,
+   "dual_bound": 927.0
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-200-100-7-6",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 1550.72727273,
+   "known_optimum": null,
+   "primal_bound": 1550.72727273,
+   "dual_bound": 1550.72727273
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-300-100-4-5",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.11,
+   "objective": 1983.0,
+   "known_optimum": null,
+   "primal_bound": 1983.0,
+   "dual_bound": 1983.0
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-300-100-4-7",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": 404.885057471,
+   "known_optimum": null,
+   "primal_bound": 404.885057471,
+   "dual_bound": 404.885057471
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-300-100-5-7",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.06,
+   "objective": 1900.64948454,
+   "known_optimum": null,
+   "primal_bound": 1900.64948454,
+   "dual_bound": 1900.64948454
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-300-100-5-9",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.06,
+   "objective": 491.47826087,
+   "known_optimum": null,
+   "primal_bound": 491.47826087,
+   "dual_bound": 491.47826087
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-300-100-6-5",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.11,
+   "objective": 2999.02816901,
+   "known_optimum": null,
+   "primal_bound": 2999.02816901,
+   "dual_bound": 2999.02816901
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-300-100-7-4",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.14,
+   "objective": 4317.0,
+   "known_optimum": null,
+   "primal_bound": 4317.0,
+   "dual_bound": 4317.0
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-400-100-2-2",
+   "family": "kp",
+   "status": "optimal",
+   "time": 2.06,
+   "objective": 3852.19620959,
+   "known_optimum": null,
+   "primal_bound": 3852.19620959,
+   "dual_bound": 3852.14901961
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-400-100-3-2",
+   "family": "kp",
+   "status": "optimal",
+   "time": 1.07,
+   "objective": 4826.1112013,
+   "known_optimum": null,
+   "primal_bound": 4826.1112013,
+   "dual_bound": 4826.1112013
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-400-100-3-9",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": 564.666666667,
+   "known_optimum": null,
+   "primal_bound": 564.666666667,
+   "dual_bound": 564.666666667
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-400-100-4-4",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.41,
+   "objective": 4755.0,
+   "known_optimum": null,
+   "primal_bound": 4755.0,
+   "dual_bound": 4755.0
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-400-100-6-2",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.25,
+   "objective": 3832.0,
+   "known_optimum": null,
+   "primal_bound": 3832.0,
+   "dual_bound": 3832.0
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-400-100-6-6",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.1,
+   "objective": 2896.04651163,
+   "known_optimum": null,
+   "primal_bound": 2896.04651163,
+   "dual_bound": 2896.04651163
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-400-100-7-6",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.13,
+   "objective": 2885.375,
+   "known_optimum": null,
+   "primal_bound": 2885.375,
+   "dual_bound": 2885.375
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-400-100-8-7",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": 2557.01538462,
+   "known_optimum": null,
+   "primal_bound": 2557.01538462,
+   "dual_bound": 2557.01538462
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-500-100-2-4",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.7,
+   "objective": 7034.74324324,
+   "known_optimum": null,
+   "primal_bound": 7034.74324324,
+   "dual_bound": 7034.74324324
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-500-100-3-10",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.16,
+   "objective": 300.92,
+   "known_optimum": null,
+   "primal_bound": 300.92,
+   "dual_bound": 300.92
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-500-100-6-6",
+   "family": "kp",
+   "status": "optimal",
+   "time": 0.18,
+   "objective": 4105.02272727,
+   "known_optimum": null,
+   "primal_bound": 4105.02272727,
+   "dual_bound": 4104.79118065
+  },
+  {
+   "instance": "interdiction/knapsack-interdiction/kp/interKP-500-100-8-3",
+   "family": "kp",
+   "status": "optimal",
+   "time": 1.42,
+   "objective": 8436.44642857,
+   "known_optimum": null,
+   "primal_bound": 8436.44642857,
+   "dual_bound": 8435.95321637
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/pb2.dat-100",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": 1860.23529412,
+   "known_optimum": null,
+   "primal_bound": 1860.23529412,
+   "dual_bound": 1860.23529412
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/pb5.dat-0",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.07,
+   "objective": 1354.75,
+   "known_optimum": null,
+   "primal_bound": 1354.75,
+   "dual_bound": 1354.75
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/pet6.dat-50",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.03,
+   "objective": 3795.57387923,
+   "known_optimum": null,
+   "primal_bound": 3795.57387923,
+   "dual_bound": 3795.57387923
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/weing4.dat-50",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 40683.4242424,
+   "known_optimum": null,
+   "primal_bound": 40683.4242424,
+   "dual_bound": 40683.4242424
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/weing7.dat-50",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 15065.3333333,
+   "known_optimum": null,
+   "primal_bound": 15065.3333333,
+   "dual_bound": 15065.3333333
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/weish04.dat-0",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 445.303840361,
+   "known_optimum": null,
+   "primal_bound": 445.303840361,
+   "dual_bound": 445.303840361
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/weish09.dat-0",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.06,
+   "objective": 537.460627895,
+   "known_optimum": null,
+   "primal_bound": 537.460627895,
+   "dual_bound": 537.460627895
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/weish16.dat-0",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.07,
+   "objective": 833.638586957,
+   "known_optimum": null,
+   "primal_bound": 833.638586957,
+   "dual_bound": 833.638586957
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/weish18.dat-0",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.11,
+   "objective": 1903.57142857,
+   "known_optimum": null,
+   "primal_bound": 1903.57142857,
+   "dual_bound": 1903.57142857
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/weish26.dat-0",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.09,
+   "objective": 1250.07321275,
+   "known_optimum": null,
+   "primal_bound": 1250.07321275,
+   "dual_bound": 1250.07321275
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/imkp/weish26.dat-100",
+   "family": "imkp",
+   "status": "optimal",
+   "time": 0.05,
+   "objective": 3757.08235294,
+   "known_optimum": null,
+   "primal_bound": 3757.08235294,
+   "dual_bound": 3757.08235294
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_1.dat-50",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 20701.7908569,
+   "dual_bound": 19757.5532747
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_10.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 18493.4964829,
+   "dual_bound": 15435.2230497
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_2.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 18642.3085683,
+   "dual_bound": 15279.9932284
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_3.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 18541.3157095,
+   "dual_bound": 14804.8667653
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_4.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 19795.0056146,
+   "dual_bound": 15364.5091707
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_4.dat-50",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 20631.274438,
+   "dual_bound": 18712.1786322
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_5.dat-50",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 20548.6784765,
+   "dual_bound": 19801.6096767
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_6.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 19180.7674205,
+   "dual_bound": 15875.7596802
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_6.dat-50",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 21175.4431062,
+   "dual_bound": 20733.0386355
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_7.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 17987.8117818,
+   "dual_bound": 14488.3002996
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_7.dat-50",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 19148.7362017,
+   "dual_bound": 17858.6768878
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.25_8.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 1493.82,
+   "objective": 19966.5600429,
+   "known_optimum": null,
+   "primal_bound": 19966.5600429,
+   "dual_bound": 19964.5634305
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.50_10.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.26,
+   "objective": 26484.1994305,
+   "known_optimum": null,
+   "primal_bound": 26484.1994305,
+   "dual_bound": 26484.0921848
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.50_9.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.93,
+   "objective": 27361.0769788,
+   "known_optimum": null,
+   "primal_bound": 27361.0769788,
+   "dual_bound": 27358.5894466
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.75_1.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.07,
+   "objective": 12089.860762,
+   "known_optimum": null,
+   "primal_bound": 12089.860762,
+   "dual_bound": 12089.860762
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x100-0.75_10.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 13528.8951748,
+   "known_optimum": null,
+   "primal_bound": 13528.8951748,
+   "dual_bound": 13528.8951748
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_1.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1105.16,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_1.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1022.92,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_10.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1039.27,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_2.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1097.5,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_2.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.6,
+   "objective": 57997.9573768,
+   "known_optimum": null,
+   "primal_bound": 57997.9573768,
+   "dual_bound": 57997.0627984
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_3.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1097.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_5.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.64,
+   "objective": 59659.6389035,
+   "known_optimum": null,
+   "primal_bound": 59659.6389035,
+   "dual_bound": 59659.6389035
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_6.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1080.26,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_7.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 942.99,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_7.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1007.51,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_8.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 990.25,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_8.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.58,
+   "objective": 57502.8953067,
+   "known_optimum": null,
+   "primal_bound": 57502.8953067,
+   "dual_bound": 57502.8953067
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_8.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1036.43,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.25_9.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.5,
+   "objective": 59195.8155163,
+   "known_optimum": null,
+   "primal_bound": 59195.8155163,
+   "dual_bound": 59195.8155163
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.50_3.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 6.83,
+   "objective": 69520.9186995,
+   "known_optimum": null,
+   "primal_bound": 69520.9186995,
+   "dual_bound": 69514.9450354
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.75_6.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.15,
+   "objective": 34886.6980251,
+   "known_optimum": null,
+   "primal_bound": 34886.6980251,
+   "dual_bound": 34886.6980251
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x250-0.75_7.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.11,
+   "objective": 34792.9984765,
+   "known_optimum": null,
+   "primal_bound": 34792.9984765,
+   "dual_bound": 34792.9984765
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_1.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 889.37,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_1.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 871.91,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_10.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 952.97,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_10.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 2.08,
+   "objective": 118625.925991,
+   "known_optimum": null,
+   "primal_bound": 118625.925991,
+   "dual_bound": 118625.925991
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_10.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1027.64,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_2.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1039.72,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_4.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1124.64,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_5.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1160.8,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_7.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1029.09,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_7.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 878.5,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_8.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 991.9,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_9.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 932.15,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.25_9.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 833.88,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.50_2.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 1.46,
+   "objective": 107079.635468,
+   "known_optimum": null,
+   "primal_bound": 107079.635468,
+   "dual_bound": 107079.635468
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.50_5.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 2.59,
+   "objective": 107657.369863,
+   "known_optimum": null,
+   "primal_bound": 107657.369863,
+   "dual_bound": 107657.369863
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.50_5.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 31.47,
+   "objective": 137256.888512,
+   "known_optimum": null,
+   "primal_bound": 137256.888512,
+   "dual_bound": 137245.879188
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.50_8.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 2.68,
+   "objective": 109134.056893,
+   "known_optimum": null,
+   "primal_bound": 109134.056893,
+   "dual_bound": 109134.056893
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.75_2.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.33,
+   "objective": 68762.3795815,
+   "known_optimum": null,
+   "primal_bound": 68762.3795815,
+   "dual_bound": 68762.3795815
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.75_2.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.37,
+   "objective": 63960.8735105,
+   "known_optimum": null,
+   "primal_bound": 63960.8735105,
+   "dual_bound": 63960.8735105
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR10x500-0.75_7.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.32,
+   "objective": 63946.6909132,
+   "known_optimum": null,
+   "primal_bound": 63946.6909132,
+   "dual_bound": 63946.6909132
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.25_10.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 17732.2781434,
+   "dual_bound": 13224.5957322
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.25_3.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 17285.4689279,
+   "dual_bound": 12829.1896351
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.25_6.dat-50",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 19620.4435297,
+   "dual_bound": 14358.8480863
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.25_7.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 17957.7576212,
+   "dual_bound": 13359.6570787
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.25_7.dat-50",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 19371.6007562,
+   "dual_bound": 14215.6777469
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.25_8.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 17928.3325199,
+   "dual_bound": 13560.1151425
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.25_8.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.3,
+   "objective": 23120.0343143,
+   "known_optimum": null,
+   "primal_bound": 23120.0343143,
+   "dual_bound": 23118.38431
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.25_9.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 19477.3585774,
+   "dual_bound": 14289.1335269
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.50_1.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.33,
+   "objective": 27517.4479784,
+   "known_optimum": null,
+   "primal_bound": 27517.4479784,
+   "dual_bound": 27517.4479784
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.50_10.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.41,
+   "objective": 20732.6957014,
+   "known_optimum": null,
+   "primal_bound": 20732.6957014,
+   "dual_bound": 20732.6957014
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.50_6.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 87.88,
+   "objective": 26443.0020662,
+   "known_optimum": null,
+   "primal_bound": 26443.0020662,
+   "dual_bound": 26440.3593355
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x100-0.75_1.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.1,
+   "objective": 14643.9686866,
+   "known_optimum": null,
+   "primal_bound": 14643.9686866,
+   "dual_bound": 14643.9686866
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_1.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2672.73,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_10.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 47025.9213309,
+   "dual_bound": 33706.5781678
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_10.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2807.44,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_2.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 3325.71,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_3.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2755.29,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_4.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 45977.4672016,
+   "dual_bound": 33270.3378016
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_5.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.8,
+   "objective": 61622.9116894,
+   "known_optimum": null,
+   "primal_bound": 61622.9116894,
+   "dual_bound": 61622.9116894
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_6.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2976.21,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_6.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.92,
+   "objective": 59113.2694116,
+   "known_optimum": null,
+   "primal_bound": 59113.2694116,
+   "dual_bound": 59113.2694116
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_6.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2847.55,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_8.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 45996.115282,
+   "dual_bound": 33389.194733
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_8.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.93,
+   "objective": 57438.1649572,
+   "known_optimum": null,
+   "primal_bound": 57438.1649572,
+   "dual_bound": 57436.3343464
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.25_9.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 48511.6917968,
+   "dual_bound": 34347.9702798
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_1.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 214.05,
+   "objective": 68393.4803118,
+   "known_optimum": null,
+   "primal_bound": 68393.4803118,
+   "dual_bound": 68386.6569512
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_10.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 1.2,
+   "objective": 69098.3652558,
+   "known_optimum": null,
+   "primal_bound": 69098.3652558,
+   "dual_bound": 69098.3652558
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_10.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 1107.43,
+   "objective": 67300.8238062,
+   "known_optimum": null,
+   "primal_bound": 67300.8238062,
+   "dual_bound": 67294.0948764
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_2.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.66,
+   "objective": 72349.2829134,
+   "known_optimum": null,
+   "primal_bound": 72349.2829134,
+   "dual_bound": 72348.4645774
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_2.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 224.26,
+   "objective": 69085.5664358,
+   "known_optimum": null,
+   "primal_bound": 69085.5664358,
+   "dual_bound": 69078.6710365
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_3.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 651.88,
+   "objective": 68042.7251409,
+   "known_optimum": null,
+   "primal_bound": 68042.7251409,
+   "dual_bound": 68035.9231446
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_4.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 652.17,
+   "objective": 68345.2333771,
+   "known_optimum": null,
+   "primal_bound": 68345.2333771,
+   "dual_bound": 68338.4127783
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_5.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.85,
+   "objective": 51529.5341772,
+   "known_optimum": null,
+   "primal_bound": 51529.5341772,
+   "dual_bound": 51529.5341772
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_5.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 2079.84,
+   "objective": 68180.3994375,
+   "known_optimum": null,
+   "primal_bound": 68180.3994375,
+   "dual_bound": 68173.594162
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_8.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 763.17,
+   "objective": 66534.7481496,
+   "known_optimum": null,
+   "primal_bound": 66534.7481496,
+   "dual_bound": 66528.0950149
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.50_9.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 183.64,
+   "objective": 67961.4168853,
+   "known_optimum": null,
+   "primal_bound": 67961.4168853,
+   "dual_bound": 67954.6567215
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.75_10.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.21,
+   "objective": 36398.745456,
+   "known_optimum": null,
+   "primal_bound": 36398.745456,
+   "dual_bound": 36398.745456
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.75_2.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.15,
+   "objective": 23914.845175,
+   "known_optimum": null,
+   "primal_bound": 23914.845175,
+   "dual_bound": 23914.845175
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.75_2.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.24,
+   "objective": 36002.2270223,
+   "known_optimum": null,
+   "primal_bound": 36002.2270223,
+   "dual_bound": 36002.2270223
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.75_3.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.11,
+   "objective": 22410.6047679,
+   "known_optimum": null,
+   "primal_bound": 22410.6047679,
+   "dual_bound": 22410.6047679
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.75_4.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.14,
+   "objective": 24379.9411765,
+   "known_optimum": null,
+   "primal_bound": 24379.9411765,
+   "dual_bound": 24379.9411765
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x250-0.75_7.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.14,
+   "objective": 22111.5600506,
+   "known_optimum": null,
+   "primal_bound": 22111.5600506,
+   "dual_bound": 22111.5600506
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_1.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 96214.45239,
+   "dual_bound": 67831.5237372
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_1.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 3109.58,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_10.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2557.92,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_3.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 3036.77,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_4.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 95745.6915566,
+   "dual_bound": 67555.5741968
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_4.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2845.66,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_5.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 96186.7591984,
+   "dual_bound": 68060.600113
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_5.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2621.62,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_6.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 96917.5077042,
+   "dual_bound": 68897.5200324
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_7.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 95090.6818257,
+   "dual_bound": 67331.0272954
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_8.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2724.75,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_9.dat-0",
+   "family": "or",
+   "status": "time_limit",
+   "time": 3600.0,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": 96460.2267327,
+   "dual_bound": 67813.6982421
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.25_9.dat-50",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 2772.33,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.50_1.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 2105.01,
+   "objective": 136812.496555,
+   "known_optimum": null,
+   "primal_bound": 136812.496555,
+   "dual_bound": 136798.823568
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.50_2.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 5.91,
+   "objective": 105346.838174,
+   "known_optimum": null,
+   "primal_bound": 105346.838174,
+   "dual_bound": 105346.838174
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.50_7.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 5.5,
+   "objective": 139609.45367,
+   "known_optimum": null,
+   "primal_bound": 139609.45367,
+   "dual_bound": 139605.355651
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.50_7.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 1673.89,
+   "objective": 135167.523738,
+   "known_optimum": null,
+   "primal_bound": 135167.523738,
+   "dual_bound": 135154.008091
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.50_8.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 2280.22,
+   "objective": 136787.644508,
+   "known_optimum": null,
+   "primal_bound": 136787.644508,
+   "dual_bound": 136773.970343
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.50_9.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 6.32,
+   "objective": 106081.73913,
+   "known_optimum": null,
+   "primal_bound": 106081.73913,
+   "dual_bound": 106081.73913
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.75_3.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.51,
+   "objective": 70219.0393823,
+   "known_optimum": null,
+   "primal_bound": 70219.0393823,
+   "dual_bound": 70219.0393823
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR30x500-0.75_7.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 1.05,
+   "objective": 72604.1879286,
+   "known_optimum": null,
+   "primal_bound": 72604.1879286,
+   "dual_bound": 72604.1879286
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.25_10.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 447.25,
+   "objective": 20685.3495252,
+   "known_optimum": null,
+   "primal_bound": 20685.3495252,
+   "dual_bound": 20683.2810281
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.25_10.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.86,
+   "objective": 22385.9778909,
+   "known_optimum": null,
+   "primal_bound": 22385.9778909,
+   "dual_bound": 22384.1447735
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.25_2.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 243.19,
+   "objective": 19964.6858614,
+   "known_optimum": null,
+   "primal_bound": 19964.6858614,
+   "dual_bound": 19962.6900126
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.25_6.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 1044.43,
+   "objective": 20300.8619182,
+   "known_optimum": null,
+   "primal_bound": 20300.8619182,
+   "dual_bound": 20298.8319036
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.25_8.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 447.81,
+   "objective": 19773.5136561,
+   "known_optimum": null,
+   "primal_bound": 19773.5136561,
+   "dual_bound": 19771.537636
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.25_8.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.99,
+   "objective": 21408.8159458,
+   "known_optimum": null,
+   "primal_bound": 21408.8159458,
+   "dual_bound": 21407.0178783
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.50_10.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": 22540.91875,
+   "known_optimum": null,
+   "primal_bound": 22540.91875,
+   "dual_bound": 22540.91875
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.50_6.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.2,
+   "objective": 27061.6497025,
+   "known_optimum": null,
+   "primal_bound": 27061.6497025,
+   "dual_bound": 27061.6497025
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.50_7.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.18,
+   "objective": 26844.3106267,
+   "known_optimum": null,
+   "primal_bound": 26844.3106267,
+   "dual_bound": 26842.3943218
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.50_8.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.22,
+   "objective": 30385.1687316,
+   "known_optimum": null,
+   "primal_bound": 30385.1687316,
+   "dual_bound": 30385.1687316
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.50_8.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.18,
+   "objective": 28707.3442749,
+   "known_optimum": null,
+   "primal_bound": 28707.3442749,
+   "dual_bound": 28707.3442749
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.75_1.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 8748.52158693,
+   "known_optimum": null,
+   "primal_bound": 8748.52158693,
+   "dual_bound": 8748.52158693
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.75_7.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 8530.8893617,
+   "known_optimum": null,
+   "primal_bound": 8530.8893617,
+   "dual_bound": 8530.8893617
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.75_7.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.02,
+   "objective": 13195.5675186,
+   "known_optimum": null,
+   "primal_bound": 13195.5675186,
+   "dual_bound": 13195.1409389
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x100-0.75_8.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.04,
+   "objective": 13256.8546954,
+   "known_optimum": null,
+   "primal_bound": 13256.8546954,
+   "dual_bound": 13256.8546954
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_1.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1422.1,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_10.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 924.28,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_2.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 867.71,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_4.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 1072.18,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_5.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 996.07,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_5.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.46,
+   "objective": 56802.1823601,
+   "known_optimum": null,
+   "primal_bound": 56802.1823601,
+   "dual_bound": 56797.505243
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_6.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 986.82,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_6.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 28.89,
+   "objective": 54107.8944934,
+   "known_optimum": null,
+   "primal_bound": 54107.8944934,
+   "dual_bound": 54102.6810833
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.25_7.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 836.85,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.50_1.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.87,
+   "objective": 72620.9520566,
+   "known_optimum": null,
+   "primal_bound": 72620.9520566,
+   "dual_bound": 72620.9520566
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.50_3.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.19,
+   "objective": 52455.8941469,
+   "known_optimum": null,
+   "primal_bound": 52455.8941469,
+   "dual_bound": 52455.8941469
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.50_4.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.98,
+   "objective": 71569.0780912,
+   "known_optimum": null,
+   "primal_bound": 71569.0780912,
+   "dual_bound": 71561.9929825
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.50_8.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.53,
+   "objective": 73365.00182,
+   "known_optimum": null,
+   "primal_bound": 73365.00182,
+   "dual_bound": 73365.00182
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.50_9.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.83,
+   "objective": 72384.8681888,
+   "known_optimum": null,
+   "primal_bound": 72384.8681888,
+   "dual_bound": 72384.8681888
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.75_1.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.1,
+   "objective": 33230.7478767,
+   "known_optimum": null,
+   "primal_bound": 33230.7478767,
+   "dual_bound": 33228.8386674
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.75_2.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.06,
+   "objective": 21755.3348083,
+   "known_optimum": null,
+   "primal_bound": 21755.3348083,
+   "dual_bound": 21755.3348083
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.75_2.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.11,
+   "objective": 31645.2928637,
+   "known_optimum": null,
+   "primal_bound": 31645.2928637,
+   "dual_bound": 31645.2928637
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.75_5.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": 23978.0122768,
+   "known_optimum": null,
+   "primal_bound": 23978.0122768,
+   "dual_bound": 23978.0122768
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.75_7.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.13,
+   "objective": 33290.3690721,
+   "known_optimum": null,
+   "primal_bound": 33290.3690721,
+   "dual_bound": 33290.3690721
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x250-0.75_8.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.08,
+   "objective": 30687.9489264,
+   "known_optimum": null,
+   "primal_bound": 30687.9489264,
+   "dual_bound": 30687.7849397
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_1.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 284.21,
+   "objective": 107852.439689,
+   "known_optimum": null,
+   "primal_bound": 107852.439689,
+   "dual_bound": 107841.709066
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_10.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 2212.68,
+   "objective": 106600.52553,
+   "known_optimum": null,
+   "primal_bound": 106600.52553,
+   "dual_bound": 106589.871242
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_2.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 861.64,
+   "objective": 106825.830739,
+   "known_optimum": null,
+   "primal_bound": 106825.830739,
+   "dual_bound": 106815.152882
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_3.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 1.66,
+   "objective": 115944.017816,
+   "known_optimum": null,
+   "primal_bound": 115944.017816,
+   "dual_bound": 115942.317356
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_3.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 1073.49,
+   "objective": 112277.833036,
+   "known_optimum": null,
+   "primal_bound": 112277.833036,
+   "dual_bound": 112266.605799
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_4.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 211.02,
+   "objective": 109541.548024,
+   "known_optimum": null,
+   "primal_bound": 109541.548024,
+   "dual_bound": 109530.713399
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_5.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 1.67,
+   "objective": 114793.922445,
+   "known_optimum": null,
+   "primal_bound": 114793.922445,
+   "dual_bound": 114785.658408
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_5.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 679.43,
+   "objective": 107742.731457,
+   "known_optimum": null,
+   "primal_bound": 107742.731457,
+   "dual_bound": 107731.983186
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_6.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 460.24,
+   "objective": 108263.115076,
+   "known_optimum": null,
+   "primal_bound": 108263.115076,
+   "dual_bound": 108252.298597
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_7.dat-0",
+   "family": "or",
+   "status": "memory_limit",
+   "time": 894.91,
+   "objective": null,
+   "known_optimum": null,
+   "primal_bound": null,
+   "dual_bound": null
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_7.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 197.71,
+   "objective": 107179.738509,
+   "known_optimum": null,
+   "primal_bound": 107179.738509,
+   "dual_bound": 107169.049612
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_8.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 303.34,
+   "objective": 107666.140322,
+   "known_optimum": null,
+   "primal_bound": 107666.140322,
+   "dual_bound": 107655.377647
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.25_9.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 792.8,
+   "objective": 108835.598098,
+   "known_optimum": null,
+   "primal_bound": 108835.598098,
+   "dual_bound": 108824.721314
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_2.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 1.32,
+   "objective": 109460.433915,
+   "known_optimum": null,
+   "primal_bound": 109460.433915,
+   "dual_bound": 109460.433915
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_2.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 3.97,
+   "objective": 143593.095842,
+   "known_optimum": null,
+   "primal_bound": 143593.095842,
+   "dual_bound": 143586.261286
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.50_4.dat-100",
+   "family": "or",
+   "status": "optimal",
+   "time": 3.77,
+   "objective": 147779.916782,
+   "known_optimum": null,
+   "primal_bound": 147779.916782,
+   "dual_bound": 147773.858065
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.75_10.dat-50",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.19,
+   "objective": 60924.7089503,
+   "known_optimum": null,
+   "primal_bound": 60924.7089503,
+   "dual_bound": 60924.7089503
+  },
+  {
+   "instance": "interdiction/multidimensional-knapsack-interdiction/or/OR5x500-0.75_6.dat-0",
+   "family": "or",
+   "status": "optimal",
+   "time": 0.18,
+   "objective": 46850.8146965,
+   "known_optimum": null,
+   "primal_bound": 46850.8146965,
+   "dual_bound": 46850.8146965
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-25_1-3-3_005",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 1.09,
+   "objective": 9.0,
+   "known_optimum": null,
+   "primal_bound": 9.0,
+   "dual_bound": 9.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-25_2-2-2_004",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.33,
+   "objective": 7.0,
+   "known_optimum": null,
+   "primal_bound": 7.0,
+   "dual_bound": 7.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-25_2-2-2_007",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.49,
+   "objective": 16.0,
+   "known_optimum": null,
+   "primal_bound": 16.0,
+   "dual_bound": 16.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-25_2-2-2_014",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.16,
+   "objective": 18.0,
+   "known_optimum": null,
+   "primal_bound": 18.0,
+   "dual_bound": 18.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-25_3-3-3_004",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.3,
+   "objective": 13.0,
+   "known_optimum": null,
+   "primal_bound": 13.0,
+   "dual_bound": 13.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_1-3-3_004",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 5.29,
+   "objective": 8.25,
+   "known_optimum": null,
+   "primal_bound": 8.25,
+   "dual_bound": 8.25
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_1-3-3_007",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 2.77,
+   "objective": 14.9,
+   "known_optimum": null,
+   "primal_bound": 14.9,
+   "dual_bound": 14.8989195655
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_1-3-3_012",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 2.43,
+   "objective": 9.85714285714,
+   "known_optimum": null,
+   "primal_bound": 9.85714285714,
+   "dual_bound": 9.85714285714
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_1-5-3_003",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 6.19,
+   "objective": 8.6,
+   "known_optimum": null,
+   "primal_bound": 8.6,
+   "dual_bound": 8.6
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_1-5-3_011",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 12.5,
+   "objective": 14.3,
+   "known_optimum": null,
+   "primal_bound": 14.3,
+   "dual_bound": 14.2991381204
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_1-5-3_015",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 16.84,
+   "objective": 4.0,
+   "known_optimum": null,
+   "primal_bound": 4.0,
+   "dual_bound": 3.99973307509
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_3-5-5_002",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 16.5,
+   "objective": 6.52173913043,
+   "known_optimum": null,
+   "primal_bound": 6.52173913043,
+   "dual_bound": 6.52122991117
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_3-5-5_004",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 11.28,
+   "objective": 9.66666666667,
+   "known_optimum": null,
+   "primal_bound": 9.66666666667,
+   "dual_bound": 9.66587382506
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_3-5-5_008",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 16.96,
+   "objective": 10.8333333333,
+   "known_optimum": null,
+   "primal_bound": 10.8333333333,
+   "dual_bound": 10.8323240662
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-50_3-5-5_010",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 10.28,
+   "objective": 9.92857142857,
+   "known_optimum": null,
+   "primal_bound": 9.92857142857,
+   "dual_bound": 9.92857142857
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_1-3-3_001",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 63.2,
+   "objective": 5.42857142857,
+   "known_optimum": null,
+   "primal_bound": 5.42857142857,
+   "dual_bound": 5.42841912885
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_1-3-3_003",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 7.72,
+   "objective": 7.125,
+   "known_optimum": null,
+   "primal_bound": 7.125,
+   "dual_bound": 7.125
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_1-3-3_007",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 13.28,
+   "objective": 6.0,
+   "known_optimum": null,
+   "primal_bound": 6.0,
+   "dual_bound": 6.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_1-3-3_012",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 22.48,
+   "objective": 5.3023255814,
+   "known_optimum": null,
+   "primal_bound": 5.3023255814,
+   "dual_bound": 5.3023255814
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_2-2-2_006",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 1.59,
+   "objective": 8.94444444444,
+   "known_optimum": null,
+   "primal_bound": 8.94444444444,
+   "dual_bound": 8.94444444444
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_2-2-2_009",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 17.75,
+   "objective": 5.24137931034,
+   "known_optimum": null,
+   "primal_bound": 5.24137931034,
+   "dual_bound": 5.24137931034
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_2-2-2_014",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 9.38,
+   "objective": 4.22222222222,
+   "known_optimum": null,
+   "primal_bound": 4.22222222222,
+   "dual_bound": 4.22222222222
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_3-3-3_001",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 12.01,
+   "objective": 7.84375,
+   "known_optimum": null,
+   "primal_bound": 7.84375,
+   "dual_bound": 7.84375
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_3-3-3_002",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 31.0,
+   "objective": 5.28571428571,
+   "known_optimum": null,
+   "primal_bound": 5.28571428571,
+   "dual_bound": 5.28571428571
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_3-3-3_003",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 11.16,
+   "objective": 8.06451612903,
+   "known_optimum": null,
+   "primal_bound": 8.06451612903,
+   "dual_bound": 8.06451612903
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/rndgraph-80_3-3-3_006",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 35.15,
+   "objective": 5.09302325581,
+   "known_optimum": null,
+   "primal_bound": 5.09302325581,
+   "dual_bound": 5.09302325581
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_1-3-3_014",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.4,
+   "objective": 13.0,
+   "known_optimum": null,
+   "primal_bound": 13.0,
+   "dual_bound": 13.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_1-3-3_015",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.43,
+   "objective": 12.0,
+   "known_optimum": null,
+   "primal_bound": 12.0,
+   "dual_bound": 12.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_2-2-2_002",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.37,
+   "objective": 17.0,
+   "known_optimum": null,
+   "primal_bound": 17.0,
+   "dual_bound": 17.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_2-2-2_004",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.23,
+   "objective": 17.0,
+   "known_optimum": null,
+   "primal_bound": 17.0,
+   "dual_bound": 17.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_2-2-2_005",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.37,
+   "objective": 18.0,
+   "known_optimum": null,
+   "primal_bound": 18.0,
+   "dual_bound": 18.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_2-2-2_009",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.7,
+   "objective": 17.0,
+   "known_optimum": null,
+   "primal_bound": 17.0,
+   "dual_bound": 17.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_3-3-3_010",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.28,
+   "objective": 15.0,
+   "known_optimum": null,
+   "primal_bound": 15.0,
+   "dual_bound": 15.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_3-3-3_012",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.25,
+   "objective": 17.0,
+   "known_optimum": null,
+   "primal_bound": 17.0,
+   "dual_bound": 16.9985057278
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-25_3-3-3_013",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.46,
+   "objective": 16.0,
+   "known_optimum": null,
+   "primal_bound": 16.0,
+   "dual_bound": 16.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-50_1-3-3_004",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 1.03,
+   "objective": 28.0,
+   "known_optimum": null,
+   "primal_bound": 28.0,
+   "dual_bound": 28.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-50_1-5-5_007",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 2.1,
+   "objective": 24.0,
+   "known_optimum": null,
+   "primal_bound": 24.0,
+   "dual_bound": 24.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-50_1-5-5_010",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 2.64,
+   "objective": 26.0,
+   "known_optimum": null,
+   "primal_bound": 26.0,
+   "dual_bound": 25.9993238972
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-50_3-3-1_003",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.17,
+   "objective": 30.0,
+   "known_optimum": null,
+   "primal_bound": 30.0,
+   "dual_bound": 30.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-50_3-3-1_007",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.69,
+   "objective": 31.0,
+   "known_optimum": null,
+   "primal_bound": 31.0,
+   "dual_bound": 31.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-50_3-3-1_008",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.69,
+   "objective": 26.0,
+   "known_optimum": null,
+   "primal_bound": 26.0,
+   "dual_bound": 26.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-50_3-3-1_015",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 0.93,
+   "objective": 27.0,
+   "known_optimum": null,
+   "primal_bound": 27.0,
+   "dual_bound": 27.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-80_2-2-2_002",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 3.11,
+   "objective": 63.0,
+   "known_optimum": null,
+   "primal_bound": 63.0,
+   "dual_bound": 63.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-80_2-2-2_007",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 3.18,
+   "objective": 61.0,
+   "known_optimum": null,
+   "primal_bound": 61.0,
+   "dual_bound": 61.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-80_3-3-1_002",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 3.08,
+   "objective": 45.0,
+   "known_optimum": null,
+   "primal_bound": 45.0,
+   "dual_bound": 45.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-80_3-3-1_004",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 2.95,
+   "objective": 48.0,
+   "known_optimum": null,
+   "primal_bound": 48.0,
+   "dual_bound": 48.0
+  },
+  {
+   "instance": "interdiction/network-interdiction/inter-fire/tree-80_3-3-3_009",
+   "family": "inter-fire",
+   "status": "optimal",
+   "time": 1.66,
+   "objective": 56.0,
+   "known_optimum": null,
+   "primal_bound": 56.0,
+   "dual_bound": 56.0
+  }
+ ]
+}
