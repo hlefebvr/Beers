@@ -15,13 +15,70 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Added
+
+- A random-instance check against an exact brute force (`beers/tools/random_bilevel_check.py`): a fixed panel of 240 small instances in ctest and a 20400-instance panel in the release procedure.
+
 ### Changed
 
-- Brewing history shows the `isdm-benchmark` results of every minor release on
-  the ISDM cluster, in place of the placeholder `curated-434` data, and says how
-  its instances were chosen; Bar staff describes the ISDM reference machine and
+- Website: Bar staff drops the Tasters section (benchmark runs and reference machine).
+- Website: Brewing history shows the `isdm-benchmark` results of every minor
+  release, run on the ISDM cluster, in place of the placeholder `curated-434`
+  data, and says where and how its instances were chosen; Bar staff
   acknowledges the support of the Fondation Mathématique Jacques Hadamard
   (program Gaspard Monge).
+- The website build checks its exit-code and flag tables against the solver's source, and `beers --help` names the time limit's default (3600 s).
+- Website: links that leave the site open in a new tab.
+- Website: the Tap list shows the command-line flags first, then the presets and the full option list under its own heading.
+- `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
+  over the instances one release needs 10 s or more for, the time ratio is
+  at most 1.05 and no instance is twice as slow, with a five-seed panel when
+  the campaign misses it.
+
+### Fixed
+
+- A doubleton equation that substitutes out a dual with a margined upper bound passes the unmargined value on to the stay column, so that the strong-duality root block cannot fold that dual at its margin into a residue row the built-in simplex declares infeasible (#397).
+- The strong-duality root block keeps the presolved model's matrix
+  column-wise when it appends its rows. On a presolved model with fewer
+  nonzeros than the appended rows, the matrix turned row-wise and domain
+  propagation read it as column-wise: a segmentation fault, or a different
+  matrix that could end in a wrong `Infeasible` (#395).
+- Presolve fixes an integer column never at the unmargined value of a dual bound and keeps a singleton row's implied lower bound in that fix; the LP re-solve reads its objective before the rounding adds an incumbent.
+- The serial root probe pass does not start a second pass when one of its
+  LPs finds an improving solution. The nested pass re-solved the probe LP
+  inside the outer pass's re-solve, which then read a released solution
+  vector: a segmentation fault in branch-and-bound (#381).
+- Presolve fixes or removes a dual whose upper bound it committed with an outward margin at the unmargined value, on every path that fixes a column, so that the strong-duality root block cannot fold a multiplier that is off by the margin into a near-zero row that propagation turns into a wrong `Infeasible` or `Optimal` or a drifted optimum.
+- Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
+- Presolve drops the implied row-dual bounds when it releases the last
+  complementarity pair, before the dual reductions start. Bounds recorded
+  before a complementarity deduction tightened a column could fix a follower
+  column wrongly and end in `Infeasible` or a wrong `Optimal` (#367).
+- Complementarity propagation measures a row pair against the row's current
+  bound. Probing and enumeration inside presolve read the bound the pair was
+  registered with, which presolve had moved, and could end in `Infeasible`
+  or a wrong `Optimal` (#381).
+- Simple probing on an equation reads the implied bounds of its columns before
+  it removes the first one. Removing a fixed column reset the implied bounds
+  derived from its rows, so a later column was substituted with its weaker
+  box, or an infinite one; presolve then cut off the optimum or reported
+  `Infeasible` (#381). This also affects plain MIP presolve.
+- Presolve keeps complementarity rows out of the integral row scaling with
+  rounded sides and of the Chvatal-Gomory strengthening. Both change which
+  points leave the row slack; the pair then took a slack row as active and
+  the solve ended in `Solve error` with an original pair violated (#381).
+
+## beers-v0.5.2 - 2026-12-10
+
+### Fixed
+
+- A tree node whose LP ends without an optimality or infeasibility verdict,
+  and that the re-solves of the node do not decide, is branched on an open
+  complementarity pair instead of being closed; both children keep its bound.
+  A node with every pair and integer column fixed that the re-solves do not
+  decide keeps its bound with every simplex solver, so an exhausted tree
+  reports `Unknown` instead of `Optimal` or `Infeasible` unless the incumbent
+  is within the optimality limit of that bound.
 
 ## beers-v0.5.1 - 2026-12-09
 

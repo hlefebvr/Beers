@@ -689,6 +689,267 @@ if(BUILD_BEERS)
     beers_synth_intbound_frac_miplp_highs_bnb
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
+  # Dual reductions after the last complementarity pair is released (issue
+  # #367).  Presolve resolves every pair of these small binary-leader
+  # instances, which opens the dual reductions; the implied row-dual bounds
+  # recorded before a complementarity pin fixed y0 = 0 (_inf) made y4 look
+  # weakly dominated, and fixing it at 0 emptied the row 3 y0 + 5 y2 +
+  # 3 y4 = 4: Presolve reported Infeasible.  On _opt the same stale bounds cut
+  # off the optimum and the run ended Optimal at 60.33.  The optima are the
+  # brute-force values (leader enumeration, follower LP, optimistic leader
+  # LP); presolve off gives the same values under both relaxations.
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+    else()
+      set(_relax_args)
+    endif()
+    _beers_test(beers_synth_release_dualred_inf
+              "synthetic/synth_release_dualred_inf" 30 "_${_relax}"
+              ${_relax_args} --threads 1 --require-optimal
+              --reference-optimum -1)
+    _beers_test(beers_synth_release_dualred_opt
+              "synthetic/synth_release_dualred_opt" 30 "_${_relax}"
+              ${_relax_args} --threads 1 --require-optimal
+              --reference-optimum 47.333333333333)
+  endforeach()
+  set_tests_properties(
+    beers_synth_release_dualred_inf_miplp_highs_bnb
+    beers_synth_release_dualred_opt_miplp_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # Complementarity propagation inside presolve probing reads a row pair's
+  # reference bound.  Presolve rewrites the member row (on _opt the bound of
+  # a <= row moves from 2 to 1.25), so the reference
+  # bound must be the row's current bound, not the value stored when the
+  # pair was registered: against the stored 2 a maximal activity of 1.25
+  # looks nonbinding, the row's dual is fixed at 0 in the probe, and the
+  # probe's verdict cuts off the optimum.  _opt (optimum 34.89, wrong 55.56)
+  # and _tall (optimum -1.714, wrong 1.6) fail at the default setting; _inf
+  # (optimum -8.8) ends in a wrong Infeasible with the complementarity
+  # tightening off.  The optima are brute-force values under mip-lp.
+  _beers_test(beers_synth_presolve_rowpair_live_opt
+            "synthetic/synth_presolve_rowpair_live_opt" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 34.888888888889)
+  _beers_test(beers_synth_presolve_rowpair_live_tall
+            "synthetic/synth_presolve_rowpair_live_tall" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -1.714285714286)
+  _beers_test(beers_synth_presolve_rowpair_live_inf
+            "synthetic/synth_presolve_rowpair_live_inf" 30
+            "_miplp_tightening_off"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=-o
+            --solver-arg=bilevel_presolve_compl_tightening=off
+            --reference-optimum -8.8)
+  set_tests_properties(
+    beers_synth_presolve_rowpair_live_opt_miplp_highs_bnb
+    beers_synth_presolve_rowpair_live_tall_miplp_highs_bnb
+    beers_synth_presolve_rowpair_live_inf_miplp_tightening_off_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # Simple probing on an equation substitutes every non-binary column with
+  # the implied bounds that make the row's activity bounds meet its
+  # right-hand side.  A fixed column in the row is removed first, and that
+  # resets the implied bounds derived from the rows it appears in; a later
+  # column then got its weaker box bound (an infinite one on _nan, where the
+  # coefficients became NaN) and the substitution cut off the optimum:
+  # Presolve reported Infeasible on all three.  The fixed column comes from a
+  # complementarity deduction on _tight (right with the tightening off).  The
+  # optima are brute-force values under mip-lp (_nan -9, _box 30,
+  # _tight -24.2); _nan and _box also fail under the literature preset.
+  _beers_test(beers_synth_simple_probing_nan
+            "synthetic/synth_simple_probing_nan" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -9)
+  _beers_test(beers_synth_simple_probing_nan
+            "synthetic/synth_simple_probing_nan" 30 "_miplp_literature"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=--preset --solver-arg=literature
+            --reference-optimum -9)
+  _beers_test(beers_synth_simple_probing_box
+            "synthetic/synth_simple_probing_box" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 30)
+  _beers_test(beers_synth_simple_probing_box
+            "synthetic/synth_simple_probing_box" 30 "_miplp_literature"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=--preset --solver-arg=literature
+            --reference-optimum 30)
+  _beers_test(beers_synth_simple_probing_tight
+            "synthetic/synth_simple_probing_tight" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -24.2)
+  set_tests_properties(
+    beers_synth_simple_probing_nan_miplp_highs_bnb
+    beers_synth_simple_probing_nan_miplp_literature_highs_bnb
+    beers_synth_simple_probing_box_miplp_highs_bnb
+    beers_synth_simple_probing_box_miplp_literature_highs_bnb
+    beers_synth_simple_probing_tight_miplp_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # The serial root probe pass adds an improving LP candidate through
+  # addIncumbent at once.  Its improved-incumbent branch must not start a
+  # second probe pass while the first one is inside a re-solve of the same
+  # probe LP: the nested pass checkpoints that LP, and the outer re-solve
+  # then reads a released solution vector (a segmentation fault on this
+  # instance, at the default setting and with the tightening off).  The
+  # optimum -32 is the brute-force value under mip-lp.
+  _beers_test(beers_synth_root_probe_nested
+            "synthetic/synth_root_probe_nested" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -32)
+  _beers_test(beers_synth_root_probe_nested
+            "synthetic/synth_root_probe_nested" 30 "_miplp_tightening_off"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=-o
+            --solver-arg=bilevel_presolve_compl_tightening=off
+            --reference-optimum -32)
+  set_tests_properties(
+    beers_synth_root_probe_nested_miplp_highs_bnb
+    beers_synth_root_probe_nested_miplp_tightening_off_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # Integral scaling with rounded sides changes the slack function of a row:
+  # once presolve has removed the follower columns of a complementarity row,
+  # -2 x0 + 6 x1 <= -1 (_round) and 6 x1 <= 1 (_scale) are all-integer, and
+  # the tightened rows -x0 + 3 x1 <= -1 and x1 <= 0 are tight at the leader
+  # point where the original rows have slack 1.  The pair then took the row
+  # as active, freed its dual, and the solution violated the original pair:
+  # Solve error.  The optima are brute-force values under mip-lp (_round -4,
+  # _scale 2), the same under the literature preset.
+  foreach(_case round scale)
+    if(_case STREQUAL "round")
+      set(_opt -4)
+    else()
+      set(_opt 2)
+    endif()
+    _beers_test(beers_synth_compl_row_int_${_case}
+              "synthetic/synth_compl_row_int_${_case}" 30 "_miplp"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum ${_opt})
+    _beers_test(beers_synth_compl_row_int_${_case}
+              "synthetic/synth_compl_row_int_${_case}" 30 "_miplp_literature"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --solver-arg=--preset --solver-arg=literature
+              --reference-optimum ${_opt})
+    set_tests_properties(
+      beers_synth_compl_row_int_${_case}_miplp_highs_bnb
+      beers_synth_compl_row_int_${_case}_miplp_literature_highs_bnb
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+  endforeach()
+
+  # Strong-duality root rows appended to a nearly empty presolved model.
+  # Presolve leaves one row with two nonzeros, and the corner rows carry more
+  # nonzeros than that, so Highs::addRow stores the matrix row-wise; the
+  # domain propagation read its row starts as column starts.  With fewer rows
+  # than columns (lb01997, lb02104, mix10714) the transpose read past its
+  # arrays: a segmentation fault.  With more rows (ub02086, ub03936) it built
+  # a different matrix whose first row, -0.5 x2 = -0.5 on ub02086, forced a
+  # column above its upper bound: a wrong Infeasible.  The instances come
+  # from the random check (beers/tools/random_bilevel_check.py); the optima
+  # are its brute-force values with integer leaders, which equal the lp-lp
+  # optima here (presolve off and the literature preset give the same).
+  foreach(_case lb01997:69 lb02104:13.4 mix10714:47 ub02086:-61 ub03936:-16)
+    string(REPLACE ":" ";" _parts "${_case}")
+    list(GET _parts 0 _name)
+    list(GET _parts 1 _opt)
+    _beers_test(beers_synth_sd_rowwise_${_name}
+              "synthetic/synth_sd_rowwise_${_name}" 30 "_lplp"
+              --threads 1 --require-optimal
+              --reference-optimum ${_opt})
+  endforeach()
+
+  # Folded multipliers in the strong-duality root block.  Presolve removes a
+  # follower dual whose stationarity row it deletes as a forcing row, and
+  # fixes it at a committed upper bound that carries the bound's outward
+  # margin, so the fixed value misses the exact multiplier by about 1e-9.
+  # Folded into the linear strong-duality row, the miss leaves coefficients
+  # and a side of that size, and domain propagation divides by them: on _opt
+  # the run ended Optimal at -27.2, on _inf and _lit (under --preset
+  # literature) it ended Infeasible.  The optima are the brute-force values
+  # (leader enumeration, follower LP, optimistic leader LP); the lp-lp optima
+  # equal them on these instances.  Presolve fixes such a column at the
+  # unmargined bound (docs/ll_presolve_spec.md, component C3).
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+    else()
+      set(_relax_args)
+    endif()
+    _beers_test(beers_synth_sd_fold_tolerance_inf
+              "synthetic/synth_sd_fold_tolerance_inf" 30 "_${_relax}"
+              ${_relax_args} --threads 1 --require-optimal
+              --reference-optimum 7.6)
+    _beers_test(beers_synth_sd_fold_tolerance_lit
+              "synthetic/synth_sd_fold_tolerance_lit" 30
+              "_${_relax}_preset_literature"
+              ${_relax_args} --threads 1 --require-optimal
+              --solver-arg=--preset --solver-arg=literature
+              --reference-optimum -54.5)
+  endforeach()
+  _beers_test(beers_synth_sd_fold_tolerance_opt
+            "synthetic/synth_sd_fold_tolerance_opt" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -38.7)
+  set_tests_properties(
+    beers_synth_sd_fold_tolerance_inf_miplp_highs_bnb
+    beers_synth_sd_fold_tolerance_lit_miplp_preset_literature_highs_bnb
+    beers_synth_sd_fold_tolerance_opt_miplp_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # The same margined dual bound reached through a singleton row: the row's
+  # implied lower bound meets the margined upper bound within tolerance, and
+  # the column is removed at that value.  The folded strong-duality row then
+  # carries a 1e-9 side, and the optimum drifts to 42.999999994 (_a,
+  # reference 43) and -2.00000000333 (_b, reference -2).  The reference
+  # tolerance cannot see that drift, so the printed primal bound is required
+  # to be the exact value.
+  _beers_test(beers_synth_sd_margin_singleton_a
+            "synthetic/synth_sd_margin_singleton_a" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 43
+            --require "^  Primal bound +43$")
+  _beers_test(beers_synth_sd_margin_singleton_b
+            "synthetic/synth_sd_margin_singleton_b" 30
+            "_miplp_preset_literature"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=--preset --solver-arg=literature
+            --reference-optimum -2
+            --require "^  Primal bound +-2$")
+  set_tests_properties(
+    beers_synth_sd_margin_singleton_a_miplp_highs_bnb
+    beers_synth_sd_margin_singleton_b_miplp_preset_literature_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # The same margined dual bound moved by a doubleton equation (issue #397):
+  # the free dual of f0 gets the margined upper bound 1e-9, a doubleton
+  # equation substitutes it out and gives that bound to the stay column, and
+  # the stay column is fixed there.  The folded strong-duality row reads
+  # 2e-9 x0 - 4e-9 x2 - 5e-9 x3 >= 7e-9; the built-in simplex scales it to
+  # order 1 and declares the root LP Infeasible, and the run returns the
+  # heuristic incumbent: Optimal -35 (lp-lp, optimum -37.571 with presolve
+  # off) and -14.5 (mip-lp, brute-force optimum -37).
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+      set(_ref -37)
+    else()
+      set(_relax_args)
+      set(_ref -37.571428571429)
+    endif()
+    _beers_test(beers_synth_sd_margin_doubleton
+              "synthetic/synth_sd_margin_doubleton" 30
+              "_${_relax}_preset_literature"
+              ${_relax_args} --threads 1 --require-optimal
+              --solver-arg=--preset --solver-arg=literature
+              --reference-optimum ${_ref})
+  endforeach()
+  set_tests_properties(
+    beers_synth_sd_margin_doubleton_miplp_preset_literature_highs_bnb
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
   # Cut and conflict propagation after a restart.  Under mip-lp the
   # strong-duality root block skips at the first root of
   # exp-1-500-5-5_0_100 and appends its corner rows only after the first pair
@@ -726,6 +987,21 @@ if(BUILD_BEERS)
       "$<TARGET_FILE:beers>"
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
       "${CMAKE_CURRENT_BINARY_DIR}/start_solution_file")
+
+  # Small random bilevel instances against an exact brute force
+  # (beers/docs/random_bilevel_check.md): the suite panel, one test per arm.
+  # A wrong answer or a crash fails the test; undecided runs and drift are
+  # printed.  The instances are generated from fixed seeds at test time and
+  # kept in the build directory for a failing case.
+  foreach(_arm mip-lp mip-lp-literature lp-lp lp-lp-literature)
+    string(REPLACE "-" "_" _arm_name "${_arm}")
+    add_test(NAME beers_random_bilevel_${_arm_name}
+      COMMAND ${Python3_EXECUTABLE}
+        "${PROJECT_SOURCE_DIR}/beers/tools/random_bilevel_check.py" run
+        --beers "$<TARGET_FILE:beers>" --panel suite --arms ${_arm}
+        --time-limit 30
+        --keep "${CMAKE_CURRENT_BINARY_DIR}/random_bilevel_${_arm_name}")
+  endforeach()
 
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
   # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;
@@ -2517,6 +2793,19 @@ if(BUILD_BEERS)
   target_link_libraries(beers-test-node-cut-dual-mask PRIVATE ${PROJECT_NAMESPACE}::highs)
   target_compile_features(beers-test-node-cut-dual-mask PRIVATE cxx_std_17)
   add_test(NAME beers_node_cut_dual_mask COMMAND beers-test-node-cut-dual-mask)
+  # Tree nodes without an LP verdict, through a test-only node relaxation:
+  # a node with an open pair is branched, never closed; a node with every
+  # pair fixed whose re-solves fail keeps its bound (the tree ends Unknown).
+  add_executable(beers-test-unresolved-node TestUnresolvedNode.cpp)
+  target_link_libraries(beers-test-unresolved-node PRIVATE
+    ${PROJECT_NAMESPACE}::highs)
+  target_compile_features(beers-test-unresolved-node PRIVATE cxx_std_17)
+  set_target_properties(beers-test-unresolved-node PROPERTIES
+    UNITY_BUILD OFF)
+  foreach(_case branch leaf)
+    add_test(NAME beers_unresolved_node_${_case}
+      COMMAND beers-test-unresolved-node ${_case})
+  endforeach()
   add_executable(beers-test-node-relaxation-seam TestNodeRelaxationSeam.cpp)
   target_link_libraries(beers-test-node-relaxation-seam PRIVATE
     ${PROJECT_NAMESPACE}::highs)

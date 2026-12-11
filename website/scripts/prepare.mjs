@@ -3,9 +3,12 @@
 //   1. Parses the feature-control table of beers/docs/solver_options.md into
 //      src/generated/options.json and checks that every curated note in
 //      src/data/taps.js still names an existing option.
-//   2. Parses the released sections of CHANGELOG.md into src/generated/releases.json,
+//   2. Checks the hand-written exit codes and flags of src/data/site.js against
+//      beers/app/RunBeers.cpp: the live exit codes of its BeersExitCode enum, and
+//      each flag and its default in the --help text.
+//   3. Parses the released sections of CHANGELOG.md into src/generated/releases.json,
 //      the release notes of Brewing history. The Unreleased section is skipped.
-//   3. If data/runs/ holds no benchmark results yet, writes clearly flagged
+//   4. If data/runs/ holds no benchmark results yet, writes clearly flagged
 //      synthetic runs to src/generated/runs/ so the charts have something to draw.
 //
 // Run automatically by `npm run build` and `npm run dev`.
@@ -13,6 +16,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, rmSync
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { taps } from "../src/data/taps.js";
+import { exitCodes, flags } from "../src/data/site.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const site = join(here, "..");
@@ -93,7 +97,70 @@ const drift = [...new Set([...Object.keys(preset), ...Object.keys(column)])]
 if (drift.length) throw new Error(`literature preset and solver_options.md disagree: ${drift.join("; ")}`);
 writeFileSync(join(gen, "options.json"), JSON.stringify(options, null, 1));
 
-/* ---------- 2. release notes ---------- */
+/* ---------- 2. exit codes and flags ---------- */
+// The Tap list's flag and exit-code tables are hand-written; the solver's source is the truth.
+const runBeers = readFileSync(join(repo, "beers", "app", "RunBeers.cpp"), "utf8");
+{
+  const problems = [];
+  // Live exit codes: every BeersExitCode value whose comment does not say it is never produced.
+  // Each entry runs from its name to the next one, so a wrapped comment stays with it;
+  // commented-out lines are dropped first.
+  const enumBody = runBeers.match(/enum BeersExitCode[^{]*\{([\s\S]*?)\};/)?.[1];
+  if (!enumBody) throw new Error("RunBeers.cpp: no BeersExitCode enum");
+  const code = enumBody.replace(/^\s*\/\/.*$/gm, "");
+  const entries = [...enumBody.matchAll(/(kExit\w+)\s*=\s*(\d+)[\s\S]*?(?=\bkExit\w+\s*=|$)/g)];
+  const live = entries
+    .filter((m) => new RegExp(`\\b${m[1]}\\s*=`).test(code))
+    .filter((m) => !/not\s+(?:\/\/\s*)?currently\s+(?:\/\/\s*)?produced/.test(m[0]))
+    .map((m) => Number(m[2]));
+  if (!live.includes(0) || live.length < 5) throw new Error(`RunBeers.cpp: parsed only ${live.length} live exit codes`);
+  const listed = exitCodes.map(([c]) => c);
+  const missing = live.filter((c) => !listed.includes(c));
+  const extra = listed.filter((c) => !live.includes(c));
+  if (missing.length) problems.push(`exit codes the solver returns but the site omits: ${missing.join(", ")}`);
+  if (extra.length) problems.push(`exit codes the site lists but the solver never returns: ${extra.join(", ")}`);
+
+  // Flags: the --help text is the usage_string initializer, up to its terminating ';'.
+  const init = runBeers.match(/\busage_string\s*=([\s\S]*?);\s*$/m)?.[1];
+  if (!init) throw new Error("RunBeers.cpp: no usage_string initializer");
+  const unescape = (t) => t.replace(/\\(.)/g, (_, c) => ({ n: "\n", t: "    " })[c] ?? c);
+  const usage = [...init.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => unescape(m[1])).join("").replace(/\t/g, "    ").split("\n");
+  // A flag line is "  -x, --long <arg>  text" or "      --long  text" (indent under 8);
+  // deeper-indented lines continue the flag above.
+  const help = new Map();
+  let cur = null;
+  for (const line of usage) {
+    const m = line.match(/^ {2,7}(?:(-\w), +)?(--[\w-]+)/);
+    if (m) {
+      cur = { text: line };
+      if (m[1]) help.set(m[1], cur);
+      help.set(m[2], cur);
+    } else if (cur && /^ {8,}\S/.test(line)) cur.text += " " + line.trim();
+    else cur = null;
+  }
+  if (!help.has("--help") || !help.has("--instance") || new Set(help.values()).size < 10) {
+    throw new Error(`RunBeers.cpp: parsed only ${new Set(help.values()).size} flags from the --help text`);
+  }
+  const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const [flag, dflt] of flags) {
+    const name = flag.split(" ")[0];
+    const entry = help.get(name);
+    if (!entry) {
+      problems.push(`flag ${name} is not in beers --help`);
+      continue;
+    }
+    if (!dflt || dflt === "none") continue;
+    // The value stands alone (not part of a longer token) next to "default", or is "(required)".
+    const v = `(?<![\\w.+-])${esc(dflt)}(?![\\w.+-])`;
+    const forms = dflt === "required" ? [`\\(required\\)`] : [`${v}\\s*\\(default\\)`, `\\(default:?\\s*${v}`];
+    if (!forms.some((f) => new RegExp(f).test(entry.text))) {
+      problems.push(`flag ${name}: the site says default ${dflt}, beers --help says: ${entry.text.trim()}`);
+    }
+  }
+  if (problems.length) throw new Error(`src/data/site.js disagrees with beers/app/RunBeers.cpp:\n  ${problems.join("\n  ")}`);
+}
+
+/* ---------- 3. release notes ---------- */
 // A released section is "## beers-vX.Y.Z - YYYY-MM-DD" (Keep a Changelog brackets
 // allowed), optionally split into "### Group" lists of "- " items; an item's
 // indented continuation lines belong to it.
@@ -138,7 +205,7 @@ for (const r of releases) {
 }
 writeFileSync(join(gen, "releases.json"), JSON.stringify(releases, null, 1));
 
-/* ---------- 3. benchmark runs ---------- */
+/* ---------- 4. benchmark runs ---------- */
 const runsDir = join(site, "data", "runs");
 const realRuns = existsSync(runsDir)
   ? readdirSync(runsDir, { withFileTypes: true })

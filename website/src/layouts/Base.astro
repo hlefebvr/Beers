@@ -22,9 +22,9 @@ const pages = [
   { href: "/", name: "Home", price: "1 pint", desc: "The pitch, the problem Beers solves, and how to run it." },
   { href: "/how-its-brewed/", name: "How it's brewed", price: `${phases.length} stages`, desc: "From instance file to certified answer, and the design decisions behind it." },
   { href: "/tap-list/", name: "Tap list", price: `${options.length} taps`, desc: "Every feature switch with its default. Presets, flags and exit codes." },
-  { href: "/brewing-history/", name: "Brewing history", price: `${batches} batches`, desc: "Benchmarks for every release on one machine, wrong answers counted first." },
+  { href: "/brewing-history/", name: "Brewing history", price: `${batches} batches`, desc: "Release benchmarks on one machine, wrong answers counted first." },
   { href: "/spilled-batches/", name: "Spilled batches", price: `${spills.length} spills`, desc: "Ideas we built, measured and dropped. Brew at your own risk." },
-  { href: "/bar-staff/", name: "Bar staff", price: "3 brewers", desc: "Who builds Beers, who runs the benchmarks, how to cite it and how to contribute." },
+  { href: "/bar-staff/", name: "Bar staff", price: "3 brewers", desc: "Who builds Beers, how to cite it and how to contribute." },
 ];
 const here = pages.find((p) => p.href === path)?.name ?? "Empty pint";
 const pageTitle = path === "/" ? "BEERS · Bilevel Exact and Extensible Research Solver" : `${title} · BEERS`;

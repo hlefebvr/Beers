@@ -8,13 +8,13 @@ const brewers = [
   { name: "Martin Schmidt", url: "https://martin-schmidt.science", photo: "/staff/martin-schmidt.webp", initials: "MS", beer: "PADM Pils" },
 ];
 ---
-<Base title="Bar staff" description="The people who build Beers, who run its benchmarks, and the HiGHS project it is built on. How to contribute.">
+<Base title="Bar staff" description="The people who build Beers and the HiGHS project it is built on. How to cite it and how to contribute.">
   <section class="page">
     <div class="wrap stack">
       <div class="sec-head">
         <div class="eyebrow">Contributors</div>
         <h1 class="page-title">Bar staff</h1>
-        <p class="lede">The people who brew Beers, the people who taste every batch, the brewery it is built on, and how to give them credit.</p>
+        <p class="lede">The people who brew Beers, the brewery it is built on, and how to give them credit.</p>
       </div>
       <div>
         <h2 style="font-size:1.5rem;margin-bottom:18px">Brewers</h2>
@@ -30,13 +30,6 @@ const brewers = [
               <a class="home" href={b.url}>{b.url.replace(/^https?:\/\//, "")}</a>
             </div>
           ))}
-        </div>
-      </div>
-      <div>
-        <h2 style="font-size:1.5rem;margin-bottom:18px">Tasters</h2>
-        <div class="people">
-          <div class="person"><h3>Benchmark runs</h3><div class="role">Runs every tagged release on the reference machine</div><a class="home" href="https://henrilefebvre.com">Henri Lefebvre</a></div>
-          <div class="person"><h3>Reference machine</h3><div class="role">The fixed hardware behind every number in Brewing history</div><div>All experiments were run on the <a href="https://isdm.umontpellier.fr/">ISDM cluster</a> of the Université de Montpellier, on compute nodes with two 96-core AMD EPYC 9654 processors and 1.5 TB of memory, under Rocky Linux 9 with GCC 11.5. Each run gets one core, one thread, 16 GB of memory and one hour.</div></div>
         </div>
       </div>
       <div class="prose">

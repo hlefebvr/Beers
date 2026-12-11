@@ -66,6 +66,12 @@ reaches `develop` through the merge back in step 5.
       registered and ran. Every test must pass.
 - [ ] Run the `mip-lp` checks the development skill asks for when the
       release changes model construction, relaxation or integrality.
+- [ ] Run the release panel of the random bilevel check
+      ([beers/docs/random_bilevel_check.md](beers/docs/random_bilevel_check.md))
+      on the same build:
+      `python3 beers/tools/random_bilevel_check.py run --beers build/bin/beers --panel release -j 6 --results release-panel.tsv`.
+      No wrong answer and no crash on the release panel; undecided and
+      drift counts recorded in the release pull request.
 
 ### 3. Acceptance campaign
 
@@ -83,18 +89,35 @@ The release is accepted when all of the following hold:
       is at most 1.01.
 - [ ] The branch-and-bound shifted-geomean time ratio is at most 1.01.
 - [ ] No instance family has a ratio above 1.05. A family above 1.05 is
-      judged on a multi-seed panel that runs the same binary for both
-      arms, not on the single-seed campaign; it passes if the panel puts
-      it at or below 1.05.
+      judged on a seed panel instead of the single-seed campaign (see
+      below); it passes if the panel puts it at or below 1.05.
+- [ ] The shifted-geomean time ratio over the hard bracket is at most
+      1.05, and no instance in it is more than twice as slow, times under
+      1 s taken as 1 s. The hard bracket is the "≥ 10 s" row of Brewing
+      history's comparison (`website/src/scripts/history.js`): the
+      instances that at least one release solves and that take at least
+      one release 10 s or more, an unsolved or wrong result counting as
+      the time limit. A release that loses a solve there almost always
+      fails the second check. If either check fails, run every instance of
+      the campaign's bracket at seeds 0 to 4 (`--seed`, seed 0 rerun) in a
+      seed panel. An instance's time is the mean over its seeds, an
+      unsolved or wrong run counting as the time limit. The bracket passes
+      if the shifted-geomean ratio of these means is at most 1.05 and no
+      instance's ratio of means, times under 1 s taken as 1 s, is above 2.
 - [ ] No wrong result: no claimed optimum that disagrees with a known one,
       and no infeasible claim on an instance with a known optimum.
+
+A seed panel runs the benchmarked build of the release and the previous
+release tag on the reference machine, with the campaign's options and time
+limit, and only on the instances the criterion names.
 
 If a criterion fails, the release is not accepted. Fix the cause on the
 release branch and run the campaign again, or report the numbers to the
 owner. Accepting a release that misses a criterion is the owner's decision.
 
-Record the ratios, the family table, any seed panel and the benchmarked
-commit in the release pull request.
+Record the ratios, the family table, the hard bracket's ratio and its
+slowest instance, any seed panel and the benchmarked commit in the release
+pull request.
 
 ### 4. Finish the release branch
 
@@ -189,8 +212,11 @@ A fix that cannot wait for the next release goes on a branch from `main`.
       `git worktree add -b hotfix/0.3.1 ../beers-hotfix-0.3.1 beers-v0.3.0`.
 - [ ] Make the fix with its `CHANGELOG.md` line under `Unreleased`, and set
       `beers/VERSION` to `0.Y.Z`.
-- [ ] Open a pull request into `main` and run the same gates: step 2, the
-      acceptance campaign of step 3 against the release it fixes, and step 4.
+- [ ] Open a pull request into `main` and run the same gates: step 2,
+      including the release panel of the random bilevel check (no wrong
+      answer and no crash on the release panel; undecided and drift counts
+      recorded in the release pull request), the acceptance campaign of
+      step 3 against the release it fixes, and step 4.
 - [ ] **Stop and ask the owner** to merge into `main` and create the tag
       `beers-v0.Y.Z`.
 - [ ] Merge back into `develop` as in step 5, and publish the GitHub release.

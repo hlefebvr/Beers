@@ -233,6 +233,9 @@ td.num { font-variant-numeric: tabular-nums; font-family: var(--f-mono); }
 .batch ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
 .batch .group { font-size: 0.8rem; font-weight: 600; margin-top: 8px; }
 .batch .group:first-child { margin-top: 0; }
+.batch summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
+.batch details[open] summary { margin-bottom: 8px; }
+.batch details .group:first-of-type { margin-top: 0; }
 .card-title { font-size: 1.2rem; }
 .compare-title { font-size: 1.5rem; margin-right: auto; }
 .bench-set { display: grid; gap: 18px; }
@@ -252,6 +255,7 @@ table.bench td.worse { color: var(--warn); font-weight: 600; }
 table.bench td.better { color: var(--good); font-weight: 600; }
 .settings { background: var(--sunk); border-radius: 12px; padding: 18px 22px; }
 .settings h2 { margin: 0 0 10px; }
+.settings .where { margin: 0 0 12px; font-size: 0.9rem; max-width: 72ch; }
 .settings dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; font-size: 0.9rem; }
 .settings dt { color: var(--muted); }
 .settings dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -285,6 +289,11 @@ footer .badge { font-family: var(--f-mono); border: 1px solid var(--line); borde
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .pint { max-width: 280px; }
   .batch { grid-template-columns: 1fr; gap: 4px; }
+  /* Phones: wrap the build commands instead of cutting them off; the problem
+     statement keeps its alignment, smaller, and scrolls if it still does not fit. */
+  .code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .math { padding: 16px; }
+  .math pre { font-size: 0.8rem; }
   .settings dl { grid-template-columns: 1fr; gap: 0; }
   .settings dd { margin-bottom: 8px; }
 }
@@ -322,7 +331,7 @@ html { scroll-behavior: smooth; }
 .brew-intro { max-width: 76ch; }
 .pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 6px; }
 .pair { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
-.pair h3 { font-size: 1rem; }
+.pair h2 { font-size: 1rem; font-weight: 600; letter-spacing: normal; }
 .pair p { color: var(--muted); font-size: 0.93rem; }
 .pair .branch { display: flex; flex-wrap: wrap; gap: 8px; }
 .pair .branch span { font-family: var(--f-mono); font-size: 0.78rem; background: var(--sunk); color: var(--ink); border-radius: 6px; padding: 3px 8px; }

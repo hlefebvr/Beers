@@ -14,6 +14,14 @@ Run the `beers` suite before you open a pull request; a change to the shared LP,
 MIP code also runs the full `ctest --test-dir build`. A test that fails is a finding: fix the
 code or explain the failure, but do not weaken, skip or delete the test to make it pass.
 
+## Performance changes
+
+Bring numbers. A change that claims to make Beers faster or slower comes with an A/B run of the
+same build with only that change switched, on a benchmark subset rather than a single instance,
+and with wrong answers checked against known optima. Where trees are noisy, as on pure-pair
+models, compare several seeds: a single seed can change node counts a lot. Put the ratios
+and the instance set in the pull request.
+
 ## Branches, commits and pull requests
 
 - Branch off `develop` and open the pull request against `develop`.
