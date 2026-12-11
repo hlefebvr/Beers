@@ -199,14 +199,6 @@ class HPresolve {
   // partner to zero (fixed strictly positive).  Cleared on shrinkProblem,
   // where all remaining entries refer to pairs that were dropped anyway.
   std::unordered_map<HighsInt, double> complColFixValue;
-  // Dual upper bounds committed with the outward margin, continuous columns
-  // only: column -> the margined bound and the unmargined scratch bound it
-  // came from (never below the column's lower bound at the commit).  Every
-  // path that fixes a column or removes it as fixed takes its value through
-  // complFixValue.
-  std::unordered_map<HighsInt, std::pair<double, double>> complMarginedUb_;
-  void recordMarginedUb(HighsInt col, double margined, double scratch);
-  double complFixValue(HighsInt col, double value) const;
   // Set in removeRow when a complementarity row is deleted in a state that
   // already satisfies its pair: dual pinned at zero, or residual identically
   // zero (equality).  dropResolvedComplementarityPairs consults this instead

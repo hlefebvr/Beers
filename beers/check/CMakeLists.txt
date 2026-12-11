@@ -870,8 +870,8 @@ if(BUILD_BEERS)
   # the run ended Optimal at -27.2, on _inf and _lit (under --preset
   # literature) it ended Infeasible.  The optima are the brute-force values
   # (leader enumeration, follower LP, optimistic leader LP); the lp-lp optima
-  # equal them on these instances.  Presolve fixes such a column at the
-  # unmargined bound (docs/ll_presolve_spec.md, component C3).
+  # equal them on these instances.  Presolve commits dual bounds without a
+  # margin (docs/ll_presolve_spec.md, component C3).
   foreach(_relax miplp lplp)
     if(_relax STREQUAL "miplp")
       set(_relax_args --relaxation mip-lp)

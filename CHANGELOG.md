@@ -21,6 +21,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- Presolve commits the upper bounds it derives on follower duals without an outward margin, so no fixing, substitution or derived bound can carry a margin into the strong-duality root block; the record of margined bounds and the unmargined fix values are removed.
 - Website: Bar staff drops the Tasters section (benchmark runs and reference machine).
 - Website: Brewing history shows the `isdm-benchmark` results of every minor
   release, run on the ISDM cluster, in place of the placeholder `curated-434`
