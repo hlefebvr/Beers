@@ -15,13 +15,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+## beers-v0.5.3 - 2026-12-11
+
 ### Added
 
 - A random-instance check against an exact brute force (`beers/tools/random_bilevel_check.py`): a fixed panel of 240 small instances in ctest and a 20400-instance panel in the release procedure.
 
 ### Changed
 
-- Presolve commits the upper bounds it derives on follower duals without an outward margin, so no fixing, substitution or derived bound can carry a margin into the strong-duality root block; the record of margined bounds and the unmargined fix values are removed.
 - Website: Bar staff drops the Tasters section (benchmark runs and reference machine).
 - Website: Brewing history shows the `isdm-benchmark` results of every minor
   release, run on the ISDM cluster, in place of the placeholder `curated-434`
@@ -38,18 +39,20 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
-- A doubleton equation that substitutes out a dual with a margined upper bound passes the unmargined value on to the stay column, so that the strong-duality root block cannot fold that dual at its margin into a residue row the built-in simplex declares infeasible (#397).
+- Presolve commits the upper bounds it derives on follower duals exactly.
+  It used to add an outward margin, and a fixing, a singleton row, a
+  doubleton substitution or a restart could carry that margin into the
+  strong-duality root block, which folded the dual into a near-zero row:
+  a wrong `Infeasible` or `Optimal`, or a drifted optimum (#367, #397).
 - The strong-duality root block keeps the presolved model's matrix
   column-wise when it appends its rows. On a presolved model with fewer
   nonzeros than the appended rows, the matrix turned row-wise and domain
   propagation read it as column-wise: a segmentation fault, or a different
   matrix that could end in a wrong `Infeasible` (#395).
-- Presolve fixes an integer column never at the unmargined value of a dual bound and keeps a singleton row's implied lower bound in that fix; the LP re-solve reads its objective before the rounding adds an incumbent.
 - The serial root probe pass does not start a second pass when one of its
   LPs finds an improving solution. The nested pass re-solved the probe LP
   inside the outer pass's re-solve, which then read a released solution
   vector: a segmentation fault in branch-and-bound (#381).
-- Presolve fixes or removes a dual whose upper bound it committed with an outward margin at the unmargined value, on every path that fixes a column, so that the strong-duality root block cannot fold a multiplier that is off by the margin into a near-zero row that propagation turns into a wrong `Infeasible` or `Optimal` or a drifted optimum.
 - Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
 - Presolve drops the implied row-dual bounds when it releases the last
   complementarity pair, before the dual reductions start. Bounds recorded
