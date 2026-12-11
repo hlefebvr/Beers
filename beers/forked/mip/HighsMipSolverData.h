@@ -133,6 +133,9 @@ enum MipSolutionSource : int {
   kSolutionSourceCount
 };
 
+namespace beers {
+namespace mip {
+
 // One complementarity pair evaluated at a column solution.  The primal side
 // is the column's RESIDUAL from the pair's reference bound (column pairs --
 // value - bound_val for a lower-side pair, bound_val - value for an
@@ -145,7 +148,7 @@ enum MipSolutionSource : int {
 // optimum.  Magnitudes are compared because LP tolerance can make either
 // part slightly negative, which would otherwise dominate the min and hide
 // a real violation.
-struct HighsComplementarityPairValue {
+struct ComplementarityPairValue {
   // false when an index does not address the given solution (out of range);
   // such a pair is skipped, not treated as feasible or violated.
   bool valid = false;
@@ -183,7 +186,7 @@ struct HighsComplementarityPairValue {
 // whole solve.  The searches of the parallel tree (the default at -j >= 2)
 // run concurrently: a strategy reads and writes this state only while
 // holding `mutex`.
-struct HighsComplBranchPointSolveState {
+struct ComplBranchPointSolveState {
   std::mutex mutex;
   // Strategy-defined decision, -1 undecided.  The built-in "auto" strategy:
   // 0 node point, 1 face-canonical point.
@@ -195,11 +198,14 @@ struct HighsComplBranchPointSolveState {
 // did with the strategy points.  Each search tallies a node locally and
 // adds it here under `mutex`; printed at the end of the solve when
 // BEERS_FACE_CANON_STATS is set.
-struct HighsComplBranchPointStats {
+struct ComplBranchPointStats {
   std::mutex mutex;
   HighsLpRelaxation::FaceCanonStats lp;
   long long used = 0, fallback = 0, incumbents = 0, prunes = 0, resolved = 0;
 };
+
+}  // namespace mip
+}  // namespace beers
 
 struct HighsMipSolverData {
   HighsMipSolver& mipsolver;
@@ -850,8 +856,8 @@ struct HighsMipSolverData {
   // The complementarity branching-point strategy's per-solve state (the
   // "auto" face-canonical decision; see ComplementarityBranching.h)
   // and the engine's statistics of the strategy points.
-  HighsComplBranchPointSolveState compl_branch_point_;
-  HighsComplBranchPointStats compl_branch_point_stats_;
+  beers::mip::ComplBranchPointSolveState compl_branch_point_;
+  beers::mip::ComplBranchPointStats compl_branch_point_stats_;
 
   // BEERS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
   // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense
@@ -1294,8 +1300,8 @@ struct HighsMipSolverData {
   void performRestart();
   bool checkSolution(const std::vector<double>& solution) const;
   // One complementarity pair evaluated at a column solution (see
-  // HighsComplementarityPairValue above).
-  using ComplementarityPairValue = HighsComplementarityPairValue;
+  // beers::mip::ComplementarityPairValue above).
+  using ComplementarityPairValue = beers::mip::ComplementarityPairValue;
   // Flat index space over the complementarity pairs: [0, pairs.size()) are the
   // column pairs, the rest are the row pairs.  Callers that need to score or
   // branch on individual pairs iterate this; callers that only need a verdict

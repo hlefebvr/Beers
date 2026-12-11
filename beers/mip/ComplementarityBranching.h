@@ -404,7 +404,7 @@ struct ComplBranchPointContext {
   bool in_heuristic;
   // nullptr when no LP service is available (unit tests).
   ComplBranchPointLp* lp;
-  HighsComplBranchPointSolveState& solve_state;
+  ComplBranchPointSolveState& solve_state;
   // The search's upper limit (HighsSearch::getUpperLimit): infinite while
   // the solve has neither an incumbent nor an objective cutoff set by the
   // user.

@@ -801,7 +801,7 @@ if (!submip && std::getenv("BEERS_NODE_PROFILE") && mipdata_->node_eval_count_) 
 // BEERS_FACE_CANON_STATS: the branching-point strategies' face LPs and what
 // the engine did with their points, summed over the searches of this solve.
 if (!submip && std::getenv("BEERS_FACE_CANON_STATS")) {
-  HighsComplBranchPointStats& fs = mipdata_->compl_branch_point_stats_;
+  ComplBranchPointStats& fs = mipdata_->compl_branch_point_stats_;
   std::lock_guard<std::mutex> lock(fs.mutex);
   if (fs.lp.calls > 0)
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,

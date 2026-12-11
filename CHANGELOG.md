@@ -31,6 +31,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   the forked node queue, search, separation and debug solution move
   to `beers/mip/*Members.cpp`, so the forked files hold the upstream
   members; every solve is unchanged (#406).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked `HighsMipSolverData` move to `beers/mip/MipSolverDataProbe.cpp`,
+  `MipSolverDataRemap.cpp` and `MipSolverDataMembers.cpp`, and the pair value
+  and branching-point types of its header become `beers::mip` types; every
+  solve is unchanged (#407).
 - On the upstream ports branch, presolve finds the complementarity pairs of
   an empty member column through a column index instead of scanning every
   pair, with identical reductions: presolve of `neos-873061_0_100` takes

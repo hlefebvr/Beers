@@ -641,7 +641,7 @@ constexpr double kAutoFaceRatio = 1.05;
 void FaceCanonicalStrategy::decide(const ComplBranchPointContext& ctx) {
   const HighsMipSolver& mipsolver = ctx.mipsolver;
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
-  HighsComplBranchPointSolveState& ss = ctx.solve_state;
+  ComplBranchPointSolveState& ss = ctx.solve_state;
   const auto& glb = mipsolver.model_->col_lower_;
   const auto& gub = mipsolver.model_->col_upper_;
   HighsInt nfree = 0;
@@ -696,7 +696,7 @@ ComplBranchPoint FaceCanonicalStrategy::prepare(
   if (ctx.lp == nullptr) return bp;
   const HighsMipSolver& mipsolver = ctx.mipsolver;
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
-  HighsComplBranchPointSolveState& ss = ctx.solve_state;
+  ComplBranchPointSolveState& ss = ctx.solve_state;
   const bool lp_optimal = ctx.lp->optimal();
   bool decided_here = false;
   if (auto_select_) {
@@ -890,7 +890,7 @@ class JointLpPointService : public ComplBranchPointLp {
 // outcome to the strategy.
 class BranchPointTally {
  public:
-  BranchPointTally(HighsComplBranchPointStats& sink,
+  BranchPointTally(ComplBranchPointStats& sink,
                    ComplementarityBranchingPointStrategy& strategy)
       : sink_(sink), strategy_(strategy) {}
   ~BranchPointTally() {
@@ -919,7 +919,7 @@ class BranchPointTally {
   HighsLpRelaxation::FaceCanonStats lp;
 
  private:
-  HighsComplBranchPointStats& sink_;
+  ComplBranchPointStats& sink_;
   ComplementarityBranchingPointStrategy& strategy_;
   long long used_ = 0, fallback_ = 0, incumbents_ = 0, prunes_ = 0,
             resolved_ = 0;

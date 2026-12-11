@@ -20,10 +20,11 @@
 class BeersObjectLp;
 class HighsDomain;
 struct HighsMipSolverData;
-struct HighsComplementarityPairValue;
 
 namespace beers {
 namespace mip {
+
+struct ComplementarityPairValue;
 
 // A statistics counter the parallel tree's workers bump concurrently (they
 // share one LambdaCleanup through mipdata): relaxed atomic adds, read
@@ -476,7 +477,7 @@ struct LambdaCleanup {
 // computed at the node solution `sol` (same vector object) and its local
 // domain, or nullptr.  The caller guarantees the local domain did not change
 // since that call.
-const std::vector<HighsComplementarityPairValue>* lambdaCleanupPairValues(
+const std::vector<ComplementarityPairValue>* lambdaCleanupPairValues(
     const LambdaCleanupWorker& worker, const std::vector<double>& sol);
 // For the pair values lambdaCleanupPairValues returns, one byte per pair,
 // nonzero exactly when the pair passes the branching loop's candidate test
