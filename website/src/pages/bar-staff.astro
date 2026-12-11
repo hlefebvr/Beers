@@ -1,11 +1,10 @@
 ---
 import Base from "../layouts/Base.astro";
 import { repoUrl, issueUrl, contactEmail } from "../data/site.js";
-// Placeholders (the benchmark colleague, machine specs) are marked .ph.
 // Each brewer has a house beer: a pun on their own work.
 const brewers = [
   { name: "Thomas Kleinert", url: "https://thomaskleinert.com", photo: "/staff/thomas-kleinert.webp", initials: "TK", beer: "Branch & Bock" },
-  { name: "Henri Lefebvre", url: "https://henrilefebvre.com", photo: "/staff/henri-lefebvre.webp", initials: "HL", beer: "idol IPA" },
+  { name: "Henri Lefebvre", url: "https://henrilefebvre.com", photo: "/staff/henri-lefebvre.webp", initials: "HL", beer: "Double Run IPA" },
   { name: "Martin Schmidt", url: "https://martin-schmidt.science", photo: "/staff/martin-schmidt.webp", initials: "MS", beer: "PADM Pils" },
 ];
 ---
@@ -37,12 +36,16 @@ const brewers = [
         <h2 style="font-size:1.5rem;margin-bottom:18px">Tasters</h2>
         <div class="people">
           <div class="person"><h3>Benchmark runs</h3><div class="role">Runs every tagged release on the reference machine</div><a class="home" href="https://henrilefebvre.com">Henri Lefebvre</a></div>
-          <div class="person"><h3>Reference machine</h3><div class="role">The fixed hardware behind every number in Brewing history</div><div class="ph">CPU, memory and OS go here</div></div>
+          <div class="person"><h3>Reference machine</h3><div class="role">The fixed hardware behind every number in Brewing history</div><div>All experiments were run on the <a href="https://isdm.umontpellier.fr/">ISDM cluster</a> of the Université de Montpellier, on compute nodes with two 96-core AMD EPYC 9654 processors and 1.5 TB of memory, under Rocky Linux 9 with GCC 11.5. Each run gets one core, one thread, 16 GB of memory and one hour.</div></div>
         </div>
       </div>
       <div class="prose">
         <h2 style="font-size:1.5rem">The brewery</h2>
         <p>Beers is a fork of <a href="https://github.com/ERGO-Code/HiGHS">HiGHS</a> by Julian Hall, Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors. The LP, presolve and MIP machinery underneath is theirs; the fork's changes to it are listed in <code>UPSTREAM_DIFF.md</code>.</p>
+      </div>
+      <div class="prose">
+        <h2 style="font-size:1.5rem">Acknowledgements</h2>
+        <p>Henri Lefebvre and Martin Schmidt acknowledge the support from the Fondation Mathématique Jacques Hadamard in the program Gaspard Monge in Optimization and Operations Research.</p>
       </div>
       <div id="cite">
         <h2 style="font-size:1.5rem">Raise a glass</h2>

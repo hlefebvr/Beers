@@ -19,7 +19,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 - Brewing history shows the `isdm-benchmark` results of every minor release on
   the ISDM cluster, in place of the placeholder `curated-434` data, and says how
-  its instances were chosen.
+  its instances were chosen; Bar staff describes the ISDM reference machine and
+  acknowledges the support of the Fondation Mathématique Jacques Hadamard
+  (program Gaspard Monge).
 
 ## beers-v0.5.1 - 2026-12-09
 
