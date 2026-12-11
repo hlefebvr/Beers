@@ -40,6 +40,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   the forked `HighsMipSolver` and `HighsDomain` move to
   `beers/mip/MipSolverMembers.cpp` and `beers/mip/DomainMembers.cpp`; every
   solve is unchanged (#408).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked `HighsLpRelaxation` move to `beers/mip/LpRelaxationMembers.cpp`,
+  `LpRelaxationFace.cpp` and `LpRelaxationRootRace.cpp`; every solve is
+  unchanged (#409).
 - On the upstream ports branch, presolve finds the complementarity pairs of
   an empty member column through a column index instead of scanning every
   pair, with identical reductions: presolve of `neos-873061_0_100` takes

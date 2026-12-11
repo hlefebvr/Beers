@@ -568,3 +568,10 @@ bool HighsDomain::propagateComplementarity() {
 
   return changed;
 }
+
+void HighsDomain::debugCheckStoredConflict(
+    const HighsDomainChange* entries, HighsInt len,
+    HighsInt numUnweakenedLeading) const {
+  mipsolver->mipdata_->debugSolution.checkStoredConflict(entries, len,
+                                                        numUnweakenedLeading);
+}

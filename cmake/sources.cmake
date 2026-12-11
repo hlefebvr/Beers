@@ -220,6 +220,9 @@ set(highs_sources
     ../third_party/highs/highs/mip/HighsImplications.cpp
     ../third_party/highs/highs/mip/HighsLpAggregator.cpp
     ../beers/forked/mip/HighsLpRelaxation.cpp
+    ../beers/mip/LpRelaxationFace.cpp
+    ../beers/mip/LpRelaxationMembers.cpp
+    ../beers/mip/LpRelaxationRootRace.cpp
     ../beers/forked/mip/HighsMipSolver.cpp
     ../beers/mip/MipSolverMembers.cpp
     ../beers/forked/mip/HighsMipSolverData.cpp
