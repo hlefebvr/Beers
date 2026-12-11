@@ -15,6 +15,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Changed
+
+- `measured_negatives.md` records three measured dead ends for the instances
+  whose strong-duality block is refused for a free link dual: bounds from the
+  relaxation, a level-1 RLT lift of the dual system, and a sign split of the
+  free duals.
+
 ## beers-v0.5.3 - 2026-12-11
 
 ### Added

@@ -1451,6 +1451,42 @@ lower bound regardless. The gate is all-or-nothing, so one free dual sinks the b
 permanently — one instance has 874 of 875 links reachable and dies on the one that is not.
 `row_pairs` is *not* the SD-link set, and treating it as such is the trap here.
 
+**Free link duals: LP bounds, a level-1 RLT lift and a sign split all fail (2026-12-04).**
+On the 434 at 300 s (`-r lp-lp`, campaign `p3-lplp-434-20261202`) the coverage gate refuses the
+block on 64 instances, and these hold 37 of the 77 time limits. Three levers aimed at them were
+measured on the prototype branch `feat/sd-dual-row-rlt` (2ce7729a46, not merged).
+
+- *Bounds from the relaxation do not exist.* A census bounded every infinite side of every
+  uncovered link by an LP over the plain relaxation of the presolved model (300 s per
+  instance). All 170527 uncovered links lack the multiplier's upper bound, and in 60 of the 64
+  instances every uncovered link has a multiplier that is free on both sides; the `C_p x` boxes
+  are almost always finite. Of the links the budget reached, 20142 are unbounded in the
+  relaxation and 203 get a bound. Per instance: 44 keep at least one unbounded link, 2 are fully
+  covered (`neos-3754480-nidda`, both variants), 18 are undecided (LP too slow). Bound
+  tightening on the relaxation therefore cannot open the gate.
+- *A level-1 RLT lift of the dual system does not move the bound.* The lift adds
+  `W_jk = d_k x_j` for every leader column of a link and every dual column, multiplies every
+  dual row and dual bound by `(x_j - l_j)` and `(u_j - x_j)`, and writes the strong-duality row
+  over `W`, so it needs no multiplier bound. On the unpresolved KKT relaxation the LP bound is
+  unchanged on all three instances where the lift is small enough to solve: `enigma-0.5` and
+  `enigma-0.9` (0 before and after), `exp-1-500-5-5_0_100` (28427.0484 before and after, with
+  306460 lift columns and 263 s). On five further instances with at most 126 links the lift is
+  too large, because the links carry 722 to 10156 leader columns: the link count is not the
+  size measure.
+- *Splitting a free dual into a complementary pair is harmful.* `lambda_p = pos - neg` with
+  `pos, neg >= 0` and the pair `pos * neg = 0` gives each part the facet of a sign-constrained
+  multiplier, so the gate opens and one corner row is appended. On 11 refused instances at
+  300 s, one seed, no instance improves: three solved instances become time limits
+  (`l152lav-0.5`, `neos-686190_0_100`, `neos-1109824_0_100`, the last one solved at the root
+  without the split), `enigma-0.5` needs 100547 nodes instead of 37327, and the dual bound at
+  the limit is lower on all five instances that time out in both arms (`enigma-0.9` at 120 s:
+  0 against 3.73). The likely reason, not measured: each part has only the facet
+  `z <= eU * pos`, whose slack `pos * (eU - e)` grows with the unbounded multiplier, so the row
+  stays loose after the pair is branched while the new pairs add branching.
+
+What is left for this class needs no multiplier bound at all, for example a minorant of the
+follower value from a follower-feasible policy; that is not measured here.
+
 **Term-level mixed-selection overestimators: the structural verdict was wrong, and the cuts
 still do not pay.** An early sweep concluded "mixable rows = 0 everywhere". A full-collection
 sweep refutes that: interdiction is 100% diagonal, so mixing is impossible there in any bound
