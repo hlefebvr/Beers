@@ -211,6 +211,7 @@ set(highs_sources
     ../third_party/highs/highs/mip/HighsCutPool.cpp
     ../beers/forked/mip/HighsCutSafety.cpp
     ../beers/forked/mip/HighsDebugSol.cpp
+    ../beers/mip/DebugSolMembers.cpp
     ../beers/forked/mip/HighsDomain.cpp
     ../third_party/highs/highs/mip/HighsDynamicRowMatrix.cpp
     ../third_party/highs/highs/mip/HighsFeasibilityJump.cpp
@@ -224,6 +225,7 @@ set(highs_sources
     ../beers/mip/TreeSearchDriver.cpp
     ../third_party/highs/highs/mip/HighsModkSeparator.cpp
     ../beers/forked/mip/HighsNodeQueue.cpp
+    ../beers/mip/NodeQueueMembers.cpp
     ../third_party/highs/highs/mip/HighsObjectiveFunction.cpp
     ../third_party/highs/highs/mip/HighsPathSeparator.cpp
     ../third_party/highs/highs/mip/HighsPrimalHeuristics.cpp
@@ -231,7 +233,9 @@ set(highs_sources
     ../third_party/highs/highs/mip/HighsPseudocost.cpp
     ../third_party/highs/highs/mip/HighsRedcostFixing.cpp
     ../beers/forked/mip/HighsSearch.cpp
+    ../beers/mip/SearchMembers.cpp
     ../beers/forked/mip/HighsSeparation.cpp
+    ../beers/mip/SeparationMembers.cpp
     ../third_party/highs/highs/mip/HighsSeparator.cpp
     ../third_party/highs/highs/mip/HighsTableauSeparator.cpp
     ../beers/mip/ComplementarityBranching.cpp
