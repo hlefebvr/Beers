@@ -3255,7 +3255,12 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   probeSideThreadNote("complementarityRootProbe");
   // CLNS publishes through addIncumbent, whose improved-incumbent branch
   // re-enters here; that nested pass must be a no-op (see clns_active_).
-  if (clns_active_) return 0;
+  // The serial pass adds the candidates its LPs find at once, and an
+  // improving one reaches this function through addIncumbent while the pass
+  // is inside a re-solve of complprobelp: a nested pass there would re-solve
+  // and checkpoint that LP under the outer one (see
+  // compl_root_probe_running_).
+  if (clns_active_ || compl_root_probe_running_) return 0;
   const bool probe_on = mipsolver.options_mip_->bilevel_root_probing;
   const bool det_budget = ::beers::core::det_effort() &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();
@@ -3541,6 +3546,12 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     sinks.improving_lb = &improving_lb;
     sinks.proofs = &proofs;
     sinks.pair_minz = leverage_on ? &pair_minz : nullptr;
+    // Set for the pass and reset on every way out of it, a throw included.
+    struct RootProbeRunningScope {
+      bool& flag;
+      explicit RootProbeRunningScope(bool& f) : flag(f) { flag = true; }
+      ~RootProbeRunningScope() { flag = false; }
+    } running_scope(compl_root_probe_running_);
     proved_no_improvement =
         probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
                   order, stall_limit, no_cancel, decisions, cfg, sinks);
@@ -3694,9 +3705,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
            use_lp ? "lp-backed" : "propagation-only",
            getDomain().infeasible() ? ", domain infeasible" : "");
   // The parallel pass's buffered candidates, on the main thread, after its
-  // decisions: an improving one may start the next pass from addIncumbent,
-  // as a candidate found by the serial pass does.  An infeasible domain
-  // means no improving solution exists.
+  // decisions: an improving one may start the next pass from addIncumbent.
+  // An infeasible domain means no improving solution exists.
   for (const HighsDeferredSolution& sol : deferred_sols) {
     if (getDomain().infeasible()) break;
     if (sol.checked)

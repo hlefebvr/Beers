@@ -921,6 +921,37 @@ TEST_CASE("bound_implied", "[highs_test_presolve]") {
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
 }
 
+TEST_CASE("simple-probing-implied-bounds", "[highs_test_presolve]") {
+  // Simple probing on the equation -3 b + 4 z + y = 0 (b binary, z fixed at
+  // 0, y in [0, 4]): its activity bounds [-3, 3] meet the right-hand side
+  // only with y's implied upper bound 3, derived from y + z <= 3.  The
+  // reduction removes the fixed z first, which resets the implied bounds
+  // derived from the rows z appears in; substituting y with its box [0, 4]
+  // instead gives y = 4 b, so b = 1 looks infeasible and the optimum
+  // b = 1, y = 3 (objective -1) is cut off.
+  HighsLp lp;
+  lp.num_col_ = 3;  // b, z, y
+  lp.num_row_ = 2;
+  lp.col_cost_ = {-1, 0, 0};
+  lp.col_lower_ = {0, 0, 0};
+  lp.col_upper_ = {1, 0, 4};
+  lp.row_lower_ = {-kHighsInf, 0};
+  lp.row_upper_ = {3, 0};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 1, 3, 5};
+  lp.a_matrix_.index_ = {1, 0, 1, 0, 1};
+  lp.a_matrix_.value_ = {-3, 1, 4, 1, 1};
+  lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger,
+                     HighsVarType::kContinuous};
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(std::fabs(highs.getInfo().objective_function_value + 1.0) < 1e-6);
+  highs.resetGlobalScheduler(true);
+}
+
 TEST_CASE("compl-scratch-fbbt", "[highs_test_presolve]") {
   // Component C2 of the lower-level presolve spec: the certificates of
   // complementarityBoundTighten are strengthened from one-level residuals

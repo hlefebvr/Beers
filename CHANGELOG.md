@@ -15,9 +15,20 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+## beers-v0.5.3 - 2026-12-11
+
+### Added
+
+- A random-instance check against an exact brute force (`beers/tools/random_bilevel_check.py`): a fixed panel of 240 small instances in ctest and a 20400-instance panel in the release procedure.
+
 ### Changed
 
 - Website: Bar staff drops the Tasters section (benchmark runs and reference machine).
+- Website: Brewing history shows the `isdm-benchmark` results of every minor
+  release, run on the ISDM cluster, in place of the placeholder `curated-434`
+  data, and says where and how its instances were chosen; Bar staff
+  acknowledges the support of the Fondation Mathématique Jacques Hadamard
+  (program Gaspard Monge).
 - The website build checks its exit-code and flag tables against the solver's source, and `beers --help` names the time limit's default (3600 s).
 - Website: links that leave the site open in a new tab.
 - Website: the Tap list shows the command-line flags first, then the presets and the full option list under its own heading.
@@ -28,7 +39,38 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Presolve commits the upper bounds it derives on follower duals exactly.
+  It used to add an outward margin, and a fixing, a singleton row, a
+  doubleton substitution or a restart could carry that margin into the
+  strong-duality root block, which folded the dual into a near-zero row:
+  a wrong `Infeasible` or `Optimal`, or a drifted optimum (#367, #397).
+- The strong-duality root block keeps the presolved model's matrix
+  column-wise when it appends its rows. On a presolved model with fewer
+  nonzeros than the appended rows, the matrix turned row-wise and domain
+  propagation read it as column-wise: a segmentation fault, or a different
+  matrix that could end in a wrong `Infeasible` (#395).
+- The serial root probe pass does not start a second pass when one of its
+  LPs finds an improving solution. The nested pass re-solved the probe LP
+  inside the outer pass's re-solve, which then read a released solution
+  vector: a segmentation fault in branch-and-bound (#381).
 - Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
+- Presolve drops the implied row-dual bounds when it releases the last
+  complementarity pair, before the dual reductions start. Bounds recorded
+  before a complementarity deduction tightened a column could fix a follower
+  column wrongly and end in `Infeasible` or a wrong `Optimal` (#367).
+- Complementarity propagation measures a row pair against the row's current
+  bound. Probing and enumeration inside presolve read the bound the pair was
+  registered with, which presolve had moved, and could end in `Infeasible`
+  or a wrong `Optimal` (#381).
+- Simple probing on an equation reads the implied bounds of its columns before
+  it removes the first one. Removing a fixed column reset the implied bounds
+  derived from its rows, so a later column was substituted with its weaker
+  box, or an infinite one; presolve then cut off the optimum or reported
+  `Infeasible` (#381). This also affects plain MIP presolve.
+- Presolve keeps complementarity rows out of the integral row scaling with
+  rounded sides and of the Chvatal-Gomory strengthening. Both change which
+  points leave the row slack; the pair then took a slack row as active and
+  the solve ended in `Solve error` with an original pair violated (#381).
 
 ## beers-v0.5.2 - 2026-12-10
 

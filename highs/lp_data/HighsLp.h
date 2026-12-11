@@ -305,9 +305,11 @@ class HighsLp {
   // consistently.  HPresolve therefore reads the reference bound LIVE from
   // the at_upper side of the row (maintaining at_upper across sign flips in
   // scaleStoredRow) and re-syncs bound_val on exit; the MIP-side remap
-  // re-derives both from the presolved row.  MIP consumers (domain
-  // propagation, cuts, search, probing) run against a static model_, where
-  // bound_val is authoritative.
+  // re-derives both from the presolved row.  HighsDomain's complementarity
+  // propagation runs inside presolve as well (probing, enumeration), so it
+  // reads the reference bound from its own row bound on the at_upper side,
+  // never from bound_val.  The other MIP consumers (cuts, search, root
+  // probing) run against a static model_, where bound_val is authoritative.
   //
   // Constructors are deliberately explicit-and-complete (no default
   // arguments): a rebuild site writing `{row, lam}` must not silently get

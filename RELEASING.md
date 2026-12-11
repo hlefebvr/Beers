@@ -66,6 +66,12 @@ reaches `develop` through the merge back in step 5.
       registered and ran. Every test must pass.
 - [ ] Run the `mip-lp` checks the development skill asks for when the
       release changes model construction, relaxation or integrality.
+- [ ] Run the release panel of the random bilevel check
+      ([beers/docs/random_bilevel_check.md](beers/docs/random_bilevel_check.md))
+      on the same build:
+      `python3 beers/tools/random_bilevel_check.py run --beers build/bin/beers --panel release -j 6 --results release-panel.tsv`.
+      No wrong answer and no crash on the release panel; undecided and
+      drift counts recorded in the release pull request.
 
 ### 3. Acceptance campaign
 
@@ -206,8 +212,11 @@ A fix that cannot wait for the next release goes on a branch from `main`.
       `git worktree add -b hotfix/0.3.1 ../beers-hotfix-0.3.1 beers-v0.3.0`.
 - [ ] Make the fix with its `CHANGELOG.md` line under `Unreleased`, and set
       `beers/VERSION` to `0.Y.Z`.
-- [ ] Open a pull request into `main` and run the same gates: step 2, the
-      acceptance campaign of step 3 against the release it fixes, and step 4.
+- [ ] Open a pull request into `main` and run the same gates: step 2,
+      including the release panel of the random bilevel check (no wrong
+      answer and no crash on the release panel; undecided and drift counts
+      recorded in the release pull request), the acceptance campaign of
+      step 3 against the release it fixes, and step 4.
 - [ ] **Stop and ask the owner** to merge into `main` and create the tag
       `beers-v0.Y.Z`.
 - [ ] Merge back into `develop` as in step 5, and publish the GitHub release.
