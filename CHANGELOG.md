@@ -162,6 +162,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
   forked MIP files; the vendored files that use them include them as forked
   headers (#327).
+- `measured_negatives.md` records three measured dead ends for the instances
+  whose strong-duality block is refused for a free link dual: bounds from the
+  relaxation, a level-1 RLT lift of the dual system, and a sign split of the
+  free duals.
 
 ### Removed
 
