@@ -49,6 +49,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `beers/presolve/ComplementarityPresolve.cpp` and `PostsolveAffineMap.cpp`,
   with the presolve timing they share in `beers/presolve/PresolveTiming.h`;
   every solve is unchanged (#410).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked solver object `Highs` move to
+  `beers/lp_data/SolverSimplexMembers.cpp` and `SolverBilevelMembers.cpp`,
+  with the annotation remap of a deletion from the forked
+  `HighsInterface.cpp`; every solve is unchanged (#411).
 - On the upstream ports branch, presolve finds the complementarity pairs of
   an empty member column through a column index instead of scanning every
   pair, with identical reductions: presolve of `neos-873061_0_100` takes

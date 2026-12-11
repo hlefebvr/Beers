@@ -163,6 +163,8 @@ set(highs_sources
     ../third_party/highs/highs/ipm/IpxWrapper.cpp
     ../beers/forked/lp_data/BeersSimplexSolver.cpp
     ../beers/forked/lp_data/Highs.cpp
+    ../beers/lp_data/SolverBilevelMembers.cpp
+    ../beers/lp_data/SolverSimplexMembers.cpp
     ../third_party/highs/highs/lp_data/HighsCallback.cpp
     ../third_party/highs/highs/lp_data/HighsDebug.cpp
     ../third_party/highs/highs/lp_data/HighsInfo.cpp

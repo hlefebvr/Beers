@@ -143,7 +143,9 @@ solver, MIP solver data, domain and LP relaxation are defined in Beers files und
 `MipSolverMembers.cpp`, `MipSolverDataMembers.cpp`, `MipSolverDataProbe.cpp`,
 `MipSolverDataRemap.cpp`, `RootPrimal.cpp`, `DomainMembers.cpp`, `LpRelaxationMembers.cpp`,
 `LpRelaxationFace.cpp`, `LpRelaxationRootRace.cpp`), and those of the forked presolve and
-postsolve stack under `presolve/` (`ComplementarityPresolve.cpp`, `PostsolveAffineMap.cpp`); those forked files keep the
+postsolve stack under `presolve/` (`ComplementarityPresolve.cpp`, `PostsolveAffineMap.cpp`), and
+those of the forked solver object under `lp_data/` (`SolverSimplexMembers.cpp`,
+`SolverBilevelMembers.cpp`); those forked files keep the
 upstream members, the calls, and the Beers members that need a file-local helper of the forked
 file. The smaller changes to
 upstream files are patches recorded in `../third_party/highs/VENDORED.md`. If you are looking
@@ -151,7 +153,7 @@ for it, it is here:
 
 | Concern | Files |
 |---|---|
-| **The annotations** that carry bilevel structure into the solver | `beers/forked/lp_data/HighsLp.h` — `BilevelAnnotations` |
+| **The annotations** that carry bilevel structure into the solver | `beers/forked/lp_data/HighsLp.h` — `BilevelAnnotations`; set on the solver object in `beers/lp_data/SolverBilevelMembers.cpp` |
 | **Complementarity presolve** | `beers/presolve/ComplementarityPresolve.cpp` — the `HPresolve::compl*` routines, called from `beers/forked/presolve/HPresolve.cpp`; the shared presolve timing in `beers/presolve/PresolveTiming.h` |
 | **Propagation and row-active branching** | `beers/forked/mip/HighsDomain.{h,cpp}`, `HighsDomainChange.h`; complementarity propagation and row-bound changes in `beers/mip/DomainMembers.cpp` |
 | **Pair branching** | `beers/mip/ComplementarityBranching.{h,cpp}` — the engine step, the `ComplementarityBranchingPolicy` registry and the `ComplementarityBranchingPointStrategy` registry (`node` / `face` / `auto`, option `bilevel_complementarity_branching_point`; how to add either: [`docs/branching_policies.md`](docs/branching_policies.md)); `HighsSearch.cpp` only calls it; the face LP is `HighsLpRelaxation::faceCanonicalPoint` |
