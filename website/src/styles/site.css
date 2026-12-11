@@ -17,6 +17,8 @@
   --good-soft: #E1F0E6;
   --warn: #A8551B;
   --warn-soft: #F7E3D5;
+  --variant: #3F6A8A;
+  --variant-soft: #E3ECF2;
   --board: #2A211B;
   --board-ink: #F6EEDF;
   --board-muted: #B9A994;
@@ -31,6 +33,7 @@
     --line: #342A20; --amber: #F2B033; --amber-ink: #F5BE55; --amber-soft: #3A2A12;
     --foam: #EFE3CA; --foam-edge: #CDBB98; --glass: #6F6353;
     --good: #6CC291; --good-soft: #17301F; --warn: #E9945A; --warn-soft: #3A2216;
+    --variant: #8DB8D8; --variant-soft: #18242E;
     --board: #221A14; --board-ink: #F3EADB; --board-muted: #A8977F; --board-line: #3A2E24;
     color-scheme: dark;
   }
@@ -40,6 +43,7 @@
   --line: #342A20; --amber: #F2B033; --amber-ink: #F5BE55; --amber-soft: #3A2A12;
   --foam: #EFE3CA; --foam-edge: #CDBB98; --glass: #6F6353;
   --good: #6CC291; --good-soft: #17301F; --warn: #E9945A; --warn-soft: #3A2216;
+    --variant: #8DB8D8; --variant-soft: #18242E;
     --board: #221A14; --board-ink: #F3EADB; --board-muted: #A8977F; --board-line: #3A2E24;
   color-scheme: dark;
 }
@@ -159,7 +163,7 @@ section.page { padding-block: 48px 80px; }
 .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
 th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-tr:last-child td { border-bottom: 0; }
+tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 th { font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; background: var(--sunk); }
 td.num { font-variant-numeric: tabular-nums; font-family: var(--f-mono); }
 .exit-code { font-family: var(--f-mono); font-weight: 600; font-size: 1.05rem; }
@@ -235,8 +239,15 @@ td.num { font-variant-numeric: tabular-nums; font-family: var(--f-mono); }
 /* Grid items holding a scrolling table must not take the table's width. */
 .bench-set, .compare, .compare > * { min-width: 0; }
 table.bench th.num, table.bench td.num { text-align: right; white-space: nowrap; }
-table.bench tbody th { font-family: var(--f-mono); font-size: 0.85rem; letter-spacing: 0; text-transform: none; color: var(--ink); background: none; white-space: nowrap; }
+/* Headers that name the compared releases may wrap, or the table outgrows the page. */
+table.bench th[data-h] { white-space: normal; min-width: 7ch; }
+table.bench tbody th, table.bench tfoot th { font-family: var(--f-mono); font-size: 0.85rem; letter-spacing: 0; text-transform: none; color: var(--ink); background: none; white-space: nowrap; }
+table.bench tfoot th, table.bench tfoot td { border-top: 1px solid var(--line); border-bottom: 0; }
 table.bench td.dl { white-space: nowrap; }
+/* A variant run (a release under other settings) is not part of the release line. */
+table.bench tr.variant > * { background: var(--variant-soft); }
+table.bench tr.variant th { color: var(--variant); }
+table.bench .variant-note { display: block; font-family: var(--f-body); font-size: 0.78rem; font-weight: 400; color: var(--muted); }
 table.bench td.worse { color: var(--warn); font-weight: 600; }
 table.bench td.better { color: var(--good); font-weight: 600; }
 .settings { background: var(--sunk); border-radius: 12px; padding: 18px 22px; }
@@ -244,6 +255,10 @@ table.bench td.better { color: var(--good); font-weight: 600; }
 .settings dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; font-size: 0.9rem; }
 .settings dt { color: var(--muted); }
 .settings dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.settings .selection { margin-top: 18px; font-size: 0.9rem; }
+.settings .selection h3 { font-size: 1rem; margin: 0 0 6px; }
+.settings .selection p { margin: 0 0 8px; max-width: 72ch; }
+.settings .selection .tablewrap { width: fit-content; max-width: 100%; }
 .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font: 0.78rem var(--f-mono); padding: 6px 9px; border-radius: 6px; z-index: 20; }
 
 /* ---------- spilled ---------- */

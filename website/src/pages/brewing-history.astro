@@ -2,13 +2,16 @@
 import Base from "../layouts/Base.astro";
 import { loadBench } from "../lib/bench.js";
 import { repoUrl } from "../data/site.js";
+import { selections } from "../data/sets.js";
 // Release notes come from the released sections of CHANGELOG.md (scripts/prepare.mjs).
 import releases from "../generated/releases.json";
 const bench = loadBench();
 const first = bench.sets[0];
 const fmtS = (v) => (v == null ? "–" : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0));
 const dataUrl = (set, tag, ext) => `/brewing-history/data/${set}/${tag}.${ext}`;
-const latest = (s) => s.releases.at(-1);
+const latest = (s) => s.releases.findLast((r) => !r.variant) ?? s.releases.at(-1);
+// The release a row is compared with: the previous one that is not a variant.
+const previous = (rel, i) => (rel[i].variant ? null : rel.slice(0, i).findLast((r) => !r.variant) ?? null);
 const settings = (s) => [
   ["Instance set", `${s.name}, ${s.instances.length} instances`],
   ["Time limit", `${s.limit} s`],
@@ -44,18 +47,35 @@ const settings = (s) => [
               <dl>
                 {settings(s).map(([k, v]) => (<><dt>{k}</dt><dd>{k === "Command" ? <code>{v}</code> : v}</dd></>))}
               </dl>
+              {selections[s.name] && (
+                <div class="selection">
+                  <h3>How the instances were chosen</h3>
+                  {selections[s.name].text.map((t) => <p>{t}</p>)}
+                  <div class="tablewrap">
+                    <table class="bench">
+                      <thead><tr>{selections[s.name].head.map((h, i) => <th class={i ? "num" : undefined}>{h}</th>)}</tr></thead>
+                      <tbody>
+                        {selections[s.name].rows.map(([label, chosen, eligible]) => (
+                          <tr><th scope="row">{label}</th><td class="num">{chosen}</td><td class="num">{eligible.toLocaleString("en")}</td></tr>
+                        ))}
+                      </tbody>
+                      <tfoot><tr><th scope="row">Total</th><td class="num">{selections[s.name].rows.reduce((n, r) => n + r[1], 0)}</td><td class="num">{selections[s.name].rows.reduce((n, r) => n + r[2], 0).toLocaleString("en")}</td></tr></tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
 
           <div class="split">
             <div class="chartcard">
               <h2 class="card-title">SGM(10) time</h2>
-              <svg id="sgmChart" viewBox="0 0 440 250" role="img" aria-label="Shifted geometric mean time per release"></svg>
+              <svg id="sgmChart" viewBox="0 0 440 300" role="img" aria-label="Shifted geometric mean time per release"></svg>
               <p class="note">Shifted geometric mean of the solve times in seconds, shift 10 s, over all instances; an unsolved or wrong one counts as the time limit. Lower is better.</p>
             </div>
             <div class="chartcard">
               <h2 class="card-title">Instances solved</h2>
-              <svg id="solvedChart" viewBox="0 0 440 250" role="img" aria-label="Instances solved per release"></svg>
+              <svg id="solvedChart" viewBox="0 0 440 300" role="img" aria-label="Instances solved per release"></svg>
               <p class="note" id="solvedNote"></p>
             </div>
           </div>
@@ -67,10 +87,11 @@ const settings = (s) => [
                   <thead><tr><th>Release</th><th>Date</th><th class="num">Solved</th><th class="num">Wrong</th><th class="num">SGM(10)</th><th class="num">vs previous</th><th>Commit</th><th>Data</th></tr></thead>
                   <tbody>
                     {s.releases.map((r, i) => {
-                      const ratio = i && s.releases[i - 1].sgm > 0 ? r.sgm / s.releases[i - 1].sgm : null;
+                      const prev = previous(s.releases, i);
+                      const ratio = prev && prev.sgm > 0 ? r.sgm / prev.sgm : null;
                       return (
-                        <tr>
-                          <th scope="row">{r.tag}</th>
+                        <tr class={r.variant ? "variant" : undefined}>
+                          <th scope="row">{r.tag}{r.variant && <span class="variant-note">variant, not in the release line</span>}</th>
                           <td>{r.date}</td>
                           <td class="num">{r.solved} / {s.instances.length}</td>
                           <td class={"num" + (r.wrong ? " worse" : "")}>{r.wrong}</td>
@@ -95,11 +116,11 @@ const settings = (s) => [
             </div>
             <div class="tablewrap">
               <table class="bench">
-                <thead><tr><th>Instances</th><th class="num">n</th><th class="num">Solved A</th><th class="num">Solved B</th><th class="num">SGM A</th><th class="num">SGM B</th><th class="num">B / A</th><th class="num">B faster</th><th class="num">B slower</th><th class="num">Only A</th><th class="num">Only B</th></tr></thead>
+                <thead><tr><th>Instances</th><th class="num">n</th><th class="num" data-h="Solved {A}">Solved A</th><th class="num" data-h="Solved {B}">Solved B</th><th class="num" data-h="SGM {A}">SGM A</th><th class="num" data-h="SGM {B}">SGM B</th><th class="num" data-h="{B} / {A}">B / A</th><th class="num" data-h="{B} faster">B faster</th><th class="num" data-h="{B} slower">B slower</th><th class="num" data-h="Only {A}">Only A</th><th class="num" data-h="Only {B}">Only B</th></tr></thead>
                 <tbody id="cmpBody"></tbody>
               </table>
             </div>
-            <p class="note">“≥ 10 s” holds the instances that at least one of the two solves and at least one needs 10 s or more for, so trivial instances do not hide a change on hard ones. Faster and slower mean by more than 10 %, with times under 1 s taken as 1 s. Only A and Only B count instances that one release solves and the other does not.</p>
+            <p class="note">“≥ 10 s” holds the instances that at least one of the two solves and at least one needs 10 s or more for, so trivial instances do not hide a change on hard ones. Faster and slower mean by more than 10 %, with times under 1 s taken as 1 s. The two “Only” columns count instances that one release solves and the other does not.</p>
 
             <div class="split">
               <div class="chartcard">
@@ -118,11 +139,11 @@ const settings = (s) => [
               <h2 class="card-title">By family</h2>
               <div class="tablewrap">
                 <table class="bench">
-                  <thead><tr><th>Family</th><th class="num">n</th><th class="num">Solved A</th><th class="num">Solved B</th><th class="num">SGM A</th><th class="num">SGM B</th><th class="num">B / A</th></tr></thead>
+                  <thead><tr><th>Family</th><th class="num">n</th><th class="num" data-h="Solved {A}">Solved A</th><th class="num" data-h="Solved {B}">Solved B</th><th class="num" data-h="SGM {A}">SGM A</th><th class="num" data-h="SGM {B}">SGM B</th><th class="num" data-h="{B} / {A}">B / A</th></tr></thead>
                   <tbody id="famBody"></tbody>
                 </table>
               </div>
-              <p class="note">A release is accepted only if no family's ratio is above 1.05; those are marked, as are ratios below 0.95. Families whose SGM is under 1 s in both releases are not marked, since their ratio is mostly timer resolution.</p>
+              <p class="note">The two releases chosen above, compared family by family; a ratio below 1 means the second one is faster. A release is accepted only if no family's ratio is above 1.05; those are marked, as are ratios below 0.95. Families whose SGM is under 1 s in both releases are not marked, since their ratio is mostly timer resolution.</p>
             </div>
           </div>
         </>
