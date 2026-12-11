@@ -3514,7 +3514,6 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
         ModelView lp = getModelView();
         const MatrixView matrix = getMatrixView();
 
-        HighsCDouble objsum = 0;
         bool roundable = true;
         // A side-thread LP scans only with a solution sink and a proof
         // context: then the pass has frozen the clique table (no worker
@@ -3656,6 +3655,13 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
                 it.key(), it.value().first / (double)it.value().second);
           }
 
+        // The objective of this solve, taken before the rounding below: an
+        // improving rounded point goes to addIncumbent, which can start work
+        // that re-solves this LP, so nothing reads the LP solution after
+        // that call.  (The repair further down reads it only when no column
+        // is fractional, that is, when the rounding did not run.)
+        const HighsCDouble objsum = lpObjectiveSum(sol_col_value);
+
         if (roundable && !fractionalints.empty() &&
             (!side_thread_mode_ || deferred_solutions_)) {
           std::vector<double> roundsol = sol_col_value;
@@ -3696,24 +3702,22 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
                   roundsol[cliquesubst[k].replace.col];
           }
 
+          HighsCDouble roundobj = 0;
           for (HighsInt i = 0; i != mipsolver.numCol(); ++i)
-            objsum +=
+            roundobj +=
                 static_cast<HighsCDouble>(roundsol[i]) * mipsolver.colCost(i);
 
           if (deferred_solutions_) {
-            deferred_solutions_->push_back({roundsol, static_cast<double>(objsum),
+            deferred_solutions_->push_back({roundsol, static_cast<double>(roundobj),
                                             kSolutionSourceSolveLp, true});
           } else if (!mipsolver.mipdata_->parallelLockActive() || !worker_) {
             mipsolver.mipdata_->addIncumbent(
-                roundsol, static_cast<double>(objsum), kSolutionSourceSolveLp);
+                roundsol, static_cast<double>(roundobj), kSolutionSourceSolveLp);
           } else {
-            worker_->addIncumbent(roundsol, static_cast<double>(objsum),
+            worker_->addIncumbent(roundsol, static_cast<double>(roundobj),
                                   kSolutionSourceSolveLp);
           }
-          objsum = 0;
         }
-
-        objsum = lpObjectiveSum(sol_col_value);
 
         // Repair: the unscaled point misses primal feasibility, but nothing is
         // left to branch on, so try clamping it back inside the bounds and

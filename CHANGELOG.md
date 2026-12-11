@@ -27,14 +27,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- Website: Bar staff drops the Tasters section (benchmark runs and reference machine).
-- The website build checks its exit-code and flag tables against the solver's source, and `beers --help` names the time limit's default (3600 s).
-- Website: links that leave the site open in a new tab.
-- Website: the Tap list shows the command-line flags first, then the presets and the full option list under its own heading.
-- `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
-  over the instances one release needs 10 s or more for, the time ratio is
-  at most 1.05 and no instance is twice as slow, with a five-seed panel when
-  the campaign misses it.
 - On the upstream ports branch, presolve finds the complementarity pairs of
   an empty member column through a column index instead of scanning every
   pair, with identical reductions: presolve of `neos-873061_0_100` takes
@@ -225,12 +217,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
-- The serial root probe pass does not start a second pass when one of its
-  LPs finds an improving solution. The nested pass re-solved the probe LP
-  inside the outer pass's re-solve, which then read a released solution
-  vector: a segmentation fault in branch-and-bound (#381).
-- Presolve fixes or removes a dual whose upper bound it committed with an outward margin at the unmargined value, on every path that fixes a column, so that the strong-duality root block cannot fold a multiplier that is off by the margin into a near-zero row that propagation turns into a wrong `Infeasible` or `Optimal` or a drifted optimum.
-- Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
 - On the upstream ports branch, the tests `beers_floor_during_submip` and
   `beers_floor_during_submip_root` run at seed 9, whose tree finds its first
   incumbent before it goes parallel, so the first guessed-cutoff call no
@@ -303,6 +289,46 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   iterators, finite sides for implied equations, and dual infeasibility
   detection in row presolve (off on models with complementarity pairs); no
   measured tree changes (#227).
+
+## beers-v0.5.3 - 2026-12-11
+
+### Added
+
+- A random-instance check against an exact brute force (`beers/tools/random_bilevel_check.py`): a fixed panel of 240 small instances in ctest and a 20400-instance panel in the release procedure.
+
+### Changed
+
+- Website: Bar staff drops the Tasters section (benchmark runs and reference machine).
+- Website: Brewing history shows the `isdm-benchmark` results of every minor
+  release, run on the ISDM cluster, in place of the placeholder `curated-434`
+  data, and says where and how its instances were chosen; Bar staff
+  acknowledges the support of the Fondation Mathématique Jacques Hadamard
+  (program Gaspard Monge).
+- The website build checks its exit-code and flag tables against the solver's source, and `beers --help` names the time limit's default (3600 s).
+- Website: links that leave the site open in a new tab.
+- Website: the Tap list shows the command-line flags first, then the presets and the full option list under its own heading.
+- `RELEASING.md` adds a hard-bracket criterion to the acceptance campaign:
+  over the instances one release needs 10 s or more for, the time ratio is
+  at most 1.05 and no instance is twice as slow, with a five-seed panel when
+  the campaign misses it.
+
+### Fixed
+
+- Presolve commits the upper bounds it derives on follower duals exactly.
+  It used to add an outward margin, and a fixing, a singleton row, a
+  doubleton substitution or a restart could carry that margin into the
+  strong-duality root block, which folded the dual into a near-zero row:
+  a wrong `Infeasible` or `Optimal`, or a drifted optimum (#367, #397).
+- The strong-duality root block keeps the presolved model's matrix
+  column-wise when it appends its rows. On a presolved model with fewer
+  nonzeros than the appended rows, the matrix turned row-wise and domain
+  propagation read it as column-wise: a segmentation fault, or a different
+  matrix that could end in a wrong `Infeasible` (#395).
+- The serial root probe pass does not start a second pass when one of its
+  LPs finds an improving solution. The nested pass re-solved the probe LP
+  inside the outer pass's re-solve, which then read a released solution
+  vector: a segmentation fault in branch-and-bound (#381).
+- Website: exit codes 7 to 9, four tap notes and the root steps of How it's brewed match the solver again; Brewing history names the releases without a benchmark run and folds older release notes.
 - Presolve drops the implied row-dual bounds when it releases the last
   complementarity pair, before the dual reductions start. Bounds recorded
   before a complementarity deduction tightened a column could fix a follower
@@ -315,8 +341,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   it removes the first one. Removing a fixed column reset the implied bounds
   derived from its rows, so a later column was substituted with its weaker
   box, or an infinite one; presolve then cut off the optimum or reported
-  `Infeasible` (#381). This also affects plain MIP presolve; on the upstream
-  ports branch the port of upstream HiGHS #3260 (#226) is this fix.
+  `Infeasible` (#381). This also affects plain MIP presolve.
 - Presolve keeps complementarity rows out of the integral row scaling with
   rounded sides and of the Chvatal-Gomory strengthening. Both change which
   points leave the row slack; the pair then took a slack row as active and

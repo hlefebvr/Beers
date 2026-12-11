@@ -3501,11 +3501,15 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     sinks.improving_lb = &improving_lb;
     sinks.proofs = &proofs;
     sinks.pair_minz = leverage_on ? &pair_minz : nullptr;
-    compl_root_probe_running_ = true;
+    // Set for the pass and reset on every way out of it, a throw included.
+    struct RootProbeRunningScope {
+      bool& flag;
+      explicit RootProbeRunningScope(bool& f) : flag(f) { flag = true; }
+      ~RootProbeRunningScope() { flag = false; }
+    } running_scope(compl_root_probe_running_);
     proved_no_improvement =
         probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
                   order, stall_limit, no_cancel, decisions, cfg, sinks);
-    compl_root_probe_running_ = false;
   }
 
   // Census: the decided sides of this root probe (sorted, so two runs
