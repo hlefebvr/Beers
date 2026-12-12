@@ -444,6 +444,9 @@ struct Counters {
   int64_t phase1FreeBoxRuns = 0;  // auxiliary phase-1 runs with every free column boxed
   int64_t phase1Resumes = 0;      // warm solves that resumed a phase 1 cut by the previous limit
   int64_t phase1Triggers = 0;
+  // Wrong signs after a basis repair (singular columns replaced by
+  // logicals) that were shifted instead of starting phase 1.
+  int64_t repairShifts = 0;
   int64_t phase1ShiftSamples = 0;  // adaptive: solves measured on the shift path
   int64_t phase1Samples = 0;       // ... on the phase-1 path
   int64_t stalls = 0;
@@ -1552,6 +1555,9 @@ class DualSimplex {
   bool needPhase1_ = false;    // a wrong sign was left for the aux phase 1
   bool phase1Active_ = false;  // the aux phase 1 bounds are installed
   bool phase1Resume_ = false;  // phase 1 resumes at the next warm solve
+  // The last factorization repaired a singular basis: the dual repair that
+  // follows it shifts every wrong sign (repairUnboxed).
+  bool basisRepaired_ = false;
   // Effective unboxedCleanupTol of the loaded LP.
   double unboxedTol() const {
     return cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows && cfg_.unboxedCleanupTolLarge > 0

@@ -587,6 +587,7 @@ bool DualSimplex::refactorAndRecompute(bool computeDuals) {
   }
   ++counters_.refactors;
   ++counters_.refactorReasons[int(why)];
+  basisRepaired_ = !repl.empty();
   epochUpdates_ = itersSinceRefactor_;
   itersSinceRefactor_ = 0;
   itersSinceFresh_ = 0;
@@ -1008,6 +1009,20 @@ double DualSimplex::shiftTarget(int v, uint8_t st) {
 void DualSimplex::repairUnboxed(int v, double dj, int64_t* shiftSource, IndexedVector& g) {
   // dualPhase1 0 (shifts only) is a test setter; the engine runs 3.
   if (cfg_.dualPhase1 == 0 || phase1Active_ || std::fabs(dj) <= cfg_.phase1ShiftLimit * tolD_[size_t(v)]) {
+    addShift(v, -dj, shiftSource);
+    return;
+  }
+  // Wrong signs after a basis repair are shifted, never handed to phase 1.
+  // The repair made a column nonbasic because the basis holding it was
+  // singular (a near-parallel twin is basic); its reduced cost and the
+  // duals the inserted logical moved carry the wrong signs.  Phase 1
+  // prices exactly those, pivots the removed column back in, and the next
+  // refactor removes it again: an alternation that restarts phase 1, and
+  // moves every nonbasic to its auxiliary bound, at each round.  The shifts
+  // keep the dual loop in phase 2; their removal at the end is the usual
+  // shift cleanup.
+  if (basisRepaired_) {
+    ++counters_.repairShifts;
     addShift(v, -dj, shiftSource);
     return;
   }
@@ -2007,6 +2022,7 @@ void DualSimplex::fixDualInfeasibility(bool allowShift) {
     }
   }
   applyColumnDelta(colRhs_);
+  basisRepaired_ = false;
 }
 
 void DualSimplex::fixDualInfeasibilityIn(const std::vector<int32_t>& cand, bool allowShift) {
@@ -2023,6 +2039,7 @@ void DualSimplex::fixDualInfeasibilityIn(const std::vector<int32_t>& cand, bool 
   colRhs_.clear();
   for (int32_t v : fixCand_) fixDualOne(v, allowShift);
   applyColumnDelta(colRhs_);
+  basisRepaired_ = false;
 }
 
 // The repair of one variable passing dualFixDue (anything else is a no-op).
@@ -3594,6 +3611,7 @@ bool DualSimplex::activateRows(const Checkpoint& cp) {
       recomputePrimal();
       recomputeDuals();
       rebuildInfeasibility();
+      basisRepaired_ = true;
       fixDualInfeasibility(true);
     }
   }
@@ -5772,6 +5790,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
 // row r, PRICE.
 void DualSimplex::prepareRow(Pivot& P) {
   DualState& s = state_;
+  basisRepaired_ = false;  // no dual repair followed the last factorization
   const int r = P.r;
   const int p = s.head[size_t(r)];
   const double xp0 = posValid_ ? posX_[size_t(r)] : s.x[size_t(p)];

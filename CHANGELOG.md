@@ -248,6 +248,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- Beers LP shifts the wrong signs that follow a basis repair instead of
+  starting dual phase 1, which pivoted the removed column back into the
+  singular basis and alternated with the next repair; on the root LP of
+  `core2536-691_0_100` this alternation cost up to 58 000 iterations (#361).
 - On the upstream ports branch, the tests `beers_floor_during_submip` and
   `beers_floor_during_submip_root` run at seed 9, whose tree finds its first
   incumbent before it goes parallel, so the first guessed-cutoff call no
