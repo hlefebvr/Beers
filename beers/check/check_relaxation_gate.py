@@ -26,7 +26,7 @@ ENV = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
 # the reason, on one line.
 REFUSAL = re.compile(r"^Error: -r mip-lp: (BEERS_ALLOW_MIP_LP='[^']*' is not "
                      r"understood; )?the mip-lp relaxation is internal and "
-                     r"experimental .*; set BEERS_ALLOW_MIP_LP=1 to run it$",
+                     r"experimental; set BEERS_ALLOW_MIP_LP=1 to run it$",
                      re.M)
 
 

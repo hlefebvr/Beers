@@ -56,7 +56,10 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
     return tuple(signature)
 
 for instance, mode, binding in (
-    ('benchmark-interdiction/hp1.dat-100', 'mip-lp', False),
+    # mip-lp with integer leader columns runs the bilevel heuristics, PADM's
+    # MIP first block among them (issue #104); hp1.dat-100 now closes at
+    # the root, before the node limit
+    ('benchmark-interdiction/general20-20-10-20-20-4', 'mip-lp', False),
     ('benchmark-interdiction/general20-20-10-20-20-4', 'lp-lp', True),
 ):
     reference = execute(instance, mode, 1, binding)

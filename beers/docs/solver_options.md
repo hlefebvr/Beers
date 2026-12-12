@@ -263,9 +263,8 @@ until 2026-11-26 an unknown value meant `lp-lp` silently).  The last `-r`
 wins, and it is checked after the whole command line, so `--help` and
 `--version` still print.  `-r mip-lp` (the leader keeps its integrality) is
 **internal and experimental**: no run in `runs.db` (the evidence base above)
-uses it, it has no primal heuristics when the leader has integer columns
-(issue #104; a leader without them makes it the `lp-lp` model, and the
-heuristics run), and it has known
+uses it, it runs the same primal heuristics as `lp-lp` (since issue #104;
+each engine keeps the integer leader columns integral), and it has known
 base-solver bugs (one more found 2026-11-27: eilB101_0_100 at `-j 4`
 crashes in the root evaluation after a restart, issue #125).
 It runs only with the internal switch `BEERS_ALLOW_MIP_LP=1`
@@ -288,7 +287,7 @@ lean on these four facts.
 | configuration | recorded runs | consequence for the knob rows |
 |---|---|---|
 | `-r lp-lp` | 157 (156 explicit + 1 with no `-r`) | -- |
-| `-r mip-lp` | **0** | internal since 2026-11-26 (`BEERS_ALLOW_MIP_LP=1`, above). The structural `mip-lp` path (leader keeps its integrality, `relax_all_vars` starts at `ul_num_primal_vars`) has no run in `runs.db`; later campaigns outside it did run it (the 2026-11-22 branching-point campaign, `BEERS_FACE_CANON_*` row). It also *reduces* heuristic reachability: `KktReformulation::setup_root_heuristics` disables greedy, rounding, root and node PADM, DVS and user heuristics under `mip-lp` when the leader has integer columns (since 2026-11-27, issue #104: a leader without them gives the `lp-lp` model, and the heuristics run) |
+| `-r mip-lp` | **0** | internal since 2026-11-26 (`BEERS_ALLOW_MIP_LP=1`, above). The structural `mip-lp` path (leader keeps its integrality, `relax_all_vars` starts at `ul_num_primal_vars`) has no run in `runs.db`; later campaigns outside it did run it (the 2026-11-22 branching-point campaign, `BEERS_FACE_CANON_*` row). From 2026-11-27 until issue #104 `KktReformulation::setup_root_heuristics` disabled greedy, rounding, root and node PADM, DVS and user heuristics under `mip-lp` when the leader had integer columns; since issue #104 every heuristic runs under `mip-lp` as under `lp-lp` ([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104)) |
 | `-j 1` | 157 (132 explicit + 25 defaulting) | **no recorded run has ever used `-j >= 2`**, so the `-j >= 2` code paths have never run under measurement |
 | `-C` absent | 144 — of which **140 pre-2026-09-09 ran node separation** (the then-default) and 4 post-flip ran root | the ~25 node-only cut knobs WERE live, for most of the DB's history |
 | `-C root` | 6 explicit (+ the 4 post-flip defaults) | the five root-touching cut knobs are covered |
@@ -685,14 +684,11 @@ grouped by subsystem below and follow the same column convention.
 
 ### Heuristics: greedy, rounding, node budgets (`beers/core/*`, `kkt_heuristics.h`)
 
-Everything in this section is additionally gated on the `lp-lp` model:
-`KktReformulation::setup_root_heuristics` disables greedy/completion, rounding,
-root and node PADM, DVS and user heuristics outright under the internal
-`-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`) when the leader has integer columns;
-without them the `mip-lp` model is the `lp-lp` model and nothing is disabled
-(issue #104).
-**No run in `runs.db` uses `-r mip-lp`**, so that gate has never removed
-anything in the runs this file's columns measure.
+Everything in this section runs in both relaxations: since issue #104 the
+internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`) no longer switches greedy/completion,
+rounding, root and node PADM, DVS or user heuristics off when the leader has
+integer columns ([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104)).
+**No run in `runs.db` uses `-r mip-lp`**, so the columns below measure `lp-lp` only.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|

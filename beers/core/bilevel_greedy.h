@@ -231,6 +231,14 @@ namespace beers
         try_ready_seed(const std::vector<Real>& seed, TimePoint t0,
                        Real time_cap, bool dbg, Attempt& a);
 
+        // A leader seed as the follower LP takes it: integer leader columns
+        // rounded to the nearest integer, every column clamped to its box.
+        // Both seeds pass it, so the completion never fixes a fractional
+        // integer leader column (mip-lp, and the binarized linking columns
+        // of the exact strong-duality rows).
+        std::vector<Real>
+        leader_seed(const std::vector<Real>& point) const;
+
         void
         try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0, bool dbg,
                      const std::vector<Real>& seed_relax, Attempt& a);

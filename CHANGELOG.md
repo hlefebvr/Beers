@@ -42,6 +42,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- Under the internal `-r mip-lp` the bilevel primal heuristics (completion,
+  rounding, dual vertex search, root and node PADM, user heuristics) run
+  also when the leader has integer columns, each keeping those columns
+  integral; the dual vertex search walks at fixed integer columns instead of
+  refusing every model with one (so it also runs on exact strong-duality
+  models under `-r lp-lp`), and a MIP first block of PADM is bounded and
+  booked by a deterministic work measure and runs without sub-MIPs,
+  probing and solution enumeration (#104).
 - On the network-interdiction instances with an implied-binary leader
   (`tree-*`, `rndgraph-*`) the exact strong-duality formulation keeps the
   complementarity pairs, where it dropped them before. All 72 instances
@@ -280,6 +288,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- A root strong-duality corner row whose coefficient lies below the
+  solver's `small_matrix_value` is now refused unless the drop can be paid
+  for over the column's box; before, `addRow` dropped the coefficient, the
+  row landed without a postsolve index, and the next restart's presolve
+  threw `vector::_M_default_append` (random instance lb02104, `-r mip-lp`,
+  literature preset) (#104).
 - On models with capacity links (`bilevel_sd_capacity_bounds`) the
   capacity-cut guard also switches off the C5 redundant-pair release
   (`bilevel_presolve_compl_redundancy`), the one existence-based pair rule

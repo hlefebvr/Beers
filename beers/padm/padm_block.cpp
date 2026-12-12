@@ -49,6 +49,35 @@ thread_policy(LpSettings& settings, int threads)
   settings.num_threads = 0;
 }
 
+// The work of a MIP block solve, in block work units: the larger of the
+// MIP's joint-LP work reading and a charge per LP iteration of the solve.
+// The joint LP alone misses most of a block solve (its presolve,
+// separation, propagation and node handling): against wall time it read
+// 0.03-0.34 of the calibrated rate on six instances.  The charge per
+// iteration is fitted to the wall time per LP iteration of block solves
+// under -r mip-lp with the block's sub-MIPs, probing and enumeration off,
+// on ten instances of 2 000 to 1 454 686 block nonzeros: 0.8e-4 to 3.4e-4 s
+// up to about 55 000 nonzeros, then growing with the size (bmilplib_210_2
+// 5.8e-4 s at 64 580, air04-0.100000 2.0e-4 s at 72 965, bmilplib_360_4
+// 1.3e-3 s at 189 338, xuLarge1000-3 4.7e-3 s at 1 454 686).  The fit
+// max(2e-4 s, 6e-9 s x nonzeros), at the calibrated 2.1e8 ticks per
+// second, lies within 0.4x to 2.6x of the wall time on all ten.  It reads
+// only counts the MIP solver reports and the block's size, so it is
+// deterministic.  The constants are a fit: they hold for the LP engine, the
+// MIP solver's internals and the machine they were measured on, and move
+// with any of them (docs/determinism.md, "KNOWN LIMITATION" under the
+// BEERS_DETERMINISTIC default-flip measurement: the tick constants are
+// calibrated on one machine).
+constexpr double kMipTicksPerIterationFloor = 42000.0;
+constexpr double kMipTicksPerIterationNnz = 1.26;
+inline double
+mip_solve_work(double joint_lp_ticks, double lp_iterations, double nnz)
+{
+  const double per_iteration = std::max(kMipTicksPerIterationFloor,
+                                        kMipTicksPerIterationNnz * nnz);
+  return std::max(joint_lp_ticks, lp_iterations * per_iteration);
+}
+
 // The MIP start of a MIP block, completed on the block's LP route.  The
 // block's solver object completes an infeasible start whose discrete values
 // are all integral by an LP over the continuous columns with the discrete
@@ -187,6 +216,35 @@ PadmBlock::impose_integrality(const std::vector<Index>& cols)
   // batched: the per-column setter is O(num_col) inside the solver
   if (!lp_)
     ::beers::util::hgs_vtype_set(model_, cols, ::beers::util::hgs_integer());
+  // What a MIP block solve does is what its work (mip_solve_work) counts
+  // and what the MIP solver can stop at its limit checks:
+  //  - no sub-MIPs: RINS, RENS and the root reduced-cost heuristic solve
+  //    sub-MIPs (with restarts and sub-MIPs of their own) whose work the
+  //    block does not see and whose limit checks do not call back.  On
+  //    exp-1-500-5-5_0_100 under -r mip-lp first-block solves of one node
+  //    spent 6.4 of 7.3 s in 85 sub-MIP calls.  (Feasibility jump is off by
+  //    default.)
+  //  - no probing and no solution enumeration in the block's presolve:
+  //    both start with clique extraction over the binary rows
+  //    (HPresolve::prepareProbing -> HighsCliqueTable::extractCliques),
+  //    which checks neither the time limit nor a work limit.  On bab6_0_100
+  //    under -r mip-lp (57 120 binary leader columns) one block presolve
+  //    sat 51 s in it, every stack sample inside extractCliques, and the
+  //    solve ended 44 s past -t.
+  // The block keeps its previous iterate as MIP start, its cuts and its
+  // tree; separation is charged through its LP iterations only.
+  if (!cols.empty() && !lp_)
+    {
+      model_.setOptionValue("mip_heuristic_run_rins", false);
+      model_.setOptionValue("mip_heuristic_run_rens", false);
+      model_.setOptionValue("mip_heuristic_run_root_reduced_cost", false);
+      model_.setOptionValue("mip_heuristic_run_feasibility_jump", false);
+      HighsInt rule_off = 0;
+      model_.getOptionValue("presolve_rule_off", rule_off);
+      rule_off |= (HighsInt(1) << int(kPresolveRuleProbing))
+                  | (HighsInt(1) << int(kPresolveRuleEnumeration));
+      model_.setOptionValue("presolve_rule_off", rule_off);
+    }
   mip_ = mip_ || !cols.empty();
 }
 
@@ -337,10 +395,48 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
   // solves so far add up to it.  Offset it to mean this solve.
   ::beers::util::hgs_param(m, util::SolverRealParam::TIME_LIMIT,
                            Real(m.getRunTime()) + Real(time_limit), false);
-  // tick clamp: not on a MIP block -- a MIP block solves its node LPs on
-  // internal solver instances whose ticks the outer counter never sees, so
-  // the clamp could not fire there anyway
+  // A MIP block solves its LPs on the MIP solver's own instances, whose
+  // ticks the solver object's clocks never see: its clamp is a MIP
+  // interrupt callback instead, read at the MIP solver's limit checks
+  // (deterministic points of the search), and its work is booked into
+  // mip_work_.  The LP clamp below is for LP solves.
   const bool clamp = (tick_clamp > 0.0 || stop) && !mip_;
+  double mip_seen = 0.0;  // the MIP solve's work so far (mip_solve_work)
+  double mip_lp_ticks = 0.0;  // its joint LP's last work reading (trace)
+  bool mip_clamped = false;
+  const double mip_nnz = mip_ ? double(m.getLp().a_matrix_.numNz()) : 0.0;
+  if (mip_)
+    {
+      double* seen_ptr = &mip_seen;
+      double* ticks_ptr = &mip_lp_ticks;
+      bool* clamped_ptr = &mip_clamped;
+      const double limit = tick_clamp > 0.0
+        ? tick_clamp : std::numeric_limits<double>::infinity();
+      m.setCallback(
+        [seen_ptr, ticks_ptr, clamped_ptr, limit, stop, mip_nnz](
+          int type, const std::string&, const HighsCallbackOutput* out,
+          HighsCallbackInput* in, void*)
+        {
+          if (type != kCallbackMipInterrupt || !out || !in) return;
+          *ticks_ptr = double(out->synthetic_ticks);
+          *seen_ptr = std::max(*seen_ptr, padm_block_detail::mip_solve_work(
+            double(out->synthetic_ticks),
+            double(std::max<int64_t>(0, out->mip_total_lp_iterations)),
+            mip_nnz));
+          if (*seen_ptr > limit)
+            {
+              *clamped_ptr = true;
+              in->user_interrupt = true;
+            }
+          if (stop && stop->load(std::memory_order_relaxed))
+            in->user_interrupt = true;
+        },
+        nullptr);
+      m.startCallback(kCallbackMipInterrupt);
+      if (tick_clamp > 0.0)
+        m.setPresolveWorkLimit(tick_clamp
+                               / BeersObjectLp::kPolicyTicksPerPresolveWork);
+    }
   const bool tracing = padm_block_detail::subsolve_trace();
   seen_ = ClampObservation();
   if (clamp)
@@ -406,7 +502,35 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
   catch (...)
     {
       if (clamp) disarm();
+      if (mip_)
+        {
+          m.stopCallback(kCallbackMipInterrupt);
+          m.setPresolveWorkLimit(kHighsInf);
+          mip_work_ += mip_seen;
+        }
       throw;
+    }
+  if (mip_)
+    {
+      m.stopCallback(kCallbackMipInterrupt);
+      m.setPresolveWorkLimit(kHighsInf);
+      // the whole solve's iterations, also past the last limit check
+      mip_seen = std::max(mip_seen, padm_block_detail::mip_solve_work(
+        0.0,
+        double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count)),
+        mip_nnz));
+      mip_work_ += mip_seen;
+      if (tracing)
+        std::fprintf(stderr,
+                     "[padm-subsolve] block=%s mip status=%d wall=%.4f "
+                     "iters=%d nodes=%lld nnz=%.0f lp_ticks=%.4g work=%.4g "
+                     "clamp=%.4g clamped=%d\n",
+                     tag.block, int(m.getModelStatus()),
+                     std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - wall0).count(),
+                     int(m.getInfo().simplex_iteration_count),
+                     (long long)m.getInfo().mip_node_count, mip_nnz,
+                     mip_lp_ticks, mip_seen, tick_clamp, int(mip_clamped));
     }
   lpRouteTallyBlockSolve(
     m.getLp().isMip(),
@@ -414,7 +538,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
     std::chrono::duration<double>(
       std::chrono::steady_clock::now() - wall0).count());
   if (clamp) disarm();
-  clamp_hit_ = clamp && tick_clamp > 0.0
+  clamp_hit_ = (clamp || mip_clamped) && tick_clamp > 0.0
     && !(stop && stop->load(std::memory_order_relaxed))
     && m.getModelStatus() == HighsModelStatus::kInterrupt;
   // not on a MIP block: its work is invisible here (see clamp)
@@ -560,7 +684,7 @@ PadmBlock::max_primal_infeasibility() const
 double
 PadmBlock::work() const
 {
-  return lp_ ? lp_->effort() : BeersObjectLp::blockWorkOf(model_);
+  return lp_ ? lp_->effort() : BeersObjectLp::blockWorkOf(model_) + mip_work_;
 }
 
 void

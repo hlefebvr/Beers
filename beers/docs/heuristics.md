@@ -194,28 +194,135 @@ The banner shows a `Root heuristics  built-in off` row.
 `Highs::setMipHeuristicHook` on the KKT model replaces the bilevel adapter: built-in and user
 heuristics then all go silent -- the registry is the supported path. The
 `kCallbackMipUserSolution` callback is unchanged (bypassed at the hook's call points while the
-adapter is installed). Like the built-ins, user heuristics require the `lp-lp` model; under the internal
-`mip-lp` (`BEERS_ALLOW_MIP_LP=1`, [solver_options.md](solver_options.md)) they are dropped
-with a warning when the leader has integer columns. A leader without integer columns makes
-the `mip-lp` model the `lp-lp` model, and then every heuristic runs as under `lp-lp`
+adapter is installed). User heuristics run in both relaxations, as the built-ins do: under the
+internal `mip-lp` (`BEERS_ALLOW_MIP_LP=1`, [solver_options.md](solver_options.md)) the KKT
+layout is the same, `follower_response` rounds the integer leader columns, and a point with a
+fractional integer column is refused by the integrality pre-gate
 ([`mip-lp` heuristics](#mip-lp-heuristics-issue-104)).
 
 ## `mip-lp` heuristics (issue #104)
 
-The built-in and user heuristics are written for the `lp-lp` model. Under the internal `-r mip-lp`
-(`BEERS_ALLOW_MIP_LP=1`) the follower is continuous too, so the two models differ only in the
-leader columns `mip-lp` keeps integer. `KktReformulation::relax_all_vars` counts them on the
-built model, before the SD-exact path's binarization (the same in both modes);
-`setup_root_heuristics` gates on that count, not on the mode:
+Under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`) the follower is continuous too, so the
+two models differ only in the leader columns `mip-lp` keeps integer. The built-in and user
+heuristics run in both relaxations (since issue #104; until then `setup_root_heuristics` switched
+completion, rounding, root and node PADM, DVS, the heuristic hook and user heuristics off under
+`mip-lp` whenever the leader had integer columns). Each engine keeps the integer columns
+integral itself:
 
-- **zero:** the `mip-lp` model is the `lp-lp` model, and every heuristic runs unchanged. The
-  solve is the `lp-lp` solve: same heuristic rows, nodes, LP iterations and objective at `-j 1`;
-  only the banner's `Relaxation` row differs. `-V` prints `[heuristics] enabled under mip-lp:
-  the leader has no integer columns`.
-- **nonzero:** greedy/completion, rounding, root and node PADM, DVS and the heuristic hook stay
-  off, and registered user heuristics are dropped with a `[user-heur] ... disabled` warning.
-  Incumbents then come from the tree: node evaluation, the λ-overlay, sub-MIP,
-  complementarity RINS and CLNS at restart roots.
+- **Completion (greedy).** It fixes a leader point and solves the follower LP. Both of its
+  seeds, the supplied LP point and the HPR fallback point, round every integer leader column to
+  the nearest integer and clamp to the box (`BilevelGreedy::leader_seed`); the follower response
+  at an integral leader is checked against the leader rows.
+- **Rounding (the polish).** It fixes the pair sides of a candidate and every integer column at
+  its rounded value, then solves the KKT LP under the leader objective; it already did so for
+  the binarized linking columns of the exact strong-duality rows.
+- **Dual vertex search.** The walk moves on the follower's dual polyhedron, which does not read
+  the leader. Each run fixes every integer column of the KKT model at the start point's value
+  rounded into its box (`DualVertexSearch::fix_integers`; a seeded start is an incumbent and
+  integral already), so every pinned LP optimum is integral there. Until issue #104 the search
+  refused every model with an integer column, in both relaxations, so it never ran on a model
+  with the exact strong-duality rows. The `-V` line of a call ends in `int_fixed=<n>`.
+- **PADM.** The first block keeps the integrality of the certified integer primal columns, the
+  integer leader included, so it is a MIP. Such a block solve is bounded deterministically: a
+  MIP interrupt callback reads its work at the MIP solver's limit checks and stops it at the
+  run's tick clamp, and the work is booked into the run's budget (`mip_solve_work` in
+  `padm_block.cpp`: the larger of the MIP's joint-LP work and a charge per LP iteration of
+  max(42 000, 1.26 x block nonzeros) ticks). The charge is fitted, not modelled: on ten instances
+  of 2 000 to 1 454 686 block nonzeros the wall time per LP iteration of a block solve was
+  0.8e-4 to 3.4e-4 s up to about 55 000 nonzeros and grew with the size above (1.3e-3 s at
+  189 338, 4.7e-3 s at 1 454 686); max(2e-4 s, 6e-9 s x nonzeros) lies within 0.4x to 2.6x of
+  the wall time on all ten, while the joint LP's own work read only 0.03 to 0.34 of it. The
+  constants are a fit tied to the LP engine, the MIP solver's internals and the machine that
+  measured them; see the calibration caveat in [determinism.md](determinism.md) ("KNOWN
+  LIMITATION", under the `BEERS_DETERMINISTIC` default-flip measurement). A block
+  solve does only what the callback can
+  stop and the charge counts: it runs without sub-MIPs (RINS, RENS, the root reduced-cost
+  heuristic; feasibility jump is off by default), whose limit checks do not call back
+  (exp-1-500-5-5_0_100: 6.4 of 7.3 s of a one-node block solve in 85 sub-MIP calls), and its
+  presolve runs without probing and solution enumeration. Both start with clique extraction
+  (`HPresolve::prepareProbing`, `HighsCliqueTable::extractCliques`), which checks neither the
+  time limit nor a work limit: on bab6_0_100 (57 120 binary leader columns) one block presolve
+  sat 51 s in it, every stack sample inside `extractCliques`, and the solve ended 44 s past
+  `-t`. Without it that block solve takes 2.5 s and stops at the clamp, and the run ends at
+  `-t`. Separation inside a block is charged through its LP iterations only.
+- **User heuristics.** The candidate layout is the same in both relaxations; see
+  [Coexistence](#coexistence).
+
+Every candidate ends in the MIP's acceptance (`trySolution`), which checks integrality on the
+full KKT vector after the integrality pre-gate of `inject_best`. Under `-V` the solve prints
+`[heuristics] enabled under mip-lp: <n> integer leader columns`.
+
+**Measured (issue #104, 2026-12-12/13).** `-r mip-lp -j 1 -t 120`, seed 0, a stratified panel of
+63 instances with integer leader columns (interKP 8, xuLarge 5, OR 6, K50xx 4, general 5, weish 2,
+rndgraph 4, tree 2, 2AP05 4, bmilplib 3, interdiction 2, miblp 2, MIPLIB-derived 16), the build
+before issue #104 (68a27cb95f, heuristics off by the gate) against this branch. The base, PADM
+and all-engine arms of an instance ran at the same time on three cores of an otherwise idle
+machine, on the final build; the completion and dual vertex search arms (the other engines'
+controls off) come from a first campaign whose runs shared the machine with up to two more of
+these runs, so their times are coarser.
+
+| arm | solved | time (sgm, shift 1) | root incumbent | mean root primal gap | engine time (s, all runs) |
+|---|---|---|---|---|---|
+| gate (before) | 32 | 1.000 | 26 | 0.570 | -- |
+| completion (first campaign) | 33 | 0.930 | 39 | 0.380 | 6.1 |
+| completion + polish (first campaign) | 33 | 0.929 | 39 | 0.380 | 6.3 |
+| dual vertex search (first campaign) | 34 | 0.935 | 46 | 0.340 | 28.5 |
+| PADM (root and node) | 34 | 0.953 | 47 | 0.208 | 214.8 |
+| all | 34 | 0.952 | 53 | 0.177 | 240.1 |
+
+The root primal gap is |root incumbent - best known| / max(|.|), 1 without a root incumbent. The
+two instances that only the new arms solve are general20-30-20-20-20-8 (101 s) and
+biella1_0_100 (1.1 s); xuLarge1000-1 solved at 118 s in the first campaign and is at the limit
+in the paired run, so it is not counted. No run of any arm reports an optimum that differs from
+another arm's by more than the gap tolerance, and no Optimal/Infeasible disagreement. On the 29
+instances no arm solves, the incumbent at the limit with all engines on is better on 10, worse on
+4 (OR5x500-0.25_2.dat-100 by 0.13 %, cap6000-0.900000 by 0.005 %, xuLarge1000-10 -88.84 against
+-96, xuLarge1000-3 -94.78 against -99), equal or absent on 15; in the first campaign two other
+"worse" cases (eil33-2_0_100, cap6000) were machine load, the paired runs show eil33-2 equal.
+On xuLarge1000-10 the root-LP dual vertex search point triggers the first pair restart at node 0
+(columns 2454 -> 1654) where the base restarts at node 505 (-> 1475); the restart sequences differ
+and the base's -96 is never found. neos-950242_50_50 (`-t 300`; no incumbent in 300 s before):
+root PADM finds the optimum 24 in 0.7 s and the run is Optimal in 1.7 s; neos-950242_0_100 stays
+without an incumbent.
+
+What PADM costs with MIP blocks. Its budgets were sized for LP blocks: the root run without an
+incumbent gets the no-point cap (45 effort seconds at `-t 120`), and node PADM a clamp of 5x its
+remaining budget without an incumbent. Under `mip-lp` root PADM without an incumbent spends the
+cap on about 30 first-block MIP solves of 1-2 s each, which the work charge counts close to their
+wall time (32.6 effort seconds for 37 s on bmilplib_360_4): bmilplib_210_2 2.5 -> 13.6 s,
+bmilplib_310_10 3.2 -> 20.7 s, bmilplib_360_4 20.2 -> 65.7 s, where the base's tree finds the
+incumbent quickly; on the bmilplib instances 67-92 % of the run is PADM. Over the 65
+all-engine runs (the panel and both neos-950242) PADM takes 9.0 % of the run time. Sizing the
+budgets for MIP blocks is tracked in issue #428. Its gains are the root incumbents (47 against
+26), the generalized-interdiction family (general20-20-10-20-20-3 32.5 -> 3.8 s,
+general20-30-20-20-20-8 solved) and neos-950242_50_50. No run of the PADM or all-engine arms
+ends more than 2 s past `-t`; bab2_0_100 ends 98-102 s past it in all three arms, the base
+included, outside the heuristics (issue #429). Before the MIP-block repair the rule "skip a
+first-block solve whose quadratic size estimate exceeds the clamp" left PADM without its MIP
+block on 15 of the 63 instances and on both neos-950242; it skips none now.
+
+The dual vertex search from a fractional start (the root-LP and no-point lanes) fixes the integer
+columns at rounded values: in 14 of 21 such runs on the panel that broke a row without a dual
+column (`int_row_viol` > 0), and 13 of those 14 found nothing, for 16.8 s of the panel's DVS time;
+of the 7 runs whose rounded start broke no row, 6 found a point. A check that skips the walk on
+a broken row would save that time and lose one point; it is not built. tree-50_1-5-5_007 (0.6 ->
+1.6 s): with PADM's root point (28) the root's stock sub-MIP finds 25 where the base's finds the
+optimum 24, which the tree then reaches only at node 297. The polish never improved a root point
+under `mip-lp` (about 25 runs): with the integer leader columns fixed at the candidate's values it
+re-optimizes only the follower's face and the continuous leader columns, and the completion's
+point is already the follower's response there, so it measured neutral at negligible cost and
+runs as under `lp-lp`. interKP on a three-seed same-binary panel (8 instances, seeds 0-2, first
+campaign): 12 of 24 solved in both arms, time 0.911.
+
+Under `-r lp-lp` a model without integer columns keeps an identical tree: every solved vendored
+test instance outside the gated networks keeps status, nodes and objective against the base tip
+(1c89d04b86; time-limited runs differ in the nodes reached). The trees of models with binarized
+linking columns change: their exact strong-duality rows make PADM's first block a MIP, which
+now runs without sub-MIPs, probing and enumeration and under the work charge, and the dual vertex
+search now walks on them (2.2 s on the 72 gated networks in total, the seeded walk pivoting until
+its dry window, without an improvement). On the 72 gated networks (`tree-*`, `rndgraph-*`,
+`-r lp-lp -t 120`) all 72 stay solved with the same optima, and 46 have other node counts; time
+0.965 of the base tip in the review's rerun (0.947 in this branch's run).
 
 **Guessed-cutoff sub-MIP** (`bilevel_guessed_cutoff_submip`, `runGuessedCutoffSubMip`,
 `beers/mip/RootPrimal.cpp`, issue #275). On these models a good enough cutoff makes the
@@ -360,10 +467,6 @@ high, or is discarded when it does not beat the incumbent.
   MIPLIB-derived instances, seeds 0-2, `-t 120`, it moves points only on cvs16r128-89 (same
   primal bound at the time limit); every run that ends solved keeps the tree of the option off.
 
-Integer-aware heuristics for the nonzero case were measured not worth building now
-([measured_negatives.md](measured_negatives.md#heuristics), issue #104). A leader whose integer
-columns are all fixed by bounds still counts as integer: its `mip-lp` model keeps the integer
-type, so it is not the `lp-lp` model.
 
 ## Zero registrations change nothing
 

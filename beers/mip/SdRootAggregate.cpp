@@ -10,6 +10,7 @@
 #include "beers/lp_iface/BeersObjectLp.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -847,6 +848,40 @@ static void rebuildGlobalDomainWithPools(HighsMipSolverData& mipdata) {
 // LP relaxation, the cut and conflict pools) takes the matrix to be
 // column-wise: read as column starts, row starts address past the index
 // array or give a different matrix.
+// Append the permanent row lo <= a x to `h`.  addRow drops every
+// coefficient at or below the solver's small_matrix_value without touching
+// the side, which is not valid for a `>=` row in general; the derivation's
+// own drop (highsSafeDropTinyCoefficientsOverBox at 1e-11) keeps a
+// coefficient it cannot pay for over the column's box.  So the delivery
+// applies the same box-paid drop at the delivery threshold first: a tiny
+// coefficient on a bounded column is dropped with its cost paid into the
+// side (within max_shift), and a row that still holds one is refused.  What
+// reaches addRow then has no tiny coefficient, addRow adds it as given, and
+// the row count must grow by one.  (Before, addRow dropped a 4.4e-16
+// coefficient on lb02104 and returned kWarning; the row landed while the
+// caller counted it as refused, and the next restart's presolve sized the
+// postsolve row map below the model and threw.)
+static bool sdRootDeliverRow(Highs& h, double lo, std::vector<HighsInt> inds,
+                             std::vector<double> vals,
+                             const std::vector<double>& col_lower,
+                             const std::vector<double>& col_upper,
+                             double max_shift) {
+  const double tiny = h.getOptions().small_matrix_value;
+  HighsCDouble rhs = lo;
+  highsSafeDropTinyCoefficientsOverBox(inds, vals, rhs, HighsCutSense::kGe,
+                                       col_lower, col_upper, tiny, max_shift);
+  for (double a : vals)
+    if (std::abs(a) <= tiny) return false;
+  if (inds.empty()) return false;
+  const double side = highsRoundCutRhs(rhs, HighsCutSense::kGe);
+  const HighsInt before = h.getNumRow();
+  const HighsStatus st =
+      h.addRow(side, kHighsInf, (HighsInt)inds.size(), inds.data(), vals.data());
+  assert(st == HighsStatus::kOk);
+  (void)st;
+  return h.getNumRow() == before + 1;
+}
+
 static void adoptModelWithAppendedRows(HighsMipSolverData& mipdata,
                                        const Highs& h) {
   mipdata.presolvedModel = h.getLp();
@@ -971,8 +1006,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // the log reported a successful append.  A failed append must be a
     // complete no-op instead, so the same-shaped M3 rule as passModel above
     // applies: presolvedModel is only overwritten on success.
-    if (h.addRow(blo, kHighsInf, (HighsInt)bi.size(), bi.data(), bv.data()) !=
-        HighsStatus::kOk) {
+    // sdRootDeliverRow: a tiny coefficient is paid over its box or the row
+    // is refused, so what addRow receives it adds as given.
+    if (!sdRootDeliverRow(h, blo, bi, bv, mipdata.presolvedModel.col_lower_,
+                          mipdata.presolvedModel.col_upper_, mipdata.feastol)) {
       highsLogUser(log_options, HighsLogType::kWarning,
                    "[sd-root-agg] REFUSED to append the degenerate LINEAR "
                    "lin_sd: addRow rejected the row (%d nonzeros) against the "
@@ -1456,11 +1493,15 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // only what actually landed, and never count a row we refused.  The
     // corners were checked for deliverable indices before the first LP.
     for (const auto& cr : d.corners) {
-      if (h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
-                   cr.vals.data()) != HighsStatus::kOk) {
+      if (!sdRootDeliverRow(h, cr.rhs, cr.inds, cr.vals,
+                            mipdata.presolvedModel.col_lower_,
+                            mipdata.presolvedModel.col_upper_,
+                            drop_shift_cap)) {
         highsLogUser(log_options, HighsLogType::kWarning,
                      "[sd-root-agg] REFUSED an SD corner row (family %d, %d "
-                     "nonzeros): addRow rejected it; not counted.\n",
+                     "nonzeros): a coefficient below the delivery threshold "
+                     "cannot be paid for over its column's box; not "
+                     "counted.\n",
                      (int)cr.family, (int)cr.inds.size());
         continue;
       }
@@ -1471,8 +1512,9 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     if (have_agg_row &&
         sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
                                     agg_inds, "the aggregated EF-LP row") &&
-        h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
-                 agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
+        sdRootDeliverRow(h, agg_rhs, agg_inds, agg_vals,
+                         mipdata.presolvedModel.col_lower_,
+                         mipdata.presolvedModel.col_upper_, drop_shift_cap))
       appended_agg = 1;
     have_agg_row = appended_agg != 0;
     nnew = appended_agg + appended_corners;

@@ -102,9 +102,7 @@ KktReformulation::relaxation_refusal(RelaxationMode mode)
             why = "BEERS_ALLOW_MIP_LP='" + shown + "' is not understood; ";
           }
         return why +
-               "the mip-lp relaxation is internal and experimental (no "
-               "primal heuristics when the leader has integer columns, "
-               "issue #104); "
+               "the mip-lp relaxation is internal and experimental; "
                "set BEERS_ALLOW_MIP_LP=1 to run it";
       }
 
@@ -1140,39 +1138,19 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
             !heur_.rounding_enabled_
             && !user_heurs)
           return;
-        // The heuristics are written for the lp-lp model.  A mip-lp model
-        // whose leader has no integer columns IS that model (the follower
-        // is continuous in both modes), so they run there unchanged; with
-        // integer leader columns they stay off (issue #104).
-        if (relaxation_mode_ != RelaxationMode::LP_LP &&
-            leader_integer_cols_ > 0)
-          {
-            const bool verbose = ::beers::util::beers_verbose();
-            if (opts.root && verbose)
-              std::cout << "[padm-root] disabled (mip-lp with "
-                        << leader_integer_cols_
-                        << " integer leader columns)\n";
-            if (heur_.greedy_enabled_ && verbose)
-              std::cout << "[greedy-root] disabled (mip-lp with "
-                        << leader_integer_cols_
-                        << " integer leader columns)\n";
-            heur_.greedy_enabled_ = false;
-            heur_.rounding_enabled_ = false;
-            if (user_heurs)
-              {
-                // Same rule as the built-ins: the KKT candidate layout the
-                // heuristics hand over is the LP-LP one.
-                std::cerr << "[user-heur] " << heur_.user_heuristics_.size()
-                          << " registered heuristic(s) disabled (mip-lp "
-                             "with integer leader columns)\n";
-                heur_.user_heuristics_.clear();
-              }
-            return;
-          }
+        // The same heuristics run in both relaxations (issue #104): under
+        // mip-lp each engine keeps the integer leader columns integral on
+        // its own -- the completion rounds its leader seed, the polish fixes
+        // integer columns at rounded values, the dual vertex search walks
+        // at a fixed rounded point of them, PADM's first block keeps their
+        // integrality (a MIP), and a user point passes the integrality
+        // pre-gate -- and every candidate ends in the MIP's own acceptance,
+        // which checks integrality.
         if (relaxation_mode_ != RelaxationMode::LP_LP &&
             ::beers::util::beers_verbose())
-          std::cout << "[heuristics] enabled under mip-lp: the leader has "
-                       "no integer columns\n";
+          std::cout << "[heuristics] enabled under mip-lp: "
+                    << leader_integer_cols_ << " integer leader column"
+                    << (leader_integer_cols_ == 1 ? "" : "s") << "\n";
         heur_.padm_opts_ = opts;
 
         install_greedy(opts);
