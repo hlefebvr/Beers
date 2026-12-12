@@ -361,6 +361,28 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
                        const std::atomic<bool>* stop, const TraceTag& tag)
 {
   Highs& m = model_;
+  // A MIP block solve whose presolve-and-root share alone (mip_solve_work
+  // at zero iterations) exceeds the clamp is not started: it could only be
+  // interrupted after the clamp, and on a large leader the MIP's presolve
+  // and root LP are not interrupted at all (bab6_0_100 under -r mip-lp,
+  // 57 120 binary leader columns: one first-block solve ran 52.7 s, past
+  // the -t limit).  The skip is a clamp hit, as the guessed-cutoff sub-MIP
+  // skips a call whose estimate alone exhausts its allowance.
+  if (mip_ && tick_clamp > 0.0
+      && padm_block_detail::mip_solve_work(
+           0.0, 0.0, double(m.getLp().a_matrix_.numNz())) > tick_clamp)
+    {
+      clamp_hit_ = true;
+      if (padm_block_detail::subsolve_trace())
+        std::fprintf(stderr,
+                     "[padm-subsolve] block=%s mip skipped: root estimate "
+                     "%.4g over clamp %.4g (nnz=%d)\n",
+                     tag.block,
+                     padm_block_detail::mip_solve_work(
+                       0.0, 0.0, double(m.getLp().a_matrix_.numNz())),
+                     tick_clamp, int(m.getLp().a_matrix_.numNz()));
+      return MIPSolverExitCode::TIME_LIMIT;
+    }
   // The solver reads time_limit against the model's CUMULATIVE run clock
   // (determinism.md, #27), and this model persists across solves and
   // node-PADM runs: a bare per-solve limit refuses every solve once the
