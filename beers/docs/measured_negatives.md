@@ -21,6 +21,28 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Face-canonical point of the root LP as a root heuristics' seed (2026-12-12, issue #424)
+
+The root heuristics (greedy completion, then PADM) read the root LP vertex, and which optimal
+vertex the root LP returns depends on its pivot path. The minimiser of the branching rule's
+generic face objective over the root LP's optimal face (`faceCanonicalPoint`) is independent
+of that path, so it was tried as the seed on the twelve multidimensional knapsack interdiction
+instances of #413 (`-r lp-lp`, seeds 0-4, root only), against the seed that ships, the optimum
+of the plain LP (the presolved model without the strong-duality rows):
+
+| seed of the first pass / of the second pass | mean gap of the root incumbent to the optimum | root incumbent optimal |
+|---|---|---|
+| root vertex / first LP vertex (the ports head) | 4.86 % | 10 of 60 |
+| face point (dual-side objective) / first LP vertex | 4.91 % | 10 of 60 |
+| root vertex / face point (dual-side objective) | 3.79 % | 9 of 60 |
+| root vertex / face point (primal generic objective only) | 3.74 % | 9 of 60 |
+| root vertex / plain LP optimum (ships) | 0.78 % | 40 of 60 |
+
+The face point is a point of the same optimal face, with the same fractional leader decisions
+the vertices have; independence from the pivot path alone does not give PADM a better basin.
+The plain LP's optimum has none of the strong-duality rows, and PADM from it finds the optimum
+at the root on eight of the twelve instances, on every seed.
+
 ### Root complementarity cuts taken back when the root loop leaves the bound unmoved (2026-12-07, issue #301)
 
 The root intersection cuts (`bilevel_compl_root_cuts`, default on) win and lose on different

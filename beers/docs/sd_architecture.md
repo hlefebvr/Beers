@@ -106,9 +106,12 @@ from a valid basis: it skips the LP presolve, its dual simplex starts warm
 (at `-j 2` and above, with the aggregated row appended, the root LP race
 arms and its lanes start only if that warm solve outlives the grace), and
 the first LP's iterations and work are counted as
-the root LP's, the yardstick of the root heuristics' work budget.  The first LP's optimum is
-also kept as a second root-heuristic seed, published where an appended
-aggregated row moved the root vertex.
+the root LP's, the yardstick of the root heuristics' work budget.  Where
+an aggregated row is appended, the block also solves the plain LP (the
+presolved model without the corner rows and the aggregated row), the way
+the first LP is solved, and keeps its optimum as a second root-heuristic
+seed: unlike the root vertex, it does not depend on the pivot path of the
+root LP.
 
 **Single surviving type.**  When every link keeps exactly one facet,
 Fourier-Motzkin on the free z_p projects the EF onto one row:

@@ -27,6 +27,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- On the upstream ports branch, the second root-heuristic seed is the
+  optimum of the plain LP (the presolved model without the strong-duality
+  rows) instead of the first root LP's, so greedy and PADM run from a point
+  that does not depend on which optimal vertex the root LP returns; one
+  extra LP where an aggregated row is appended (#424).
 - On the upstream ports branch, the automatic choice of the face-canonical
   branching point is independent of which optimal vertex the node LP
   returns: it requires a finite bound on every pair dual and counts the

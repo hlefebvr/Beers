@@ -312,6 +312,19 @@ if(BUILD_BEERS)
             --require "^  SD root block .*EF: aggregated row derived"
             --require "^[[]sd-root-agg[]] root LP seeded with the first LP's basis [(]1 later rows basic[)]$"
             --require-optimal --reference-optimum 26100.1384554)
+  # The second root seed is the plain LP's optimum (the presolved model
+  # without the strong-duality rows), which does not depend on which optimal
+  # vertex the root LP returns: on OR10x100-0.50_10.dat-50 PADM (alt) from it
+  # gives the root incumbent 27383.95 on every seed, where the root vertex
+  # and the first LP's vertex give 28454.82 at best.
+  foreach(_seed 0 3)
+    _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 60
+              "_plain_seed_s${_seed}"
+              --solver-arg=-V --solver-arg=--seed --solver-arg=${_seed}
+              --require "^[[]sd-root-agg[]] plain LP [(]second root seed[)]: optimal"
+              --require "^ +[*] PADM [(]alt[)] +27383[.]95"
+              --require-optimal --reference-optimum 26100.1384554)
+  endforeach()
   # One facet per link, one family on every link: the corner is the
   # extended formulation's exact projection, so the strong-duality block
   # appends that corner alone and solves no LP (no first LP, no EF).
