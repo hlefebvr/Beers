@@ -448,15 +448,18 @@ if(BUILD_BEERS)
             --relaxation mip-lp --threads 1 --solver-arg=-V
             --solver-arg=-o --solver-arg=mip_max_nodes=1
             --require "^[[]heuristics[]] enabled under mip-lp: 410 integer leader columns$"
-            --require "^[[]dvs-rootlp[]] .* int_fixed=410$"
+            --require "^[[]dvs-rootlp[]] .* int_fixed=410 int_row_viol=[0-9]+$"
             --require "^ +[*] +DVS [(]root LP[)] +-?[0-9]")
   # The integer-column walk also runs on an exact strong-duality model
   # under -r lp-lp (binarized linking columns): the search refused every
-  # model with an integer column before issue #104.
+  # model with an integer column before issue #104.  The seeded walk starts
+  # from the completion's point (21) with its 24 binary columns fixed, finds
+  # its start vertex's pinned LP feasible there (start=21) and pivots on the
+  # follower's dual polyhedron (205 moves measured).
   _beers_test(beers_tree-25_1-3-3_001 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
             "_dvs_integer_walk"
             --threads 1 --solver-arg=-V --require-optimal --reference-optimum 13
-            --require "^[[]dvs-(rootlp|seeded|nopoint)[]] .* int_fixed=[1-9][0-9]*$")
+            --require "^[[]dvs-seeded[]] src=[^ ]+ src_obj=21 start=21 .* moves=[1-9][0-9]* .* int_fixed=24 int_row_viol=0$")
   # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
   # interKP-400-100-4-3 at seed 1 the second stock restart's rebuild is

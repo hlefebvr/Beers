@@ -2141,7 +2141,8 @@ namespace beers
                     "lp_iters=%lld ftran=%d t_best=%.3f t_dstart=%.3f "
                     "t_startlp=%.3f cap=%.1f presolve=%d t_lp=%.3f t_move=%.3f "
                     "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f "
-                    "root_eff=%.3f max_dry=%.3f int_fixed=%d\n",
+                    "root_eff=%.3f max_dry=%.3f int_fixed=%d "
+                    "int_row_viol=%d\n",
                     tag, src, st.start_obj, st.best_obj,
                     st.result, st.start_gap, st.min_gap, st.feas_lps,
                     st.feas_moves, st.t_feas, st.iters, st.moves, st.improving,
@@ -2151,7 +2152,7 @@ namespace beers
                     st.cache_hits, st.ticks, st.effort, double(dc.secs),
                     double(data_out->synthetic_ticks)
                       / double(det_ticks_per_sec()), st.max_dry,
-                    st.int_fixed);
+                    st.int_fixed, st.int_row_viol);
           }
         r_.heur_.record_heur_result(
           {row, dc.found, dc.found ? dc.obj : Real(0), dc.secs});

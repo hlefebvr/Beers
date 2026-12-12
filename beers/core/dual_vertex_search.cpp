@@ -389,6 +389,31 @@ namespace beers
       return true;
     }
 
+    int DualVertexSearch::primal_rows_violated(const std::vector<double>& z) const
+    {
+      // Activities of the rows that hold no dual column (drow_src_ are the
+      // dual-only rows; a row with a dual column is a follower row whose
+      // dual side the walk owns), on plp_'s matrix.
+      HighsSparseMatrix colwise;
+      const HighsLp& lp = plp_->highs().getLp();
+      const HighsSparseMatrix* a = &BeersObjectLp::colwiseMatrix(lp, colwise);
+      std::vector<double> act(n_row_, 0.0);
+      std::vector<char> has_dual(n_row_, 0);
+      for (int j = 0; j < n_col_; ++j)
+        for (HighsInt p = a->start_[j]; p < a->start_[j + 1]; ++p)
+          {
+            act[a->index_[p]] += a->value_[p] * z[j];
+            if (j >= first_dual_ && j < first_dual_ + n_dual_)
+              has_dual[a->index_[p]] = 1;
+          }
+      int n = 0;
+      for (int r = 0; r < n_row_; ++r)
+        if (!has_dual[r] && (act[r] < row_lo_[r] - 1e-6 * (1 + std::fabs(row_lo_[r]))
+                             || act[r] > row_hi_[r] + 1e-6 * (1 + std::fabs(row_hi_[r]))))
+          ++n;
+      return n;
+    }
+
     double DualVertexSearch::solve_primal(bool presolved)
     {
       ++stats_.lps;
@@ -611,6 +636,7 @@ namespace beers
           z_int = z;
           if (!fix_integers(z_int)) return finish("int-empty-box");
           stats_.int_fixed = (int)int_cols_.size();
+          stats_.int_row_viol = primal_rows_violated(z_int);
         }
       const std::vector<double>& z0 = int_cols_.empty() ? z : z_int;
       dstart_presolve_ = P.start_presolve;

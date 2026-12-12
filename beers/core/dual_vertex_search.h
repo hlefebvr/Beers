@@ -110,6 +110,10 @@ namespace beers
         double start_obj = 1e300, best_obj = 1e300;
         // integer columns the run held fixed (fix_integers)
         int int_fixed = 0;
+        // rows without a dual column that the fixed (rounded) start point
+        // violates by more than 1e-6: a rounded start that breaks such a row
+        // (a leader row) has no feasible pinned LP at this integer point
+        int int_row_viol = 0;
         const char* result = "none";
       };
 
@@ -187,6 +191,8 @@ namespace beers
       // and elp_, and write the fixed value into z; false when a box holds
       // no integer.
       bool fix_integers(std::vector<double>& z);
+      // rows without a dual column violated at z (Stats::int_row_viol)
+      int primal_rows_violated(const std::vector<double>& z) const;
       // solve plp_; returns objective or +inf
       double solve_primal(bool presolved = false);
       bool dual_start(const std::vector<double>& z);
