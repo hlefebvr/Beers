@@ -1,0 +1,29 @@
+--- a/highs/presolve/PresolveComponent.cpp
++++ b/highs/presolve/PresolveComponent.cpp
+@@ -21,22 +21,19 @@
+   return HighsStatus::kOk;
+ }
+ 
+-void PresolveComponent::negateReducedLpColDuals() {
+-  for (HighsInt col = 0; col < data_.reduced_lp_.num_col_; col++)
+-    data_.recovered_solution_.col_dual[col] =
+-        -data_.recovered_solution_.col_dual[col];
+-  return;
+-}
+-
+ HighsPresolveStatus PresolveComponent::run() {
+   presolve::HPresolve presolve;
++  // an out-of-memory return books no edits of a previous run
++  matrix_edits = 0;
+   if (!presolve.okSetInput(data_.reduced_lp_, *options_,
+                            options_->presolve_reduction_limit, timer)) {
+     presolve_status_ = HighsPresolveStatus::kOutOfMemory;
+     return presolve_status_;
+   }
+ 
++  presolve.setMatrixEditLimit(matrix_edit_limit);
+   presolve.run(data_.postSolveStack);
++  matrix_edits = presolve.matrixEdits();
+   data_.presolve_log_ = presolve.getPresolveLog();
+   presolve_status_ = presolve.getPresolveStatus();
+   return presolve_status_;

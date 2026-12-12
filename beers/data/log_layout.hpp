@@ -186,7 +186,7 @@ namespace beers { namespace util {
   // Process-global and single-threaded by construction: these phases run
   // strictly one after another on the main thread, before the tree starts.
   // --------------------------------------------------------------------
-  // Defined ONCE, in libhighs (log_layout.cpp), with the phase state below.
+  // Defined ONCE, in libbeers (log_layout.cpp), with the phase state below.
   // As header inlines, each binary kept its own copy of the statics: the
   // beers executable's clock started in main, the library's at its
   // own first call, so a block closed by the library printed a "total"
@@ -284,7 +284,6 @@ namespace beers { namespace util {
   /// handover to the tree, and stops before the Solving report and at exit
   /// or a fatal signal, giving the terminal back.
   bool live_rows_enabled();
-  bool log_footer_active();
   void log_footer_stage(const std::string& stage);
   /// What the stage is doing, when no LiveRow says it (the tree's snapshot).
   void log_footer_detail(const std::string& text);

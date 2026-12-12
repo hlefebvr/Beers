@@ -9,9 +9,6 @@
 
 namespace beers { namespace lp {
 
-using factor_impl::benchStats;
-using factor_impl::tsc;
-
 // ---------------------------------------------------------------------------
 // Live rows and positions on top of an older epoch.
 

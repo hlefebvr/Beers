@@ -172,10 +172,6 @@ void nonbasicStatusRule(const HighsLp& lp,
                         const HighsIndexCollection& changed, bool cols,
                         HighsBasis& basis);
 
-LpBasisStatus toLpStatus(const HighsBasisStatus status) {
-  return static_cast<LpBasisStatus>(status);
-}
-
 // The object's basis as the neutral one (the adapter's conversion: exact
 // unless alien, no payload).
 void fromHighsBasis(const HighsBasis& from, LpBasis& to) {
@@ -222,27 +218,6 @@ void deletionMask(const HighsIndexCollection& c, HighsInt num,
   } else if (c.is_mask_) {
     for (HighsInt i = 0; i < num && i < HighsInt(c.mask_.size()); ++i)
       if (c.mask_[size_t(i)]) del[size_t(i)] = 1;
-  }
-}
-
-LpStatus lpStatusOf(const HighsModelStatus status) {
-  switch (status) {
-    case HighsModelStatus::kOptimal:
-      return LpStatus::kOptimal;
-    case HighsModelStatus::kObjectiveBound:
-      return LpStatus::kObjectiveCutoff;
-    case HighsModelStatus::kInfeasible:
-      return LpStatus::kInfeasible;
-    case HighsModelStatus::kUnbounded:
-      return LpStatus::kUnbounded;
-    case HighsModelStatus::kIterationLimit:
-      return LpStatus::kIterationLimit;
-    case HighsModelStatus::kTimeLimit:
-      return LpStatus::kTimeLimit;
-    case HighsModelStatus::kInterrupt:
-      return LpStatus::kInterrupted;
-    default:
-      return LpStatus::kUnknown;
   }
 }
 
@@ -1617,9 +1592,8 @@ class BeersSimplex::Host final : public BeersLpRouteHost {
   }
   LpMethod resolvedMethod(LpMethod method) const override {
     const HighsOptions& options = *s_.options_;
-    // Options that override any method choice (iCrash, centring), then
-    // the request's, then the one solver / simplex_strategy select.
-    if (options.icrash) return LpMethod::kDefault;
+    // The option that overrides any method choice (centring), then the
+    // request's, then the one solver / simplex_strategy select.
     if (options.run_centring) return LpMethod::kBarrier;
     if (method != LpMethod::kDefault) return method;
     const std::string& solver = options.solver;
@@ -1627,9 +1601,8 @@ class BeersSimplex::Host final : public BeersLpRouteHost {
       return options.simplex_strategy == kSimplexStrategyPrimal
                  ? LpMethod::kPrimalSimplex
                  : LpMethod::kDualSimplex;
-    if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
+    if (solver == kIpmString || solver == kIpxString)
       return LpMethod::kBarrier;
-    if (solver == kPdlpString) return LpMethod::kFirstOrder;
     return LpMethod::kDefault;
   }
   // What the routes leave to the object, exactly the composite's rule:
@@ -1727,7 +1700,6 @@ LpReturn BeersSimplex::Host::reduceModel(double time_limit,
   if (lp.num_col_ <= 0 || lp.num_row_ <= 0 || !lp.a_matrix_.isColwise() ||
       lp.a_matrix_.numNz() == 0 || integral ||
       s_.highs_->simplexCrossedBounds() ||
-      s_.highs_->getModel().isQp() ||
       s_.highs_->getModel().needsMods(s_.options_->infinite_cost))
     return LpReturn::kError;
   if (time_limit <= 0) {

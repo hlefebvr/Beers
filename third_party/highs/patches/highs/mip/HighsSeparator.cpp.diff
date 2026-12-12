@@ -1,0 +1,18 @@
+--- a/highs/mip/HighsSeparator.cpp
++++ b/highs/mip/HighsSeparator.cpp
+@@ -16,7 +16,7 @@
+ 
+ HighsSeparator::HighsSeparator(const HighsMipSolver& mipsolver,
+                                const std::string& name)
+-    : numCutsFound(0), numCalls(0) {
++    : numCutsFound(0), numCalls(0), name_(name) {
+   /*
+   this->clockIndex = -1;
+   // Don't get the clock index when analyse_mip_time is false - as
+@@ -41,5 +41,6 @@
+   if (!lpRelaxation.getMipSolver().mipdata_->parallelLockActive())
+     lpRelaxation.getMipSolver().profiling_->stop(clockIndex);
+ 
++  // Every cut this separator delivers goes through the pool.
+   numCutsFound += cutpool.getNumCuts() - currNumCuts;
+ }

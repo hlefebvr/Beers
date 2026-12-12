@@ -9,9 +9,6 @@
 
 namespace beers { namespace lp {
 
-using factor_impl::benchStats;
-using factor_impl::tsc;
-
 // ---- compact etas ---------------------------------------------
 
 bool BasisFactor::activateDeferredRow(int i) {
@@ -84,7 +81,6 @@ void BasisFactor::ensureDirty() {
 bool BasisFactor::updateCompact(int position, int q, const IndexedVector& alphaCol) {
   FactorEpoch& e = *current_;
   sampleKappa();
-  const uint64_t a0 = tsc();
   const double* const av = alphaCol.values();
   const double pv = av[position];
   if (!std::isfinite(pv) || std::fabs(pv) < tol_.updatePivot) {
@@ -97,14 +93,12 @@ bool BasisFactor::updateCompact(int position, int q, const IndexedVector& alphaC
   CompactEtaFile& ce = e.cetas;
   ce.begin();
   const double drop = tol_.drop;
-  int64_t etaCountNew = 0, patCountNew = 0;
   auto put = [&](int r) {
     const double a = av[r];
     if (r == position || !(std::fabs(a) >= drop)) return;
     const int32_t var = head[r];
     if (var >= n) return;
     ce.pushEta(var, a);
-    ++etaCountNew;
   };
   if (alphaCol.indexed()) {
     ce.reserveEta(size_t(alphaCol.count()));
@@ -128,10 +122,7 @@ bool BasisFactor::updateCompact(int position, int q, const IndexedVector& alphaC
     const int i = lv - n;
     ce.reservePattern(size_t(rstart[i + 1] - rstart[i]));
     for (int32_t k = rstart[i]; k < rstart[i + 1]; ++k)
-      if (posT[cindex[k]] >= 0) {
-        ce.pushPattern(cindex[k], rval[k]);
-        ++patCountNew;
-      }
+      if (posT[cindex[k]] >= 0) ce.pushPattern(cindex[k], rval[k]);
   }
   ce.endLeavePattern();
   if (q >= n) {
@@ -139,30 +130,19 @@ bool BasisFactor::updateCompact(int position, int q, const IndexedVector& alphaC
     const int32_t* const pov = e.pivotOfVar.data();
     ce.reservePattern(size_t(rstart[i + 1] - rstart[i]));
     for (int32_t k = rstart[i]; k < rstart[i + 1]; ++k)
-      if (pov[cindex[k]] >= 0) {
-        ce.pushPattern(cindex[k], rval[k]);
-        ++patCountNew;
-      }
+      if (pov[cindex[k]] >= 0) ce.pushPattern(cindex[k], rval[k]);
   }
   ce.commit(position, lv, q, pv);
   posT_[size_t(lv)] = -1;
   posT_[size_t(q)] = position;
   headT_[size_t(position)] = q;
   dirtyValid_ = false;
-  if (benchStats()) {
-    ++cstats_.appends;
-    cstats_.etaEntries += etaCountNew;
-    cstats_.patternEntries += patCountNew;
-    cstats_.cycles[6] += tsc() - a0;
-  }
   return true;
 }
 
 void BasisFactor::solveColumnCompact(const IndexedVector& rhs, IndexedVector& out, SolveClass cls) {
   const FactorEpoch& e = *current_;
   const int n = lp_->numCol(), m = lp_->numRow();
-  if (benchStats()) ++cstats_.compactColumns;
-  uint64_t c0 = tsc();
   out.clear();
   work_.setDim(e.k);
   const double* const b = rhs.values();
@@ -213,15 +193,8 @@ void BasisFactor::solveColumnCompact(const IndexedVector& rhs, IndexedVector& ou
     }
     work_.markCleared();
   }
-  uint64_t c1 = tsc();
-  if (benchStats()) cstats_.cycles[0] += c1 - c0;
   noteEtaWork(e.cetas.applyForward(v, b), cls);
   ensureDirty();
-  c0 = tsc();
-  if (benchStats()) {
-    cstats_.cycles[1] += c0 - c1;
-    if (!v.indexed()) ++cstats_.vDense;
-  }
   // Expansion into positions.
   const double* const vv = v.values();
   const int32_t* const posT = posT_.data();
@@ -257,9 +230,8 @@ void BasisFactor::solveColumnCompact(const IndexedVector& rhs, IndexedVector& ou
   if (!sparse) out.dropIndex();
   double* const ov = out.values();
   {
-    // One loop per mode (indexed adds / raw accumulation), the
-    // statistics counted in registers; same terms in the same order.
-    int64_t vCountAdd = 0, termBAdd = 0;
+    // One loop per mode (indexed adds / raw accumulation); same terms in
+    // the same order.
     if (sparse) {
       for (int a = 0; a < vCount; ++a) {
         const int c = vIndexed ? vIdx[a] : a;
@@ -269,10 +241,8 @@ void BasisFactor::solveColumnCompact(const IndexedVector& rhs, IndexedVector& ou
         if (p < 0) continue;  // cancelled leaving structural
         out.add(p, val);
         const int t0 = pivotOfVar[c];
-        ++vCountAdd;
         if (t0 >= 0) {
           const int cl = colOfPiv[t0];
-          termBAdd += aStart[cl + 1] - aStart[cl];
           for (int32_t q = aStart[cl], end = aStart[cl + 1]; q < end; ++q) out.add(aTarget[q], aValue[q] * val);
         } else {
           for (int32_t q = cstart[c]; q < cstart[c + 1]; ++q) {
@@ -291,10 +261,8 @@ void BasisFactor::solveColumnCompact(const IndexedVector& rhs, IndexedVector& ou
         if (p < 0) continue;  // cancelled leaving structural
         ov[p] += val;
         const int t0 = pivotOfVar[c];
-        ++vCountAdd;
         if (t0 >= 0) {
           const int cl = colOfPiv[t0];
-          termBAdd += aStart[cl + 1] - aStart[cl];
           for (int32_t q = aStart[cl], end = aStart[cl + 1]; q < end; ++q) ov[aTarget[q]] += aValue[q] * val;
         } else {
           for (int32_t q = cstart[c]; q < cstart[c + 1]; ++q) {
@@ -304,10 +272,6 @@ void BasisFactor::solveColumnCompact(const IndexedVector& rhs, IndexedVector& ou
           }
         }
       }
-    }
-    if (benchStats()) {
-      cstats_.vCount += vCountAdd;
-      cstats_.termB += termBAdd;
     }
   }
   // Pass 2: a dirty position whose epoch variable was a logical received
@@ -363,18 +327,11 @@ void BasisFactor::solveColumnCompact(const IndexedVector& rhs, IndexedVector& ou
   }
   v.clear();
   out.pack(tol_.drop);
-  if (benchStats()) {
-    cstats_.outDense += !sparse;
-    cstats_.exp[0] += uint64_t(out.count());
-    cstats_.cycles[2] += tsc() - c0;
-  }
 }
 
 void BasisFactor::solveRowCompact(IndexedVector& c, IndexedVector& y, SolveClass cls) {
   const FactorEpoch& e = *current_;
   const int n = lp_->numCol(), m = lp_->numRow();
-  if (benchStats()) ++cstats_.compactRows;
-  uint64_t c0 = tsc();
   y.clear();
   ensureDirty();
   IndexedVector& tv = cv_;
@@ -439,11 +396,7 @@ void BasisFactor::solveRowCompact(IndexedVector& c, IndexedVector& y, SolveClass
       }
     }
   }
-  uint64_t c1 = tsc();
-  if (benchStats()) cstats_.cycles[3] += c1 - c0;
   noteEtaWork(e.cetas.applyBackward(tv, y), cls);
-  c0 = tsc();
-  if (benchStats()) cstats_.cycles[4] += c0 - c1;
   work_.setDim(e.k);
   {
     // work_ is clear and the variables' pivots are distinct: each add()
@@ -498,7 +451,6 @@ void BasisFactor::solveRowCompact(IndexedVector& c, IndexedVector& y, SolveClass
   work_.markCleared();
   c.clear();
   y.pack(tol_.drop);
-  if (benchStats()) cstats_.cycles[5] += tsc() - c0;
 }
 
 }}  // namespace beers::lp

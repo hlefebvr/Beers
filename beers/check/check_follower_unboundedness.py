@@ -95,9 +95,9 @@ def main():
         assert improving not in out and '    Unboundedness' not in out, out
 
         for args, threads in [(['-j', '2'], '2'),
-                              (['-j', '2', '--highs-option', 'threads=1'], '1'),
-                              (['-j', '1', '--highs-option', 'threads=2'], '2'),
-                              (['--highs-option', 'threads=0'], None)]:
+                              (['-j', '2', '-o', 'threads=1'], '1'),
+                              (['-j', '1', '-o', 'threads=2'], '2'),
+                              (['-o', 'threads=0'], None)]:
             out = run(max_stem, [flag, '-V', *args], 2)
             assert re.search(r'^    LP threads +' + lp_threads(out, threads) + '$',
                              out, re.M), out
@@ -120,7 +120,7 @@ def main():
         out = run(zero_box)
         assert 'direction box objective is exactly zero' in out and 'LP threads' not in out, out
         equality = instance('equality', 'MAXIMIZE', 1, row_sense='E')
-        out = run(equality, ['-j', '2', '--highs-option', 'threads=1'])
+        out = run(equality, ['-j', '2', '-o', 'threads=1'])
         assert 'auxiliary optimum zero' in out and 'Bilevel Presolve\n' in out, out
 
         # y <= 1 bounds the follower through a row, while its variable upper
@@ -130,11 +130,11 @@ def main():
                                row_sense='L',
                                shared_bound=False, row_x=0, row_rhs=1,
                                integer_leader=True)
-        thread_args = [(['-j', '2', '--highs-option', 'threads=1'], '1'),
-                       (['-j', '1', '--highs-option', 'threads=2'], '2'),
-                       (['-j', '2', '--highs-option', 'threads=0'], None),
-                       (['-j', '2', '--highs-option', 'threads=2',
-                         '--highs-option', 'threads=1'], '1')]
+        thread_args = [(['-j', '2', '-o', 'threads=1'], '1'),
+                       (['-j', '1', '-o', 'threads=2'], '2'),
+                       (['-j', '2', '-o', 'threads=0'], None),
+                       (['-j', '2', '-o', 'threads=2',
+                         '-o', 'threads=1'], '1')]
         for mode in ('lp-lp', 'mip-lp'):
             for enabled in (False, True):
                 for args, threads in thread_args:
@@ -162,9 +162,9 @@ def main():
                                capture_output=True, text=True, env=env, timeout=5)
             assert p.returncode == 1, (value, p.stdout, p.stderr)
         p = subprocess.run([solver, '-i', str(max_stem), flag,
-                            '--highs-option', 'not_a_highs_option=1'],
+                            '-o', 'not_a_highs_option=1'],
                            capture_output=True, text=True, env=env, timeout=10)
-        assert p.returncode == 1 and 'HiGHS rejected' in p.stdout + p.stderr, p
+        assert p.returncode == 1 and 'unknown option name or invalid value' in p.stdout + p.stderr, p
     print('Follower-unboundedness CLI checks passed')
 
 

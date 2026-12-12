@@ -150,8 +150,8 @@ namespace beers
       /// of highs_options_; this is carried only so the banner can name it.
       std::string preset_;
       Real  memory_limit_gb_;     //< GB cap on open-node storage estimate (0 = none)
-      /// HiGHS options for the main KKT model, in order (-o / --option /
-      /// --highs-option name=value, --options-file, the preset's settings in
+      /// HiGHS options for the main KKT model, in order (-o / --option
+      /// name=value, --options-file, the preset's settings in
       /// front), applied LAST in configure() so they override every
       /// driver-set value.  The feature controls (feature_controls.h) are
       /// set here; any other option is a measurement passthrough, not a

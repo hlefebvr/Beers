@@ -2,29 +2,31 @@
 
 A fork of [HiGHS](https://github.com/ERGO-Code/HiGHS) extended into a solver for **linear
 bilevel optimization**: the KKT reformulation's complementarity conditions are enforced by
-native branch-and-bound rather than by big-M binaries. The solver is **Beers**. Upstream's LP,
-QP and MIP solvers are unchanged in behaviour and still build.
+native branch-and-bound rather than by big-M binaries. The solver is **Beers**. Upstream's
+simplex, interior point and MIP solvers are unchanged in behaviour; the repository has no
+PDLP and no QP solver, and `Highs::run` refuses a model with a quadratic objective.
 
 Almost every file the fork adds lives under `beers/` or `website/`. The others are the
 repository's own `README.md`, `AGENTS.md`, `CLAUDE.md`, `UPSTREAM_DIFF.md`,
-`README_HiGHS.md`, `CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`,
-`.github/workflows/ci.yml`, and seven files inside upstream directories:
+`CHANGELOG.md`, `RELEASING.md`, `.agents/`, `.claude/`,
+`.github/workflows/ci.yml`, the ports record [`third_party/highs/PORTS.md`](third_party/highs/PORTS.md),
+and the few files written for Beers that live in the vendored
+block `third_party/highs/` and are listed in
+[`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md).
 
-- `highs/lp_data/HighsSimplex.{h,cpp}` and `highs/lp_data/BeersSimplexSolver.{h,cpp}`, the
-  simplex interface of the solver object and its Beers LP implementation,
-- `highs/util/HighsCondVarWait.h`,
-- `check/TestCAPIPin.cpp`, and one test fixture,
-  `check/instances/general20-20-20-20-20-2.kkt.mps`, next to the upstream test that reads it.
-
-Every other path is upstream's, and the ones that differ from the baseline are the fork's
-patches; `git diff --diff-filter=M 04024d701 HEAD -- highs app check cmake examples` lists
-exactly those (without `--diff-filter=M` the list also shows the added files).
+Upstream's files live in `third_party/highs/`, in upstream's layout; `VENDORED.md` lists every
+patched file with its reason and keeps one diff per patched file against the baseline. The
+upstream files the fork changed most are Beers code under `beers/forked/`, with their HiGHS
+names, next to the simplex interface of the solver object
+(`beers/forked/lp_data/HighsSimplex.{h,cpp}` and `BeersSimplexSolver.{h,cpp}`) and the cut
+helpers that vendored, forked and Beers files include (`beers/forked/mip/HighsCutSafety.{h,cpp}`
+and `HighsCutSense.h`).
 
 | | |
 |---|---|
 | **Upstream baseline** | `04024d701` — ERGO-Code/HiGHS, v1.15.1, merge of PR #3127 |
 | **Last upstream sync** | `608932cfb` — everything after it is fork work |
-| **Upstream ports** | since the hard fork, single ports only; none so far |
+| **Upstream ports** | since the hard fork, single ports; [`third_party/highs/PORTS.md`](third_party/highs/PORTS.md) records what was examined and ported |
 
 ```bash
 git diff 04024d701 HEAD      # the fork, exactly: the baseline is an ancestor of HEAD
@@ -38,12 +40,12 @@ does not restate it — a prose copy of a diff goes stale at every merge, and th
 
 | | |
 |---|---|
-| What the fork is, and how to build and run it | [`README.md`](README.md) — the repository's own README; upstream's is preserved at [`README_HiGHS.md`](README_HiGHS.md) |
+| What the fork is, and how to build and run it | [`README.md`](README.md) — the repository's own README; upstream's is preserved at [`third_party/highs/README.md`](third_party/highs/README.md) |
 | The flow through the solver, step by step | [`beers/docs/solver_flow.md`](beers/docs/solver_flow.md) |
 | Module map, conventions, and the documentation index | [`beers/README.md`](beers/README.md) |
 | The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](beers/docs/untuned_lp_side.md) |
 | Other changes below the MIP layer, which affect *every* model | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) |
-| How bilevel structure reaches the solver | `highs/lp_data/HighsLp.h` — `HighsBilevelAnnotations` |
+| How bilevel structure reaches the solver | `beers/forked/lp_data/HighsLp.h` — `BilevelAnnotations` |
 
 ---
 
@@ -56,16 +58,16 @@ Useful for reviewers, and for deciding what could go upstream.
 complementarity propagation and branching, the complementarity presolve routines, and the pair
 remapping. Plain LP and MIP solving is unaffected at run time.
 
-Note the *compilation* is not separate: the bodies under `beers/` link into `libhighs`,
-so they are built into the `highs` binary too — a change there can break a plain build even
-though it cannot change a plain solve.
+Note the *compilation* is not separate: the bodies under `beers/` link into `libbeers`,
+so they are built into every program that links it — a change there can break a plain build
+even though it cannot change a plain solve.
 
 **Generally applicable, active on every model:**
 
 | Change | Notes |
 |---|---|
 | Free-format MPS reader speedups | Pure win, no behaviour change |
-| `-fno-semantic-interposition` (`highs/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
+| `-fno-semantic-interposition` (`beers/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
 | LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |
 | `HighsCutPool` deferred retraction | Fixes a real cut-lifetime bug |
 | `HighsCutSense` | Fixes a class of silent wrong-answer bugs |
@@ -91,16 +93,17 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
    the container types — and `padm/padm_heuristic.cpp:374` returns the string
    `"(c) Martin Schmidt, Thomas Kleinert"`, a copyright assertion rather than an authorship
    note. `LICENSE.txt` and `AUTHORS` name Thomas Kleinert, Henri Lefebvre and Martin Schmidt;
-   the HiGHS notice and upstream's five authors are in `THIRD_PARTY_NOTICES.md`.
+   the HiGHS licence, its third-party notices and upstream's five authors are in
+   `third_party/highs/` (`LICENSE.txt`, `THIRD_PARTY_NOTICES.md`, `AUTHORS`).
 2. **Contribution guidance.** `CONTRIBUTING.md` covers building and testing, branching off
    `develop`, commit and pull request conventions, the `CHANGELOG.md` line, bug reports and the
    private contact address; upstream's `CONTRIBUTING.md` and `FEATURES.md` are not part of the
    fork. Open: a position on AI-generated PRs, what CI runs, and the fork-specific entry
-   conditions — that `beers/` bodies link into `libhighs`, that
+   conditions — that `beers/` bodies link into `libbeers`, that
    `docs/presolve_raw_index_contract.md` is required reading before `HPresolve.cpp`, that
    `docs/measured_negatives.md` and the documented negatives in `solver_options.md` must be
    read first, and that a performance claim needs a measurement.
-   (`README.md` has been rewritten for the fork; upstream's text moved to `README_HiGHS.md`,
+   (`README.md` has been rewritten for the fork; upstream's text is `third_party/highs/README.md`,
    with upstream CI badges and the unsupported Meson build instructions removed.)
 
 **Important**
@@ -143,9 +146,8 @@ in-source; no CI check compares them with upstream on non-bilevel models (see be
 6. **No CI coverage for the non-bilevel MIP changes.** The LP agreement tests cover the LP
    solver; a regression job against upstream on a MIPLIB subset would turn the MIP layer's
    result-preserving argument into a check.
-7. **CMake is the only supported build system.** The inherited Bazel and Meson builds,
-   their configuration templates and the Meson-only dependency wrap have been removed.
-   Python packaging continues to use CMake through scikit-build-core.
+7. **CMake is the only build system.** There is no Bazel or Meson build and no Python
+   package.
 
 **Minor**
 

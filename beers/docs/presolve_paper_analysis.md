@@ -647,7 +647,7 @@ instances carry pure-leader columns, ~18% are >=50% pure-leader (e.g. the
 MIPLIB-split family, atlanta-ip_50_50 at 91%).
 # presolve_paper_analysis narrative moved from core presolve source comments
 
-## Pair-safe probing guard: OR30 catastrophe and mode history (from highs/presolve/HPresolve.cpp, complementarityProbing)
+## Pair-safe probing guard: OR30 catastrophe and mode history (from beers/forked/presolve/HPresolve.cpp, complementarityProbing)
 
 commitIntersection may pin a complementarity MEMBER at zero.  That RESOLVES
 the pair: releaseResolvedComplementarityPairs drops it, both members lose

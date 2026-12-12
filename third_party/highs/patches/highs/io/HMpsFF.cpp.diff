@@ -1,0 +1,368 @@
+--- a/highs/io/HMpsFF.cpp
++++ b/highs/io/HMpsFF.cpp
+@@ -216,27 +216,27 @@
+ }
+ 
+ bool HMpsFF::timeout() {
+-  return time_limit_ > 0 && getWallTime() - start_time > time_limit_;
++  if (time_limit_ <= 0) return false;
++  // Reading the clock costs more than parsing a line of the file, so
++  // read it on only every kTimeoutCallInterval'th call, beginning with
++  // the first. The time limit can therefore be overrun by the time
++  // taken to read kTimeoutCallInterval lines, which for the largest
++  // files seen so far is under a millisecond
++  const HighsInt kTimeoutCallInterval = 1024;
++  if (num_call_before_clock_read > 0) {
++    num_call_before_clock_read--;
++    return false;
++  }
++  num_call_before_clock_read = kTimeoutCallInterval - 1;
++  return getWallTime() - start_time > time_limit_;
+ }
+ 
+ bool HMpsFF::getMpsLine(std::istream& file, std::string& strline, bool& skip) {
+-  const bool remove_trailing_comments = false;
+   skip = false;
+   if (!getline(file, strline)) return false;
+   if (is_empty(strline) || strline[0] == '*') {
+     skip = true;
+   } else {
+-    if (remove_trailing_comments) {
+-      // Remove any trailing comment
+-      const size_t p = strline.find_first_of(mps_comment_chars);
+-      if (p <= strline.length()) {
+-        // A comment character has been found, so erase from it to the end
+-        // of the line and check whether the line is now empty
+-        strline.erase(p);
+-        skip = is_empty(strline);
+-        if (skip) return true;
+-      }
+-    }
+     strline = trim(strline);
+     skip = is_empty(strline);
+   }
+@@ -263,6 +263,7 @@
+ #endif
+   if (f.is_open()) {
+     start_time = getWallTime();
++    num_call_before_clock_read = 0;
+     num_row = 0;
+     num_col = 0;
+     num_nz = 0;
+@@ -395,6 +396,52 @@
+   return true;
+ }
+ 
++namespace {
++
++bool isAsciiLetter(char c) {
++  const unsigned char u = static_cast<unsigned char>(c);
++  return (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z');
++}
++
++// Whether c is upper_case_letter, ignoring case
++bool isLetter(char c, char upper_case_letter) {
++  return c == upper_case_letter || c == upper_case_letter + 'a' - 'A';
++}
++
++// Necessary condition for word to be identified as a section keyword
++// by the sequence of comparisons in HMpsFF::checkFirstWord, so that a
++// word failing this test can be rejected without performing them.
++//
++// All the keywords compared against there consist of ASCII letters,
++// and all but MAX and MIN are compared in full and are between three
++// and eleven characters long, DELAYEDROWS being the longest. MAX and
++// MIN are compared as prefixes, so a word beginning with either can be
++// identified as a keyword whatever its remaining characters are, and
++// must be accepted here regardless of its length.
++//
++// Note that the comparisons are made against an upper-case copy of
++// word, and that std::toupper maps a character onto an ASCII letter
++// only if it is an ASCII letter already, so testing the characters of
++// word itself loses nothing.
++bool couldBeSectionKeyword(const std::string& word) {
++  if (word.size() < 3) return false;
++  if (!isAsciiLetter(word[0]) || !isAsciiLetter(word[1]) ||
++      !isAsciiLetter(word[2]))
++    return false;
++  // MAX and MIN are matched as prefixes
++  if (isLetter(word[0], 'M') &&
++      ((isLetter(word[1], 'A') && isLetter(word[2], 'X')) ||
++       (isLetter(word[1], 'I') && isLetter(word[2], 'N'))))
++    return true;
++  // Every other keyword is matched in full
++  if (word.size() > 11) return false;
++  for (size_t iChar = 3; iChar < word.size(); iChar++)
++    if (!isAsciiLetter(word[iChar])) return false;
++  return true;
++}
++
++}  // namespace
++
+ // Assuming string is not empty.
+ HMpsFF::Parsekey HMpsFF::checkFirstWord(std::string& strline, size_t& start,
+                                         size_t& end, std::string& word) const {
+@@ -408,6 +455,12 @@
+   end = first_word_end(strline, start + 1);
+ 
+   word = strline.substr(start, end - start);
++
++  // Reject a word that cannot be a section keyword before copying it
++  // and comparing it against each keyword in turn. This is what the
++  // first word of a data line is, so the comparisons are otherwise
++  // made, and all fail, for every entry in the file
++  if (!couldBeSectionKeyword(word)) return HMpsFF::Parsekey::kNone;
+ 
+   // Create an upper-case version of WORD, so that keywords are
+   // read as if they were in lower or mixed case
+@@ -657,8 +710,8 @@
+       return HMpsFF::Parsekey::kFail;
+     }
+ 
+-    std::string rowname = first_word(strline, start + 1);
+-    size_t rowname_end = first_word_end(strline, start + 1);
++    size_t rowname_end;
++    std::string rowname = first_word(strline, start + 1, rowname_end);
+ 
+     // Detect if file is in fixed format.
+     if (!is_end(strline, rowname_end)) {
+@@ -728,11 +781,10 @@
+   col_value.assign(num_row, 0);
+   col_index.resize(num_row);
+ 
+-  auto parseName = [&rowidx, this](std::string name) {
+-    auto mit = rowname2idx.find(name);
+-
+-    assert(mit != rowname2idx.end());
+-    rowidx = mit->second;
++  // Records the row index found for a row name by the caller, which
++  // has already looked the name up in rowname2idx
++  auto setRowIdx = [&rowidx, this](HighsInt row_index) {
++    rowidx = row_index;
+ 
+     if (rowidx >= 0)
+       this->num_nz++;
+@@ -786,8 +838,8 @@
+     }
+ 
+     // check for integrality marker
+-    std::string marker = first_word(strline, end);
+-    size_t end_marker = first_word_end(strline, end);
++    size_t end_marker;
++    std::string marker = first_word(strline, end, end_marker);
+ 
+     if (marker == "'MARKER'") {
+       marker = first_word(strline, end_marker);
+@@ -889,9 +941,7 @@
+     assert(num_col > 0);
+ 
+     // here marker is the row name and end marks its end
+-    word = "";
+-    word = first_word(strline, end_marker);
+-    end = first_word_end(strline, end_marker);
++    word = first_word(strline, end_marker, end);
+ 
+     if (word == "") {
+       trim(marker);
+@@ -919,7 +969,7 @@
+         return HMpsFF::Parsekey::kFail;
+       }
+       if (value) {
+-        parseName(marker);  // rowidx set and num_nz incremented
++        setRowIdx(mit->second);  // rowidx set and num_nz incremented
+         if (rowidx >= 0) {
+           if (col_value[rowidx]) {
+             // Ignore duplicate entry
+@@ -960,7 +1010,15 @@
+ 
+     if (!is_end(strline, end)) {
+       // parse second coefficient
+-      marker = first_word(strline, end);
++      marker = first_word(strline, end, end_marker);
++
++      // here marker is the row name and end marks its end
++      end_marker++;
++      word = first_word(strline, end_marker, end);
++      // NB the guard must test the SECOND pair's freshly parsed coefficient
++      // word; it used to test the stale `word` of the first pair (always
++      // nonempty here), so a second pair with a row name but no value
++      // sailed past it (mps-reader-perf review finding, fixed 2026-09-20).
+       if (word == "") {
+         trim(marker);
+         highsLogUser(log_options, HighsLogType::kError,
+@@ -968,13 +1026,6 @@
+                      marker.c_str());
+         return HMpsFF::Parsekey::kFail;
+       }
+-      end_marker = first_word_end(strline, end);
+-
+-      // here marker is the row name and end marks its end
+-      word = "";
+-      end_marker++;
+-      word = first_word(strline, end_marker);
+-      end = first_word_end(strline, end_marker);
+ 
+       assert(is_end(strline, end));
+ 
+@@ -998,7 +1049,7 @@
+         return HMpsFF::Parsekey::kFail;
+       }
+       if (value) {
+-        parseName(marker);  // rowidx set and num_nz incremented
++        setRowIdx(mit->second);  // rowidx set and num_nz incremented
+         if (rowidx >= 0) {
+           if (col_value[rowidx]) {
+             // Ignore duplicate entry
+@@ -1125,13 +1176,11 @@
+ 
+     HighsInt rowidx;
+ 
+-    std::string marker = first_word(strline, end);
+-    size_t end_marker = first_word_end(strline, end);
++    size_t end_marker;
++    std::string marker = first_word(strline, end, end_marker);
+ 
+     // here marker is the row name and end marks its end
+-    word = "";
+-    word = first_word(strline, end_marker);
+-    end = first_word_end(strline, end_marker);
++    word = first_word(strline, end_marker, end);
+ 
+     if (word == "") {
+       trim(marker);
+@@ -1150,9 +1199,7 @@
+       if (marker == mps_name) {
+         marker = word;
+         end_marker = end;
+-        word = "";
+-        word = first_word(strline, end_marker);
+-        end = first_word_end(strline, end_marker);
++        word = first_word(strline, end_marker, end);
+         if (word == "") {
+           trim(marker);
+           highsLogUser(log_options, HighsLogType::kError,
+@@ -1198,7 +1245,12 @@
+ 
+     if (!is_end(strline, end)) {
+       // parse second coefficient
+-      marker = first_word(strline, end);
++      marker = first_word(strline, end, end_marker);
++
++      // here marker is the row name and end marks its end
++      end_marker++;
++      word = first_word(strline, end_marker, end);
++      // Same stale-`word` relocation as the parseCols second pair above.
+       if (word == "") {
+         trim(marker);
+         highsLogUser(log_options, HighsLogType::kError,
+@@ -1206,13 +1258,6 @@
+                      marker.c_str());
+         return HMpsFF::Parsekey::kFail;
+       }
+-      end_marker = first_word_end(strline, end);
+-
+-      // here marker is the row name and end marks its end
+-      word = "";
+-      end_marker++;
+-      word = first_word(strline, end_marker);
+-      end = first_word_end(strline, end_marker);
+ 
+       assert(is_end(strline, end));
+ 
+@@ -1402,8 +1447,8 @@
+       return HMpsFF::Parsekey::kFail;
+     }
+ 
+-    std::string bound_name = first_word(strline, end);
+-    size_t end_bound_name = first_word_end(strline, end);
++    size_t end_bound_name;
++    std::string bound_name = first_word(strline, end, end_bound_name);
+ 
+     std::string marker;
+     size_t end_marker;
+@@ -1414,8 +1459,7 @@
+       end_marker = end_bound_name;
+     } else {
+       // The first word is the bound name, which should be ignored.
+-      marker = first_word(strline, end_bound_name);
+-      end_marker = first_word_end(strline, end_bound_name);
++      marker = first_word(strline, end_bound_name, end_marker);
+     }
+ 
+     // BOUNDS: get column index from name, without adding new column
+@@ -1478,9 +1522,7 @@
+     }
+     // Bounds now are UP, LO, FX, LI, UI, SI or SC
+     // here marker is the col name and end marks its end
+-    word = "";
+-    word = first_word(strline, end_marker);
+-    end = first_word_end(strline, end_marker);
++    word = first_word(strline, end_marker, end);
+ 
+     if (word == "") {
+       trim(marker);
+@@ -1596,13 +1638,11 @@
+ 
+     HighsInt rowidx;
+ 
+-    std::string marker = first_word(strline, end);
+-    size_t end_marker = first_word_end(strline, end);
++    size_t end_marker;
++    std::string marker = first_word(strline, end, end_marker);
+ 
+     // here marker is the row name and end marks its end
+-    word = "";
+-    word = first_word(strline, end_marker);
+-    end = first_word_end(strline, end_marker);
++    word = first_word(strline, end_marker, end);
+ 
+     if (word == "") {
+       trim(marker);
+@@ -1658,13 +1698,11 @@
+     }
+ 
+     if (!is_end(strline, end)) {
+-      std::string marker = first_word(strline, end);
+-      size_t end_marker = first_word_end(strline, end);
++      size_t end_marker;
++      std::string marker = first_word(strline, end, end_marker);
+ 
+       // here marker is the row name and end marks its end
+-      word = "";
+-      word = first_word(strline, end_marker);
+-      end = first_word_end(strline, end_marker);
++      word = first_word(strline, end_marker, end);
+ 
+       if (word == "") {
+         trim(marker);
+@@ -1840,15 +1878,11 @@
+     // Loop over the maximum of two entries per row of the file
+     for (int entry = 0; entry < 2; entry++) {
+       // Get the row name
+-      row_name = "";
+-      row_name = first_word(strline, end);
+-      end_row_name = first_word_end(strline, end);
++      row_name = first_word(strline, end, end_row_name);
+ 
+       if (row_name == "") break;
+ 
+-      coeff_name = "";
+-      coeff_name = first_word(strline, end_row_name);
+-      end_coeff_name = first_word_end(strline, end_row_name);
++      coeff_name = first_word(strline, end_row_name, end_coeff_name);
+ 
+       if (coeff_name == "") {
+         trim(row_name);
+@@ -2079,12 +2113,6 @@
+   return HMpsFF::Parsekey::kFail;
+ }
+ 
+-bool HMpsFF::allZeroed(const std::vector<double>& value) {
+-  for (HighsInt iRow = 0; iRow < num_row; iRow++)
+-    if (value[iRow]) return false;
+-  return true;
+-}
+-
+ double HMpsFF::getValue(const std::string& word, bool& is_nan,
+                         const HighsInt id) const {
+   // Lambda to replace any d or D by E

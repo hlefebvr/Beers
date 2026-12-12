@@ -261,16 +261,6 @@ add_root_cuts(Highs& target, Highs& hpr,
         const auto t0 = std::chrono::steady_clock::now();
         auto S = detect(hpr, data);
         if (!S.ok) return Count(0);
-        // The closure is an LP.  A quadratic leader objective would make
-        // the HPR a QP, which the LP interface does not take (the family's
-        // minorants are linear anyway): no closure then.
-        if (::beers::util::hgs_num_qnzs(hpr) > 0)
-          {
-            if (::beers::util::beers_verbose())
-              std::cout << "[strat-cuts] quadratic leader objective: "
-                           "no LP closure\n";
-            return Count(0);
-          }
         // rows are appended between solves: keep the basis warm (presolve
         // off).  With the node-LP engine and its control on, the engine
         // answers the first solve from the slack basis and every re-solve

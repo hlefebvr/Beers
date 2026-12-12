@@ -120,7 +120,7 @@ huge dual (~1e6) trips it (observed: general20-20-10-20-20-4 flagged
 sides ~1e-4 -- which no branching leaf contains -- passes it.
 # Misc narrative moved from core presolve source comments
 
-## Dual-redundancy guard history: implied bounds on members (from highs/presolve/HPresolve.cpp, isLowerImpliedForDual/isUpperImpliedForDual)
+## Dual-redundancy guard history: implied bounds on members (from beers/forked/presolve/HPresolve.cpp, isLowerImpliedForDual/isUpperImpliedForDual)
 
 The explicit member exclusion in isLowerImpliedForDual/isUpperImpliedForDual is
 today equivalent to the plain predicates, because changeImplColLower/
@@ -134,7 +134,7 @@ would silently license an unsound dual reduction there.  The exclusion is the
 soundness statement; the blanket block is merely why it currently costs
 nothing.
 
-## Substituted row side: exposure path and measurement (from highs/presolve/HPresolve.cpp, checkUpdateColImpliedBounds)
+## Substituted row side: exposure path and measurement (from beers/forked/presolve/HPresolve.cpp, checkUpdateColImpliedBounds)
 
 Substituting the opposite row side in checkUpdateColImpliedBounds is the LARGER
 of the two implied-equation sites: the substituted side flows into
@@ -145,7 +145,7 @@ columns, so every other column is exposed).  Measured on co-100_0_100: ~2.5M
 implied-column tightenings derived from a substituted row side, 771 of them
 promoted to hard bounds.
 
-## Implied-equation conversion: sibling sites and measurement (from highs/presolve/HPresolve.cpp, rowPresolve)
+## Implied-equation conversion: sibling sites and measurement (from beers/forked/presolve/HPresolve.cpp, rowPresolve)
 
 The implied-equation conversion is exactly the class HPresolve.h documents as
 unsound under complementarity ("dual-implied bound tightening") and that
@@ -157,7 +157,7 @@ Measured on co-100_0_100: the conversion fires 787 times, 783 of them on rows
 whose dual is completely free (ub = inf); gating it preserves 1808 of 2011
 complementarity pairs through presolve instead of 1128.
 
-## Row-pair release: post-hoc-check false-alarm history (from highs/presolve/HPresolve.cpp, dropResolvedComplementarityPairs)
+## Row-pair release: post-hoc-check false-alarm history (from beers/forked/presolve/HPresolve.cpp, dropResolvedComplementarityPairs)
 
 Once presolve has finished and a released row is gone from the reduced model,
 the release-reason information is unrecoverable -- which is why the post-hoc
@@ -166,7 +166,7 @@ and used to warn on every equality-pinned release: 305 false alarms on
 co-100_0_100, and one on weish10/weish11 where row 16 was legitimately pinned
 to [1,1] and then deleted.
 
-## Complementarity-probing productivity budget (from highs/presolve/HPresolve.cpp, complementarityProbing)
+## Complementarity-probing productivity budget (from beers/forked/presolve/HPresolve.cpp, complementarityProbing)
 
 Complementarity probing is linear in the pair count with a non-trivial
 per-probe cost (each probe cascades through the LP rows).  On instances whose
@@ -177,7 +177,7 @@ barely moves.  Hence the fruitless-streak cap (2000 pairs, `kMaxFruitlessPairs`)
 truncated, fast/small instances finish long before the cap, and truncating
 probing is always sound (it only forgoes optional tightenings).
 
-## removeRow deletion-verdict recording measurement (from highs/presolve/HPresolve.cpp, removeRow)
+## removeRow deletion-verdict recording measurement (from beers/forked/presolve/HPresolve.cpp, removeRow)
 
 dropResolvedComplementarityPairs cannot re-derive WHY a complementarity row
 was deleted: it runs after a batch of reductions, by which point the row's
@@ -233,7 +233,7 @@ optimize_over is called once per row/pair -- up to tens of thousands of times on
 ## optimize_over kError fallback incident (from kkt_reformulation.h, optimize_over)
 
 The first call per model is the FULL root relaxation, deliberately cold-started without presolve or a warm basis (so later calls in the loop warm-start). On a large/degenerate instance that cold start can numerically break down before HiGHS reaches any model status: observed on irish-electricity_0_100, Highs::run() returned kError after 150+ s of non-converging Phase-1 primal simplex. That is exactly as untrustworthy as a SUBOPTIMAL status, so it gets the same safe no_bound fallback instead of throwing and crashing the whole solve.
-# Misc — narratives moved from highs/mip (staging)
+# Misc — notes on the MIP-layer code
 
 ## rowBoundsLocallyModified: the two observed regressions (from HighsLpRelaxation.cpp, rowBoundsLocallyModified)
 

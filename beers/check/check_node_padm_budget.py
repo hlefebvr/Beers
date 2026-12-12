@@ -96,8 +96,8 @@ solver = instance = None
 # found an incumbent first at the default cadence).
 NO_INC_ENV = {'BEERS_TEST_PADM_NODE_FREQ': '1', 'BEERS_NODE_HEUR_START': '0'}
 NO_INC_ARGS = ['--no-builtin-root-heur', '-o', 'bilevel_dual_cleanup=off',
-               '--highs-option', 'mip_heuristic_effort=0',
-               '--highs-option', 'mip_heuristic_run_feasibility_jump=false']
+               '-o', 'mip_heuristic_effort=0',
+               '-o', 'mip_heuristic_run_feasibility_jump=false']
 
 SUB_RE = re.compile(r'^\[padm-sub\] (\w+) (.*)$', re.M)
 K_TIME_LIMIT = 13
@@ -113,7 +113,7 @@ def solve(extra_env, extra_args, nodes, time_limit=120, inst=None, need_runs=Tru
     env.update(extra_env)
     run = subprocess.run([solver, '-i', str(inst or instance), '-r', 'lp-lp',
                           '-t', str(time_limit), '-j', '1',
-                          '--highs-option', f'mip_max_nodes={nodes}', '-V']
+                          '-o', f'mip_max_nodes={nodes}', '-V']
                          + extra_args, env=env, text=True, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=600)
     # 0 optimal, 3 time limit, 8 the node limit.

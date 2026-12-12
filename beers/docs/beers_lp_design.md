@@ -649,6 +649,17 @@ perturbs only in phase 2). Pair-tree node LPs take the artificial box as
 the phase-1 side below that size. Artificial bounds are released before any return and
 never checkpointed.
 
+Wrong signs that follow a basis repair (a factorization that replaced
+singular columns by logicals) are shifted at every size, never handed to
+phase 1. They come from the repair: the removed column and the duals the
+inserted logical moves. Phase 1 prices exactly those, pivots the removed
+column back into the basis the repair found singular, and the next
+refactor removes it again; on LPs with near-parallel columns this
+alternation can restart phase 1, which moves every nonbasic to its
+auxiliary bound, dozens of times within one solve. The reference solver
+likewise restores dual feasibility after a rebuild in phase 2 by bound
+flips and cost shifts.
+
 ## 9. Verification and certificates
 
 ### 9.1 Optimal

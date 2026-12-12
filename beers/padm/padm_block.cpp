@@ -19,6 +19,7 @@
 
 #include <beers/data/aux_lp.h>
 #include <beers/data/default_exception.hpp>
+#include <beers/data/instance_data.h>
 #include <beers/data/pbc.hpp>
 #include <beers/data/solver_parameters.hpp>
 
@@ -51,7 +52,8 @@ thread_policy(LpSettings& settings, int threads)
 // The MIP start of a MIP block, completed on the block's LP route.  The
 // block's solver object completes an infeasible start whose discrete values
 // are all integral by an LP over the continuous columns with the discrete
-// ones fixed (Highs::completeSolutionFromDiscreteAssignment).  With
+// ones fixed (Highs::completeSolutionFromDiscreteAssignment), and fixes a
+// discrete value only when it is integral and within its bounds.  With
 // bilevel_simplex_solver=beers-lp and bilevel_node_lp_padm_blocks on in the
 // block's options
 // that LP is solved here, as a block LP (the engine's routes, tally class
@@ -59,8 +61,9 @@ thread_policy(LpSettings& settings, int threads)
 // the completed point, which it accepts without an LP of its own; an LP
 // without an optimum gives no start, as the solver object's completion
 // does.  Any other start is returned unchanged: a feasible one, one with
-// fractional discrete values (completed by a MIP), one without continuous
-// columns (discarded), and every start with the controls off.
+// fractional or out-of-bound discrete values (completed by a MIP), one
+// without continuous columns (discarded), and every start with the
+// controls off.
 inline std::vector<double>
 complete_mip_start(const Highs& m, const std::vector<double>& start,
                    double time_limit, const std::atomic<bool>* stop)
@@ -91,11 +94,12 @@ complete_mip_start(const Highs& m, const std::vector<double>& start,
           ++num_continuous;
           continue;
         }
-      double col_infeasibility = 0, integer_infeasibility = 0;
+      double bound_infeasibility = 0, integer_infeasibility = 0;
       assessColPrimalSolution(options, start[j], lp.col_lower_[j],
                               lp.col_upper_[j], lp.integrality_[j],
-                              col_infeasibility, integer_infeasibility);
-      if (integer_infeasibility > options.mip_feasibility_tolerance)
+                              bound_infeasibility, integer_infeasibility);
+      if (integer_infeasibility > options.mip_feasibility_tolerance
+          || bound_infeasibility > options.mip_feasibility_tolerance)
         return start;
       fixed.col_lower_[j] = start[j];
       fixed.col_upper_[j] = start[j];
@@ -149,8 +153,7 @@ PadmBlock::model() const
 bool
 PadmBlock::lp_eligible() const
 {
-  return !mip_ && !quadratic_ && !model_.getLp().isMip()
-    && model_.getModel().hessian_.dim_ == 0;
+  return !mip_ && !model_.getLp().isMip();
 }
 
 void
@@ -271,21 +274,6 @@ PadmBlock::set_rhs(Index row, Real rhs)
 }
 
 void
-PadmBlock::pass_hessian(
-  const std::map<std::pair<HighsInt, HighsInt>, double>& hess)
-{
-  require(!lp_);
-  ::beers::util::hgs_pass_hessian_from_map(model_, hess);
-}
-
-void
-PadmBlock::remove_qobj()
-{
-  require(!lp_);
-  ::beers::util::hgs_remove_qobj(model_);
-}
-
-void
 PadmBlock::set_threads(int threads)
 {
   ::beers::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, threads,
@@ -329,6 +317,10 @@ MIPSolverExitCode
 PadmBlock::solve(Real time_limit, double tick_clamp,
                  const std::atomic<bool>* stop, const TraceTag& tag)
 {
+  // A block is linear: one handed a quadratic objective is refused
+  if (!lp_ && model_.getModel().isQp())
+    throw ::beers::util::DefaultException("PadmBlock",
+                                          ::beers::util::kQuadraticObjectiveRefusal);
   if (!lp_ && lp_eligible()) to_block_lp();
   return lp_ ? solve_lp(time_limit, tick_clamp, stop, tag)
              : solve_model(time_limit, tick_clamp, stop, tag);
@@ -345,7 +337,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
   // solves so far add up to it.  Offset it to mean this solve.
   ::beers::util::hgs_param(m, util::SolverRealParam::TIME_LIMIT,
                            Real(m.getRunTime()) + Real(time_limit), false);
-  // tick clamp: LP and QP solves only -- a MIP block solves its node LPs on
+  // tick clamp: not on a MIP block -- a MIP block solves its node LPs on
   // internal solver instances whose ticks the outer counter never sees, so
   // the clamp could not fire there anyway
   const bool clamp = (tick_clamp > 0.0 || stop) && !mip_;
@@ -425,7 +417,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
   clamp_hit_ = clamp && tick_clamp > 0.0
     && !(stop && stop->load(std::memory_order_relaxed))
     && m.getModelStatus() == HighsModelStatus::kInterrupt;
-  // LP and QP only: a MIP block's work is invisible here (see clamp)
+  // not on a MIP block: its work is invisible here (see clamp)
   if (tracing && !mip_)
     trace(tag, start, work0, time_limit, int(m.getModelStatus()),
           double(std::max<HighsInt>(0, m.getInfo().simplex_iteration_count)),
@@ -592,12 +584,6 @@ PadmBlock::set_basis(LpBasis basis)
   return model_.setBasis(native) == HighsStatus::kOk;
 }
 
-std::string
-PadmBlock::solver_name() const
-{
-  return ::beers::util::hgs_version(model_);
-}
-
 PadmBlock::Counters
 PadmBlock::counters() const
 {
@@ -620,7 +606,7 @@ PadmBlock::trace(const TraceTag& tag, const Counters& start, double work0,
                  double wall_secs, bool clamped, double tick_clamp,
                  double engine_max_step) const
 {
-  // BEERS_PADM_SUBSOLVE_TRACE: one line per LP or QP block solve.  A
+  // BEERS_PADM_SUBSOLVE_TRACE: one line per LP block solve.  A
   // solve's work is update ticks + build ticks / 64 + scan entries x 0.25
   // + presolve units x 26 + postsolve units x 0.73 (the block work of the
   // solver object) plus, on a routed block, the engine's charge; it is the

@@ -1,0 +1,11 @@
+--- a/highs/ipm/ipx/guess_basis.h
++++ b/highs/ipm/ipx/guess_basis.h
+@@ -14,7 +14,7 @@
+ //             interval [0,INFINITY].
+ //
+ std::vector<Int> GuessBasis(const Control& control, const Model& model,
+-                            const double* colweights);
++                            const double* colweights, bool& interrupt);
+ 
+ }  // namespace ipx
+ 

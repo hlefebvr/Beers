@@ -27,7 +27,7 @@
 #include <beers/data/aux_file_parser.h>
 #include <beers/data/default_exception.hpp>
 #include <beers/data/env_flag.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>
@@ -164,26 +164,18 @@ namespace beers
       void
       constraints(const ::beers::util::HgsAllConstrsLhs& all_constrs_lhs); // get all constraints
 
+      /**
+       *  @brief  Refuse an instance with a quadratic objective
+       *          (kQuadraticObjectiveRefusal).
+       */
       void
-      HuGu();
+      refuse_quadratic_objective();
 
       void
       cu_du();
 
       void
       cl_dl();
-
-
-      /**
-       *  @brief  Helper function to factorize quadratic Highs expression to matrix conversion
-       */
-      void
-      quadratic_expression_to_matrices(SparseMatrix& x_mat,
-					 SparseMatrix& y_mat,
-					 IndexVector& col_var_idxs,
-					 IndexVector& row_var_idxs,
-					 RealVector& coeffs,
-					 IntValue sense);
 
 
       // private members
@@ -231,9 +223,6 @@ namespace beers
       IndexVector& ll_var_with_ub_idxs_ = result_.ll_var_with_ub_idxs;
 
       // all matrices and vectors
-      SparseMatrix& Hu_ = result_.Hu;
-      SparseMatrix& Gu_ = result_.Gu;
-      SparseMatrix& Hl_ = result_.Hl;
       SparseVector& cu_ = result_.cu;
       SparseVector& du_ = result_.du;
       Real& ul_obj_const_ = result_.ul_obj_const;

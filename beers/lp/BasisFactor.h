@@ -288,94 +288,29 @@ class BasisFactor {
   void setEtaMode(EtaMode mode) { etaMode_ = mode; }
   void setFtMode(FtMode mode) { ftMode_ = mode; }
   FtMode ftMode() const { return ftMode_; }
-  // Shadow Forrest-Tomlin counter: follow full/compact epochs with
-  // an FT structure that the solves do not use.
-  // Forrest-Tomlin statistics (shadow or ft epochs).  Per accepted update:
-  // stored spike entries, row-eta entries (rho), row links (= spike),
-  // dead base entries added; rejections; the PFI comparison (full mode:
-  // entries appended to the eta file; compact: etas + patterns; alpha
-  // nonzeros).
-  struct FtStats {
-    int64_t updates = 0, spike = 0, rho = 0, links = 0, dead = 0;
-    int64_t borders = 0, kinds[4] = {0, 0, 0, 0};  // S->S, L(R2) leaves/S, S/L(R1), L(R2)/L
-    int64_t rejectAccuracy = 0, rejectSmall = 0, shadowStops = 0;
-    int64_t pfiStored = 0, alphaNnz = 0;
-    double maxRelErr = 0;  // |delta - alpha u_old| / (1 + |delta|)
-    // Running max |mult| of the epoch after each accepted update: < 1e2,
-    // < 1e4, < 1e6, >= 1e6; and |delta| / |u_old| < 1e-6 counts.
-    int64_t multHist[4] = {0, 0, 0, 0}, smallRatio = 0;
-    int64_t epochs = 0, ftEpochs = 0, spikeSaved = 0, spikeRecomputed = 0;
-    // Mode decisions: count, switches into / out of FT, sums of ratio and
-    // share at the decisions (by the ending epoch's mode: 0 PFI, 1 FT).
-    int64_t decisions[2] = {0, 0}, switchOn = 0, switchOff = 0;
-    double ratioSum[2] = {0, 0}, shareSum[2] = {0, 0};
-    // rdtsc: 0 update (row eta + append), 1 FTRAN minor part, 2 BTRAN minor
-    // part, 3 spike recompute; FTRAN 4 L, 5 forward, 6 U, 7 pivot->var map,
-    // 8 expansion; BTRAN 9 gather, 10 U^T, 11 backward + L^T + rows.
-    uint64_t cycles[12] = {};
-    // FTRAN expansion (cycles[8]) split: 0 sparse-bound pre-pass, 1
-    // pivots and A21 into positions, 2 minus b, 3 work clear, 4 pack; with
-    // the solves that ran the dense U pass, their U outputs and positions.
-    uint64_t expand[5] = {};
-    int64_t denseU = 0, denseUOut = 0, outCount = 0, solves = 0, uWork = 0;
-  };
-  const FtStats& ftStats() const { return ftStats_; }
   // Work outside the factor of the current iteration (PRICE entries), the
   // denominator part of the mode rule's eta share that the factor does not see.
   void noteIterationWork(int64_t w) {
     if (!workPaused_) epc_.outerWork += double(w);
   }
   double compactShare = 0.6;  // kAuto threshold
-  // Compact-mode statistics.
-  struct CompactStats {
-    int64_t appends = 0;         // compact slots appended
-    int64_t etaEntries = 0;      // structural eta entries stored
-    int64_t patternEntries = 0;  // leave + enter pattern entries stored
-    int64_t compactColumns = 0;  // FTRANs through compact etas (t > 0)
-    int64_t compactRows = 0;     // BTRANs through compact etas (t > 0)
-    // rdtsc cycles: 0 minor FTRAN, 1 eta forward, 2 expansion, 3 BTRAN
-    // gather, 4 eta backward, 5 minor BTRAN, 6 append.
-    uint64_t cycles[7] = {};
-    int64_t vDense = 0;
-    int64_t termB = 0, vCount = 0, outDense = 0;
-    uint64_t exp[6] = {};  // FTRANs whose v left indexed mode
-  };
-  const CompactStats& compactStats() const { return cstats_; }
   // Refactor profile: rdtsc cycles of 0 classification and epoch
   // maps before the minor build, 1 minor build, 2 pivot maps and the
   // row-wise A21 copy, 3 eta file reset and compact state; calls.
   struct RefactorProfile {
     uint64_t cycles[4] = {};
     int64_t calls = 0;
-    // Cost-rule calibration: summed raw counts of R's components:
-    // 0 Schur entries, 1 Markowitz pivots, 2 singletons, 3 dense pivots,
-    // 4 input entries, 5 rows, 6 recompute + verify entries, 7 weighted
-    // build part (without the recompute).
-    double parts[8] = {};
   };
   const RefactorProfile& refactorProfile() const { return rprof_; }
-  // Eta-pass profile (calibration of the cost rule's unit): rdtsc
-  // cycles of the full-mode eta passes and the eta entries they touched
-  // (all solve classes, also paused ones).
-  struct EtaProfile {
-    uint64_t cycles = 0;
-    int64_t work = 0;
-    int64_t calls = 0;
-    // rdtsc of the B0 minor passes (full-mode solves): FTRAN L, U and
-    // expansion (+ eta pass), BTRAN U^T, L^T.
-    uint64_t minorCycles[5] = {};
-  };
-  const EtaProfile& etaProfile() const { return eprof_; }
-  // Deterministic work of the solves, per solve class: calls, result
-  // entries (indexed count, else the dimension), minor pivots reached
-  // (indexed count of the pivot-space vector, else k), the same weighted by
-  // the epoch's mean factor line length fill / rank, the eta count t and
-  // the live eta entries at the solve.  O(1) per solve; never reset.
+  // Deterministic work of the solves, per solve class: result entries
+  // (indexed count, else the dimension), minor pivots reached (indexed
+  // count of the pivot-space vector, else k) weighted by the epoch's mean
+  // factor line length fill / rank, the eta count t and the live eta
+  // entries at the solve.  O(1) per solve; never reset.
   struct SolveWork {
-    int64_t calls = 0, result = 0, pivots = 0, etas = 0;
+    int64_t result = 0, etas = 0;
     double lines = 0, etaEntries = 0;
   };
-  const SolveWork& solveWork(SolveClass cls) const { return work_stats_[int(cls)]; }
   // Work units of solve work w, in native synthetic-tick units.
   // Fitted on replay traces against the native solver's cumulative ticks
   // over the same records (one global set): 2.5 per factor line entry
@@ -403,7 +338,7 @@ class BasisFactor {
     BasisFactor& f_;
     bool was_;
   };
-  // Successful refactors and their summed fill (nnz(L) + nnz(U) + rank).
+  // Successful refactors.
   int64_t refactorBuilds() const { return builds_; }
   // Epochs allocated new (not a spare, not from the pool of released ones).
   int64_t epochAllocations() const { return epochAllocs_; }
@@ -414,7 +349,6 @@ class BasisFactor {
     uint64_t wakeCycles = 0;
   };
   const SleepStats& sleepStats() const { return sleepStats_; }
-  int64_t refactorFill() const { return buildFill_; }
   // The fill of the last successful refactor.
   int64_t lastRefactorFill() const { return lastFill_; }
   const MinorWorkspace::BuildProfile& minorProfile() const { return ws_.profile; }
@@ -496,15 +430,8 @@ class BasisFactor {
   bool ftAutoNext_ = false;
   double ftRatioAvg_[2] = {0, 0}, ftShareAvg_[2] = {0, 0};  // by mode (0 PFI, 1 FT)
   bool ftAvgInit_[2] = {false, false};
-  bool lastEndedFt_ = false;
-
- public:
-  bool lastEndedFt() const { return lastEndedFt_; }
-
- private:
   bool ftSpikeValid(const FactorEpoch& e, int q) const;
   FtMode ftMode_ = FtMode::kOff;
-  FtStats ftStats_;
   IndexedVector ftWork_, ftSpike_, ftEta_;
   int ftSpikeVar_ = -1;
   uint64_t ftSpikeEpoch_ = 0, ftSpikeSerial_ = 0;
@@ -590,8 +517,6 @@ class BasisFactor {
   double kappa_ = 0;
   bool kappaInit_ = false;
   void noteEtaWork(int64_t w, SolveClass cls) {
-    eprof_.work += w;
-    ++eprof_.calls;
     if (!workPaused_ && cls != SolveClass::kOther) {
       etaWork_ += w;
       epc_.etaWork += double(w);
@@ -653,12 +578,10 @@ class BasisFactor {
   bool dirtyValid_ = false;
   std::vector<int32_t> dirtyPos_, dirtySlot_;
   StampSet posStamp_;
-  CompactStats cstats_;
   RefactorProfile rprof_;
-  EtaProfile eprof_;
   static int64_t nonzeros(const IndexedVector& v);
   SolveWork work_stats_[kSolveClassCount];
-  int64_t builds_ = 0, buildFill_ = 0, epochAllocs_ = 0;
+  int64_t builds_ = 0, epochAllocs_ = 0;
   int64_t lastFill_ = 0;
   int64_t lastPivots_ = 0;  // minor pivots reached by the current solve
   void noteMinor() { lastPivots_ = work_.indexed() ? work_.count() : current_->k; }
@@ -670,9 +593,7 @@ class BasisFactor {
     }
     const FactorEpoch& e = *current_;
     SolveWork& w = work_stats_[int(cls)];
-    ++w.calls;
     w.result += out.indexed() ? out.count() : out.dim();
-    w.pivots += lastPivots_;
     if (e.k) w.lines += double(lastPivots_) * double(e.minor.fill()) / double(e.k);
     w.etas += etaCount(e);
     w.etaEntries += double(etaLive(e));

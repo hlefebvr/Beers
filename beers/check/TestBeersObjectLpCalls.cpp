@@ -14,14 +14,13 @@
 #include <vector>
 
 #include "check/Avgas.h"
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "lp_data/HighsSimplex.h"
-#include "beers/mip/HighsAuxiliarySolve.h"
+#include "beers/mip/AuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
 namespace {
@@ -33,7 +32,7 @@ enum class BeersTestEntry { kRun = 0, kOptimizeLp };
 // former runAuxiliary): `threads` fitted to the calling thread's scheduler,
 // no intra-solve parallelism, then Highs::run().
 HighsStatus rawSerialRun(Highs& h) {
-  h.setOptionValue("threads", auxiliarySolveThreads());
+  h.setOptionValue("threads", beers::mip::auxiliarySolveThreads());
   h.setOptionValue("parallel", kHighsOffString);
   return h.run();
 }
@@ -143,7 +142,7 @@ HighsLp ifaceMpsLp(const std::string& name) {
   Highs reader;
   reader.setOptionValue("output_flag", false);
   const std::string file =
-      std::string(HIGHS_DIR) + "/check/instances/" + name + ".mps";
+      std::string(BEERS_CHECK_LP_DIR) + "/" + name + ".mps";
   REQUIRE(reader.readModel(file) == HighsStatus::kOk);
   HighsLp lp = reader.getLp();
   lp.integrality_.clear();
@@ -244,6 +243,20 @@ LpIndex basicColumnAboveLower(const BeersTestLp& be) {
   for (LpIndex j = 0; j < n; j++)
     if (basis.col_status[j] == LpBasisStatus::kBasic &&
         be.colValues()[j] > lower[j] + 1e-6)
+      return j;
+  return -1;
+}
+
+// A column nonbasic at its finite lower bound with a reduced cost above
+// `min_dual` (the LP pushes it against that bound), or -1.
+LpIndex nonbasicAtLowerPushed(const BeersTestLp& be, double min_dual) {
+  LpBasis basis;
+  be.getBasis(basis);
+  const LpIndex n = be.numCols();
+  const std::vector<double>& lower = be.highs().getLp().col_lower_;
+  for (LpIndex j = 0; j < n; j++)
+    if (basis.col_status[j] == LpBasisStatus::kLower &&
+        lower[j] > -kLpInf && be.colDuals()[j] > min_dual)
       return j;
   return -1;
 }
@@ -585,7 +598,7 @@ TEST_CASE("LpIfaceSimplexSolverOption", "[lp_iface]") {
   REQUIRE(highs.setOptionValue("bilevel_simplex_solver", "none") ==
           HighsStatus::kError);
   // The documented default is the Beers LP engine. This test process pins
-  // the option sets it creates to "highs" (check/TestMain.cpp), unless it
+  // the option sets it creates to "highs" (BeersTestMain.cpp), unless it
   // runs against the engine, so the engine is selected explicitly here.
   const beers::core::FeatureControl* solver_control =
       beers::core::find_feature_control("bilevel_simplex_solver");
@@ -780,6 +793,10 @@ TEST_CASE("LpIfaceRoutedAnswerSurvivesDrop", "[lp_iface]") {
 // LP at more than one thread) still has its hinted re-solves answered by
 // the engine's routes.
 TEST_CASE("LpIfaceRoutesAnswerWithoutTheDirectPath", "[lp_iface]") {
+  // The third variant needs a scheduler of more than one thread, the
+  // default size; a case before may have left a one-thread scheduler
+  // behind, which ensureScheduler() would keep.
+  Highs::resetGlobalScheduler(true);
   ensureScheduler();
   const int attached = highs::parallel::attached_num_threads();
   for (int variant = 0; variant < 3; ++variant) {
@@ -920,7 +937,7 @@ TEST_CASE("LpIfaceForwardingBitwise", "[lp_iface]") {
 
 TEST_CASE("LpIfaceRequestRestores", "[lp_iface]") {
   const LpMethod methods[] = {LpMethod::kDualSimplex, LpMethod::kPrimalSimplex,
-                              LpMethod::kBarrier, LpMethod::kFirstOrder};
+                              LpMethod::kBarrier};
   for (LpMethod method : methods) {
     BeersTestLp be;
     Highs& h = be.highs();
@@ -1029,7 +1046,7 @@ TEST_CASE("LpIfaceConfigureKeepsAnswer", "[lp_iface]") {
   other.parallel = LpToggle::kOff;
   other.iteration_limit = 12345;
   for (LpMethod method : {LpMethod::kPrimalSimplex, LpMethod::kDualSimplex,
-                          LpMethod::kBarrier, LpMethod::kFirstOrder}) {
+                          LpMethod::kBarrier}) {
     other.method = method;
     REQUIRE(be->configure(other) != LpReturn::kError);
     requireSameAnswer();
@@ -1907,12 +1924,9 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(be.honoursWorkLimit(LpMethod::kBarrier));
     REQUIRE(be.honoursWorkLimit(LpMethod::kBarrier, LpToggle::kOn));
     REQUIRE(!be.honoursWorkLimit(LpMethod::kBarrier, LpToggle::kOff));
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder));
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kFirstOrder, LpToggle::kOn));
     // Whether an honoured limit bounds the whole solve: simplex only.
     REQUIRE(be.honoursInterrupt(LpMethod::kDualSimplex));
     REQUIRE(be.honoursInterrupt(LpMethod::kBarrier));
-    REQUIRE(!be.honoursInterrupt(LpMethod::kFirstOrder));
     // kDefault follows the configured `solver`: "choose" is simplex.
     REQUIRE(be.highs().getOptions().solver == kHighsChooseString);
     REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
@@ -1928,12 +1942,6 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
             HighsStatus::kOk);
     REQUIRE(be.honoursWorkLimit(LpMethod::kDefault));
     REQUIRE(be.honoursInterrupt(LpMethod::kDefault));
-    settings.method = LpMethod::kFirstOrder;
-    REQUIRE(be.configure(settings) == LpReturn::kOk);
-    REQUIRE(!be.honoursInterrupt(LpMethod::kDefault));
-    REQUIRE(be.highs().setOptionValue("solver", "qpasm") == HighsStatus::kOk);
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kDefault));
-    REQUIRE(!be.honoursInterrupt(LpMethod::kDefault));
   }
   // Refusals: no work, no side effect.
   struct Case {
@@ -1943,9 +1951,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     LpToggle crossover;
   };
   const Case refused[] = {
-      {LpMethod::kBarrier, true, false, LpToggle::kOff},
-      {LpMethod::kFirstOrder, true, false, LpToggle::kDefault},
-      {LpMethod::kFirstOrder, false, true, LpToggle::kDefault}};
+      {LpMethod::kBarrier, true, false, LpToggle::kOff}};
   for (const Case& c : refused) {
     INFO("method " << static_cast<int>(c.method));
     BeersTestLp be;
@@ -1982,7 +1988,7 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(be.solve(request, result) == LpReturn::kError);
     REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kNotset);
   }
-  // run_centring and icrash override even an explicit method.
+  // run_centring overrides even an explicit method.
   {
     BeersTestLp be;
     REQUIRE(be.loadModel(toModel(lp)) == LpReturn::kOk);
@@ -1997,11 +2003,6 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
     REQUIRE(be.solve(request, result) == LpReturn::kError);
     REQUIRE(result.native_status == -1);
     REQUIRE(be.highs().getModelStatus() == HighsModelStatus::kNotset);
-    REQUIRE(be.highs().setOptionValue("run_centring", false) ==
-            HighsStatus::kOk);
-    REQUIRE(be.highs().setOptionValue("icrash", true) == HighsStatus::kOk);
-    REQUIRE(!be.honoursWorkLimit(LpMethod::kDualSimplex));
-    REQUIRE(!be.honoursInterrupt(LpMethod::kDualSimplex));
   }
   // Barrier honours a preset interrupt flag.
   {
@@ -2028,8 +2029,8 @@ TEST_CASE("LpIfaceMethodLimits", "[lp_iface]") {
       // gas11 reads with a warning (ifaceMpsLp requires kOk)
       Highs reader;
       reader.setOptionValue("output_flag", false);
-      REQUIRE(reader.readModel(std::string(HIGHS_DIR) +
-                               "/check/instances/gas11.mps") !=
+      REQUIRE(reader.readModel(std::string(BEERS_CHECK_LP_DIR) +
+                               "/gas11.mps") !=
               HighsStatus::kError);
       ipm_lp = reader.getLp();
       ipm_lp.integrality_.clear();
@@ -3519,6 +3520,29 @@ TEST_CASE("LpIfaceConformanceEdits", "[lp_iface]") {
         if (model.row_upper[i] < kLpInf)
           edit.rowBounds(i, model.row_lower[i], model.row_upper[i] * 1.1 + 1);
       requireMatchesScratch(*be, kind, model);
+      // A nonbasic column whose bound side becomes infinite: the LP
+      // relaxation of a pair model drops a domain bound from a column's
+      // model-free side, and a column that sat at its derived lower bound
+      // then has no lower bound.  Its upper bound is made finite first, so
+      // the column moves to it (or the simplex repairs a dual
+      // infeasibility); then both sides go infinite.
+      {
+        LpSolveResult r;
+        REQUIRE(be->solve(LpSolveRequest(), r) == LpReturn::kOk);
+        const LpIndex k = nonbasicAtLowerPushed(*be, 1e-7);
+        REQUIRE(k >= 0);
+        const double lk = model.col_lower[k];
+        const double uk = model.col_upper[k] < kLpInf ? model.col_upper[k]
+                                                      : lk + 10.0;
+        edit.colBounds(k, lk, uk);
+        requireMatchesScratch(*be, kind, model);
+        edit.colBounds(k, -kLpInf, uk);
+        requireMatchesScratch(*be, kind, model);
+        edit.colBounds(k, -kLpInf, kLpInf);
+        requireMatchesScratch(*be, kind, model);
+        edit.colBounds(k, lk, uk);
+        requireMatchesScratch(*be, kind, model);
+      }
       // A coefficient change.
       const LpIndex row = model.a_index[model.a_start[2]];
       REQUIRE(be->changeCoefficient(row, 2, 0.75) == LpReturn::kOk);

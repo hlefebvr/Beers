@@ -278,6 +278,127 @@ On top of the last row (five instances, 75 cells, develop 69 solved):
   nodes, weish11.dat-50 loses at 1 800-8 100, plusBCPIns_15_9_4 both ways at
   100-1 200).
 
+### Strong-duality box by a separate propagation, presolve range kept (2026-12-05, #261, #274)
+
+**Decision: the MIP presolve uses the tree's bound range and derives the
+bounds the strong-duality block needs; the block has no propagation of its
+own.**  The alternative kept the NaN range of HiGHS 1.15.1 inside MIP
+presolve (a continuous column with an infinite bound got no
+capacity-threshold range)
+and derived the block's rows over the presolved bounds tightened by one
+propagation of the presolved rows on a private domain.  Against develop on
+10 seeds, mip-lp:
+
+| family | with the separate propagation | presolve-derived bounds |
+|---|---|---|
+| generalized interdiction (17) | 1.020, 157 solved | 1.087, 148 solved (develop 154) |
+| generalized, without general30-20-10-20-20-7 | 1.027 | 0.997 |
+| knapsack interdiction (20) | 0.915 | 0.948 |
+| knapsack, without interKP-400-100-4-4 | 0.932 | 0.931 |
+
+On lp-lp the presolve-derived bounds against it were 0.993 on knapsack
+interdiction, 0.996 on mixed-integer, 0.997 on satellites, 0.999 on
+pure-integer and 1.000 on clique interdiction.  On generalized interdiction
+its trees equal those of the NaN range alone.  The one
+instance that separates the two, general30-20-10-20-20-7 (4.35x), loses
+through its first incumbent, not through the bounds:
+
+- With the presolve-derived bounds the first tree finds a 5-unit incumbent
+  (500064) instead of the alternative's 3-unit one (300039), on every
+  seed.  The root CLNS reaches the 1-unit optimum only from that 3-unit
+  point.  From the 5-unit point it finds nothing, also with a 2 000-node
+  dry limit or with half the pairs unpinned.
+- With the 3-unit point as a MIP start, the presolve-derived bounds solve
+  in 133k-155k nodes on 10 seeds (the alternative: 141k-156k); with the
+  optimal cutoff, 150k against 145k.
+- The 36 bounds that differ, applied to the alternative's presolved model
+  in any subset, leave its tree unchanged (143k-180k nodes).  What moves the
+  first tree is presolve's structural reductions with the bounds: one row
+  pair resolved with its row active, four columns substituted out, five rows
+  removed.
+
+The solve deficit (148 against 157) is two instances at the time limit,
+general20-30-20-20-20-8 (1 of 10 against 7) and general30-30-30-20-20-5
+(1 against 5).  With the optimal cutoff from the start both solve in
+0.43M-0.49M nodes on 5 seeds, against 0.41M-0.49M and 0.43M-0.77M with
+the separate propagation: they also lose when the optimum is found, not
+in the bound.
+
+The one-instance loss is a start-point dependence of the root CLNS, not a
+consumer of the derived bounds.  The simpler model, one bound range
+everywhere, is kept.  Data and runs:
+`benchmarks/pin-node-lp-20261018/reports/ports-dual-bound-refinement-20261202.md`,
+sections 13, 14 and 16.
+
+### Free sides of continuous columns in the LP: the scopes not shipped (2026-12-02, #247)
+
+**Decision: on a pair model the LP relaxation keeps the model's free
+sides of pair duals and of continuous columns outside every pair; pair
+primals keep the domain's derived bounds
+(`HighsLpRelaxation::keepModelFreeSides`).**  The infinite bound range
+derives bounds on free sides that are far from the LP point; in the LP
+they box the column.  The model is the presolved model: bounds that the
+MIP presolve derives are model bounds and enter the LP; the rule keeps
+infinite only the sides that stay infinite after presolve. The rule holds until the first restart; from then on
+the LP uses the domain's bounds, because a restart's presolve may rely on
+any bound its model has. Three other scopes were measured against the
+develop build of 2026-12-02 (10 seeds, `-t 300 -j 1`, shifted geometric
+mean of the total time, shift 1 s):
+
+| panel | pair duals only | every continuous column | every continuous column, probe LP on the pair-dual rule |
+|---|---|---|---|
+| knapsack interdiction, 37 interKP, lp-lp | 0.905 | 1.003 | 0.940 |
+| satellites (6), lp-lp | 1.913 | 1.163 | 1.162 |
+| satellites (6), literature | 1.060 | 1.026 | 0.977 |
+| generalized interdiction (17), mip-lp | 1.069 | 1.005 | 1.058 |
+| clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 | 1.000 / 1.002 |
+
+The shipped rule against develop 6693c1832b (same panel form): lp-lp
+knapsack interdiction 0.913, satellites 1.033, clique interdiction 1.001;
+mip-lp interKP 0.996, the whole knapsack-interdiction family solved on the
+434 1.001, clique interdiction 0.924, generalized interdiction 1.034.
+
+- **Pair duals only** leaves the satellites root LP 1.4-3x slower: the far
+  bounds there sit on primal continuous columns outside every pair, many of
+  them free in the presolved model. On satellites1-25 the infinite range
+  adds 257 bounds, 236 of them lower sides, on columns that had a bound on
+  the other side. The shipped rule therefore keeps a free column's upper
+  derived bound when both sides are derived. That choice is measured on
+  these models, not derived from their structure.
+- **Every continuous column** loses the whole knapsack-interdiction gain.
+  The root complementarity probe solves its forced-side LPs on a copy of
+  the root LP relaxation and needs the pair primals' derived upper bounds:
+  without them both sides of a pair no longer price out at the cutoff
+  (interKP-500-100-1-6, seed 0: probe 0.35 s, 343 sides decided, no root
+  closure, 3 nodes; with them 0.06 s, closure, 1 node).
+- **Every continuous column, with the probe's LP copy on the pair-dual
+  rule** restores the probe, but the knapsack-interdiction trees then cost
+  about 30 % more per node with the same node counts: the node LPs need
+  the pair primals' bounds as well.
+- **Shipped.** Pair primals keep their bounds everywhere, which makes the
+  probe special case unnecessary: probe decisions and node counts are
+  identical with and without it on the 37 interKP and 6 satellites
+  instances (seed 0). The knapsack-interdiction and clique trees are the
+  pair-dual rule's on every panel cell, and the λ-probe counters are
+  bit-identical to it on the interKP and clique trees checked.
+
+Under the literature preset (no root complementarity probe), the pair
+primals' derived upper bounds in the root LP move its vertex: on
+interKP-500-100-3-1 the root LP takes 534 instead of 563 iterations at the
+same value, and the tree finds its optimum later on six of ten seeds
+(2.06x develop over 10 seeds; with the pair primals' bounds left out of the
+LP, 1.09x). Over the 37 interKP instances the shipped rule is 0.984 under
+literature against 0.995 with the pair primals' bounds left out (against
+the develop build of 2026-12-02; the literature preset restarts no pair
+model, so the restart part of the rule does not act there), so the pair
+primals keep their bounds there too.
+
+satellites2-60-fs_50_50 under lp-lp is 1.5x develop: the DVS run from the
+root LP point fails (about 3.3 s) before the run from the leader-lifted
+root point finds the optimum. The DVS run from the lifted point comes
+before the run without a point, which otherwise spends its cap there
+first (3.2x).
+
 ### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
 
 **Decision: `bilevel_mixed_pair_restarts` ships the incumbent trigger alone
@@ -1450,6 +1571,42 @@ row pairs, so the tightening never visits the column; and the tightening bails o
 lower bound regardless. The gate is all-or-nothing, so one free dual sinks the block
 permanently — one instance has 874 of 875 links reachable and dies on the one that is not.
 `row_pairs` is *not* the SD-link set, and treating it as such is the trap here.
+
+**Free link duals: LP bounds, a level-1 RLT lift and a sign split all fail (2026-12-04).**
+On the 434 at 300 s (`-r lp-lp`, campaign `p3-lplp-434-20261202`) the coverage gate refuses the
+block on 64 instances, and these hold 37 of the 77 time limits. Three levers aimed at them were
+measured on the prototype branch `feat/sd-dual-row-rlt` (2ce7729a46, not merged).
+
+- *Bounds from the relaxation do not exist.* A census bounded every infinite side of every
+  uncovered link by an LP over the plain relaxation of the presolved model (300 s per
+  instance). All 170527 uncovered links lack the multiplier's upper bound, and in 60 of the 64
+  instances every uncovered link has a multiplier that is free on both sides; the `C_p x` boxes
+  are almost always finite. Of the links the budget reached, 20142 are unbounded in the
+  relaxation and 203 get a bound. Per instance: 44 keep at least one unbounded link, 2 are fully
+  covered (`neos-3754480-nidda`, both variants), 18 are undecided (LP too slow). Bound
+  tightening on the relaxation therefore cannot open the gate.
+- *A level-1 RLT lift of the dual system does not move the bound.* The lift adds
+  `W_jk = d_k x_j` for every leader column of a link and every dual column, multiplies every
+  dual row and dual bound by `(x_j - l_j)` and `(u_j - x_j)`, and writes the strong-duality row
+  over `W`, so it needs no multiplier bound. On the unpresolved KKT relaxation the LP bound is
+  unchanged on all three instances where the lift is small enough to solve: `enigma-0.5` and
+  `enigma-0.9` (0 before and after), `exp-1-500-5-5_0_100` (28427.0484 before and after, with
+  306460 lift columns and 263 s). On five further instances with at most 126 links the lift is
+  too large, because the links carry 722 to 10156 leader columns: the link count is not the
+  size measure.
+- *Splitting a free dual into a complementary pair is harmful.* `lambda_p = pos - neg` with
+  `pos, neg >= 0` and the pair `pos * neg = 0` gives each part the facet of a sign-constrained
+  multiplier, so the gate opens and one corner row is appended. On 11 refused instances at
+  300 s, one seed, no instance improves: three solved instances become time limits
+  (`l152lav-0.5`, `neos-686190_0_100`, `neos-1109824_0_100`, the last one solved at the root
+  without the split), `enigma-0.5` needs 100547 nodes instead of 37327, and the dual bound at
+  the limit is lower on all five instances that time out in both arms (`enigma-0.9` at 120 s:
+  0 against 3.73). The likely reason, not measured: each part has only the facet
+  `z <= eU * pos`, whose slack `pos * (eU - e)` grows with the unbounded multiplier, so the row
+  stays loose after the pair is branched while the new pairs add branching.
+
+What is left for this class needs no multiplier bound at all, for example a minorant of the
+follower value from a follower-feasible policy; that is not measured here.
 
 **Term-level mixed-selection overestimators: the structural verdict was wrong, and the cuts
 still do not pay.** An early sweep concluded "mixable rows = 0 everywhere". A full-collection
@@ -4057,7 +4214,7 @@ same objective and a different vertex at 100 % of 11813 parent starts. Seed 0 di
 claim refactors where the full state did not, x moves in the last bits, a 3-way exact tie of the cleaned-dual rerank
 score picks another pair 750 solves later) and once by the vertex (`_50_50`: parent held in one arm only, same objective,
 other basis). Measured and not kept:
-- *Forced face lane* (`mip_complementarity_branching_point=face`; auto keeps it off on ic97, face/vertex violated pairs
+- *Forced face lane* (`bilevel_complementarity_branching_point=face`; auto keeps it off on ic97, face/vertex violated pairs
   0.61-0.83 < 1.05): 0 differing canonical points over 13 differing vertices, but the trees still diverge through the
   duals and pruning, and all four seed-0 runs hit 300 s (default 74-108 s / 230 s-TL).
 - *A tolerance tie-break in the rerank*: not built; it closes only the noise path (2 % / 12.5 % of `_0_100` / `_50_50`

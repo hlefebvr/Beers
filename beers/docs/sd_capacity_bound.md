@@ -152,7 +152,7 @@ already solves at 0 nodes, i.e. no real coverage at all. Vendoring costs
 ~6 KB and makes the regression net unconditional.
 # Staged from source comments: SD capacity-bound lazy tightening
 
-## Why the static reachability bound is vacuous (from HighsSdCapBoundCuts.h, file header)
+## Why the static reachability bound is vacuous (from SdCapBoundCuts.h, file header)
 
 The SD reformulation installs, per capped follower row, the static McCormick
 row u_v - h_v + M_v * y_v >= 0 with M_v a valid upper bound on the dual
@@ -168,7 +168,7 @@ Derivation of the phi-aware replacement h_v <= 1 + phi(y) * max(outdeg(v) /
 Lambda, 1): h_v <= 1 + out_v; each leaving arc dual q_vw <= in_w <= p + t_w;
 and Lambda*p + sum_j t_j <= phi(y) at optimality.
 
-## Silent column-space refusal cost debugging time (from HighsSdCapBoundCuts.cpp, reportCapBoundRefusal)
+## Silent column-space refusal cost debugging time (from SdCapBoundCuts.cpp, reportCapBoundRefusal)
 
 A column-space refusal disables the separator for the WHOLE solve without
 saying so; that silence is the exact failure mode the old
@@ -178,7 +178,7 @@ feature simply never helped".  Hence the once-per-process report under
 BEERS_SD_CAPBOUND_DEBUG (the same pattern existed in the since-deleted
 HighsProductMcCormickCuts).
 
-## Cache keyed on mapping generation (from HighsSdCapBoundCuts.cpp, separateLpSolution)
+## Cache keyed on mapping generation (from SdCapBoundCuts.cpp, separateLpSolution)
 
 The emitted_M_ cache must be keyed on the mapping generation, not just the
 link count: the presolve remap drops a VARIABLE subset each round, so after
@@ -198,12 +198,12 @@ Binarity is a per-column answer (`sd_exact::linking_binarity`), and the builder 
 - **Binarity, implied** (both modes, for all linking columns or none): `leader_binarization_certified()`, the zero-sum certificate, and a network that is the whole lower level (`sd_exact::gated_network_covers_lower_level`). The structural fingerprint matched and the leader's own cardinality budget is `Phi <= n`, so the leader polytope projected to the linking columns is integral; the zero-sum certificate says the leader's objective is a positive multiple of the follower's value, which is concave in the leader (the follower value of an LP is concave in its right-hand side), so the leader minimizes a concave function over an integral polytope and a binary optimum exists, PROVIDED the follower is feasible at every point of that polytope: only then is the leader's feasible set on the linking columns the polytope itself. The certificate reads leader rows only, and the fingerprint accepts follower rows that touch no node or gate column; such a row with a leader entry makes follower feasibility depend on the leader point. Hence the third condition. Counterexample without it (`synth_sdcover_llrow`, found in the review of 2026-12-10): three capacity nodes with continuous `y_1, y_2, y_5`, leader row `sum y <= 2`, follower value `8 - 2 sum y`, and a follower row `sum y <= 1.5`; the optimum is 5 at `sum y = 1.5`, the best binary point gives 6. The builder then declares binary the linking columns that are not binary columns already. Declared types in `data_` are deliberately NOT consulted here: under `-r lp-lp` only `model_` is relaxed while `data_` keeps the source declarations, so they say nothing about the relaxation actually solved, and a genuinely continuous source instance can still be implied binary. The zero-sum certificate belongs to this source of binarity and to nothing else: the rows themselves are exact at every binary leader point whatever the leader's objective is ((C1) below).
 - **Dual boxes**: the dual columns of the model as the bilevel presolve and the closed form left them, lowered by the sources of the oracle (`sd_dual_box`, `LambdaBoundOracle`). The reachability bound of the gated-network fingerprint is one more `DualBoundProvider`. Its preconditions are its own: the fingerprint (`certified()`), and a model with binary linking columns (`needs_binary_linking()`: its joint validity with the other representative bounds is proven for the class of the exact rows only), so the oracle hands it out to this builder alone and it reaches the dual columns only when the rows are built. It does NOT need the network to be the whole lower level: the seed proof below changes node columns only, and a follower row outside the network holds none. (Between 2026-12-10 and the review of the same day the builder asked for coverage here and not for implied binarity, which was the wrong way round.)
 
-Until 2026-12-10 there were two builders. The structural one (implied binarity, reachability bound) dropped the complementarity pairs, because registering pairs switched off the generic MIP separators and the stock primal heuristics; the old comment "dropping complementarity is only sound when the zero-sum certificate holds" named the zero-sum gate as a condition of that. Since `HighsBilevelAnnotations::sd_exact_rows` keeps the separators and the heuristics on next to the pairs, that reason is gone, the pairs are always registered, and the zero-sum gate is where its argument is: in the implied-binarity source. See "The rows next to the pairs" below for what this means for the capacity cut.
+Until 2026-12-10 there were two builders. The structural one (implied binarity, reachability bound) dropped the complementarity pairs, because registering pairs switched off the generic MIP separators and the stock primal heuristics; the old comment "dropping complementarity is only sound when the zero-sum certificate holds" named the zero-sum gate as a condition of that. Since `BilevelAnnotations::sd_exact_rows` keeps the separators and the heuristics on next to the pairs, that reason is gone, the pairs are always registered, and the zero-sum gate is where its argument is: in the implied-binarity source. See "The rows next to the pairs" below for what this means for the capacity cut.
 
 ## Eager capacity-bound knob vs the lazy separator (from kkt_reformulation.h, enable_sd_exact_mode)
 
 The eager knob was removed on 2026-10-25 (solver_options, Removed
-options). The eager knob was not how the feature is meant to be used: no incumbent exists at BUILD time, and rather than stand up a second heuristic just to invent one, the tightening is done by HighsSdCapBoundCuts during the search -- it reads mipdata.upper_bound, exactly the incumbent the existing heuristic stack (PADM, greedy, rounding) already produces, and re-emits a stronger row on every improvement. Measured: the lazy path alone closes 23 of 24 rndgraph-50/80 stems at 60 s, versus 21 for the eager knob fed a hand-supplied Z.
+options). The eager knob was not how the feature is meant to be used: no incumbent exists at BUILD time, and rather than stand up a second heuristic just to invent one, the tightening is done by SdCapBoundCuts during the search -- it reads mipdata.upper_bound, exactly the incumbent the existing heuristic stack (PADM, greedy, rounding) already produces, and re-emits a stronger row on every improvement. Measured: the lazy path alone closes 23 of 24 rndgraph-50/80 stems at 60 s, versus 21 for the eager knob fed a hand-supplied Z.
 
 ## Binarization certificate: adversarial review 2026-08-04 (from kkt_reformulation.h, leader_binarization_certified)
 
@@ -774,13 +774,13 @@ below, which this list must be read together with.
 | root probing and clique-table work | `HighsMipSolverData` | valid for every point |
 | analytic-centre fixing (a column whose analytic centre of the LP relaxation lies on a bound is fixed there) | `HighsMipSolverData::finishAnalyticCenterComputation` | valid for every point of that LP relaxation in exact arithmetic (the analytic centre lies in the relative interior); it uses a tolerance |
 | tableau, path-aggregation and mod-k cuts, clique and implied-bound cuts | `HighsSeparation`, `HighsCliqueTable`, `HighsImplications` | valid for every point of the system they read (the generic separators run under the annotation `sd_exact_rows`) |
-| capacity cuts | `HighsSdCapBoundCuts` | (C3) |
+| capacity cuts | `SdCapBoundCuts` | (C3) |
 | strategy-value cuts | root cuts of the bilevel layer | valid at every bilevel-feasible point |
 | complementarity cuts, bound-product cuts, node-cut globalization, lambda probing, pair probing and pair reduced-cost tightening, complementarity propagation, dual clean-up, pair restarts | `bilevel_*` features | act since 2026-12-10; see "The rows next to the pairs" |
 | symmetry handling | `HighsSymmetries` | off on this class (guard) |
-| primal heuristics (HiGHS's rounding, diving, feasibility jump, RENS/RINS sub-MIPs; the bilevel greedy, rounding, PADM, dual-vertex searches, root overlay) | `HighsPrimalHeuristics`, `beers/core` | submit solutions through `trySolution`, which change the incumbent and so the limit; the dives and neighbourhood searches also add conflicts from infeasible local domains to the worker conflict pool (conflict analysis, valid for every point); `rootReducedCost` applies lurking reduced-cost bounds in a local copy of the global domain and, when propagation refutes the lurking bounds applied so far at cutoff value `c`, adds the conflict and raises the global lower bound on the objective to `c`: every point with objective below `c` satisfies those bounds, so no such point exists (valid for every point of the system read; cutoff-based where propagation uses the limit). It changes no global column bound. A search for global-domain bound changes in `highs/mip` and `beers` found no other in the heuristics |
+| primal heuristics (HiGHS's rounding, diving, feasibility jump, RENS/RINS sub-MIPs; the bilevel greedy, rounding, PADM, dual-vertex searches, root overlay) | `HighsPrimalHeuristics`, `beers/core` | submit solutions through `trySolution`, which change the incumbent and so the limit; the dives and neighbourhood searches also add conflicts from infeasible local domains to the worker conflict pool (conflict analysis, valid for every point); `rootReducedCost` applies lurking reduced-cost bounds in a local copy of the global domain and, when propagation refutes the lurking bounds applied so far at cutoff value `c`, adds the conflict and raises the global lower bound on the objective to `c`: every point with objective below `c` satisfies those bounds, so no such point exists (valid for every point of the system read; cutoff-based where propagation uses the limit). It changes no global column bound. A search for global-domain bound changes in `beers/forked/mip`, `third_party/highs/highs/mip` (where `HighsPrimalHeuristics` lives) and `beers` found no other in the heuristics |
 | sub-MIPs | `HighsPrimalHeuristics::solveSubMip` | see "Sub-MIPs" below |
-| parallel tree (`-j > 1`): worker global-domain changes merged into the global domain | `HighsTreeSearchDriver::syncGlobalDomain` | each change comes from one of the kinds above in a worker; not audited separately |
+| parallel tree (`-j > 1`): worker global-domain changes merged into the global domain | `TreeSearchDriver::syncGlobalDomain` | each change comes from one of the kinds above in a worker; not audited separately |
 
 ### Which HiGHS presolve reductions are safe
 

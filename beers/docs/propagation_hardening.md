@@ -835,7 +835,7 @@ worked on their own merits.
    fails both certificates in the safe direction. Accepted as inherited design.
 
 7. **Clean, do not "fix":** minimum-improvement thresholds are present where
-   they matter; `HighsSdCapBoundCuts` guards `submip`, column-space width, and
+   they matter; `SdCapBoundCuts` guards `submip`, column-space width, and
    `leader_obj >= lower_obj - feastol`; cap-bound and McCormick cuts emit with
    `propagate=false`; OBBT safe rounding as noted in item 2.
 
@@ -1002,7 +1002,7 @@ and one merged-blocked bad fix in a single session.
 
 # propagation_hardening narrative moved from core presolve source comments
 
-## Scratch-floor margin: measured amplification (from highs/presolve/HPresolve.cpp, complementarityBoundTighten / freshImpliedBounds)
+## Scratch-floor margin: measured amplification (from beers/forked/presolve/HPresolve.cpp, complementarityBoundTighten / freshImpliedBounds)
 
 The scratch floor (`lb = max(lb, scratchLb[col])`) is left UNMARGINED because
 scratchLb/Ub can be the result of up to complFbbtRounds() rounds of chained
@@ -1016,7 +1016,7 @@ activity or one-hop residual, the well-understood amplification model already
 validated at the node level, and is margined (feastol * max(1, 10*row_scale),
 scaled by 1/|val| for per-column candidates).
 
-## Row-nonbinding certificate: review history of the scratch half (from highs/presolve/HPresolve.cpp, complementarityBoundTighten, row-pair rules)
+## Row-nonbinding certificate: review history of the scratch half (from beers/forked/presolve/HPresolve.cpp, complementarityBoundTighten, row-pair rules)
 
 The SCRATCH half of the row-nonbinding test is deliberately left at bare
 `eps`, NOT given the scale-aware margin.  Caught in review: an earlier version
@@ -1037,7 +1037,7 @@ column-pair deduction into excluding eps-complementary optima on
 big-M-coefficient rows exactly as it did at the node level, and unlike there
 the presolve fixing is PERMANENT (cannot be backtracked).
 
-## Row-pin-active certificate: why the near-equality half stays at bare eps (from highs/presolve/HPresolve.cpp, complementarityBoundTighten, row-pair rules)
+## Row-pin-active certificate: why the near-equality half stays at bare eps (from beers/forked/presolve/HPresolve.cpp, complementarityBoundTighten, row-pair rules)
 
 The `getSumLowerOrig`/`getSumUpperOrig`/`scratchRowAct*` half of the
 pin-active test is deliberately left at bare `eps`, not given the `margin`
@@ -1090,7 +1090,7 @@ separator itself was deleted) because the separator is known to be able to hang 
 emitting a big-M row and the dynamism default is tuned off a 4-instance
 sample -- the next person here will want to see exactly what is being
 emitted.  Free when the variable is unset.
-# Propagation hardening — narratives moved from highs/mip (staging)
+# Propagation hardening — notes on the MIP-layer code
 
 ## Row-bound harvest poisoning the implication stores (from HighsImplications.cpp, computeImplications)
 
@@ -1108,7 +1108,7 @@ pruned the true optimum and let the solve claim Optimal 335 against a true
 150. Stock HiGHS never had row changes on the domain stack; the filter
 restores that invariant for the harvest.
 
-## The no-op-child infinite dive (from HighsComplementarityBranching.cpp, candidate no-op guard; formerly HighsSearch.cpp)
+## The no-op-child infinite dive (from ComplementarityBranching.cpp, candidate no-op guard; formerly HighsSearch.cpp)
 
 What the removed loop was: HighsDomain::changeBound ACCEPTS a non-tightening
 bound when the reason is kBranching, so a child that changes nothing still
@@ -1123,7 +1123,7 @@ a column pair whose primal side has a NEGATIVE lower bound, where
 exclude (such a pair is malformed anyway: that child expresses "s = 0" only
 for a nonnegative s).
 
-## Complementarity backtrack must fix the sibling, never the integer flip (from HighsComplementarityBranching.cpp, openComplementaritySibling; formerly HighsSearch.cpp backtrack)
+## Complementarity backtrack must fix the sibling, never the integer flip (from ComplementarityBranching.cpp, openComplementaritySibling; formerly HighsSearch.cpp backtrack)
 
 The second child of a complementarity branch fixes the sibling (dual)
 variable -- never the integer-complement flip, which would turn the

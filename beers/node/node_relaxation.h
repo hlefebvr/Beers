@@ -29,9 +29,12 @@ class HighsDomain;
 class HighsLpRelaxation;
 class HighsMipWorker;
 class HighsPseudocost;
-struct HighsComplementarityPairValue;
 
 namespace beers {
+
+namespace mip {
+struct ComplementarityPairValue;
+}  // namespace mip
 
 // The outcome of a node solve.  Mirrors the joint LP's status one to one.
 enum class NodeSolveStatus : uint8_t {
@@ -217,7 +220,7 @@ struct BranchingDuals {
   // localdom), bitwise equal to HighsMipSolverData::complementarityPairValue
   // with the local domain, and one byte per pair, nonzero exactly when the
   // pair passes the branching candidate test.
-  const std::vector<HighsComplementarityPairValue>* pair_values = nullptr;
+  const std::vector<mip::ComplementarityPairValue>* pair_values = nullptr;
   const uint8_t* candidate_flags = nullptr;
 };
 

@@ -57,9 +57,12 @@ export function initHistory(bench) {
   const set = () => bench.sets[setIdx];
 
   // One value per release; `bad[i]` > 0 draws a wrong-answer marker under that point.
-  function lineChart(svg, labels, values, { lo, hi, fmt, bad, name }) {
+  // A variant (a release under other settings) is a separate point in its own
+  // colour: the line joins the releases only.
+  function lineChart(svg, labels, values, { lo, hi, fmt, bad, name, variant = [] }) {
     svg.innerHTML = "";
-    const W = 440, H = 250, m = { l: 46, r: 18, t: 24, b: 30 };
+    // Release labels are slanted so long tags (v0.4.0-literature) do not collide.
+    const W = 440, H = 300, m = { l: 46, r: 18, t: 24, b: 80 };
     const x = (i) => m.l + (W - m.l - m.r) * (values.length === 1 ? 0.5 : i / (values.length - 1));
     const y = (v) => H - m.b - ((H - m.t - m.b) * (v - lo)) / (hi - lo);
     const g = el("g", { class: "grid" }, svg), ax = el("g", { class: "axis" }, svg);
@@ -67,33 +70,42 @@ export function initHistory(bench) {
       el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }, g);
       text(ax, { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, t);
     }
-    labels.forEach((l, i) => text(ax, { x: x(i), y: H - 8, "text-anchor": i === 0 && labels.length > 1 ? "start" : i === labels.length - 1 && labels.length > 1 ? "end" : "middle" }, l));
+    labels.forEach((l, i) => {
+      const lx = x(i) + 4, ly = H - m.b + 16;
+      text(ax, { x: lx, y: ly, "text-anchor": "end", transform: `rotate(-35 ${lx} ${ly})`, ...(variant[i] ? { style: "fill: var(--variant)" } : {}) }, l);
+    });
     const pts = values.map((v, i) => [x(i), y(v)]);
-    el("path", { d: `M${pts[0][0]},${y(lo)} ${pts.map((p) => `L${p[0]},${p[1]}`).join(" ")} L${pts.at(-1)[0]},${y(lo)} Z`, fill: "var(--amber)", "fill-opacity": "0.14" }, svg);
-    el("path", { d: "M" + pts.map((p) => p.join(",")).join(" L"), fill: "none", stroke: "var(--amber)", "stroke-width": 2.5, "stroke-linejoin": "round" }, svg);
+    const line = pts.filter((_, i) => !variant[i]);
+    const lastRelease = pts.findLastIndex((_, i) => !variant[i]);
+    if (line.length) {
+      el("path", { d: `M${line[0][0]},${y(lo)} ${line.map((p) => `L${p[0]},${p[1]}`).join(" ")} L${line.at(-1)[0]},${y(lo)} Z`, fill: "var(--amber)", "fill-opacity": "0.14" }, svg);
+      el("path", { d: "M" + line.map((p) => p.join(",")).join(" L"), fill: "none", stroke: "var(--amber)", "stroke-width": 2.5, "stroke-linejoin": "round" }, svg);
+    }
     pts.forEach((p, i) => {
-      const last = i === pts.length - 1;
-      const anchor = pts.length > 1 && last ? "end" : pts.length > 1 && i === 0 ? "start" : "middle";
+      const last = i === lastRelease, colour = variant[i] ? "var(--variant)" : "var(--amber)";
+      const anchor = pts.length > 1 && i === pts.length - 1 ? "end" : pts.length > 1 && i === 0 ? "start" : "middle";
       if (bad?.[i]) {
         el("circle", { cx: p[0], cy: p[1], r: 9, fill: "none", stroke: "var(--warn)", "stroke-width": 2 }, svg);
         text(svg, { x: p[0], y: p[1] + 24, "text-anchor": anchor, fill: "var(--warn)", "font-family": "var(--f-mono)", "font-size": 11, "font-weight": 600 }, `${bad[i]} wrong`);
       }
-      const c = el("circle", { cx: p[0], cy: p[1], r: last ? 5.5 : 4, fill: last ? "var(--amber)" : "var(--surface)", stroke: "var(--amber)", "stroke-width": 2 }, svg);
-      text(svg, { x: p[0], y: p[1] - 11, "text-anchor": anchor, fill: "var(--ink)", "font-family": "var(--f-mono)", "font-size": 12, "font-weight": 600 }, fmt(values[i]));
-      tipOn(c, () => `${labels[i]}: ${name} ${fmt(values[i])}${bad?.[i] ? `, ${bad[i]} wrong` : ""}`);
+      const c = variant[i]
+        ? el("rect", { x: p[0] - 4.5, y: p[1] - 4.5, width: 9, height: 9, transform: `rotate(45 ${p[0]} ${p[1]})`, fill: "var(--surface)", stroke: colour, "stroke-width": 2 }, svg)
+        : el("circle", { cx: p[0], cy: p[1], r: last ? 5.5 : 4, fill: last ? colour : "var(--surface)", stroke: colour, "stroke-width": 2 }, svg);
+      text(svg, { x: p[0], y: p[1] - 11, "text-anchor": anchor, fill: variant[i] ? "var(--variant)" : "var(--ink)", "font-family": "var(--f-mono)", "font-size": 12, "font-weight": 600 }, fmt(values[i]));
+      tipOn(c, () => `${labels[i]}${variant[i] ? " (variant)" : ""}: ${name} ${fmt(values[i])}${bad?.[i] ? `, ${bad[i]} wrong` : ""}`);
     });
   }
 
   function renderHistory() {
     const s = set(), rel = s.releases, labels = rel.map((r) => short(r.tag)), n = s.instances.length;
     const wrong = rel.reduce((a, r) => a + r.wrong, 0);
-    const sg = rel.map((r) => r.sgm);
+    const sg = rel.map((r) => r.sgm), variant = rel.map((r) => !!r.variant);
     lineChart(document.getElementById("sgmChart"), labels, sg, {
-      lo: 0, hi: niceTop(Math.max(...sg) * 1.15), fmt: (v) => fmtS(v) + " s", name: "SGM(10)",
+      lo: 0, hi: niceTop(Math.max(...sg) * 1.15), fmt: (v) => fmtS(v) + " s", name: "SGM(10)", variant,
     });
     const sv = rel.map((r) => r.solved);
     lineChart(document.getElementById("solvedChart"), labels, sv, {
-      lo: Math.max(0, Math.floor((Math.min(...sv) * 0.9) / 10) * 10), hi: n, fmt: (v) => v, bad: rel.map((r) => r.wrong), name: "solved",
+      lo: Math.max(0, Math.floor((Math.min(...sv) * 0.9) / 10) * 10), hi: n, fmt: (v) => v, bad: rel.map((r) => r.wrong), name: "solved", variant,
     });
     document.getElementById("solvedNote").textContent =
       `Out of ${n} instances. Higher is better. ` +
@@ -105,10 +117,12 @@ export function initHistory(bench) {
   // ----- A against B -----------------------------------------------------------
   const selA = document.getElementById("selA"), selB = document.getElementById("selB");
   function fillSelects() {
-    const tags = set().releases.map((r) => r.tag);
-    const opts = (k) => tags.map((t, i) => `<option value="${i}"${i === k ? " selected" : ""}>${t}</option>`).join("");
-    selA.innerHTML = opts(Math.max(0, tags.length - 2));
-    selB.innerHTML = opts(tags.length - 1);
+    const rel = set().releases, tags = rel.map((r) => r.tag);
+    const opts = (k) => tags.map((t, i) => `<option value="${i}"${i === k ? " selected" : ""}>${t}${rel[i].variant ? " (variant)" : ""}</option>`).join("");
+    const main = rel.map((r, i) => (r.variant ? -1 : i)).filter((i) => i >= 0);
+    const b = main.at(-1) ?? tags.length - 1, a = main.at(-2) ?? Math.max(0, b - 1);
+    selA.innerHTML = opts(a);
+    selB.innerHTML = opts(b);
   }
 
   function compare(idx, a, b) {
@@ -234,6 +248,11 @@ export function initHistory(bench) {
 
   function renderCompare() {
     const a = +selA.value, b = +selB.value;
+    // Column headers name the two chosen releases instead of "A" and "B".
+    const tag = (k) => short(set().releases[k].tag);
+    document.querySelectorAll("th[data-h]").forEach((th) => {
+      th.textContent = th.dataset.h.replace("{A}", tag(a)).replace("{B}", tag(b));
+    });
     renderSummary(a, b);
     renderEcdf(a, b);
     renderScatter(a, b);

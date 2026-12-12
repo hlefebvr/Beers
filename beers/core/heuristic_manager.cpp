@@ -165,7 +165,7 @@ HeuristicManager::validate_source_letter(char c, const std::string& name)
         // solutionSourceToString), upstream's and the fork's, both cases --
         // 'U' included ("Unbounded").  A user letter must not be mistaken
         // for any of them, so the default is 'E' (external).
-        static const std::string kBuiltin = "ABCDFGHIJLNOPRSTUWXYZlpuz";
+        static const std::string kBuiltin = "ABCDFGHIJLNOPRSTUWXZlpuz";
         const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
                            || (c >= '0' && c <= '9');
         if (alnum && kBuiltin.find(c) == std::string::npos)

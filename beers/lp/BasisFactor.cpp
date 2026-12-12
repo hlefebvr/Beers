@@ -11,7 +11,6 @@
 
 namespace beers { namespace lp {
 
-using factor_impl::benchStats;
 using factor_impl::tsc;
 
 namespace {
@@ -45,7 +44,6 @@ void BasisFactor::setup(const LpData& lp, const Tolerances& tol, bool rowIndex) 
   cv_.setup(n, tol_.indexedFill);
   bRow_.setup(m, tol_.indexedFill);
   posStamp_.setup(m);
-  cstats_ = CompactStats();
   ftWork_.setup(m + 64, tol_.indexedFill);
   ftSpike_.setup(m + 64, tol_.indexedFill);
   ftEta_.setup(m + 64, tol_.indexedFill);
@@ -54,7 +52,6 @@ void BasisFactor::setup(const LpData& lp, const Tolerances& tol, bool rowIndex) 
   ftAvgInit_[0] = ftAvgInit_[1] = false;
   epc_ = EpochCounters();
   ftShadowSkip_ = ftShadowBackoff_ = 0;
-  // ftStats_ accumulate over the object lifetime (a model reload calls setup again).
   ftPath_[0] = ftPath_[1] = PathState();
   for (auto& line : paths_)
     for (PathState& ps : line) ps = PathState();
@@ -139,7 +136,6 @@ bool BasisFactor::refactor(int32_t* head, const double* rowLower, const double* 
   uint64_t rMinor = 0, rMaps = 0;
   ++rprof_.calls;
   if (ftMode_ == FtMode::kAuto && current_) ftDecide(*current_);
-  lastEndedFt_ = current_ && current_->ft;
   accuracyFailure_ = deferredActivation_ = updateRejected_ = false;
   etaWork_ = 0;
   clearCompactState();
@@ -368,22 +364,12 @@ bool BasisFactor::refactor(int32_t* head, const double* rowLower, const double* 
         e.ftu.reset(e.minor, e.pivotOfPos.data(), m, n);
       else
         e.ftu.deactivate();
-      if (benchStats()) {
-        ++ftStats_.epochs;
-        ftStats_.ftEpochs += e.ft;
-      }
     }
     e.etas.reset(m, rowIndex_ && !e.compact);
     if (e.compact) e.cetas.reset(n);
     {
       // Build cost R in eta-entry units.
       const MinorFactor::Stats& st = e.minor.stats();
-      rprof_.parts[0] += double(st.schurUpdates);
-      rprof_.parts[1] += double(st.markowitzPivots);
-      rprof_.parts[2] += double(st.singletonPivots);
-      rprof_.parts[3] += double(st.densePivots);
-      rprof_.parts[4] += double(e.structuralNnz);
-      rprof_.parts[5] += double(m);
       e.buildWork = tol_.refactorWeightEntry * double(st.schurUpdates) +
                     tol_.refactorWeightPivot * double(st.markowitzPivots) +
                     tol_.refactorWeightSingleton * double(st.singletonPivots) +
@@ -395,8 +381,6 @@ bool BasisFactor::refactor(int32_t* head, const double* rowLower, const double* 
       const double nnzA = double(lp_->colStart()[n]);
       const double ftran = double(e.minor.fill()) + double(e.a21Nnz) + double(m);
       const double recompute = 2 * ftran + (nnzA - double(e.structuralNnz)) + (nnzA + double(n) + double(m));
-      rprof_.parts[6] += recompute;
-      rprof_.parts[7] += e.buildWork;  // weighted build part
       e.buildCost = e.buildWork;
       e.buildWork += tol_.refactorWeightRecompute * recompute + tol_.refactorWeightRecomputeRow * double(m);
     }
@@ -408,7 +392,6 @@ bool BasisFactor::refactor(int32_t* head, const double* rowLower, const double* 
     setHeadF(e.head0.data(), m);
     if (e.compact && !e.ft) rebuildCompactState();
     ++builds_;
-    buildFill_ += e.minor.fill();
     lastFill_ = e.minor.fill();
     const uint64_t r1 = tsc();
     rprof_.cycles[0] += (rRest0 - r0) - rMinor - rMaps;
@@ -435,18 +418,10 @@ inline void BasisFactor::scatterRhs(int i, double v, IndexedVector& out) {
 void BasisFactor::finishColumn(IndexedVector& out, SolveClass cls) {
   const FactorEpoch& e = *current_;
   PathState* const ps = paths_[int(cls)];
-  const uint64_t m0 = tsc();
-  uint64_t m1 = m0, m2 = m0;
   if (e.k) {
     e.minor.solveLower(work_, ps[0], tol_, pathMode_, ws_);
-    m1 = tsc();
     e.minor.solveUpper(work_, ps[1], tol_, pathMode_, ws_);
-    m2 = tsc();
     noteMinor();
-  }
-  if (benchStats()) {
-    eprof_.minorCycles[0] += m1 - m0;
-    eprof_.minorCycles[1] += m2 - m1;
   }
   // x_S into positions, then x_L += A21 x_S over the compact copy.
   const int32_t* const posOfPivot = e.posOfPivot.data();
@@ -499,14 +474,8 @@ void BasisFactor::finishColumn(IndexedVector& out, SolveClass cls) {
     }
   }
   work_.markCleared();
-  {
-    const uint64_t c0 = tsc();
-    const int64_t w = e.etas.applyForward(out);
-    if (benchStats()) eprof_.cycles += tsc() - c0;
-    noteEtaWork(w, cls);
-  }
+  noteEtaWork(e.etas.applyForward(out), cls);
   out.pack(tol_.drop);
-  if (benchStats()) eprof_.minorCycles[2] += tsc() - m2;
 }
 
 void BasisFactor::solveColumnE(const IndexedVector& rhs, IndexedVector& out, SolveClass cls) {
@@ -601,10 +570,7 @@ void BasisFactor::solveRowE(IndexedVector& c, IndexedVector& y, SolveClass cls) 
         etas.hasRowIndex() && c.indexed() &&
         (double(etas.liveEntries()) > tol_.rowIndexEtaFactor * m || etas.count() > tol_.rowIndexMinUpdates) &&
         double(c.count()) < tol_.rowIndexRhsDensity * m;
-    const uint64_t c0 = tsc();
-    const int64_t w = etas.applyBackward(c, rowPath);
-    if (benchStats()) eprof_.cycles += tsc() - c0;
-    noteEtaWork(w, cls);
+    noteEtaWork(etas.applyBackward(c, rowPath), cls);
   }
   work_.setDim(e.k);
   const int32_t* const pivotOfPos = e.pivotOfPos.data();
@@ -653,14 +619,8 @@ void BasisFactor::solveRowE(IndexedVector& c, IndexedVector& y, SolveClass cls) 
   }
   PathState* const ps = paths_[int(cls)];
   if (e.k) {
-    const uint64_t m0 = tsc();
     e.minor.solveUpperT(work_, ps[2], tol_, pathMode_, ws_);
-    const uint64_t m1 = tsc();
     e.minor.solveLowerT(work_, ps[3], tol_, pathMode_, ws_);
-    if (benchStats()) {
-      eprof_.minorCycles[3] += m1 - m0;
-      eprof_.minorCycles[4] += tsc() - m1;
-    }
     noteMinor();
   }
   double* const w = work_.values();
@@ -987,10 +947,6 @@ bool BasisFactor::updateCompactOrFull(int position, int q, const IndexedVector& 
   if (e.ftShadow) {
     const int64_t pfi = etaLive(e) - s0;
     const int64_t f0 = e.ftu.appendedEntries();
-    if (benchStats()) {
-      ftStats_.pfiStored += pfi;
-      ftStats_.alphaNnz += nonzeros(alphaCol);
-    }
     ftShadowUpdate(e, position, q, alphaCol);
     if (autoMode && e.ftShadow) {
       ++epc_.samples;

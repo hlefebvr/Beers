@@ -103,11 +103,10 @@ constexpr int kLpRouteRefusalCount = 7;
 
 // Solves of a sub-solver's blocks (the alternating-direction heuristic
 // solves each of its two blocks on a solver object of its own), counted by
-// the thread that runs the block solve: continuous block solves (the
-// linear ones are requests of the class kPadmBlock where they are routed;
-// a quadratic block passes no route), block solves that are MIPs, and the
-// route decisions of the LPs inside those MIPs, which the class rows
-// above also contain.
+// the thread that runs the block solve: continuous block solves (requests
+// of the class kPadmBlock where they are routed), block solves that are
+// MIPs, and the route decisions of the LPs inside those MIPs, which the
+// class rows above also contain.
 struct LpRouteBlockCounts {
   int64_t lp_solves = 0, lp_iterations = 0, lp_us = 0;
   int64_t mip_solves = 0, mip_us = 0;

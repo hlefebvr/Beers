@@ -1,10 +1,10 @@
 # HiGHS CMake Build Instructions
 
-| OS       | C++   | Fortran | Python   | CSharp Example | .NET |
-|:-------- | :---: | :------: | :----: | :----: | :----: |
-| Linux    | [![Status][linux_cpp_svg]][linux_cpp_link] | [![Status][linux_fortran_svg]][linux_fortran_link] | [![Status][linux_python_svg]][linux_python_link] | *(1)* | [![Status][linux_dotnet_svg]][linux_dotnet_link] |
-| MacOS    | [![Status][macos_cpp_svg]][macos_cpp_link] | [![Status][macos_fortran_svg]][macos_fortran_link]  |  [![Status][macos_python_svg]][macos_python_link] | *(1)* |[![Status][macos_dotnet_svg]][macos_dotnet_link] |
-| Windows  | [![Status][windows_cpp_svg]][windows_cpp_link] | *(2)* | [![Status][windows_python_svg]][windows_python_link] | [![Status][windows_csharp_svg]][windows_csharp_link] | [![Status][windows_dotnet_svg]][windows_dotnet_link] |
+| OS       | C++   |
+|:-------- | :---: |
+| Linux    | [![Status][linux_cpp_svg]][linux_cpp_link] |
+| MacOS    | [![Status][macos_cpp_svg]][macos_cpp_link] |
+| Windows  | [![Status][windows_cpp_svg]][windows_cpp_link] |
 
 [linux_cpp_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-linux-cpp.yml/badge.svg
 [linux_cpp_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-linux-cpp.yml
@@ -12,35 +12,6 @@
 [macos_cpp_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-macos-cpp.yml
 [windows_cpp_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-windows-cpp.yml/badge.svg
 [windows_cpp_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-windows-cpp.yml
-
-[linux_python_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-python-ubuntu.yml/badge.svg
-[linux_python_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-python-ubuntu.yml
-[macos_python_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-python-macos.yml/badge.svg
-[macos_python_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-python-macos.yml
-[windows_python_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-python-win.yml/badge.svg
-[windows_python_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-python-win.yml
-
-[windows_csharp_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-csharp-win.yml/badge.svg
-[windows_csharp_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-csharp-win.yml
-
-[linux_dotnet_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-nuget-ubuntu.yml/badge.svg
-[linux_dotnet_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-nuget-ubuntu.yml
-[macos_dotnet_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-nuget-macos.yml/badge.svg
-[macos_dotnet_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-nuget-macos.yml
-[windows_dotnet_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-nuget-win.yml/badge.svg
-[windows_dotnet_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-nuget-win.yml
-
-[linux_fortran_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-fortran-ubuntu.yml/badge.svg
-[linux_fortran_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-fortran-ubuntu.yml
-[macos_fortran_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-fortran-macos.yml/badge.svg
-[macos_fortran_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-fortran-macos.yml
-[windows_fortran_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-fortran-win.yml/badge.svg
-[windows_fortran_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/test-fortran-win.yml
-
-*(1)* CMake C# is currently only supported for Microsoft Visual Studio 11 2012 and
-  later. You can still build and run the HiGHS C# nuget package on Linux and MacOS with `dotnet`, see the workflows in the .NET column. It is only the CSharp example build with CMake that is not supported for Unix generators.
-
-*(2)* Not tested yet.
 
 <!--# ?branch=main -->
 <br>
@@ -88,7 +59,7 @@ cmake -S. -B build
 cmake --build build --parallel
 ```
 
-This generates HiGHS in the `build` directory and creates the [executable](@ref Executable) `build/bin/highs`, or `build/Release/bin/highs.exe` on Windows. To perform a quick test to see whether the compilation was successful, run `ctest` from within the build folder.
+This generates HiGHS in the `build` directory with the library and the `beers` executable. To perform a quick test to see whether the compilation was successful, run `ctest` from within the build folder.
 
 ``` bash
 ctest
@@ -103,7 +74,6 @@ The default compiler for HiGHS on Windows is MSVC, to use `mingw64` some additio
 ``` bash
 cmake -D CMAKE_CXX_COMPILER=g++ -D CMAKE_C_COMPILER=gcc -G "MinGW Makefiles" -S. -B build
 ```
-
 
 ## Install
 
@@ -153,8 +123,7 @@ Another thing specific for windows is the calling convention, particularly impor
     cmake --build build
 ```
 
-<!-- An extra note. With the legacy `-DFAST_BUILD=OFF`, under windows the build dll is called `highs.dll` however the exe expects `libhighs.dll` so a manual copy of `highs.dll` to `libhighs.dll` is needed. Of course all above options can be combined with each other. -->
-
+<!-- An extra note. With the legacy `-DFAST_BUILD=OFF`, under windows the build dll is called `beers.dll` however the exe expects `libbeers.dll` so a manual copy of `beers.dll` to `libbeers.dll` is needed. Of course all above options can be combined with each other. -->
 
 # CMake Options
 
@@ -180,13 +149,10 @@ cmake --build build
 
 Following is a list of available options:
 | CMake Option | Default Value | Note |
-|:-------------|:--------------|:-----|
+|:-------------|:--------------|:-----
 | `CMAKE_BUILD_TYPE` | Release | see CMake documentation [here](https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html) |
 | `BUILD_SHARED_LIBS` | ON(*) |  Build shared libraries (.so or .dyld). * OFF by default on Windows |
 | `BUILD_CXX` | ON | Build C++ |
-| `FORTRAN` | OFF | Build Fortran interface |
-| `CSHARP` | OFF | Build CSharp wrapper |
-| `BUILD_DOTNET` | OFF | Build .Net package |
 | `ZLIB` | ON | Use ZLIB if available |
 | `ALL_TESTS` | OFF | Run unit tests and extended instance test set |
 
@@ -203,23 +169,23 @@ HiGHS can be integrated into other CMake-based projects.
 If you already have HiGHS installed on your system, you can use `find_package()` to include HiGHS in your C++ CMake project.
 
 ```
-project(LOAD_HIGHS LANGUAGES CXX)
+project(LOAD_BEERS LANGUAGES CXX)
 
-set(HIGHS_DIR path_to_highs_install/lib/cmake/highs)
+set(beers_DIR path_to_beers_install/lib/cmake/beers)
 
-find_package(HIGHS REQUIRED)
+find_package(beers REQUIRED)
 
 add_executable(main main.cpp)
-target_link_libraries(main highs::highs)
+target_link_libraries(main beers::beers)
 ```
 
 The line
 ```
-set(HIGHS_DIR path_to_highs_install/lib/cmake/highs)
+set(beers_DIR path_to_beers_install/lib/cmake/beers)
 ```
-adds the HiGHS installation path to `HIGHS_DIR`. This is equivalent to building this project with
+adds the installation path to `beers_DIR`. This is equivalent to building this project with
 ``` bash
-cmake -DHIGHS_DIR=path_to_highs_install/lib/cmake/highs ..
+cmake -Dbeers_DIR=path_to_beers_install/lib/cmake/beers ..
 ```
 
 Alternatively, if you wish to include the code of HiGHS within your project, FetchContent is also available as follows:

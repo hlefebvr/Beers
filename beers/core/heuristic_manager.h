@@ -167,6 +167,11 @@ namespace beers { namespace core {
       // the first call that carries them (KktHeuristics::adopt_effective_bounds).
       // Empty until then; every reader falls back to model_.
       RealVector eff_lb_, eff_ub_;
+      // Leader/follower twin classes of the KKT model, found once by
+      // KktHeuristics::leader_lift: per class the leader and the follower
+      // columns of one identical KKT column.  Empty on a model without twins.
+      bool leader_twins_found_ = false;
+      std::vector<std::vector<int>> twin_leaders_, twin_followers_;
 
       // Greedy follower-response heuristic (root, peer of PADM).  HiGHS owns
       // the incumbent; greedy proposes through the same user-solution channel.

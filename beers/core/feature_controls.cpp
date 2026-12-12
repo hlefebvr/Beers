@@ -229,8 +229,8 @@ namespace beers::core
       on_off("bilevel_root_heuristics", &F::bilevel_root_heuristics,
              "Every built-in bilevel root heuristic (greedy, rounding, root "
              "PADM and its lanes, the dual-vertex searches, complementarity "
-             "RINS, the root lambda overlay); node PADM, HiGHS and user "
-             "heuristics are not affected",
+             "RINS, the root lambda overlay); node PADM, the MIP heuristics "
+             "and user heuristics are not affected",
              "--no-builtin-root-heur"),
       on_off("bilevel_greedy", &F::bilevel_greedy,
              "Greedy follower-response completion of the root point",
@@ -361,8 +361,8 @@ namespace beers::core
              "follows when the moved one is rejected (pair models, main MIP)",
              ""),
       on_off("bilevel_root_lp_race", &F::bilevel_root_lp_race,
-             "Race the first root LP's dual simplex against IPX / HiPO lanes "
-             "on spare threads",
+             "Race the first root LP's dual simplex against an IPX lane "
+             "on a spare thread",
              "HBS_ROOT_RACE", "", true),
       on_off("bilevel_parallel_tree", &F::bilevel_parallel_tree,
              "Parallel tree search on spare threads",
@@ -670,7 +670,6 @@ namespace beers::core
     return msg;
   }
 
-  // rename-to-beers: off
   std::string
   renamed_environment_name(const std::string& name)
   {
@@ -688,7 +687,6 @@ namespace beers::core
       return "BEERS_" + name;
     return "";
   }
-  // rename-to-beers: on
 
   std::string
   retired_environment_error()

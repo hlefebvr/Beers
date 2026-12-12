@@ -2,7 +2,7 @@
 """Face-canonical LP lane: print-only statistics and the start rule.
 
 1. BEERS_FACE_CANON_STATS is print-only: a face run
-   (mip_complementarity_branching_point=face) with and without it must
+   (bilevel_complementarity_branching_point=face) with and without it must
    agree on status, bounds, nodes, LP iterations, synthetic ticks and the
    lambda-probe fingerprint.
 2. The start rule (a face solve after a jump, or after a dive that moved
@@ -31,8 +31,8 @@ FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations",
 
 def run(extra, options=()):
     args = [solver, "-i", str(Path(root) / INSTANCE), "-t", "60", "-j", "1",
-            "-r", "lp-lp", "-V", "--highs-option",
-            "mip_complementarity_branching_point=face"]
+            "-r", "lp-lp", "-V", "-o",
+            "bilevel_complementarity_branching_point=face"]
     for o in options:
         args += ["-o", o]
     proc = subprocess.run(args, env=dict(base_env, **extra), text=True,

@@ -1,5 +1,5 @@
 // Layout-perturbation pad: a build-time knob (cmake -DBEERS_PAD=N) that inserts
-// N bytes into libhighs' .text and .data segments without changing any
+// N bytes into libbeers' .text and .data segments without changing any
 // behavior.  Used to detect / reproduce binary-layout nondeterminism: solver
 // trajectories must be invariant under BEERS_PAD.  See branch layout-determinism.
 #ifndef BEERS_PAD

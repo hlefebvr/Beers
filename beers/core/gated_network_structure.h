@@ -26,7 +26,7 @@
 #include <vector>
 
 #include <beers/data/instance_data.h>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/ll_row_view.hpp>
 
 namespace beers

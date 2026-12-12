@@ -190,9 +190,6 @@ namespace beers
       static std::string
       exit_msg(StatusCode exit_code); // exit_msg
 
-      static std::string
-      copyright(); // copyright
-
 
     private:
 
@@ -328,7 +325,7 @@ namespace beers
       std::ostream&
       out() { return quiet_ ? null_out_ : std::cout; }
 
-      /// The relaxed (and successively tightened) MIQP-QP bilevel problem
+      /// The relaxed (and successively tightened) linear bilevel problem
       Problem& problem_;
 
       bool         quiet_ = false;

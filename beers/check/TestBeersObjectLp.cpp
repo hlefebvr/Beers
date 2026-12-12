@@ -14,7 +14,6 @@
 #include <thread>
 #include <vector>
 
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersObjectLp.h"
@@ -23,7 +22,7 @@
 namespace {
 
 std::string instance(const std::string& model) {
-  return std::string(HIGHS_DIR) + "/check/instances/" + model + ".mps";
+  return std::string(BEERS_CHECK_LP_DIR) + "/" + model + ".mps";
 }
 
 // A solver object holding adlittle, with `selector` as its simplex solver
@@ -33,8 +32,11 @@ struct Fixture {
   BeersObjectLp lp;
   explicit Fixture(const std::string& selector, const std::string& model = "adlittle")
       : lp(highs) {
-    // run() as the entry, one thread (as the other unit cases: the task
-    // scheduler of the process is one thread wide)
+    // run() as the entry, one thread: run() refuses threads = 1 on a task
+    // scheduler of another width (Highs::initializeMultiThreading), and the
+    // scheduler is the process's, so one a case before left behind is shut
+    // down first
+    Highs::resetGlobalScheduler(true);
     highs.setOptionValue("output_flag", false);
     highs.setOptionValue("threads", 1);
     highs.setOptionValue("bilevel_simplex_solver", selector);
@@ -117,13 +119,6 @@ TEST_CASE("BeersObjectLp-refusals", "[beers_object_lp]") {
   barrier.crossover = LpToggle::kOff;
   barrier.work_limit = 10;
   REQUIRE(f.lp.solve(barrier, result) == LpReturn::kError);
-  REQUIRE(result.native_status == -1);
-  // An interrupt flag for the first-order method, which polls none.
-  std::atomic<bool> flag{false};
-  LpSolveRequest pdlp;
-  pdlp.method = LpMethod::kFirstOrder;
-  pdlp.interrupt = &flag;
-  REQUIRE(f.lp.solve(pdlp, result) == LpReturn::kError);
   REQUIRE(result.native_status == -1);
   // A cutoff when maximising.
   f.highs.changeObjectiveSense(ObjSense::kMaximize);

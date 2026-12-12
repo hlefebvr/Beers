@@ -1,7 +1,7 @@
 // The Beers LP engine as the simplex solver of a Highs object
 // Available under the MIT License; see LICENSE.
 //
-// BeersSimplex implements BeersSimplexSolver (highs/lp_data/
+// BeersSimplex implements BeersSimplexSolver (beers/forked/lp_data/
 // BeersSimplexSolver.h) over the engine (beers/lp): a Highs object whose
 // bilevel_simplex_solver is beers-lp builds one (Highs::selectSimplexSolver,
 // through the factory BeersObjectLp.cpp registers), and every simplex
@@ -30,8 +30,8 @@
 //    answer back, exported on demand), else the object's skeleton.
 //  - basis install and repair (an alien or inexact basis is repaired by
 //    the engine's factor), basis solves, rows of B^-1, the basis
-//    condition, Farkas and primal rays, the saved iterate, work clocks,
-//    ranging of the optimal basis (BeersSimplexServices.cpp).
+//    condition, Farkas and primal rays, the saved iterate, work clocks
+//    (BeersSimplexServices.cpp).
 //  - the statistics record of the last solve (its iterations, factor
 //    builds, last fill and basis matrix entries; densities are not
 //    measured).
@@ -124,13 +124,6 @@ class BeersSimplex : public BeersSimplexSolver {
   // the engine's own), by basis position, in the engine's scaled units
   // (BeersSimplexServices.cpp)
   const double* dualEdgeWeights() const override;
-  const std::vector<double>& primalPhase1Dual() const override {
-    return no_phase1_dual_;
-  }
-  const HotStart& hotStart() const override { return no_hot_start_; }
-
-  HighsStatus ranging(HighsLpSolverObject& solver_object,
-                      HighsRanging& ranging) override;
 
   double cumulativeSyntheticTick() const override {
     return ticks_ + route_ticks_;
@@ -409,8 +402,6 @@ class BeersSimplex : public BeersSimplexSolver {
   // Basic variables by position, in the object's index type.
   mutable std::vector<HighsInt> basic_index_;
   HighsRayRecord dual_ray_, primal_ray_;
-  std::vector<double> no_phase1_dual_;
-  HotStart no_hot_start_;
   // The statistics of the last solve (noteSolveStats): the engine's
   // totals at the last work charge, and at the end of the solve before
   // the current one (its base)

@@ -55,8 +55,7 @@ rescue the dual side.
 The skip, an opt-in switch since removed, skipped the dual-side LP **only when
 the objective is provably frozen**:
 
-- gate (a): no coupling row on `λ` (scan **all** rows — model and cut — via
-  `HighsLpRelaxation::hasCouplingCut`), and
+- gate (a): no coupling row on `λ` (scan **all** rows — model and cut), and
 - gate (b): propagating `λ=0` changed no primal-block bound (checked against the
   domain-change-stack snapshot).
 
@@ -93,7 +92,7 @@ restores parity (0.9s, `kept coupled-cut=1`) while preserving the xuLarge win
 ### The `-R` default masks this entirely
 
 Gate (a) scans **all** rows. The `-R` static SD block adds McCormick rows whose
-support is `{z, λ, x}`, and `hasCouplingCut` is a whole-LP, all-or-nothing
+support is `{z, λ, x}`, and the coupling scan is a whole-LP, all-or-nothing
 test — one such row makes every dual force "coupled". Since `-R` became the
 default, gate (a) therefore fails on **100 %** of dual forces, on every model.
 Measured on `xuLarge800-4` with the block-split probe statistic:

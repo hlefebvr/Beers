@@ -40,9 +40,11 @@
 
 #include "beers/core/lambda_bound_derivation.h"
 #include "lp_data/HighsOptions.h"
-#include "beers/mip/HighsCutSafety.h"
-#include "beers/mip/HighsSdRootAggregate.h"
+#include "mip/HighsCutSafety.h"
+#include "beers/mip/SdRootAggregate.h"
 #include "util/HighsCDouble.h"
+
+using namespace beers::mip;
 
 namespace {
 

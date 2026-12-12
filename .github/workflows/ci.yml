@@ -1,6 +1,7 @@
 name: ci
 
-# CI for Beers: one Linux build and a ctest run.
+# CI for Beers: one Linux build and a ctest run, the safety net for the
+# build of the solver and its library.
 #
 # The upstream HiGHS CI matrix (cross-platform builds, Python wheels, nuget,
 # julia, sanitizers, valgrind, clang-format, ...) is not part of this
@@ -38,7 +39,6 @@ on:
     tags: ['beers-v*']
     paths-ignore:
       - '**.md'
-      - 'docs/**'
       - 'beers/docs/**'
       - 'website/**'
   pull_request:
@@ -46,7 +46,6 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - '**.md'
-      - 'docs/**'
       - 'beers/docs/**'
       - 'website/**'
   workflow_dispatch:
@@ -89,12 +88,12 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-
 
-      # ALL_TESTS=ON builds upstream's own Catch suite (unit_tests: 332 test
-      # cases, ~1.26M assertions, ~14 s) alongside the fork's bilevel tests.
+      # ALL_TESTS=ON builds upstream's Catch suite (unit_tests) alongside the
+      # bilevel tests and the Beers Catch cases (beers-unit-tests).
       # The fork edits upstream files (HPresolve, HighsSearch, HighsDomain,
       # ...) constantly, and without this flag upstream's unit tests for
-      # exactly those files never run anywhere.  Compile cost is ~46 extra
-      # test TUs, absorbed by ccache after the first build.
+      # exactly those files never run anywhere.  The extra test TUs are
+      # absorbed by ccache after the first build.
       # BEERS_PRISTINE_LP_REFERENCE=ON fetches pristine HiGHS 1.15.1 and
       # builds the reference LP driver of beers_untuned_lp_agreement_*, the
       # check that the in-tree LP side is 1.15.1 plus counters, fixes and
@@ -105,6 +104,16 @@ jobs:
           -DBEERS_PRISTINE_LP_REFERENCE=ON
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The vendored HiGHS block: the split manifest covers the tree, no
+      # vendored file includes a beers/ header outside the documented
+      # exceptions, and every patch record turns the v1.15.1 file into the
+      # vendored one.  The configure step fetched pristine v1.15.1 for the
+      # LP reference build; the check reads it from there.
+      - name: Vendored split
+        run: >
+          python3 beers/tools/standalone_split.py check --require-base
+          --upstream build/_deps/beers_pristine_highs-src
 
       # A bare --parallel is make -j without a limit.  With most of the tree
       # missing from the cache that starts every compiler at once, and a

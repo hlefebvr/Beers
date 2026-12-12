@@ -1,14 +1,14 @@
 # SD root machinery: architecture and why it is what it is
 
 The design distilled to its load-bearing, measured facts.  Code:
-`beers/mip/HighsSdRootAggregate.cpp/.h` (derivation + delivery), the
+`beers/mip/SdRootAggregate.cpp/.h` (derivation + delivery), the
 `finalizeRootModel()` phase, which `HighsMipSolver::run` invokes right
 after it prints the presolve wall-clock line (moved out of the tail of
 `HighsMipSolverData::runMipPresolve` on 2026-09-20 so the log reads
 presolve -- with its total -- then extended formulation, and so the EF
 solve is no longer charged to the presolve figure printed above it; the
 restart rebuild and the presolve-only API path call it themselves), and the
-`HighsSdTemplate` carrier in `highs/lp_data/HighsLp.h`.  Measurement
+`SdTemplate` carrier in `beers/forked/lp_data/HighsLp.h`.  Measurement
 history and per-arm numbers live in `sd_aggregation.md`, which also covers
 the retired model-resident z-block; the capacity-bound
 sibling is `sd_capacity_bound.md`.  This file states WHY the architecture
@@ -144,6 +144,18 @@ is moved exactly, not estimated away.  The root prints one default-view row,
 `SD root block`, with the verdict (skipped: link N uncovered / linear /
 one facet per link / no gain over the corners at the first LP optimum / EF
 outcome), corner rows and, under `-V`, the remap, first-LP and EF seconds.
+
+**The box the block is derived over.**  The live boxes are the presolved
+model's bounds.  The MIP presolve gives a column with an infinite bound an
+infinite capacity-threshold range, as the tree does
+(`HighsDomain::boundRange`), so its row propagation derives bounds from
+rows whose only unbounded contributions come from such columns.  On
+interdiction models these include the pair primals' upper bounds, the u
+corners of the links (interKP-400-100-1-8 under mip-lp: 263-268 nodes on
+every seed, develop 1.76k), and finite or tighter bounds on pair duals.  The
+tree derives more on top (complementarity rules, the cutoff, conflicts);
+the block reads only what presolve derives.  The bounds are model bounds
+for every later step, the corner rows of the literature preset included.
 
 PROTECTION POLICY (a cost decision, not a gate): HPresolve's mappability
 veto and the extra root separation rounds are spent only on templates whose

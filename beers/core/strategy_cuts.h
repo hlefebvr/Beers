@@ -27,7 +27,7 @@
 #include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/data/sparse_vector.hpp>
 #include <beers/data/instance_data.h>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/core/gated_network_structure.h>
 #include <beers/core/feature_controls.h>
 

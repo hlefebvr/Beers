@@ -8,7 +8,7 @@ Lower-level KKT complementarity comes in two forms, handled differently:
   **variable-bound** complementarities `y_j ⊥ λ_lb_j` (and upper bounds). The
   primal side is a *column*: the lower-level variable itself, whose residual is
   its distance from the bound captured at registration
-  (`HighsComplementarityPair::at_upper` / `bound_val`); no slack column is
+  (`ComplementarityPair::at_upper` / `bound_val`); no slack column is
   built. Branching fixes a **column** to a bound: child A pins the primal
   column at that bound, child B sets `λ→0`.
   A variable bound is a *bound*, not a matrix row, so this is the natural and
@@ -93,7 +93,7 @@ unnecessary. Each was verified empirically (bmilplib_110_10/260_9/410_8/460_9,
 presolve off):
 
 1. **Complementarity intersection cuts** —
-   `HighsComplementarityCuts::separateLpSolution` returns early when
+   `ComplementarityCuts::separateLpSolution` returns early when
    `complementarity_row_pairs_` is non-empty. The Balas intersection-cut
    derivation (see `intersection_cuts.md`, §3) assumes every branch restriction
    on the path is a column-bound fix; its validity/lifting argument (§3.1–3.3)

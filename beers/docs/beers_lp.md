@@ -37,7 +37,7 @@ is bitwise the review fixes' tree on 60 cells and cost a measured 0.9 % B&B
 recovery round (2026-11-13) recovered bitwise (B&B 0.991 against the
 structure refactor's tree on the same panel, every
 tree identical) with two call-path levers: the `-Bsymbolic-functions` link
-of `libhighs` and the forced-inline loop steps of `DualSimplex::iterate`
+of `libbeers` and the forced-inline loop steps of `DualSimplex::iterate`
 (platform notes in section 10; engine side in
 [beers_lp_design.md, section 13](beers_lp_design.md#13-files)).
 
@@ -67,7 +67,7 @@ repository and are not part of this repository.
 ### 1.1 Layers
 
 ```
-MIP / bilevel layer      HighsLpRelaxation, HighsLambdaCleanup, face lane, probe,
+MIP / bilevel layer      HighsLpRelaxation, LambdaCleanup, face lane, probe,
         |                auxiliary and PADM block LPs
         |  request hints, LpSolveResult::route, retained iterate,
         |  keepStart / releaseStart / preferStart, retainedBytes, deferred duals
@@ -119,7 +119,7 @@ Rules of the layering:
   search's pivot basis) is still repaired by the solver object, as on
   its own: at `setBasis` the routes cannot tell whether the next solve
   is theirs, and routes that take nothing must behave as the object alone
-  (`beers_plain_mip_identity`). Unit case
+  Unit case
   `singularBasisToEngine` in `beers-test-lp-node-lp`.
 - The solver object needs the engine for nothing; the engine needs the
   solver object for the queries it does not serve and the
@@ -159,7 +159,7 @@ MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
 `beersLpProbe*`, the face lane `FaceLaneEnv`),
 `HighsMipSolverData::probePass` (rebase policy, `ProbeEnvConfig`),
 `HighsSearch` / `HighsNodeQueue` (`LpStartTag` per open node),
-`HighsLambdaCleanup` and `HighsLambdaCleanupTrace` (the cleanup trace for
+`LambdaCleanup` and `LambdaCleanupTrace` (the cleanup trace for
 `beers-lp-cleanup-replay`).
 
 Configuration: `beers::lp::Config` (`lp/Config.h`) holds the engine's 70
@@ -491,7 +491,7 @@ this section gives the choice behind each and the number that decided it.
     LP as given, as at an exact claim. It is not a proof for the LP as
     given: a bounded LP whose recession cone opens only under a change of
     its coefficients of that size would be claimed.
-  - *Measured* (2026-11-26): gas11 (`check/instances`, costs up to 2e10).
+  - *Measured* (2026-11-26): gas11 (`third_party/highs/check/instances`, costs up to 2e10).
     The dual path declines (`dual_infeasible_after_shift`); the primal
     retry's phase 2 meets an unblocked ray whose residues on 33 equality
     rows are 1e-18 to 1.4e-15 of their rows' magnitudes (a row
@@ -1040,7 +1040,7 @@ not counted either.
 `bilevel_node_lp_cold_solves=off` drops the hint.
 
 The same control routes the two LPs of the strong-duality root block
-(`HighsSdRootAggregate.cpp`), each built as a routed LP when it is on and
+(`SdRootAggregate.cpp`), each built as a routed LP when it is on and
 solved once with the cold hint alone (the workspace settings of models
 outside the pair-tree route): the first root LP (presolved model and
 corner rows), whose optimum decides the test and whose basis seeds the root
@@ -1326,8 +1326,8 @@ Off, the block is the solver object alone and no request carries the hint.
 - **What stays a solver object.** A block with integer columns (the 1st
   block when the host certifies integrality for linking columns) is a MIP
   solve of the block's own solver object; its LPs are routed by the other
-  controls (tree, dive, cold). A block with a quadratic objective needs a QP
-  solver and passes no route.
+  controls (tree, dive, cold). A block handed a quadratic objective is
+  refused (Beers solves linear bilevel problems).
 - **MIP start of a MIP block.** The previous solve's point seeds the next
   MIP solve. When an edit made it infeasible while its discrete values stay
   integral, the solver object would complete it by an LP over the
@@ -1383,7 +1383,7 @@ answer, refined values and effort charge.
 |---|---|---|---|---|
 | Kelley LP of the strategy-value root cuts (only with `bilevel_strategy_value_cuts=on`; off by default) | `strategy cuts` | `strategy_cuts::add_root_cuts` (`beers/core/strategy_cuts.cpp`) | the high-point relaxation without integrality, presolve off: a first solve from the slack basis, then up to 400 rounds that append one or more cut rows (`addRows`) and re-solve warm, all under the closure's work deadline | status (it stops at anything but Optimal), objective, column values |
 | dual completion LP of the user-heuristic services | `user duals` | `KktHeuristics::user_complete_duals` (`beers/core/kkt_heuristics.cpp`), behind `submit_primal` and the other completions of a user heuristic's points | the KKT LP with zero costs, loaded once (auxiliary preset, one thread, presolve off); each completion sets the bounds of every column (the primal block fixed at the point, the multipliers of slack sides pinned at 0) and solves once on a thread of its own under its work limit | status (only Optimal completes), column values |
-| dual repair LP of a rejected point | `user duals` | `HighsLambdaCleanup::repairAtFixedPrimal` (`beers/mip/HighsLambdaCleanup.cpp`): a user or heuristic point the feasibility gate rejected on its duals, and the λ completion before a leaf claim of a node relaxation without joint-feasible duals | the elastic closure LP of the λ-cleanup (presolve off, one thread, iteration cap max(10000, 20 x columns)), built once per closure generation (`make_owned_lp`); each repair fixes the complementarity pins and the row bounds at the point and solves warm, then once cold if that is not Optimal, under the cleanup's time limit and work deadline | status (Optimal repairs, Infeasible is a verdict), column values (the elastic slacks' residual) |
+| dual repair LP of a rejected point | `user duals` | `LambdaCleanup::repairAtFixedPrimal` (`beers/mip/LambdaCleanup.cpp`): a user or heuristic point the feasibility gate rejected on its duals, and the λ completion before a leaf claim of a node relaxation without joint-feasible duals | the elastic closure LP of the λ-cleanup (presolve off, one thread, iteration cap max(10000, 20 x columns)), built once per closure generation (`make_owned_lp`); each repair fixes the complementarity pins and the row bounds at the point and solves warm, then once cold if that is not Optimal, under the cleanup's time limit and work deadline | status (Optimal repairs, Infeasible is a verdict), column values (the elastic slacks' residual) |
 | direction LP of the follower unboundedness check | `follower check` | `check_follower_unboundedness` (`beers/core/follower_unboundedness.cpp`) | one solve: the follower's recession cone over the box [-1, 1] (0 on a finite side), maximising the follower objective, LP presolve on, dual simplex, the run's thread count, the check's work and time limit | status, objective (an exact 0 is the "no improving direction" verdict), column values (the direction, certified in exact arithmetic by the caller) |
 
 - **Factory.** The Kelley LP takes the auxiliary preset
@@ -2033,7 +2033,7 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
   cells x seeds 0-4, 300 s): B&B 0.961, no seed-robust loss, wins
   interKP-500-100-4-1 0.50 (root probe decides more sides) and h80x6320d
   0.96. The λ-probe's yield and deep gates price node LPs in these ticks
-  (`HighsLambdaProbeWorker::kWorkPerTick`, 0.4 probe work units per tick
+  (`LambdaProbeWorker::kWorkPerTick`, 0.4 probe work units per tick
   since 2026-11-15, calibrated on native rates): the engine route's probe work
   per charged tick is 0.95-1.08x native's on the OR / general30 probe
   cells, with the four outliers above at 0.79-1.82x.
@@ -2281,7 +2281,7 @@ rules on the same LPs, plus an enigma-shaped badly scaled LP), adapter test
     0-0.70 s per run on these cells).
 - The total is published as `retainedBytes()` (atomic, readable from any
   thread); `HighsMipSolverData::memoryStop` adds it over the workers' LPs to
-  the open-node estimate it compares with `mip_max_tree_memory`.
+  the open-node estimate it compares with `bilevel_max_tree_memory`.
 - The tally counts `sizeof` of the engine (424; 448 before the holders-only
   liveness round moved the
   hash and the edit-log epoch to the adapter), checkpoint (648),
@@ -2400,7 +2400,7 @@ root LP and unshaped ones. LPs a MIP block
 solves on worker threads (wall-clock mode with several threads) are in the
 class rows only. `built-in simplex`: every solve of the built-in simplex
 in the process during the solve, counted where that solver is entered
-(`solveLp` in `highs/lp_data/HighsSolve.cpp`), on any solver object: the
+(`solveLp` in `third_party/highs/highs/lp_data/HighsSolve.cpp`), on any solver object: the
 solver object's own solve's solves on a route-carrying LP (requests no route takes;
 with `bilevel_simplex_solver=beers-lp` a declined request no longer reaches
 it, so the row reads 0 wherever every simplex request is routed), the LPs created without
@@ -2495,7 +2495,7 @@ contracts are in the documents named.
   superseded / branch-in-chain bits so `getReducedDomainChangeStack` reads
   them sequentially (2026-10-30: B&B 0.917 on ten instances, nw04 0.734, trees
   identical). No query of the keys needs order; `estimatedBytes` keeps its
-  72 B per change, so `mip_max_tree_memory` stops at the same queue.
+  72 B per change, so `bilevel_max_tree_memory` stops at the same queue.
   `HighsNameHash::clear()` leaves an empty map alone (2026-10-25). The per-round
   global-bound deduction (`pruneInfeasibleNodes`) looks only at the sides of
   one open node (a side with a key of every open node is one of them, since
@@ -2531,11 +2531,10 @@ contracts are in the documents named.
 | dive route: copies agree with the solver object's own solve; a copy on the shared table solves bitwise as a copy that loaded the model; no sharing after a cost edit or a row event; a work limit or deadline that binds ends at the work-limit status with the charged work within 1.1 x the limit, and the solve continues to the optimum; six copies on six threads on one table reproduce their serial traces bitwise | `beers_unit_lp_node_lp` cases `diveRoute`, `diveWorkCap`, `diveCopiesThreads` |
 | dive route: the reference optimum, answering dive node LPs under their work deadline on shared tables; at three threads in wall-clock mode (PADM on) | `beers_lp_dives_{bmilplib_110_10,bmilplib_410_8,miplp_bmilplib_110_10,j3_rndgraph-25_1-3-3_002}` |
 | cleanup lane under a work limit or deadline: a limit that binds ends at the work-limit status with the charged work within 1.1 x the limit, a valid basis and no standard solve; the next lane solve continues warm to the optimum; a work-limited tree request stops as the dive request does | `beers_unit_lp_node_lp` cases `cleanupWorkCap`, `diveWorkCap` |
-| PADM's MIP blocks take the host's simplex solver controls: their LPs are all attempted by the engine by default, none at all with `bilevel_simplex_solver=highs` | `beers_lp_padm_blocks_rndgraph-25_1-3-3_002` |
+| PADM's MIP blocks take the host's simplex solver controls: their LPs are all attempted by the engine by default, none at all with `bilevel_simplex_solver=highs` | `beers_lp_padm_blocks_rndgraph-50_1-3-3_012` |
 | reproducible real-data coverage: a native node-LP trace of `bmilplib_110_10` captured at test time, converted by `beers-lp-trace-bases`, with its `.pinopt` sidecar; a missing fixture or zero tested bases fails | `beers_lp_fixture_*` (`BEERS_TEST_LP_FIXTURE_REQUIRED=1`) |
 | probe route, rebase, idle fixings, guard verdicts, value gate and cap-out miss run | `beers_lp_probe_*` |
 | both simplex solvers (`beers-lp`, `highs`) prove the same status and objective (and the reference optimum), the `beers-lp` arm answering node LPs on the engine | `beers_lp_simplex_highs_matched_*` |
-| ordinary MIPs: the reference optimum by default (integer-tree and dive routes) and with `bilevel_node_lp_cold_solves=off`, and the stored trees with `bilevel_simplex_solver=highs` | `beers_plain_mip_identity` (5 MIPs, counts of the in-tree LP side on x86-64 Linux) |
 | parallel tree with engines on every worker | `beers_general20-20-20-20-20-2_j3_engine` |
 | face lane start rule and iteration fallback | `beers_face_lane_start`, `beers_face_iteration_fallback` |
 
@@ -2544,7 +2543,7 @@ ways: default, with the engine switched off by environment for the whole
 suite, and the node branching point (179 tests, all passing in each mode).
 Neither environment switch exists now: the simplex solver is the option
 `bilevel_simplex_solver` and the node point is
-`--highs-option mip_complementarity_branching_point=node`, and an option
+`-o bilevel_complementarity_branching_point=node`, and an option
 cannot be set for the whole suite from the environment.
 
 Platform notes:
@@ -2560,12 +2559,12 @@ Platform notes:
   Linux and use `beers/check/lp_bench_platform.h` for the cycle counter.
 - The library's forced Apple unity build (batch 8) is exercised on Linux
   with `-DCMAKE_UNITY_BUILD=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=8`.
-- `highs/CMakeLists.txt` links the shared `highs` target with
+- `beers/CMakeLists.txt` links the shared `highs` target with
   `-Wl,-Bsymbolic-functions` (Linux, GNU / Clang only): the library's own
   function references bind at link time, so the engine and adapter calls
   across translation units (`IndexedVector::clear`, `BasisFactor::solveRow`,
   ...) are direct instead of PLT hops (0 `beers::lp` PLT call sites, every
-  export kept, data keeps default binding). It applies to all of libhighs,
+  export kept, data keeps default binding). It applies to all of libbeers,
   changes the call path only, and is bitwise on the identity panels; with
   the inlined loop steps it is worth B&B 0.991 (2026-11-13, 36 cell-seeds; the
   flag alone 0.997). Protected visibility does not link with GNU ld 2.34

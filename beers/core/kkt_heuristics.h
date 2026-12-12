@@ -47,7 +47,7 @@
 #include "Highs.h"
 #pragma clang diagnostic pop
 
-#include "beers/mip/HighsMipHeuristicHook.h"
+#include "beers/mip/MipHeuristicHook.h"
 
 // The complete KktReformulation: KktHeuristics names its (private, friend-
 // accessible) nested types -- HeurCandidate, ComplKind,
@@ -193,6 +193,20 @@ namespace beers
       Real eff_lb(Index col) const;
       Real eff_ub(Index col) const;
 
+      // The leader-lifted root point (docs/heuristics.md, "Leader-lifted
+      // second seed").  Twins are a leader and a follower primal column with
+      // the same column in the KKT model (same rows, same coefficients),
+      // the same leader cost and integrality, and follower cost 0 on the
+      // follower column.  The lift moves each follower twin's value onto
+      // its leader twins, within the effective boxes; every KKT row and the
+      // objective keep their values.  Returns false, leaving `lifted`
+      // untouched, when nothing moves by more than the feasibility
+      // tolerance (always on a model without twins).
+      bool leader_lift(const RealVector& point, RealVector& lifted);
+      // The twin classes of leader_lift, among the cost-free follower
+      // columns `free_followers` (non-empty) and the leader columns.
+      void detect_twins(const std::vector<Index>& free_followers);
+
       // restrict_dual_columns plus its BEERS_PADM_DEBUG line.
       static void
       restrict_padm_duals(PadmProblem& p, const RealVector& lb,
@@ -204,7 +218,7 @@ namespace beers
       // ---- Solver-driven heuristic entry (HighsMipHeuristicHook) ----------
       //
       // The MIP core invokes run_heuristics at its native heuristic call
-      // points (beers/mip/HighsMipHeuristicHook.h), publishing the
+      // points (beers/mip/MipHeuristicHook.h), publishing the
       // postsolved LP point for each in data_out->mip_solution.  The
       // user-solution callback is no longer the mechanism -- KktReformulation
       // installs an adapter (heur_hook_) through Highs::setMipHeuristicHook --
@@ -463,10 +477,12 @@ namespace beers
       // The fallback's cap: dvs_nopoint_time, default
       // min(30, 0.1 * time limit).
       double dvs_nopoint_cap() const;
+      // `seed`: the root point to walk from (null: heur_root_seed_).
       void
       dvs_from_rootlp(std::vector<HeurCandidate>& cands,
                  const HighsCallbackOutput* data_out,
-                 double cap, bool presolve, bool ipm, const char* row);
+                 double cap, bool presolve, bool ipm, const char* row,
+                 const RealVector* seed = nullptr);
 
       // kNode: the node-level re-fires (PADM re-solve / rounding polish)
       // on the published node LP point, BEERS_USERSOL_NODE_FREQ
@@ -941,8 +957,16 @@ namespace beers
       // are the same engine on a different point, and keeping them as
       // twins is how the dominated-seed fix came to patch only one of
       // them (see the bar inside).
+      // `lifted`: the leader-lifted root point, the second seed when the
+      // completion from `seed` misses the root bound (primary pass only).
       void run_greedy(const HighsCallbackOutput* seed, const char* tag,
-                      const char* row, const char* polish_tag);
+                      const char* row, const char* polish_tag,
+                      const HighsCallbackOutput* lifted = nullptr);
+      // One completion from `seed`, as a candidate (not yet pushed).
+      HeurCandidate complete_from(const HighsCallbackOutput* seed,
+                                  const char* tag, const char* row);
+      // Hand a completion to PADM as its seed when it beats what is in hand.
+      void hand_greedy_seed(const HeurCandidate& gc);
       // The root-LP DVS lane (bilevel_dvs_root_lp), between the first budget
       // check and PADM.
       void run_dvs_lane();
@@ -950,6 +974,9 @@ namespace beers
       // run_greedy; `alt_seed` marks the alternate-seed run (padm_run_root).
       void run_padm(const HighsCallbackOutput* seed, const char* tag,
                     const char* row, bool alt_seed = false);
+      // PADM again from the leader-lifted root point when the run from the
+      // root point missed the root bound (kkt_heuristics.cpp).
+      void run_padm_lifted();
       // The alternate-seed re-run of the two SEED-DEPENDENT producers,
       // on the primary pass's starting pool state.
       void run_alt_seed_pass();
@@ -992,6 +1019,10 @@ namespace beers
 
       // ---- PADM's "no point exists yet" cap override ---------------------
       Real padm_min_cap() const;
+      // The no-point allowance left (padm_nopoint_cap minus what the root
+      // PADM runs were charged), clamped to the branch-and-bound effort
+      // left; padm_min_cap without its have_point() test.
+      Real nopoint_allowance_left() const;
       void padm_charge_nopoint(const HeurCandidate& pc, bool had_point);
 
       // ---- the PADM twin lanes -------------------------------------------
@@ -1071,6 +1102,8 @@ namespace beers
       // `chain_stop`, and the closing log line still calls it that.
       bool stop_ = false;
       bool dvs_rootlp_ran_ = false;   // bilevel_dvs_root_lp ran this round
+      // The leader-lifted root point as a callback snapshot (null: none).
+      std::unique_ptr<HighsCallbackOutput> lifted_;
       Real padm_nopoint_spent_ = Real(0);
       // Pool state at the start of the SEED-DEPENDENT block, so the
       // alternate seed pass can be handed exactly the budget the primary
@@ -1078,6 +1111,9 @@ namespace beers
       // alternate pass's budget would depend on how long the primary
       // happened to take.
       Real heur_spent_before_seed_pass_ = Real(0);
+      // The minimum cap of the PADM run from the root point (> 0: it started
+      // on the no-point allowance, which the lifted run then shares).
+      Real padm_root_min_cap_ = Real(0);
       int  n_lanes_ = 0;
       bool lanes_seq_ = false;
       // The joined lane candidates, held apart until the round's own DVS

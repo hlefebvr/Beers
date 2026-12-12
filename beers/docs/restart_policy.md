@@ -407,7 +407,7 @@ with integer columns apply even though the relaxation was LP-LP.  That path
 prints "Detected implied-binary leader with bounded follower duals: adding
 the exact strong-duality rows (N linking vars, P products, complementarity
 kept)".
-# Restart policy — narratives moved from highs/mip (staging)
+# Restart policy — notes on the MIP-layer code
 
 ## (History) Tree-restart yield gate for pure pair models (from HighsMipSolver.cpp, restart vote / huge-tree check)
 

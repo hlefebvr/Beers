@@ -43,7 +43,7 @@
 #include <vector>
 
 #include <beers/data/file_handling.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/instance_loader.h>
 #include <beers/data/mip_solver_exit_codes.hpp>

@@ -63,15 +63,6 @@ Use current code and docs for instrument names, not old memory recipes.
   negative evidence in its deliberate `Removed options` section and
   [measured_negatives.md](../../../beers/docs/measured_negatives.md).
 
-## Optional HiPO builds
-
-For a task that needs HiPO, configure a separate build with `-DHIPO=ON`
-and build `highs_extras` as well as the solver. The dynamically loaded
-extras library is required for the AMD/METIS/RCM/BLAS bridges; building only
-`beers` is insufficient. When benchmarking, include the extras
-library in the pin and verify that the requested lane actually runs.
-Do not assume `ldd` lists libraries loaded later with `dlopen`.
-
 ## Performance work
 
 Read the relevant measured negatives before prototyping. Distinguish a new

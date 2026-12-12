@@ -242,7 +242,7 @@ dual columns, committing every finite λ/μ upper bound onto the KKT model
 presolve of the REFORMULATED model, so it moved:
 `HPresolve::complementarityBoundTighten` commits the finite upper bounds its
 scratch FBBT pass (all rows, members included) derives on the pairs' DUAL
-members as hard bounds, with C3's margin (1e-9 relative) and cap (1e14),
+members as hard bounds, with C3's cap (1e14) and no margin,
 tighten-only, leaving the <= eps band to the existing λ := 0 rule.  The
 front-end function and its env gate are deleted.
 
@@ -253,7 +253,7 @@ commit -- get theirs from `HPresolve::complFreeDualUbPass`, which runs
 before `initialRowAndColPresolve`, next to the infeasibility prescan: the
 front end publishes them (`bilevel_.follower_free_duals`, original indices,
 row duals only), and the pass runs the scratch rounds over the rows they
-appear in and commits the finite ubs with the same margin and cap, WITHOUT
+appear in and commits the finite ubs with the same cap, WITHOUT
 the <= eps skip (no pair, so no λ := 0 rule owns that band; on the square
 instances every such ub is exactly 0).  The early placement is what lets the
 prescan prove a stationarity-infeasible follower Infeasible before the
@@ -262,6 +262,51 @@ SD root finite λ corners 20 -> 43 / 17 -> 37 on the _0_100 variants).  The
 fixed-side μ stays unbounded by construction: it is a bound dual, never
 listed.  Espresso: identical status, objective and nodes on 155/155; the
 pass fires on 8 instances (159 bounds).  (internal/presolve_ownership_brief.md)
+
+
+### Committed dual bounds carry no margin
+
+Both commit sites (`complFreeDualUbPass` and the member commit in
+`complementarityBoundTighten`) commit the scratch bound `s` as computed,
+clamped to the column's lower bound, as presolve and domain propagation
+commit their implied bounds.
+
+An outward margin (`s + 1e-9 (1 + |s|)`) would be a bound but not a value for
+the multiplier.  Presolve fixes a dual at its upper bound (a forcing
+stationarity row, a singleton row whose implied lower bound meets it, equal
+bounds, dual fixing), substitutes it through a doubleton equation that hands
+the bound to another column, or derives further bounds from it.  The
+strong-duality template remap folds a removed multiplier with the value
+presolve fixed it at, so a margined value misses the exact multiplier by the
+margin, the exact identity cancels around it, and the folded strong-duality
+row is left with coefficients and a side of size `1e-9`.  Domain propagation
+divides by them, and a scaling LP solver scales the row to order one; either
+turns a `1e-8` violation into a wrong `Optimal` or a wrong `Infeasible`.
+
+An interval bound carries only the rounding error of its row sums: for a row
+`sum_j a_j x_j <= b` the bound on `x_k` is `(b - sum_{j != k} a_j l_j) / a_k`,
+with an absolute error below `(n + 2) u (|b| + sum_j |a_j| max(|l_j|, |u_j|))
+/ |a_k|` per round (`u` the unit roundoff, `n` the row length), and the
+scratch pass runs two rounds.  A committed bound therefore excludes at most
+points that violate it by that amount.  Measured as the change of each
+committed bound when the scratch rounds run with upward and with downward
+rounding: over the 434 curated instances under `lp-lp` and `mip-lp`
+(164940 commits on 182 runs) at most `2.1e-13` absolute and `2.3e-14`
+relative, against a feasibility tolerance of `1e-6`.  A margin of
+`1e-9 (1 + |s|)` would not cover the case where the error is large either
+(cancellation in a row with large terms and a small `s`): it scales with
+`s`, not with the terms.
+
+The margin came from the front end's bound commit, which copied it from the
+bound-LP refinement of the strong-duality cuts.  There it guarded bounds read
+off an LP optimum, which carry the LP's tolerance, and a McCormick facet
+exactly tight at the optimum (`miblp_20_20_50_0110_15_5`).  That refinement
+is deleted; interval bounds have no LP error to cover, and the instance
+solves to `-285.819983` with the bounds committed exactly.
+
+Regression: the `beers_synth_sd_fold_tolerance_*`,
+`beers_synth_sd_margin_singleton_*` and `beers_synth_sd_margin_doubleton_*`
+ctest cases.
 
 ## 5. Component C4 — reporting & docs
 
@@ -436,7 +481,7 @@ reason. (Forced rows from C1.b need no such check: there the '<=' and '='
 feasible sets coincide, so any dual sign is certified.)
 # ll_presolve_spec narrative moved from core presolve source comments
 
-## Complementarity bound tightening: history and motivating instances (from highs/presolve/HPresolve.cpp, complementarityBoundTighten)
+## Complementarity bound tightening: history and motivating instances (from beers/forked/presolve/HPresolve.cpp, complementarityBoundTighten)
 
 Certificate freshness history: the original soft-bound Phase 2 fixed the
 complementary side from implColLower and measurably produced spurious

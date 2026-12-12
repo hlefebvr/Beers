@@ -114,9 +114,6 @@ class BeersObjectLp {
   }
   // The load work the auxiliary clock has counted so far.
   double loadWork() const { return load_work_; }
-  // Every solve's wall time in its result (`seconds`); otherwise only for
-  // the diagnostics that read it.
-  void setTimedSolves(bool timed) { timed_solves_ = timed; }
 
   // ---- Set-up ------------------------------------------------------------
   // Silent, bounds of magnitude kLpInfiniteBound and above infinite; with
@@ -140,9 +137,6 @@ class BeersObjectLp {
   // (applyThreadPolicy).
   LpReturn configure(const LpSettings& settings);
   const LpSettings& settings() const { return settings_; }
-  // Whether this build offers `solver` as a barrier solver (HiPO is
-  // optional).
-  static bool barrierSolverAvailable(const std::string& solver);
   // `solver` value for LpMethod::kBarrier.
   void setBarrierSolver(const std::string& solver) { barrier_solver_ = solver; }
   const std::string& barrierSolver() const { return barrier_solver_; }
@@ -330,7 +324,7 @@ class BeersObjectLp {
   // row bounds and kWorkLimit by the work stop: mapResult).
   static LpStatus statusFromHighs(HighsModelStatus status);
   // The method a solve with these options and the request's method runs:
-  // iCrash and the analytic centre override any method.
+  // the analytic centre overrides any method.
   static LpMethod effectiveMethodOf(const HighsOptions& options,
                                     LpMethod method);
   // The option values a request leaves in force.

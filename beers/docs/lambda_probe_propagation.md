@@ -1,6 +1,6 @@
 # Lambda-probe propagation cost
 
-The lambda-side node probe (`bilevel_lambda_probing`, `beers/mip/HighsLambdaProbe.cpp`)
+The lambda-side node probe (`bilevel_lambda_probing`, `beers/mip/LambdaProbe.cpp`)
 tentatively sets `lambda_i <= 0` for each candidate pair, propagates, and
 backtracks. Its gates (deep gate, yield gate, exploration backoff) count
 deterministic work: `HighsDomain::getScanWork` (the matrix entries of
@@ -581,7 +581,7 @@ Not built: see [measured negatives](measured_negatives.md).
 ## Evidence
 
 All on a Mac (arm64, 8 cores) on 2026-10-15/16, `-t 300 -j 1 -r lp-lp
---highs-option mip_max_nodes=300` unless noted, one solver process at a time.
+-o mip_max_nodes=300` unless noted, one solver process at a time.
 The machine was shared with other jobs (load average 14-150 during the
 runs), so the timings below are local diagnostics, not a benchmark claim.
 
@@ -611,10 +611,10 @@ fingerprint included, are equal in all of its runs. xuLarge1000-1 likewise
 drifts under heavy load (its root heuristics and complementarity probe have
 deadlines; one all-off run at load ~80 ended with 76 nodes, two reruns with
 72), so identity comparisons on it need matched load or a same-arm control.
-The plain MIP `bell5` (`highs` binary) is identical in all arms (316 nodes,
+On the plain MIP `bell5` the arms are identical (316 nodes,
 1936 LP iterations). The registered test `beers_lambda_probe_propagation_identity`
-repeats the comparison on general20-20-10-20-20-4, bmilplib_110_10, T1-6-2
-(`mip-lp`) and bell5; since the switches were retired (2026-11-14) its arms
+repeats the comparison on general20-20-10-20-20-4, bmilplib_110_10 and T1-6-2
+(`mip-lp`); since the switches were retired (2026-11-14) its arms
 are the default and the two shadows, which must find no mismatch. It failed
 when the pre-test was weakened to half the range or the fused threshold was
 perturbed by one part in 10^15 (both checked once by hand, 2026-10).

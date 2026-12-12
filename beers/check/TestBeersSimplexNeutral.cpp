@@ -1,11 +1,10 @@
 // Implementation-neutral forms of HiGHS unit cases that assert what only
 // the built-in simplex does (its vertex among optimal ones, its iteration
 // counts, a ray known at once or only on demand, a ray that is a row of
-// B^-1 of the final basis, its time to an IIS). Each runs under both
+// B^-1 of the final basis). Each runs under both
 // simplex solvers (bilevel_simplex_solver = highs and beers-lp) and keeps
 // the part of the upstream case that holds for any correct simplex: the
-// answer's status and objective, a ray that proves what it claims, a
-// time limit that ends an IIS computation. See
+// answer's status and objective, a ray that proves what it claims. See
 // beers/docs/simplex_interface.md, "The HiGHS check/ suite".
 // Available under the MIT License; see LICENSE.
 #include <cmath>
@@ -14,11 +13,9 @@
 #include <algorithm>
 #include <vector>
 
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "check/SpecialLps.h"
 #include "catch.hpp"
-#include "lp_data/HighsIis.h"
 
 bool checkPrimalRayValue(Highs& highs, const std::vector<double>& primal_ray_value);
 
@@ -27,7 +24,7 @@ namespace {
 const char* const kSelectors[] = {"highs", "beers-lp"};
 
 std::string instance(const std::string& model) {
-  return std::string(HIGHS_DIR) + "/check/instances/" + model + ".mps";
+  return std::string(BEERS_CHECK_LP_DIR) + "/" + model + ".mps";
 }
 
 void select(Highs& h, const std::string& solver) {
@@ -366,40 +363,6 @@ TEST_CASE("beers-neutral-rays", "[beers_simplex_neutral]") {
               HighsStatus::kOk);
       REQUIRE(!relaxation);
       REQUIRE(highs.getInfo().dual_solution_status == kSolutionStatusNone);
-      highs.resetGlobalScheduler(true);
-    }
-  }
-}
-
-// lp-get-iis-time-limit-deletion: the upstream case counts on the
-// built-in needing more than its second of IIS time on cplex1. Neutral:
-// a limit far below any simplex's IIS time ends the deletion with a valid
-// partial set and the time-limit status; without a limit the IIS is
-// complete and irreducible.
-TEST_CASE("beers-neutral-iis-time-limit", "[beers_simplex_neutral]") {
-  for (const char* selector : kSelectors) {
-    INFO("selector " << selector);
-    for (const double limit : {1e-3, kHighsInf}) {
-      INFO("iis_time_limit " << limit);
-      Highs highs;
-      select(highs, selector);
-      REQUIRE(highs.readModel(instance("cplex1")) == HighsStatus::kOk);
-      REQUIRE(highs.run() == HighsStatus::kOk);
-      REQUIRE(highs.setOptionValue("iis_strategy", kIisStrategyIrreducible) ==
-              HighsStatus::kOk);
-      REQUIRE(highs.setOptionValue("iis_time_limit", limit) ==
-              HighsStatus::kOk);
-      HighsIis iis;
-      const HighsStatus status = highs.getIis(iis);
-      REQUIRE(iis.valid_);
-      if (limit < kHighsInf) {
-        REQUIRE(status == HighsStatus::kWarning);
-        REQUIRE(iis.status_ == kIisModelStatusTimeLimit);
-      } else {
-        REQUIRE(status == HighsStatus::kOk);
-        REQUIRE(iis.status_ == kIisModelStatusIrreducible);
-      }
-      REQUIRE(iis.col_index_.size() + iis.row_index_.size() > 0);
       highs.resetGlobalScheduler(true);
     }
   }

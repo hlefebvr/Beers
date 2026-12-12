@@ -1,0 +1,10 @@
+--- a/highs/mip/HighsObjectiveFunction.h
++++ b/highs/mip/HighsObjectiveFunction.h
+@@ -20,6 +20,7 @@
+ class HighsMipSolver;
+ 
+ class HighsObjectiveFunction {
++  const HighsMipSolver* mipsolver;
+   const HighsLp* model;
+   double objIntScale;
+   HighsInt numIntegral;

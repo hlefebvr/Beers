@@ -1,0 +1,13 @@
+--- a/highs/HConfig.h.in
++++ b/highs/HConfig.h.in
+@@ -3,10 +3,6 @@
+ 
+ #cmakedefine FAST_BUILD
+ #cmakedefine ZLIB_FOUND
+-#cmakedefine CUPDLP_CPU
+-#cmakedefine CUPDLP_GPU
+-#cmakedefine HIPO
+-#cmakedefine HIGHS_SHARED_EXTRAS_LIBRARY
+ #cmakedefine CMAKE_BUILD_TYPE "@CMAKE_BUILD_TYPE@"
+ #cmakedefine HIGHSINT64
+ #cmakedefine HIGHS_NO_DEFAULT_THREADS

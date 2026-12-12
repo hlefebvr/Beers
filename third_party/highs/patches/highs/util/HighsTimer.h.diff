@@ -1,0 +1,75 @@
+--- a/highs/util/HighsTimer.h
++++ b/highs/util/HighsTimer.h
+@@ -23,8 +23,7 @@
+ 
+ const HighsInt check_clock = -46;
+ const HighsInt simplex_no_basis_clock = 8;
+-const HighsInt hipo_analytic_centre_clock = 9;
+-const HighsInt ipx_analytic_centre_clock = 10;
++const HighsInt ipx_analytic_centre_clock = 9;
+ const bool kNoClockCalls = false;
+ 
+ /**
+@@ -67,24 +66,6 @@
+   }
+ 
+   /**
+-   * @brief Reset a HighsTimer instance to its state after the
+-   * constructor
+-   */
+-  void resetHighsTimer() {
+-    this->num_clock = 0;
+-    this->clock_num_call.clear();
+-    this->clock_start.clear();
+-    this->clock_names.clear();
+-    HighsInt i_clock = clock_def("Run HiGHS");
+-    assert(i_clock == 0);
+-    (void)i_clock;
+-    this->presolve_clock = clock_def("Presolve");
+-    this->solve_clock = clock_def("Solve");
+-    this->postsolve_clock = clock_def("Postsolve");
+-    this->printf_flag = true;
+-  }
+-
+-  /**
+    * @brief Zero the data for all clocks
+    */
+   void zeroAllClocks() {
+@@ -96,17 +77,6 @@
+   }
+ 
+   /**
+-   * @brief write all clocks
+-   */
+-  void writeAllClocks() {
+-    for (HighsInt i = 0; i < num_clock; i++)
+-      if (clock_num_call[i])
+-        if (printf_flag)
+-          printf("Time %7.5f for %9d calls of clock %3d: %s\n", clock_time[i],
+-                 int(clock_num_call[i]), int(i), clock_names[i].c_str());
+-  }
+-
+-  /**
+    * @brief Start a clock
+    */
+   void start(const HighsInt i_clock = 0  //!< Index of the clock to be started
+@@ -116,8 +86,7 @@
+     // Check that the clock's been stopped. It should be set to
+     // getWallTime() >= 0 (or initialised to initial_clock_start > 0)
+     const bool clock_stopped = clock_start[i_clock] > 0;
+-    if (i_clock != hipo_analytic_centre_clock &&
+-        i_clock != ipx_analytic_centre_clock) {
++    if (i_clock != ipx_analytic_centre_clock) {
+       // Sometimes the analytic centre clock isn't stopped - because
+       // it runs on a separate thread. Although it would be good to
+       // understand this better, for now don't assert that this clock
+@@ -270,8 +239,7 @@
+       // Check that the clock's not still running. It should be set to
+       // getWallTime() >= 0 (or initialised to initial_clock_start > 0)
+       const bool clock_stopped = clock_start[iClock] > 0;
+-      if (iClock != hipo_analytic_centre_clock &&
+-          iClock != ipx_analytic_centre_clock) {
++      if (iClock != ipx_analytic_centre_clock) {
+         // Sometimes the analytic centre clock isn't stopped - because
+         // it runs on a separate thread. Although it would be good to
+         // understand this better, for now don't assert that this clock

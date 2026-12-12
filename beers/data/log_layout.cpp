@@ -2,7 +2,7 @@
 /// @file
 /// @brief  The process-global state behind log_layout.hpp: the log clock, the
 ///         open phase and the terminal footer.  Defined once, in the library,
-///         so the beers executable and libhighs share it (see
+///         so the beers executable and libbeers share it (see
 ///         log_now()).
 // -----------------------------------------------------------------------------
 #include "beers/data/log_layout.hpp"
@@ -729,13 +729,6 @@ namespace beers::util
     return on;
   }
 
-  bool log_footer_active()
-  {
-    Footer& f = footer();
-    std::lock_guard<std::mutex> lk(f.m);
-    return f.running;
-  }
-
   void log_footer_stage(const std::string& stage)
   {
     if (!live_rows_enabled()) return;
@@ -855,7 +848,7 @@ namespace beers::util
           table += l + "\n";
       }
     // Back to the state before the first title, so a later solve in the
-    // same process (a test binary, a highspy session) gets its own footer
+    // same process (a test binary, another library caller) gets its own footer
     // and tree view.
     f.running = false;
     f.stop = false;

@@ -76,7 +76,7 @@ if mode == "stock":
     # Control: restarts off.  The tree fans out and never restarts; the
     # time limit ends it (exit 3) or it solves.
     ctl = run(inst, "mip-lp", 2, 10,
-              "--highs-option", "mip_allow_restart=false", codes=(0, 3))
+              "-o", "mip_allow_restart=false", codes=(0, 3))
     t = trees(ctl)
     assert t and all(w > 1 and not r for w, r in t), (t, ctl)
     assert "Restarting search" not in ctl, ctl

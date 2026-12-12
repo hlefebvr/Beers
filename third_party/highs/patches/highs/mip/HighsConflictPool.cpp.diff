@@ -1,0 +1,97 @@
+--- a/highs/mip/HighsConflictPool.cpp
++++ b/highs/mip/HighsConflictPool.cpp
+@@ -10,9 +10,39 @@
+ 
+ #include "mip/HighsDomain.h"
+ 
++// A conflict entry's `.column` holds a raw ROW index when `isRow` is set, and
++// every consumer in this pool and in ConflictPoolPropagation reads it as a
++// COLUMN: `variableType(entry.column)` below, `isActive`, the
++// colLower/colUpperWatched_ lists, `flip`.  A row entry reaching here is
++// therefore an out-of-bounds read that silently corrupts propagation rather
++// than crashing -- i.e. a wrongly pruned optimum, the worst failure shape
++// this subsystem has.
++//
++// Nothing produces one today, but the protection is thinner than it looks:
++// the two HighsDomain::conflictAnalysis overloads bail on stackHasRowChange(),
++// while conflictAnalyzeReconvergence (live from HighsLpRelaxation and
++// HighsRedcostFixing) has NO such guard -- only its bilevel_.pairs/row_pairs
++// early return keeps row literals out.  This is a net, not a live path.
++//
++// And the net cannot cover everything: relaxing that pairs guard would send
++// row-typed stack entries into resolveDepth, where increaseConflictScoreUp is
++// indexed by domchgstack_[pos].column -- a ROW index into a per-COLUMN array,
++// i.e. an out-of-bounds write whenever numRow > numCol, long before any
++// clause reaches this pool.  Fix that first, not this.
++// It exists because dropping a clause costs only strength while being wrong
++// here costs correctness, and because row-based complementarity branching
++// makes row-typed domain changes a real thing in this fork.
++static bool conflictHasRowEntry(
++    const std::set<HighsDomain::ConflictSet::LocalDomChg>& frontier) {
++  for (const HighsDomain::ConflictSet::LocalDomChg& domchg : frontier)
++    if (domchg.domchg.isRow) return true;
++  return false;
++}
++
+ void HighsConflictPool::addConflictCut(
+     const HighsDomain& domain,
+     const std::set<HighsDomain::ConflictSet::LocalDomChg>& reasonSideFrontier) {
++  if (conflictHasRowEntry(reasonSideFrontier)) return;
+   HighsInt conflictIndex;
+   HighsInt start;
+   HighsInt end;
+@@ -78,6 +108,8 @@
+     ++i;
+   }
+ 
++  domain.debugCheckStoredConflict(conflictEntries_.data() + start, end - start);
++
+   for (HighsDomain::ConflictPoolPropagation* conflictProp : propagationDomains)
+     conflictProp->conflictAdded(conflictIndex);
+ }
+@@ -87,6 +119,10 @@
+     const std::set<HighsDomain::ConflictSet::LocalDomChg>&
+         reconvergenceFrontier,
+     const HighsDomainChange& reconvergenceDomchg) {
++  // Same net as addConflictCut, plus the cut's head, which is stored as
++  // flip(reconvergenceDomchg) and is meaningless for a row change.
++  if (reconvergenceDomchg.isRow || conflictHasRowEntry(reconvergenceFrontier))
++    return;
+   HighsInt conflictIndex;
+   HighsInt start;
+   HighsInt end;
+@@ -154,6 +190,11 @@
+     ++i;
+   }
+ 
++  // entry 0 is flip(reconvergenceDomchg), written above without the
++  // continuous weakening the loop applies -- flip() already moved it.
++  domain.debugCheckStoredConflict(conflictEntries_.data() + start, end - start,
++                                  1);
++
+   for (HighsDomain::ConflictPoolPropagation* conflictProp : propagationDomains)
+     conflictProp->conflictAdded(conflictIndex);
+ }
+@@ -211,6 +252,10 @@
+ 
+ void HighsConflictPool::addConflictFromOtherPool(
+     const HighsDomainChange* conflictEntries, const HighsInt conflictLen) {
++  // Worker sync copies entries verbatim, so it would carry a row entry across
++  // pools untouched; same net as addConflictCut.
++  for (HighsInt i = 0; i != conflictLen; ++i)
++    if (conflictEntries[i].isRow) return;
+   HighsInt conflictIndex;
+   HighsInt start;
+   HighsInt end;
+@@ -271,7 +316,10 @@
+     HighsInt start = conflictRanges_[i].first;
+     HighsInt end = conflictRanges_[i].second;
+     assert(start >= 0 && end >= 0);
+-    syncpool.addConflictFromOtherPool(&conflictEntries_[start], end - start);
++    // use pointer arithmetic since start equals the number of entries for an
++    // empty conflict at the end of the entries
++    syncpool.addConflictFromOtherPool(conflictEntries_.data() + start,
++                                      end - start);
+     removeConflict(i);
+   }
+   deletedConflicts_.clear();

@@ -2,8 +2,8 @@
 // onto its LP at its first solve and from then on behaves as the
 // solver object it was built in did -- same optimum, same point, same
 // charged work after every edit and re-solve, the same stop under a tick
-// clamp -- while a block with integer columns or a quadratic objective
-// stays a solver object.  The reference is a second solver object given the
+// clamp -- while a block with integer columns stays a solver object, and a
+// block handed a quadratic objective is refused.  The reference is a second solver object given the
 // same model, the same edits and the callback clamp a solver-object block
 // uses.
 //
@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/data/highs_model_ops.h"
+#include "beers/data/model_ops.h"
 #include "beers/data/instance_loader.h"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
@@ -665,23 +665,48 @@ static void integerBlock() {
   check(refused, "integrality imposed on a block on its LP");
 }
 
-// A block that will get a quadratic objective is never moved onto an LP.
-static void quadraticBlock() {
+// Whether `run` throws an exception whose message carries the refusal of a
+// quadratic objective.
+template <class Run>
+static bool refusesQuadratic(Run run) {
+  try {
+    run();
+  } catch (const std::exception& e) {
+    return std::string(e.what()).find(
+               beers::util::kQuadraticObjectiveRefusal) != std::string::npos;
+  }
+  return false;
+}
+
+// A quadratic objective is refused with one message: by the instance loader
+// (a QUADOBJ section) and by a block handed a Hessian.  InstanceData has no
+// quadratic blocks, so a reformulation is built from linear data only.
+static void quadraticRefusal(const std::string& quadratic_stem) {
+  check(refusesQuadratic([&] {
+          beers::util::InstanceLoader loader(quadratic_stem + ".mps",
+                                             quadratic_stem + ".aux");
+          loader.get_instance_data();
+        }),
+        "the loader refuses a quadratic objective");
   const Model d = model(20, 12, 11u);
   PadmBlock block;
   build(block.model(), d);
-  block.set_quadratic();
-  const beers::MIPSolverExitCode code =
-      block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag());
-  check(code == beers::MIPSolverExitCode::OPTIMAL, "solve");
-  check(!block.on_block_lp(), "a quadratic block on its LP");
-  std::map<std::pair<HighsInt, HighsInt>, double> hess;
-  for (int j = 0; j < d.n; ++j) hess[{j, j}] = 1.0;
-  block.pass_hessian(hess);
-  check(block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag()) ==
-            beers::MIPSolverExitCode::OPTIMAL,
-        "QP solve");
-  check(!block.on_block_lp(), "a QP block on its LP");
+  std::vector<HighsInt> start(d.n + 1), index(d.n);
+  std::vector<double> value(d.n, 1.0);
+  for (int j = 0; j < d.n; ++j) {
+    start[j] = j;
+    index[j] = j;
+  }
+  start[d.n] = d.n;
+  check(block.model().passHessian(d.n, d.n, (HighsInt)HessianFormat::kTriangular,
+                                  start.data(), index.data(),
+                                  value.data()) == HighsStatus::kOk,
+        "pass a Hessian to the block's solver object");
+  check(refusesQuadratic([&] {
+          block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag());
+        }),
+        "a block refuses a quadratic objective");
+  check(!block.on_block_lp(), "a refused block on its LP");
 }
 
 // The MIP start of a MIP block whose discrete values stay integral but
@@ -731,8 +756,9 @@ static void mipStartCompletion() {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 2) {
-    std::cerr << "usage: " << argv[0] << " <instance stem>\n";
+  if (argc != 3) {
+    std::cerr << "usage: " << argv[0]
+              << " <instance stem> <quadratic-objective instance stem>\n";
     return 2;
   }
   try {
@@ -748,7 +774,7 @@ int main(int argc, char** argv) {
     }
     integerBlock();
     mipStartCompletion();
-    quadraticBlock();
+    quadraticRefusal(argv[2]);
   } catch (const std::exception& e) {
     std::cerr << "FAILED: " << e.what() << "\n";
     return 1;

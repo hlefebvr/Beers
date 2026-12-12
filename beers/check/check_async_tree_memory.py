@@ -5,10 +5,10 @@ memory accounting (issue #188).
 
 At -j 2 the open nodes of a pair model live in the workers' live and
 public queues, not in the main queue.  The solving report's "Open nodes"
-line and the tree memory limit (mip_max_tree_memory) must see them:
+line and the tree memory limit (bilevel_max_tree_memory) must see them:
 
   * at a node limit the report shows the frontier the queues hold, not 0;
-  * a low mip_max_tree_memory stops the run with "Memory limit reached",
+  * a low bilevel_max_tree_memory stops the run with "Memory limit reached",
     and the estimate in the warning holds more than the LP solver state
     (before, the queues added nothing, so the two were equal), with the
     frontier in the report.  The -j 1 run stops the same way (control).
@@ -29,7 +29,7 @@ INSTANCE = root / "benchmark-interdiction/OR10x500-0.50_6.dat-0"
 OPEN = re.compile(r"^  Open nodes +([0-9]+) \(([0-9]+) stored changes.*; "
                   r"([0-9.]+) MB, peak ([0-9.]+) MB\)$", re.M)
 WARN = re.compile(r"Open-node storage estimate ([0-9.e+]+) MB \(of it LP "
-                  r"solver state ([0-9.e+]+) MB\) reached mip_max_tree_memory")
+                  r"solver state ([0-9.e+]+) MB\) reached bilevel_max_tree_memory")
 
 
 def run(threads, *options):
@@ -39,7 +39,7 @@ def run(threads, *options):
             # formulation
             "-o", "bilevel_sd_exact_row=off"]
     for o in options:
-        args += ["--highs-option", o]
+        args += ["-o", o]
     p = subprocess.run(args, env=ENV, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=300)
     out = p.stdout
@@ -67,7 +67,7 @@ print("node limit, -j 2: open nodes", nodes, "stored changes", changes,
       "MB", mb)
 
 # Memory limit, with the -j 1 control first.
-LIMIT = "mip_max_tree_memory=60"
+LIMIT = "bilevel_max_tree_memory=60"
 for threads in (1, 2):
     code, status, out, (nodes, changes, mb) = run(threads, LIMIT)
     if threads > 1:

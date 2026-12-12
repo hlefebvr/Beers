@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "util/HighsUtils.h"
 #include "beers/lp_iface/BeersSimplex.h"
@@ -33,7 +32,7 @@
 namespace {
 
 std::string instance(const std::string& model) {
-  return std::string(HIGHS_DIR) + "/check/instances/" + model + ".mps";
+  return std::string(BEERS_CHECK_LP_DIR) + "/" + model + ".mps";
 }
 
 const BeersSimplex& engineOf(const Highs& h) {
@@ -43,7 +42,11 @@ const BeersSimplex& engineOf(const Highs& h) {
   return *engine;
 }
 
+// One thread: run() refuses threads = 1 on a task scheduler of another
+// width (Highs::initializeMultiThreading), and the scheduler is the
+// process's, so one a case before left behind is shut down first.
 void select(Highs& h, const std::string& solver) {
+  Highs::resetGlobalScheduler(true);
   REQUIRE(h.setOptionValue("bilevel_simplex_solver", solver) ==
           HighsStatus::kOk);
   REQUIRE(h.setOptionValue("output_flag", false) == HighsStatus::kOk);
@@ -485,8 +488,8 @@ TEST_CASE("beers-simplex-never-builtin", "[beers_simplex]") {
     h.run();
     REQUIRE(engineOf(h).counts().kinds[int(BeersSimplexSolveKind::kIpmCleanup)] > 0);
   }
-  // User scaling, a helper object (the ill-conditioning LP) and a
-  // selector switch during the object's life, back to the engine
+  // User scaling and a selector switch during the object's life, back to
+  // the engine
   {
     Highs h;
     select(h, "beers-lp");
@@ -496,8 +499,6 @@ TEST_CASE("beers-simplex-never-builtin", "[beers_simplex]") {
     h.run();
     h.setOptionValue("user_bound_scale", 0);
     h.run();
-    HighsIllConditioning ill;
-    h.getIllConditioning(ill, true);
     h.setOptionValue("bilevel_simplex_solver", "highs");
     h.setOptionValue("bilevel_simplex_solver", "beers-lp");
     h.clearSolver();
@@ -507,22 +508,6 @@ TEST_CASE("beers-simplex-never-builtin", "[beers_simplex]") {
   lpRouteTallyRead(after);
   REQUIRE(after.builtin_simplex_solves == before.builtin_simplex_solves);
   REQUIRE(after.seam_simplex_solves > before.seam_simplex_solves);
-  // Under a host set to highs, the helper objects take the built-in: the
-  // ill-conditioning LP is solved by no engine
-  {
-    LpRouteCounts c0, c1;
-    Highs h;
-    select(h, "highs");
-    h.setOptionValue("presolve", "off");
-    REQUIRE(h.readModel(instance("adlittle")) != HighsStatus::kError);
-    h.run();
-    lpRouteTallyRead(c0);
-    HighsIllConditioning ill;
-    h.getIllConditioning(ill, true);
-    lpRouteTallyRead(c1);
-    REQUIRE(c1.seam_simplex_solves == c0.seam_simplex_solves);
-    REQUIRE(c1.builtin_simplex_solves > c0.builtin_simplex_solves);
-  }
   // The control: the same under the built-in is counted
   {
     Highs h;
@@ -746,14 +731,6 @@ class LazyBuiltin : public BeersSimplexSolver {
     return inner_.getIterate(lp, b);
   }
   const double* dualEdgeWeights() const override { return inner_.dualEdgeWeights(); }
-  const std::vector<double>& primalPhase1Dual() const override {
-    return inner_.primalPhase1Dual();
-  }
-  const HotStart& hotStart() const override { return inner_.hotStart(); }
-  HighsStatus ranging(HighsLpSolverObject& o, HighsRanging& r) override {
-    HighsLpSolverObject own = rebind(o);
-    return inner_.ranging(own, r);
-  }
   double cumulativeSyntheticTick() const override {
     return inner_.cumulativeSyntheticTick();
   }

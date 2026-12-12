@@ -1,0 +1,49 @@
+--- a/highs/mip/HighsCutGeneration.h
++++ b/highs/mip/HighsCutGeneration.h
+@@ -17,6 +17,7 @@
+ #include <cstdint>
+ #include <vector>
+ 
++#include "lp_data/HConst.h"
+ #include "util/HighsCDouble.h"
+ #include "util/HighsInt.h"
+ #include "util/HighsRandom.h"
+@@ -72,7 +73,12 @@
+ 
+   double scale(double val);
+ 
+-  bool postprocessCut(const HighsDomain& globaldom);
++  /// \p skipTinyDrop is a per-call policy, NOT solver state: one
++  /// HighsCutGeneration object is reused across generateCut /
++  /// generateConflict / finalizeAndAddCut (HighsPathSeparator does exactly
++  /// that), so a sticky member would let one entry point inherit another's
++  /// setting.
++  bool postprocessCut(const HighsDomain& globaldom, bool skipTinyDrop);
+ 
+   bool preprocessBaseInequality(bool& hasUnboundedInts, bool& hasGeneralInts,
+                                 bool& hasContinuous);
+@@ -107,10 +113,22 @@
+                         std::vector<double>& proofvals, double& proofrhs);
+ 
+   /// applies postprocessing to an externally generated cut and adds it to the
+-  /// cutpool if it is violated enough
++  /// cutpool if it is violated enough.
++  ///
++  /// skipTinyDrop controls the tiny-coefficient cleanup; see
++  /// highsSafeDropTinyCoefficients and its use in postprocessCut.  It
++  /// defaults to the historical behaviour.
++  ///
++  /// propagate / extractCliques are forwarded verbatim to
++  /// HighsCutPool::addCut; their defaults are addCut's own, so a caller that
++  /// does not care (HighsPathSeparator) keeps the upstream behaviour.  A
++  /// caller whose cuts have no clique structure -- e.g. continuous cuts over
++  /// KKT variables -- should pass extractCliques = false explicitly rather
++  /// than pay the (fruitless) clique extraction.
+   bool finalizeAndAddCut(const HighsDomain& globaldom,
+                          std::vector<HighsInt>& inds, std::vector<double>& vals,
+-                         double& rhs);
++                         double& rhs, bool skipTinyDrop = false,
++                         bool propagate = true, bool extractCliques = true);
+ };
+ 
+ #endif

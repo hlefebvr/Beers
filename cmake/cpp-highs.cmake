@@ -4,35 +4,46 @@ endif()
 # set(CMAKE_VERBOSE_MAKEFILE ON)
 
 # Main Target
-add_subdirectory(highs)
+add_subdirectory(beers highs)
 
 # ALIAS
-# add_library(${PROJECT_NAMESPACE}::highs ALIAS highs)
+# The aliases beers::beers and the upstream names are in beers/CMakeLists.txt.
 
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Includes
-target_include_directories(highs INTERFACE
+target_include_directories(libbeers INTERFACE
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs>
+  # Also the root through which #include "../extern/pdqsort/pdqsort.h" in
+  # Beers tests resolves (third_party/highs/extern/pdqsort).
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked>
   $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}>
+  # lp_data, mip and presolve are split between the vendored block and
+  # the forked files, whose headers include each other by bare name.
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/lp_data>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/mip>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/presolve>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/lp_data>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/mip>
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked/presolve>
   $<INSTALL_INTERFACE:include>
   $<INSTALL_INTERFACE:include/highs>
   )
 
 # Properties
 if(NOT APPLE)
-  set_target_properties(highs PROPERTIES VERSION ${PROJECT_VERSION})
+  set_target_properties(libbeers PROPERTIES VERSION ${BEERS_LIBRARY_VERSION})
 else()
   # Clang don't support version x.y.z with z > 255
-  set_target_properties(highs PROPERTIES
+  set_target_properties(libbeers PROPERTIES
     INSTALL_RPATH "@loader_path"
-    VERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
+    VERSION ${BEERS_LIBRARY_SOVERSION})
 endif()
-set_target_properties(highs PROPERTIES
-  SOVERSION ${PROJECT_VERSION_MAJOR}
+set_target_properties(libbeers PROPERTIES
+  SOVERSION ${BEERS_LIBRARY_SOVERSION}
   POSITION_INDEPENDENT_CODE ON
   INTERFACE_POSITION_INDEPENDENT_CODE ON
   INTERFACE_${PROJECT_NAME}_MAJOR_VERSION ${PROJECT_VERSION_MAJOR}
@@ -44,18 +55,18 @@ set_target_properties(highs PROPERTIES
 ###################
 include(GNUInstallDirs)
 include(GenerateExportHeader)
-GENERATE_EXPORT_HEADER(highs)
+# BASE_NAME keeps the header highs_export.h and its HIGHS_EXPORT macros.
+GENERATE_EXPORT_HEADER(libbeers BASE_NAME highs)
 install(FILES ${PROJECT_BINARY_DIR}/highs_export.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
-string (TOLOWER ${PROJECT_NAME} lower)
 
 # install(RUNTIME_DEPENDENCY_SET highs_runtime_deps
 #     DESTINATION ${CMAKE_INSTALL_BINDIR}
 # )
 
-install(TARGETS highs
-    EXPORT ${lower}-targets
+install(TARGETS libbeers
+    EXPORT beers-targets
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -65,50 +76,16 @@ install(TARGETS highs
 
 if (NOT HIGHS_COVERAGE)
   # Add library targets to the build-tree export set
-  export(TARGETS highs
-    NAMESPACE ${PROJECT_NAMESPACE}::
-    APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
-endif()
-
-if (CUPDLP_GPU AND NOT HIGHS_GPU_LIB)
-  install(TARGETS cudalin
-      EXPORT ${lower}-targets
-      INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-      ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-      LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-      COMPONENT libs)
-
-  if (NOT HIGHS_COVERAGE)
-    # Add library targets to the build-tree export set
-    export(TARGETS cudalin
-      NAMESPACE ${PROJECT_NAMESPACE}::
-      APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
-  endif()
-endif()
-
-if (BUILD_OPENBLAS AND TARGET ${HIGHS_BLAS_TARGET})
-  install(TARGETS ${HIGHS_BLAS_TARGET}
-      EXPORT ${lower}-targets
-      INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-      ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-      LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-      COMPONENT libs)
-
-  if (NOT HIGHS_COVERAGE)
-    # Add library targets to the build-tree export set
-    export(TARGETS ${HIGHS_BLAS_TARGET}
-      NAMESPACE ${PROJECT_NAMESPACE}::
-      APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
-  endif()
+  export(TARGETS libbeers
+    NAMESPACE beers::
+    APPEND FILE "${HIGHS_BINARY_DIR}/beers-targets.cmake")
 endif()
 
 if (NOT HIGHS_COVERAGE)
-  install(EXPORT ${lower}-targets
-    NAMESPACE ${PROJECT_NAMESPACE}::
-    FILE highs-targets.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${lower})
+  install(EXPORT beers-targets
+    NAMESPACE beers::
+    FILE beers-targets.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/beers)
 endif()
 
 
@@ -121,33 +98,32 @@ endif()
 
 
 include(CMakePackageConfigHelpers)
-string (TOUPPER "${PROJECT_NAME}" PACKAGE_PREFIX)
-string (TOLOWER "${PROJECT_NAME}" PACKAGE_PREFIX_L)
+set(PACKAGE_PREFIX BEERS)
+set(PACKAGE_PREFIX_L beers)
 
-configure_package_config_file(cmake/highs-config.cmake.in
+configure_package_config_file(cmake/beers-config.cmake.in
   "${PROJECT_BINARY_DIR}/${PACKAGE_PREFIX_L}-config.cmake"
-  INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/highs"
+  INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/beers"
   NO_CHECK_REQUIRED_COMPONENTS_MACRO)
 
 write_basic_package_version_file(
   "${PROJECT_BINARY_DIR}/${PACKAGE_PREFIX_L}-config-version.cmake"
+  VERSION ${BEERS_LIBRARY_VERSION}
   COMPATIBILITY SameMajorVersion)
 
 install(
   FILES
   "${PROJECT_BINARY_DIR}/${PACKAGE_PREFIX_L}-config.cmake"
   "${PROJECT_BINARY_DIR}/${PACKAGE_PREFIX_L}-config-version.cmake"
-  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/highs"
+  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/beers"
   COMPONENT Devel)
 
-if (NOT HIPO_PYTHON)
-  # Configure the pkg-config file for the install
-  configure_file(${PROJECT_SOURCE_DIR}/highs.pc.in
-    "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/highs.pc" @ONLY)
+# Configure the pkg-config file for the install
+configure_file(${PROJECT_SOURCE_DIR}/beers.pc.in
+  "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/beers.pc" @ONLY)
 
-  install(FILES "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/highs.pc"
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
-endif()
+install(FILES "${HIGHS_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/beers.pc"
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 
 # highs_cxx_test()
 # CMake function to generate and build C++ test.
@@ -175,7 +151,7 @@ function(highs_cxx_test FILE_NAME)
   target_include_directories(${TEST_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
   target_compile_features(${TEST_NAME} PRIVATE cxx_std_11)
-  target_link_libraries(${TEST_NAME} PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(${TEST_NAME} PRIVATE beers::beers)
   set_target_properties(${TEST_NAME} PROPERTIES UNITY_BUILD OFF)
 
   # include(GNUInstallDirs)
@@ -192,53 +168,6 @@ function(highs_cxx_test FILE_NAME)
 
   if(BUILD_TESTING)
     add_test(NAME cxx_${COMPONENT_NAME}_${TEST_NAME} COMMAND ${TEST_NAME})
-  endif()
-  message(STATUS "Configuring test ${FILE_NAME}: ...DONE")
-endfunction()
-
-# highs_c_test()
-# CMake function to generate and build C++ test.
-# Parameters:
-#  the C filename
-# e.g.:
-# highs_c_test(foo.c)
-function(highs_c_test FILE_NAME)
-  message(STATUS "Configuring test ${FILE_NAME}: ...")
-  get_filename_component(TEST_NAME ${FILE_NAME} NAME_WE)
-  get_filename_component(COMPONENT_DIR ${FILE_NAME} DIRECTORY)
-  get_filename_component(COMPONENT_NAME ${COMPONENT_DIR} NAME)
-   
-  # cmake_path 3.20
-  include(GNUInstallDirs)
-  if(APPLE)
-    set(CMAKE_INSTALL_RPATH
-      "@loader_path/../${CMAKE_INSTALL_LIBDIR};@loader_path")
-  elseif(UNIX)
-    set(CMAKE_INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}:$ORIGIN/../lib64:$ORIGIN/../lib:$ORIGIN")
-  endif()
-
-  add_executable(${TEST_NAME} "")
-  target_sources(${TEST_NAME} PRIVATE ${FILE_NAME})
-  target_include_directories(${TEST_NAME} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-
-  target_compile_features(${TEST_NAME} PRIVATE cxx_std_11)
-  target_link_libraries(${TEST_NAME} PRIVATE ${PROJECT_NAMESPACE}::highs)
-  set_target_properties(${TEST_NAME} PROPERTIES UNITY_BUILD OFF)
-
-  # include(GNUInstallDirs)
-  # if(APPLE)
-  #   set_target_properties(${TEST_NAME} PROPERTIES
-  #     INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR};@loader_path")
-  # elseif(UNIX)
-  #   cmake_path(RELATIVE_PATH CMAKE_INSTALL_FULL_LIBDIR
-  #     BASE_DIRECTORY ${CMAKE_INSTALL_FULL_BINDIR}
-  #     OUTPUT_VARIABLE libdir_relative_path)
-  #   set_target_properties(${TEST_NAME} PROPERTIES
-  #     INSTALL_RPATH "$ORIGIN/${libdir_relative_path}:$ORIGIN")
-  # endif()
-
-  if(BUILD_TESTING)
-    add_test(NAME c_${COMPONENT_NAME}_${TEST_NAME} COMMAND ${TEST_NAME})
   endif()
   message(STATUS "Configuring test ${FILE_NAME}: ...DONE")
 endfunction()

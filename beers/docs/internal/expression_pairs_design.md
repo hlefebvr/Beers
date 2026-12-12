@@ -34,13 +34,13 @@ equalities legal.
 
 ### 1.1 The two pair structs — the row pair is already the affine special case
 
-- `HighsComplementarityPair` (`highs/lp_data/HighsLp.h:394-407`): column vs
+- `ComplementarityPair` (`beers/forked/lp_data/HighsLp.h:394-407`): column vs
   column, with `at_upper`/`bound_val` giving the primal side the semantics
   "residual of column `first` from a *reference bound*" — i.e. already a
   one-term affine expression `±(x_j − bound_val)`. `bound_val` is a frozen
   registration-time snapshot (`HighsLp.h:379-387`), which is why any linear
   transform of the member invalidates it.
-- `HighsComplementarityRowPair` (`HighsLp.h:442-455`): **row residual vs
+- `ComplementarityRowPair` (`HighsLp.h:442-455`): **row residual vs
   column** — the primal side is already a full affine form `a'x` measured from
   a reference bound. Crucially, its contract (`HighsLp.h:424-437`) states that
   member *rows*, unlike member columns, "are legitimately REWRITTEN by
@@ -355,7 +355,7 @@ pairs** in increment 1 (declining a valid tightening is always sound):
 
 ### 3.4 Lambda cleanup
 
-`HighsLambdaCleanup.cpp` floats the dual columns of violated pairs in an
+`LambdaCleanup.cpp` floats the dual columns of violated pairs in an
 auxiliary LP (float set seeded from `pairs[i].second`/`row_pairs[i].second`,
 `:104-114`; primal members excluded — column pairs via `excluded[p.first]`
 (`:69-70`), row pairs by excluding the *entire row support* (`:71-81`), which
@@ -375,7 +375,7 @@ cleanup's win.
 
 ### 3.5 Separators reading pairs
 
-`HighsComplementarityCuts.cpp` (intersection cuts) is the strongest
+`ComplementarityCuts.cpp` (intersection cuts) is the strongest
 concrete-index consumer: each side of a `ViolatedPair` needs a **simplex
 tableau row** — `col_to_basis_row_[col]` for column sides (`:1497-1519`),
 `row_to_basis_row_[row]` for row sides (the logical's tableau row,

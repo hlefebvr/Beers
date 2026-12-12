@@ -7,7 +7,7 @@
 # vendored under instances/ so the fork is self-testing without the wrapper.
 #
 # Unlike the wrapper, no LD_LIBRARY_PATH juggling is needed: beers
-# links the fork's libhighs directly (RPATH), so the fork-only complementarity
+# links the fork's libbeers directly (RPATH), so the fork-only complementarity
 # symbols always resolve.
 # ---------------------------------------------------------------------------
 
@@ -25,47 +25,47 @@ if(BUILD_BEERS)
   # pthread_create is referenced from this executable after LTO inlining;
   # see unit_tests in ../CMakeLists.txt for the glibc < 2.34 link rule.
   find_package(Threads REQUIRED)
-  target_link_libraries(beers-test-lp-node-lp PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-test-lp-node-lp PRIVATE beers::beers
     Threads::Threads)
   target_compile_features(beers-test-lp-node-lp PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-node-lp PROPERTIES UNITY_BUILD OFF)
   # The check LPs of the agreement test (first solves without a basis).
   target_compile_definitions(beers-test-lp-node-lp PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_node_lp COMMAND beers-test-lp-node-lp)
   # The cold route: first solves without a basis, behind the LP presolve.
   add_executable(beers-test-lp-cold-route TestBeersLpColdRoute.cpp)
   target_link_libraries(beers-test-lp-cold-route PRIVATE
-    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+    beers::beers Threads::Threads)
   target_compile_features(beers-test-lp-cold-route PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-cold-route PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-cold-route PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_cold_route COMMAND beers-test-lp-cold-route)
   # The auxiliary LPs of the primal heuristics on the engine composite.
   add_executable(beers-test-lp-heuristic-lps TestBeersLpHeuristicLps.cpp)
   target_link_libraries(beers-test-lp-heuristic-lps PRIVATE
-    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+    beers::beers Threads::Threads)
   target_compile_features(beers-test-lp-heuristic-lps PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-heuristic-lps PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-heuristic-lps PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_heuristic_lps COMMAND beers-test-lp-heuristic-lps)
   # The auxiliary LPs of the model build on the engine composite.
   add_executable(beers-test-lp-aux-lps TestBeersLpAuxLps.cpp)
   target_link_libraries(beers-test-lp-aux-lps PRIVATE
-    ${PROJECT_NAMESPACE}::highs Threads::Threads)
+    beers::beers Threads::Threads)
   target_compile_features(beers-test-lp-aux-lps PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-aux-lps PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-aux-lps PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_aux_lps COMMAND beers-test-lp-aux-lps)
   add_executable(beers-test-lp-factor TestBeersLpFactor.cpp)
-  target_link_libraries(beers-test-lp-factor PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lp-factor PRIVATE beers::beers)
   target_compile_features(beers-test-lp-factor PRIVATE cxx_std_17)
   add_test(NAME beers_unit_lp_factor COMMAND beers-test-lp-factor)
   add_executable(beers-test-lp-dual-simplex TestBeersLpDualSimplex.cpp)
-  target_link_libraries(beers-test-lp-dual-simplex PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lp-dual-simplex PRIVATE beers::beers)
   target_compile_features(beers-test-lp-dual-simplex PRIVATE cxx_std_17)
   set_target_properties(beers-test-lp-dual-simplex PROPERTIES UNITY_BUILD OFF)
   target_compile_definitions(beers-test-lp-dual-simplex PRIVATE
@@ -73,10 +73,10 @@ if(BUILD_BEERS)
   add_test(NAME beers_unit_lp_dual_simplex COMMAND beers-test-lp-dual-simplex)
   set_tests_properties(beers_unit_lp_dual_simplex PROPERTIES TIMEOUT 3000)
   add_executable(beers-test-lp-primal TestBeersLpPrimal.cpp)
-  target_link_libraries(beers-test-lp-primal PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lp-primal PRIVATE beers::beers)
   target_compile_features(beers-test-lp-primal PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-lp-primal PRIVATE
-    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/check/instances")
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_primal COMMAND beers-test-lp-primal)
   set_tests_properties(beers_unit_lp_primal PROPERTIES TIMEOUT 600)
   # Real-trace fixtures (audit item 8d).  The node-LP trace that captured
@@ -118,7 +118,7 @@ if(BUILD_BEERS)
   endif()
   # M11b: engines on concurrent threads share no state (bitwise traces).
   add_executable(beers-test-lp-threads TestBeersLpThreads.cpp)
-  target_link_libraries(beers-test-lp-threads PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lp-threads PRIVATE beers::beers)
   target_compile_features(beers-test-lp-threads PRIVATE cxx_std_17)
   target_link_libraries(beers-test-lp-threads PRIVATE Threads::Threads)
   add_test(NAME beers_unit_lp_threads COMMAND beers-test-lp-threads)
@@ -126,31 +126,31 @@ if(BUILD_BEERS)
   # (BEERS_LAMBDA_CLEANUP_TRACE).  (The node-LP trace tools beers-lp-trace-bases and
   # beers-lp-bench replayed the tuned-HiGHS node-LP trace; removed with it.)
   add_executable(beers-lp-cleanup-replay BeersLpCleanupReplay.cpp)
-  target_link_libraries(beers-lp-cleanup-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-lp-cleanup-replay PRIVATE beers::beers)
   target_compile_features(beers-lp-cleanup-replay PRIVATE cxx_std_17)
   set_target_properties(beers-lp-cleanup-replay PROPERTIES UNITY_BUILD OFF)
   # beers-lp-replay solves LP request dumps (BEERS_LP_DUMP) with the native
   # solver and with Beers LP (beers/docs/lp_request_dump.md).
   add_executable(beers-lp-replay BeersLpReplay.cpp)
-  target_link_libraries(beers-lp-replay PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-lp-replay PRIVATE beers::beers)
   target_compile_features(beers-lp-replay PRIVATE cxx_std_17)
   set_target_properties(beers-lp-replay PROPERTIES UNITY_BUILD OFF)
   add_executable(beers-test-recovery-budget TestRecoveryBudget.cpp)
-  target_link_libraries(beers-test-recovery-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-recovery-budget PRIVATE beers::beers)
   target_compile_features(beers-test-recovery-budget PRIVATE cxx_std_17)
   target_compile_definitions(beers-test-recovery-budget PRIVATE
-    BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/check/instances/e226.mps")
+    BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/e226.mps")
   add_test(NAME beers_unit_recovery_budget COMMAND beers-test-recovery-budget)
   # The complementarity probe's cap-out miss run on a hand-built model
   # (probePass called directly): capped forced sides pause the LP, a
   # converged miss as a retry pauses it again.  Instance-independent cover of
   # the path beers_lp_probe_capout_missrun_neos-1337307 reaches end to end.
   add_executable(beers-test-probe-capout TestProbeCapout.cpp)
-  target_link_libraries(beers-test-probe-capout PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-probe-capout PRIVATE beers::beers)
   target_compile_features(beers-test-probe-capout PRIVATE cxx_std_17)
   add_test(NAME beers_unit_probe_capout COMMAND beers-test-probe-capout)
   add_executable(beers-test-heuristic-budget TestHeuristicBudget.cpp)
-  target_link_libraries(beers-test-heuristic-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-heuristic-budget PRIVATE beers::beers)
   target_compile_features(beers-test-heuristic-budget PRIVATE cxx_std_17)
   add_test(NAME beers_heuristic_nominal_budget COMMAND beers-test-heuristic-budget)
   set_tests_properties(beers_heuristic_nominal_budget PROPERTIES
@@ -160,40 +160,40 @@ if(BUILD_BEERS)
   # postsolve and scans are booked on make_aux_lp's LPs only, and a work
   # limit stops the presolve (docs/determinism.md, "Auxiliary-LP clock").
   add_executable(beers-test-aux-lp-work TestAuxLpWork.cpp)
-  target_link_libraries(beers-test-aux-lp-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-aux-lp-work PRIVATE beers::beers)
   target_compile_features(beers-test-aux-lp-work PRIVATE cxx_std_17)
   add_test(NAME beers_aux_lp_work COMMAND beers-test-aux-lp-work)
 
   # A PADM block (beers/padm/padm_block.h): a continuous linear block on
   # the LP interface solves, edits and stops under a tick clamp as the
-  # solver object it was built in; integer and quadratic blocks stay
-  # solver objects; the warm state of a PadmReformulation on one instance.
+  # solver object it was built in; integer blocks stay solver objects; the
+  # warm state of a PadmReformulation on one instance; a quadratic
+  # objective is refused by the instance loader and by a block.
   add_executable(beers-test-padm-block TestPadmBlock.cpp)
   # The test starts a std::thread (the scheduler case).
   find_package(Threads REQUIRED)
-  target_link_libraries(beers-test-padm-block PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-test-padm-block PRIVATE beers::beers
     Threads::Threads)
   target_compile_features(beers-test-padm-block PRIVATE cxx_std_17)
   add_test(NAME beers_padm_block COMMAND beers-test-padm-block
-    "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10")
+    "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_110_10"
+    "${BEERS_INSTANCE_ROOT}/malformed/quadratic_objective")
 
   add_executable(beers-test-rounding-budget TestRoundingBudget.cpp)
-  target_link_libraries(beers-test-rounding-budget PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-rounding-budget PRIVATE beers::beers)
   target_compile_features(beers-test-rounding-budget PRIVATE cxx_std_17)
-  # The names keep the "_highs" infix they had when more LP backends ran
-  # these cases.
-  add_test(NAME "beers_user_service_budget_highs"
+  add_test(NAME "beers_user_service_budget"
     COMMAND "$<TARGET_FILE:beers-test-user-heur>" detservice
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
       "$<TARGET_FILE:beers>")
-  set_tests_properties("beers_user_service_budget_highs" PROPERTIES
+  set_tests_properties("beers_user_service_budget" PROPERTIES
     ENVIRONMENT "BEERS_DETERMINISTIC=1;BEERS_TICKS_PER_SEC=210000000")
-  add_test(NAME "beers_deterministic_backend_highs"
+  add_test(NAME "beers_deterministic_backend"
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_deterministic_backend.py"
       "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
   foreach(_case effort retry-budget zero deadline integer invalid-rate
                 invalid-rate-inf persistent-wall)
-    set(_test "beers_rounding_budget_highs_${_case}")
+    set(_test "beers_rounding_budget_${_case}")
     set(_mode "${_case}")
     if(_case STREQUAL "invalid-rate-inf")
       set(_mode "invalid-rate")
@@ -217,7 +217,7 @@ if(BUILD_BEERS)
   endforeach()
 
   add_executable(beers-test-follower-unboundedness TestFollowerUnboundedness.cpp)
-  target_link_libraries(beers-test-follower-unboundedness PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-follower-unboundedness PRIVATE beers::beers)
   target_compile_features(beers-test-follower-unboundedness PRIVATE cxx_std_17)
   set_target_properties(beers-test-follower-unboundedness PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_follower_unboundedness COMMAND beers-test-follower-unboundedness)
@@ -243,14 +243,14 @@ if(BUILD_BEERS)
       set(_unsafe_routine "${_target}-routine")
       add_library(${_unsafe_routine} OBJECT
         "${PROJECT_SOURCE_DIR}/beers/core/follower_unboundedness.cpp")
-      target_link_libraries(${_unsafe_routine} PRIVATE ${PROJECT_NAMESPACE}::highs)
+      target_link_libraries(${_unsafe_routine} PRIVATE beers::beers)
       target_compile_features(${_unsafe_routine} PRIVATE cxx_std_17)
       target_compile_definitions(${_unsafe_routine} PRIVATE
         check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
       set_target_properties(${_unsafe_routine} PROPERTIES UNITY_BUILD OFF)
       add_executable(${_target} TestFollowerUnboundednessArithmetic.cpp
         $<TARGET_OBJECTS:${_unsafe_routine}>)
-      target_link_libraries(${_target} PRIVATE ${PROJECT_NAMESPACE}::highs)
+      target_link_libraries(${_target} PRIVATE beers::beers)
       target_compile_features(${_target} PRIVATE cxx_std_17)
       target_compile_definitions(${_target} PRIVATE
         check_follower_unboundedness=beers_unsafe_follower_unboundedness_check)
@@ -269,7 +269,7 @@ if(BUILD_BEERS)
 
   macro(_beers_test TEST_NAME INSTANCE_RELPATH TIME_LIMIT SUFFIX)
     add_test(
-      NAME "${TEST_NAME}${SUFFIX}_highs_bnb"
+      NAME "${TEST_NAME}${SUFFIX}"
       COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
               --kkt-solver     "$<TARGET_FILE:beers>"
               --instance       "${BEERS_INSTANCE_ROOT}/${INSTANCE_RELPATH}"
@@ -356,7 +356,7 @@ if(BUILD_BEERS)
             --require "^  LP routes +[1-9]")
 
   add_executable(beers-test-sd-root-restart TestSdRootRestart.cpp)
-  target_link_libraries(beers-test-sd-root-restart PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-sd-root-restart PRIVATE beers::beers)
   target_compile_features(beers-test-sd-root-restart PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-root-restart PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_sd_root_restart COMMAND beers-test-sd-root-restart)
@@ -418,40 +418,60 @@ if(BUILD_BEERS)
             --forbid  "enabled under mip-lp")
   # Incumbent restarts of pair models with integer columns
   # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
-  # interKP-400-100-4-3 at seed 8 the second stock restart's rebuild is
+  # interKP-400-100-4-3 at seed 1 the second stock restart's rebuild is
   # unchanged (the stall flag is set), and the incumbent trigger still fires
   # after it, because the incumbent's cutoff decides something (issue
-  # #271): 207 of the 801 open pairs are resolved, 137 of them only by the
-  # check's probe pass, so the global domain alone (70, under a tenth) would
+  # #271): 205 of the 801 open pairs are resolved, 139 of them only by the
+  # check's probe pass, so the global domain alone (66, under a tenth) would
   # not restart.  The first --require checks that order and the probe's
-  # share on the trigger line.  The control turns the option off: no
-  # trigger, and the stock restarts still happen, so the --forbid is not
-  # vacuous.  Restarts follow node counts, so the lines do not depend on the
-  # machine's speed: the trigger comes at node 20 440 (about 10 s in a
-  # release build), and a node limit of 60 000 ends the run after it.
-  # The case keeps its seed (seeds 0 to 39 take this path at 7): what the
-  # probe pass resolves beyond the global domain depends on the global
-  # domain the tree has built when its incumbent arrives.  A point handed
-  # to the tree (TestInjectedIncumbent.cpp) is checked only at the end of
-  # the round it starts, and that round's propagation under its cutoff
-  # resolves the pairs first, so the pass resolves none of them.
+  # share on the trigger line.  The seed is chosen for the tree: seeds 0, 1,
+  # 4, 6, 8, 11, 15, 18 and 19 show the order, seeds 13 and 16 trigger
+  # before any unchanged rebuild, seed 17 after the probe budget is spent,
+  # and the other seeds of 0-19 have no trigger within the node limit.  The
+  # control turns the option off: no trigger, and the stock restarts still
+  # happen, so the --forbid is not vacuous.  Restarts follow node counts, so
+  # the lines do not depend on the machine's speed: the trigger comes at
+  # node 21 300, and a node limit of 60 000 ends the run (about 16 s in a
+  # release build).
+  # The case keeps its seed: what the probe pass resolves beyond the
+  # global domain depends on the global domain the tree has built when its
+  # incumbent arrives.  A point handed to the tree
+  # (TestInjectedIncumbent.cpp) is checked only at the end of the round it
+  # starts, and that round's propagation under its cutoff resolves the
+  # pairs first, so the pass resolves none of them.
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 300
             "_miplp_restart_policy"
             --relaxation mip-lp --threads 1
             --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
-            --solver-arg=--seed --solver-arg=8
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=60000
+            --solver-arg=--seed --solver-arg=1
+            --solver-arg=-o --solver-arg=mip_max_nodes=60000
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), [0-9]+ of 801 open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff"
             --require "^  Solution status +feasible")
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 300
             "_miplp_restart_policy_off"
             --relaxation mip-lp --threads 1
             --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
-            --solver-arg=--seed --solver-arg=8
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=60000
+            --solver-arg=--seed --solver-arg=1
+            --solver-arg=-o --solver-arg=mip_max_nodes=60000
             --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
             --require "^.pair-restart. #2 "
             --forbid  "incumbent trigger")
+  # The LP relaxation keeps the model's free sides of pair duals and of
+  # non-pair continuous columns until the first restart only
+  # (HighsLpRelaxation::keepModelFreeSides): a restart's presolve may rely
+  # on the derived bounds its model has as model bounds, so from then on
+  # the LP uses the domain's bounds.  The case checks, on
+  # interKP-400-100-4-3 at seed 0, that a restart happens (the line exists),
+  # that the first round kept free sides on a nonzero number of columns,
+  # and that no restart keeps any.  It checks the rule only: it does not
+  # reach the leaf closure that the rule protects (a rejected leaf point
+  # beyond a bound the restart's presolve relied on).
+  _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
+            "_miplp_restart_free_sides"
+            --relaxation mip-lp --threads 1
+            --solver-arg=--seed --solver-arg=0
+            --require "^[[]lp-free-sides[]] restart #1: LP columns with a free side kept: 0 [(]first round: [1-9][0-9]*[)]$"
+            --forbid  "^[[]lp-free-sides[]] restart #[0-9]+: LP columns with a free side kept: [1-9]")
   # The incumbent check without a restart (issue #271), on an incumbent the
   # test hands the tree (TestInjectedIncumbent.cpp): on
   # general20-20-20-20-20-2 the second stock rebuild comes back unchanged
@@ -468,7 +488,7 @@ if(BUILD_BEERS)
     "${PROJECT_SOURCE_DIR}/beers/app/presets.cpp")
   target_include_directories(beers-test-injected-incumbent PRIVATE
     "${PROJECT_SOURCE_DIR}/beers/app")
-  target_link_libraries(beers-test-injected-incumbent PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-injected-incumbent PRIVATE beers::beers)
   target_compile_features(beers-test-injected-incumbent PRIVATE cxx_std_17)
   set_target_properties(beers-test-injected-incumbent PROPERTIES UNITY_BUILD OFF)
   set(BEERS_CHECK_POINTS "${BEERS_INSTANCE_ROOT}/points")
@@ -485,13 +505,14 @@ if(BUILD_BEERS)
       "!incumbent trigger")
   # A check that keeps the tree on pairs its probe pass resolves, then the
   # stale stall flag (issue #271): weish11.dat-50 (vendored from BOBILib) at
-  # seed 2.  After an unchanged rebuild the incumbent at node 23 080
-  # resolves 5 of the 79 open pairs, all of them only by the check's probe
+  # seed 7.  After an unchanged rebuild the incumbent at node 10 456
+  # resolves 4 of the 80 open pairs, all of them only by the check's probe
   # pass, under a tenth: the tree is kept and takes the pass's column
-  # decisions.  With them 21 of the 201 column bounds are tighter than the
+  # decisions.  With them 21 of the 202 column bounds are tighter than the
   # model's, so the next incumbent restarts without a check, and the run
-  # ends Optimal at 595.905882353, the -r mip-lp optimum.  Of seeds 0 to 39
-  # the run takes this path at 2, 3, 6 and 31 (26 depends on the load).
+  # ends Optimal at 595.905882353, the -r mip-lp optimum, in about 71 000
+  # nodes.  The seed is chosen for the tree: of seeds 0-19, 7, 9, 12, 14
+  # and 19 show the order, all without a restart between the two lines.
   # The case keeps its seed for the reason the restart policy case above
   # does: a handed point leaves the probe pass nothing to resolve.
   _beers_test(beers_weish11.dat-50 "benchmark-interdiction/weish11.dat-50" 60
@@ -499,23 +520,23 @@ if(BUILD_BEERS)
             --relaxation mip-lp --threads 1 --require-optimal
             --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
             --reference-optimum 595.905882353
-            --solver-arg=--seed --solver-arg=2
+            --solver-arg=--seed --solver-arg=7
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
   # The same check at a pause of the asynchronous tree (four threads), on
   # interdiction45-3 at seed 5 (TestAsyncTreeIncumbentPause.cpp): the three
   # other scheduler threads are held by the test, so worker 0 processes
   # every node of the four-worker tree, and the run does not depend on
   # thread timing.  A stock rebuild comes back unchanged, and the incumbent
-  # at node 34 735 resolves 2 of the 66 open pairs, under a tenth, so the
-  # tree is kept at the pause that checks it.  An
+  # at node 29 124 resolves 1 of the 66 open pairs, by the check's probe
+  # pass, so the tree is kept at the pause that checks it.  An
   # Optimal claim must match 558.691176471, the -r mip-lp optimum; the node
   # limit ends the run after the first checks (about 11 s in a release
   # build).
   add_executable(beers-test-async-tree-incumbent-pause TestAsyncTreeIncumbentPause.cpp)
-  target_link_libraries(beers-test-async-tree-incumbent-pause PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-async-tree-incumbent-pause PRIVATE beers::beers)
   target_compile_features(beers-test-async-tree-incumbent-pause PRIVATE cxx_std_17)
   set_target_properties(beers-test-async-tree-incumbent-pause PROPERTIES UNITY_BUILD OFF)
-  add_test(NAME beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
+  add_test(NAME beers_interdiction45-3_miplp_j4_incumbent_check
     COMMAND beers-test-async-tree-incumbent-pause check
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction45-3"
       5 40000 558.691176471)
@@ -539,25 +560,27 @@ if(BUILD_BEERS)
       "^\\[test\\] point 2 offered at the top of a tree round, incumbent 6471$"
       "^\\[pair-restart\\] incumbent trigger at node [0-9]+: 6471 -> 4562 ")
   # The guessed-cutoff sub-MIP (runGuessedCutoffSubMip, heuristics.md): on
-  # interKP-400-100-4-4 at seed 3 the tree alone runs out of 120 s at about
-  # 144 000 nodes with an incumbent of 6 596 (optimum 4 755).  The sub-MIP
-  # under the guessed cutoff finds 4 755, and the run ends Optimal in about
-  # 17 000 nodes, well inside the node limit.  The point's restart request
-  # meets an unchanged rebuild, so the cutoff is checked first (issue
-  # #271): the check's probe pass proves that no better solution exists,
-  # and the tree closes without the restart.  The case keeps its seed: the
-  # chain needs a tree that finds no incumbent near the optimum before the
-  # first work milestone, and a global domain that leaves the check to the
-  # probe pass, and seeds 0 to 39 take the whole chain at 19 (with the root
-  # and stock heuristics off as well, at 18).  The refuted-guess case below
+  # interKP-400-100-4-4 at seed 6 the tree's incumbent is 7 749 (optimum
+  # 4 755), and without the sub-MIP it is still 7 749 at node 50 000.  The
+  # sub-MIP under the guessed cutoff (5 605.7, halfway between the dual
+  # bound 3 462.4 and the incumbent) finds 4 755 at the first work
+  # milestone, node 20 759.  The point's restart request meets an unchanged
+  # rebuild, so the cutoff is checked first (issue #271): the check's probe
+  # pass proves that no better solution exists, and the tree closes without
+  # the restart, at node 20 868, well inside the node limit.  The seed is
+  # chosen for the tree: of seeds 0-25, 6, 13, 17, 20 and 25 show the
+  # check.
+  # The case keeps its seed: the chain needs a tree that finds no incumbent
+  # near the optimum before the first work milestone, and a global domain
+  # that leaves the check to the probe pass.  The refuted-guess case below
   # and its controls show the call schedule at every seed.
   _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
             "_miplp_guessed_cutoff"
             --relaxation mip-lp --threads 1 --require-optimal
             --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
             --reference-optimum 4755
-            --solver-arg=--seed --solver-arg=3
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=50000
+            --solver-arg=--seed --solver-arg=6
+            --solver-arg=-o --solver-arg=mip_max_nodes=50000
             --require "(?s)[(]unchanged[)]$.*^.pair-restart. guessed-cutoff check at node [0-9]+: incumbent 4755, the probe proves no better solution. tree closed$")
   # A refuted guess is not repeated (check_guessed_cutoff_refuted.py, on
   # the TestInjectedIncumbent.cpp driver): weish13.dat-50 (vendored from
@@ -666,26 +689,27 @@ if(BUILD_BEERS)
   # trigger in the single-worker pre-phase restarts before the fan-out and
   # has no such report (seed 0 fires there, a live control).  The run ends
   # Optimal at 5593, the -r mip-lp optimum, in about 2 s.
-  add_test(NAME beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
+  add_test(NAME beers_interKP-400-100-5-5_miplp_j4_incumbent_restart
     COMMAND beers-test-async-tree-incumbent-pause trigger
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interKP-400-100-5-5"
       3 100000 5593)
 
   # -r mip-lp is internal (BEERS_ALLOW_MIP_LP, solver_options.md).
   set_tests_properties(
-    beers_interKP-400-100-4-3_miplp_restart_policy_highs_bnb
-    beers_interKP-400-100-4-3_miplp_restart_policy_off_highs_bnb
-    beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
-    beers_weish11.dat-50_miplp_incumbent_check_probe_highs_bnb
-    beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
-    beers_interKP-400-100-4-4_miplp_guessed_cutoff_highs_bnb
-    beers_miblp_20_20_50_0110_15_5_miplp_restarts_highs_bnb
-    beers_K5050W12.KNP_miplp_sd_restart_highs_bnb
-    beers_h80x6320d_0_100_miplp_heuristics_on_highs_bnb
-    beers_bmilplib_110_10_miplp_heuristics_off_highs_bnb
+    beers_interKP-400-100-4-3_miplp_restart_policy
+    beers_interKP-400-100-4-3_miplp_restart_policy_off
+    beers_interKP-400-100-4-3_miplp_restart_free_sides
+    beers_interdiction45-3_miplp_j4_incumbent_check
+    beers_weish11.dat-50_miplp_incumbent_check_probe
+    beers_interKP-400-100-5-5_miplp_j4_incumbent_restart
+    beers_interKP-400-100-4-4_miplp_guessed_cutoff
+    beers_miblp_20_20_50_0110_15_5_miplp_restarts
+    beers_K5050W12.KNP_miplp_sd_restart
+    beers_h80x6320d_0_100_miplp_heuristics_on
+    beers_bmilplib_110_10_miplp_heuristics_off
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
-  set_tests_properties(beers_interKP-400-100-5-5_miplp_j4_incumbent_restart_highs_bnb
-    beers_interdiction45-3_miplp_j4_incumbent_check_highs_bnb
+  set_tests_properties(beers_interKP-400-100-5-5_miplp_j4_incumbent_restart
+    beers_interdiction45-3_miplp_j4_incumbent_check
     PROPERTIES PROCESSORS 4)
 
   # Fractional bounds on integer leader columns (issue #165).  UL row
@@ -709,8 +733,269 @@ if(BUILD_BEERS)
             --threads 1 --require-optimal
             --reference-optimum 4.454545454545)
   set_tests_properties(
-    beers_synth_intbound_fbbt_miplp_highs_bnb
-    beers_synth_intbound_frac_miplp_highs_bnb
+    beers_synth_intbound_fbbt_miplp
+    beers_synth_intbound_frac_miplp
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # Dual reductions after the last complementarity pair is released (issue
+  # #367).  Presolve resolves every pair of these small binary-leader
+  # instances, which opens the dual reductions; the implied row-dual bounds
+  # recorded before a complementarity pin fixed y0 = 0 (_inf) made y4 look
+  # weakly dominated, and fixing it at 0 emptied the row 3 y0 + 5 y2 +
+  # 3 y4 = 4: Presolve reported Infeasible.  On _opt the same stale bounds cut
+  # off the optimum and the run ended Optimal at 60.33.  The optima are the
+  # brute-force values (leader enumeration, follower LP, optimistic leader
+  # LP); presolve off gives the same values under both relaxations.
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+    else()
+      set(_relax_args)
+    endif()
+    _beers_test(beers_synth_release_dualred_inf
+              "synthetic/synth_release_dualred_inf" 30 "_${_relax}"
+              ${_relax_args} --threads 1 --require-optimal
+              --reference-optimum -1)
+    _beers_test(beers_synth_release_dualred_opt
+              "synthetic/synth_release_dualred_opt" 30 "_${_relax}"
+              ${_relax_args} --threads 1 --require-optimal
+              --reference-optimum 47.333333333333)
+  endforeach()
+  set_tests_properties(
+    beers_synth_release_dualred_inf_miplp
+    beers_synth_release_dualred_opt_miplp
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # Complementarity propagation inside presolve probing reads a row pair's
+  # reference bound.  Presolve rewrites the member row (on _opt the bound of
+  # a <= row moves from 2 to 1.25), so the reference
+  # bound must be the row's current bound, not the value stored when the
+  # pair was registered: against the stored 2 a maximal activity of 1.25
+  # looks nonbinding, the row's dual is fixed at 0 in the probe, and the
+  # probe's verdict cuts off the optimum.  _opt (optimum 34.89, wrong 55.56)
+  # and _tall (optimum -1.714, wrong 1.6) fail at the default setting; _inf
+  # (optimum -8.8) ends in a wrong Infeasible with the complementarity
+  # tightening off.  The optima are brute-force values under mip-lp.
+  _beers_test(beers_synth_presolve_rowpair_live_opt
+            "synthetic/synth_presolve_rowpair_live_opt" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 34.888888888889)
+  _beers_test(beers_synth_presolve_rowpair_live_tall
+            "synthetic/synth_presolve_rowpair_live_tall" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -1.714285714286)
+  _beers_test(beers_synth_presolve_rowpair_live_inf
+            "synthetic/synth_presolve_rowpair_live_inf" 30
+            "_miplp_tightening_off"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=-o
+            --solver-arg=bilevel_presolve_compl_tightening=off
+            --reference-optimum -8.8)
+  set_tests_properties(
+    beers_synth_presolve_rowpair_live_opt_miplp
+    beers_synth_presolve_rowpair_live_tall_miplp
+    beers_synth_presolve_rowpair_live_inf_miplp_tightening_off
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # Simple probing on an equation substitutes every non-binary column with
+  # the implied bounds that make the row's activity bounds meet its
+  # right-hand side.  A fixed column in the row is removed first, and that
+  # resets the implied bounds derived from the rows it appears in; a later
+  # column then got its weaker box bound (an infinite one on _nan, where the
+  # coefficients became NaN) and the substitution cut off the optimum:
+  # Presolve reported Infeasible on all three.  The fixed column comes from a
+  # complementarity deduction on _tight (right with the tightening off).  The
+  # optima are brute-force values under mip-lp (_nan -9, _box 30,
+  # _tight -24.2); _nan and _box also fail under the literature preset.
+  _beers_test(beers_synth_simple_probing_nan
+            "synthetic/synth_simple_probing_nan" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -9)
+  _beers_test(beers_synth_simple_probing_nan
+            "synthetic/synth_simple_probing_nan" 30 "_miplp_literature"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=--preset --solver-arg=literature
+            --reference-optimum -9)
+  _beers_test(beers_synth_simple_probing_box
+            "synthetic/synth_simple_probing_box" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 30)
+  _beers_test(beers_synth_simple_probing_box
+            "synthetic/synth_simple_probing_box" 30 "_miplp_literature"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=--preset --solver-arg=literature
+            --reference-optimum 30)
+  _beers_test(beers_synth_simple_probing_tight
+            "synthetic/synth_simple_probing_tight" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -24.2)
+  set_tests_properties(
+    beers_synth_simple_probing_nan_miplp
+    beers_synth_simple_probing_nan_miplp_literature
+    beers_synth_simple_probing_box_miplp
+    beers_synth_simple_probing_box_miplp_literature
+    beers_synth_simple_probing_tight_miplp
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # The serial root probe pass adds an improving LP candidate through
+  # addIncumbent at once.  Its improved-incumbent branch must not start a
+  # second probe pass while the first one is inside a re-solve of the same
+  # probe LP: the nested pass checkpoints that LP, and the outer re-solve
+  # then reads a released solution vector (a segmentation fault on this
+  # instance, at the default setting and with the tightening off).  The
+  # optimum -32 is the brute-force value under mip-lp.
+  _beers_test(beers_synth_root_probe_nested
+            "synthetic/synth_root_probe_nested" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -32)
+  _beers_test(beers_synth_root_probe_nested
+            "synthetic/synth_root_probe_nested" 30 "_miplp_tightening_off"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=-o
+            --solver-arg=bilevel_presolve_compl_tightening=off
+            --reference-optimum -32)
+  set_tests_properties(
+    beers_synth_root_probe_nested_miplp
+    beers_synth_root_probe_nested_miplp_tightening_off
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # Integral scaling with rounded sides changes the slack function of a row:
+  # once presolve has removed the follower columns of a complementarity row,
+  # -2 x0 + 6 x1 <= -1 (_round) and 6 x1 <= 1 (_scale) are all-integer, and
+  # the tightened rows -x0 + 3 x1 <= -1 and x1 <= 0 are tight at the leader
+  # point where the original rows have slack 1.  The pair then took the row
+  # as active, freed its dual, and the solution violated the original pair:
+  # Solve error.  The optima are brute-force values under mip-lp (_round -4,
+  # _scale 2), the same under the literature preset.
+  foreach(_case round scale)
+    if(_case STREQUAL "round")
+      set(_opt -4)
+    else()
+      set(_opt 2)
+    endif()
+    _beers_test(beers_synth_compl_row_int_${_case}
+              "synthetic/synth_compl_row_int_${_case}" 30 "_miplp"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum ${_opt})
+    _beers_test(beers_synth_compl_row_int_${_case}
+              "synthetic/synth_compl_row_int_${_case}" 30 "_miplp_literature"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --solver-arg=--preset --solver-arg=literature
+              --reference-optimum ${_opt})
+    set_tests_properties(
+      beers_synth_compl_row_int_${_case}_miplp
+      beers_synth_compl_row_int_${_case}_miplp_literature
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+  endforeach()
+
+  # Strong-duality root rows appended to a nearly empty presolved model.
+  # Presolve leaves one row with two nonzeros, and the corner rows carry more
+  # nonzeros than that, so Highs::addRow stores the matrix row-wise; the
+  # domain propagation read its row starts as column starts.  With fewer rows
+  # than columns (lb01997, lb02104, mix10714) the transpose read past its
+  # arrays: a segmentation fault.  With more rows (ub02086, ub03936) it built
+  # a different matrix whose first row, -0.5 x2 = -0.5 on ub02086, forced a
+  # column above its upper bound: a wrong Infeasible.  The instances come
+  # from the random check (beers/tools/random_bilevel_check.py); the optima
+  # are its brute-force values with integer leaders, which equal the lp-lp
+  # optima here (presolve off and the literature preset give the same).
+  foreach(_case lb01997:69 lb02104:13.4 mix10714:47 ub02086:-61 ub03936:-16)
+    string(REPLACE ":" ";" _parts "${_case}")
+    list(GET _parts 0 _name)
+    list(GET _parts 1 _opt)
+    _beers_test(beers_synth_sd_rowwise_${_name}
+              "synthetic/synth_sd_rowwise_${_name}" 30 "_lplp"
+              --threads 1 --require-optimal
+              --reference-optimum ${_opt})
+  endforeach()
+
+  # Folded multipliers in the strong-duality root block.  Presolve removes a
+  # follower dual whose stationarity row it deletes as a forcing row, and
+  # fixes it at a committed upper bound that carries the bound's outward
+  # margin, so the fixed value misses the exact multiplier by about 1e-9.
+  # Folded into the linear strong-duality row, the miss leaves coefficients
+  # and a side of that size, and domain propagation divides by them: on _opt
+  # the run ended Optimal at -27.2, on _inf and _lit (under --preset
+  # literature) it ended Infeasible.  The optima are the brute-force values
+  # (leader enumeration, follower LP, optimistic leader LP); the lp-lp optima
+  # equal them on these instances.  Presolve commits dual bounds without a
+  # margin (beers/docs/ll_presolve_spec.md, component C3).
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+    else()
+      set(_relax_args)
+    endif()
+    _beers_test(beers_synth_sd_fold_tolerance_inf
+              "synthetic/synth_sd_fold_tolerance_inf" 30 "_${_relax}"
+              ${_relax_args} --threads 1 --require-optimal
+              --reference-optimum 7.6)
+    _beers_test(beers_synth_sd_fold_tolerance_lit
+              "synthetic/synth_sd_fold_tolerance_lit" 30
+              "_${_relax}_preset_literature"
+              ${_relax_args} --threads 1 --require-optimal
+              --solver-arg=--preset --solver-arg=literature
+              --reference-optimum -54.5)
+  endforeach()
+  _beers_test(beers_synth_sd_fold_tolerance_opt
+            "synthetic/synth_sd_fold_tolerance_opt" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum -38.7)
+  set_tests_properties(
+    beers_synth_sd_fold_tolerance_inf_miplp
+    beers_synth_sd_fold_tolerance_lit_miplp_preset_literature
+    beers_synth_sd_fold_tolerance_opt_miplp
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # The same margined dual bound reached through a singleton row: the row's
+  # implied lower bound meets the margined upper bound within tolerance, and
+  # the column is removed at that value.  The folded strong-duality row then
+  # carries a 1e-9 side, and the optimum drifts to 42.999999994 (_a,
+  # reference 43) and -2.00000000333 (_b, reference -2).  The reference
+  # tolerance cannot see that drift, so the printed primal bound is required
+  # to be the exact value.
+  _beers_test(beers_synth_sd_margin_singleton_a
+            "synthetic/synth_sd_margin_singleton_a" 30 "_miplp"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 43
+            --require "^  Primal bound +43$")
+  _beers_test(beers_synth_sd_margin_singleton_b
+            "synthetic/synth_sd_margin_singleton_b" 30
+            "_miplp_preset_literature"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --solver-arg=--preset --solver-arg=literature
+            --reference-optimum -2
+            --require "^  Primal bound +-2$")
+  set_tests_properties(
+    beers_synth_sd_margin_singleton_a_miplp
+    beers_synth_sd_margin_singleton_b_miplp_preset_literature
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
+  # The same margined dual bound moved by a doubleton equation (issue #397):
+  # the free dual of f0 gets the margined upper bound 1e-9, a doubleton
+  # equation substitutes it out and gives that bound to the stay column, and
+  # the stay column is fixed there.  The folded strong-duality row reads
+  # 2e-9 x0 - 4e-9 x2 - 5e-9 x3 >= 7e-9; the built-in simplex scales it to
+  # order 1 and declares the root LP Infeasible, and the run returns the
+  # heuristic incumbent: Optimal -35 (lp-lp, optimum -37.571 with presolve
+  # off) and -14.5 (mip-lp, brute-force optimum -37).
+  foreach(_relax miplp lplp)
+    if(_relax STREQUAL "miplp")
+      set(_relax_args --relaxation mip-lp)
+      set(_ref -37)
+    else()
+      set(_relax_args)
+      set(_ref -37.571428571429)
+    endif()
+    _beers_test(beers_synth_sd_margin_doubleton
+              "synthetic/synth_sd_margin_doubleton" 30
+              "_${_relax}_preset_literature"
+              ${_relax_args} --threads 1 --require-optimal
+              --solver-arg=--preset --solver-arg=literature
+              --reference-optimum ${_ref})
+  endforeach()
+  set_tests_properties(
+    beers_synth_sd_margin_doubleton_miplp_preset_literature
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
   # Cut and conflict propagation after a restart.  Under mip-lp the
@@ -735,7 +1020,7 @@ if(BUILD_BEERS)
               --require "^.pair-restart. #2 "
               --forbid "^ *Status +Infeasible")
     set_tests_properties(
-      beers_exp-1-500-5-5_0_100_miplp_restart_pools_s${_seed}_highs_bnb
+      beers_exp-1-500-5-5_0_100_miplp_restart_pools_s${_seed}
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
   endforeach()
 
@@ -751,6 +1036,21 @@ if(BUILD_BEERS)
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
       "${CMAKE_CURRENT_BINARY_DIR}/start_solution_file")
 
+  # Small random bilevel instances against an exact brute force
+  # (beers/docs/random_bilevel_check.md): the suite panel, one test per arm.
+  # A wrong answer or a crash fails the test; undecided runs and drift are
+  # printed.  The instances are generated from fixed seeds at test time and
+  # kept in the build directory for a failing case.
+  foreach(_arm mip-lp mip-lp-literature lp-lp lp-lp-literature)
+    string(REPLACE "-" "_" _arm_name "${_arm}")
+    add_test(NAME beers_random_bilevel_${_arm_name}
+      COMMAND ${Python3_EXECUTABLE}
+        "${PROJECT_SOURCE_DIR}/beers/tools/random_bilevel_check.py" run
+        --beers "$<TARGET_FILE:beers>" --panel suite --arms ${_arm}
+        --time-limit 30
+        --keep "${CMAKE_CURRENT_BINARY_DIR}/random_bilevel_${_arm_name}")
+  endforeach()
+
   # The relaxation gate (KktReformulation::mip_lp_allowed): -r mip-lp
   # without BEERS_ALLOW_MIP_LP is a usage error before the instance load;
   # with it the run solves (the matched control); an unknown -r value is
@@ -763,7 +1063,7 @@ if(BUILD_BEERS)
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
   # The same gate at the C++ entry point: the KktReformulation constructor.
   add_executable(beers-test-relaxation-gate TestRelaxationGate.cpp)
-  target_link_libraries(beers-test-relaxation-gate PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-relaxation-gate PRIVATE beers::beers)
   target_compile_features(beers-test-relaxation-gate PRIVATE cxx_std_17)
   add_test(NAME beers_unit_relaxation_gate
     COMMAND beers-test-relaxation-gate
@@ -802,7 +1102,7 @@ if(BUILD_BEERS)
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
             -i "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
-            -r mip-lp -t 120 -j 1 -V --highs-option mip_max_nodes=5
+            -r mip-lp -t 120 -j 1 -V -o mip_max_nodes=5
   )
   set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
     ENVIRONMENT "BEERS_ALLOW_MIP_LP=1"
@@ -838,7 +1138,7 @@ if(BUILD_BEERS)
     NAME beers_node_queue_self_check_async
     COMMAND $<TARGET_FILE:beers>
             -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
-            -r mip-lp -t 120 -j 2 --highs-option mip_max_nodes=5000
+            -r mip-lp -t 120 -j 2 -o mip_max_nodes=5000
             -o bilevel_sd_exact_row=off
   )
   set_tests_properties(beers_node_queue_self_check_async PROPERTIES
@@ -852,7 +1152,7 @@ if(BUILD_BEERS)
   # documentation table checked against the registry, and the command line
   # (sources in the banner, preset order, options files, usage errors).
   add_executable(beers-test-feature-controls TestFeatureControls.cpp)
-  target_link_libraries(beers-test-feature-controls PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-feature-controls PRIVATE beers::beers)
   target_compile_features(beers-test-feature-controls PRIVATE cxx_std_17)
   add_test(NAME beers_unit_feature_controls_options
            COMMAND beers-test-feature-controls options)
@@ -869,7 +1169,7 @@ if(BUILD_BEERS)
                    "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
                    "${CMAKE_CURRENT_BINARY_DIR}/feature_controls")
 
-  # Outside highs/simplex/ the Highs object reaches its simplex only
+  # Outside third_party/highs/highs/simplex/ the Highs object reaches its simplex only
   # through the simplex interface (beers/docs/simplex_interface.md).
   add_test(
     NAME beers_simplex_interface_access
@@ -877,6 +1177,25 @@ if(BUILD_BEERS)
             "${CMAKE_CURRENT_SOURCE_DIR}/check_simplex_access.py"
             --root "${PROJECT_SOURCE_DIR}" --self-test
   )
+
+  # The split between the vendored HiGHS block (third_party/highs) and the
+  # Beers tree: the manifest covers the tree, no vendored file includes a
+  # beers/ header outside the documented exceptions, and every vendored file
+  # matches its patch record against HiGHS v1.15.1.  The v1.15.1 files come
+  # from the pristine tree the LP reference build fetches, else from the git
+  # tag; with neither the test is reported as skipped, never as passed.
+  set(_beers_split_upstream "")
+  if(beers_pristine_highs_SOURCE_DIR)
+    set(_beers_split_upstream --upstream "${beers_pristine_highs_SOURCE_DIR}")
+  endif()
+  add_test(
+    NAME beers_vendored_split
+    COMMAND ${Python3_EXECUTABLE}
+            "${PROJECT_SOURCE_DIR}/beers/tools/standalone_split.py" check
+            --require-base --root "${PROJECT_SOURCE_DIR}"
+            ${_beers_split_upstream}
+  )
+  set_tests_properties(beers_vendored_split PROPERTIES SKIP_RETURN_CODE 77)
 
   # Preset feature controls match the documented table; the literature
   # branching-point HiGHS option is checked separately by the same script.
@@ -927,6 +1246,13 @@ if(BUILD_BEERS)
                      "AUX_FILE_PARSER: Trailing characters after the @NUMVARS")
   add_beers_aux_reject(aux_bad_coeff
                      "AUX_FILE_PARSER: Trailing characters in objective coefficient")
+  # A quadratic objective (synth_deadrow with a QUADOBJ, QMATRIX or
+  # QSECTION section) is refused with one message: Beers solves linear
+  # bilevel problems.
+  foreach(_quadratic quadratic_objective quadratic_qmatrix quadratic_qsection)
+    add_beers_aux_reject(${_quadratic}
+                       "the instance has a quadratic objective, and Beers solves linear bilevel problems only")
+  endforeach()
 
   # ---------------------------------------------------------------------------
   # Lower-level presolve (beers/core/ll_presolve.h, spec in
@@ -990,8 +1316,9 @@ if(BUILD_BEERS)
   _beers_test(beers_synth_deadrow "synthetic/synth_deadrow" 30 "_llpoff" ${_beers_llpoff})
   _beers_test(beers_synth_elastic "synthetic/synth_elastic" 30 "_llpoff" ${_beers_llpoff})
   _beers_test(beers_synth_emptyd "synthetic/synth_emptyd" 30 "_llpoff" ${_beers_llpoff})
-  # End-to-end optima for the three LL-presolve corners pinned by the unit
-  # binary above (C1.b ub release, C1.c elastic flip, Gl/Hl stand-down).
+  # End-to-end optima for three LL-presolve corners (C1.b ub release and
+  # C1.c elastic flip, pinned by the unit binary above, and the duality fix
+  # of synth_glstand).
   # Derivations in reference_optima.txt; each also runs an _llpoff arm so the
   # reduction is proven to change no optimum.
   add_beers_test(beers_synth_release "synthetic/synth_release" 30)
@@ -1001,13 +1328,13 @@ if(BUILD_BEERS)
   _beers_test(beers_synth_c1c     "synthetic/synth_c1c"     30 "_llpoff" ${_beers_llpoff})
   _beers_test(beers_synth_glstand "synthetic/synth_glstand" 30 "_llpoff" ${_beers_llpoff})
   set_tests_properties(
-    beers_synth_dualfix_llpoff_highs_bnb
-    beers_synth_deadrow_llpoff_highs_bnb
-    beers_synth_elastic_llpoff_highs_bnb
-    beers_synth_emptyd_llpoff_highs_bnb
-    beers_synth_release_llpoff_highs_bnb
-    beers_synth_c1c_llpoff_highs_bnb
-    beers_synth_glstand_llpoff_highs_bnb
+    beers_synth_dualfix_llpoff
+    beers_synth_deadrow_llpoff
+    beers_synth_elastic_llpoff
+    beers_synth_emptyd_llpoff
+    beers_synth_release_llpoff
+    beers_synth_c1c_llpoff
+    beers_synth_glstand_llpoff
     PROPERTIES ENVIRONMENT
       "BEERS_COMPL_FBBT_ROUNDS=0")
 
@@ -1048,7 +1375,7 @@ if(BUILD_BEERS)
   # reference_optima.txt.
   _beers_test(beers_synth_ulfix "synthetic/synth_ulfix" 30 "_dualfix"
             --require "non-member columns fixed by locks: 2$")
-  set_tests_properties(beers_synth_ulfix_dualfix_highs_bnb PROPERTIES ENVIRONMENT
+  set_tests_properties(beers_synth_ulfix_dualfix PROPERTIES ENVIRONMENT
     "BEERS_PRESOLVE_TIMING=1")
   # The exemption's finite-bound guard: XF is decoupled and lock-free UPWARD
   # but has no upper bound, so it must NOT be fixed (fixing it at +inf made
@@ -1056,13 +1383,13 @@ if(BUILD_BEERS)
   # Mutation check: without the guard this instance reports exactly that.
   _beers_test(beers_synth_dualfix_inf "synthetic/synth_dualfix_inf" 30 ""
             --require "non-member columns fixed by locks: 1$")
-  set_tests_properties(beers_synth_dualfix_inf_highs_bnb PROPERTIES ENVIRONMENT
+  set_tests_properties(beers_synth_dualfix_inf PROPERTIES ENVIRONMENT
     "BEERS_PRESOLVE_TIMING=1")
 
   # SD link-gate C1/C2 coverage: the one link is covered ONLY by the compl-
   # substituted family C1 (open C_p x box, closed D_p y box, finite lambda
   # corner), so the classic-only gate discards the whole -R block while the
-  # default gate keeps it.  The gate is the ROOT one (HighsSdRootAggregate;
+  # default gate keeps it.  The gate is the ROOT one (SdRootAggregate;
   # the build-time gate is deleted).  The default arm exercises it AND the
   # builder's C1 emission; the _classicgate arm (BEERS_SD_GATE_MIX=0) exercises
   # the root's "skipped: link N has no overestimator" path.  BOTH must return
@@ -1071,7 +1398,7 @@ if(BUILD_BEERS)
   add_beers_test(beers_synth_gatemix "synthetic/synth_gatemix" 30)
   _beers_test(beers_synth_gatemix "synthetic/synth_gatemix" 30 "_classicgate")
   set_tests_properties(
-    beers_synth_gatemix_classicgate_highs_bnb
+    beers_synth_gatemix_classicgate
     PROPERTIES ENVIRONMENT "BEERS_SD_GATE_MIX=0")
 
   # Gate budget row of the gated-network detector (issue #181; derivations
@@ -1095,7 +1422,7 @@ if(BUILD_BEERS)
               --forbid "[[]strat-cuts[]] consensus structure")
   endforeach()
 
-  # Auxiliary solves at -j >= 2 (beers/mip/HighsAuxiliarySolve.h).  Every case
+  # Auxiliary solves at -j >= 2 (beers/mip/AuxiliarySolve.h).  Every case
   # above runs at -j 1, where a private Highs with threads=1 matches the
   # scheduler; at -j >= 2 run() refuses it, and the SD probe (so the EF row)
   # and every lambda-cleanup LP ran dead -- no objective changes, only the
@@ -1113,7 +1440,7 @@ if(BUILD_BEERS)
             --forbid  "SD root block +.*first LP solve failed"
             --forbid  "error=[1-9]")
   set_tests_properties(
-    beers_OR10x100-0.50_10.dat-50_j2_highs_bnb
+    beers_OR10x100-0.50_10.dat-50_j2
     PROPERTIES ENVIRONMENT "BEERS_LAMBDA_CLEANUP_STATS=1;BEERS_DETERMINISTIC=0")
   # The node-LP engine end to end on the parallel tree (-j 3, wall mode):
   # tree workers each solve their node LPs on their own engine.  The run
@@ -1125,23 +1452,8 @@ if(BUILD_BEERS)
             --require "^BEERS_LP_NODE_SPARSE loads=.* status=opt:[1-9]"
             --forbid  "error=[1-9]")
   set_tests_properties(
-    beers_general20-20-20-20-20-2_j3_engine_highs_bnb
+    beers_general20-20-20-20-20-2_j3_engine
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_LP_NODE_LP_REPORT=1")
-  # Ordinary MIPs with each simplex solver: plain HiGHS on five MIPs, the
-  # default (integer-tree, dive and cold routes) for the optimum, and the
-  # routes off vs bilevel_simplex_solver=highs against the counts of the
-  # in-tree LP side (check_plain_mip_identity.py).
-  if(TARGET highs-bin)
-    set(_beers_highs_exe highs-bin)
-  else()
-    set(_beers_highs_exe highs)
-  endif()
-  add_test(NAME beers_plain_mip_identity
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_plain_mip_identity.py"
-            --highs "$<TARGET_FILE:${_beers_highs_exe}>"
-            --instances "${PROJECT_SOURCE_DIR}/check/instances")
-  set_tests_properties(beers_plain_mip_identity PROPERTIES TIMEOUT 600)
-
   # The tree a -j 2 run gets: the asynchronous tree on a model with pairs
   # and integer columns (until 2026-11-27 the serial tree, while the
   # asynchronous tree had no restarts) and on a pure-pair model, the serial
@@ -1161,7 +1473,7 @@ if(BUILD_BEERS)
 
   # The asynchronous tree's worker queues in the tree memory accounting
   # (issue #188): at -j 2 the report's "Open nodes" line shows the frontier
-  # the queues hold at a node limit, and mip_max_tree_memory counts them
+  # the queues hold at a node limit, and bilevel_max_tree_memory counts them
   # (the -j 1 run is the control of the memory stop).
   add_test(NAME beers_async_tree_memory
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_async_tree_memory.py"
@@ -1186,8 +1498,8 @@ if(BUILD_BEERS)
     # The same run with a bound on the stop delay (issue #325): the stop
     # comes while the call's sub-MIP is in its complementarity root probe,
     # which polls the tree's stop flag, so the call ends within 1 s of the
-    # moment the floor can trip (measured about 0.1 s; 1.6 to 1.7 s for a
-    # probe that runs to its end).
+    # moment the floor can trip (measured 0.1 to 0.3 s on an idle machine;
+    # 1.6 to 1.7 s for a probe that runs to its end).
     add_test(NAME beers_floor_during_submip_root
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_floor_during_submip.py"
                      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
@@ -1241,8 +1553,8 @@ if(BUILD_BEERS)
             --forbid  "[[]probe-par[]]"
             --solver-arg=-o --solver-arg=bilevel_parallel_root_probe=off)
   set_tests_properties(
-    beers_bmilplib_410_8_j2_parallel_probe_highs_bnb
-    beers_bmilplib_410_8_j2_parallel_probe_off_highs_bnb
+    beers_bmilplib_410_8_j2_parallel_probe
+    beers_bmilplib_410_8_j2_parallel_probe_off
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1")
   # The parallel pass's side workers must not touch shared MIP state (issue
   # #125; compl_probe.md, "Side workers never touch shared MIP state"): every
@@ -1250,8 +1562,10 @@ if(BUILD_BEERS)
   # addIncumbent, trySolution, the shared profiler) is counted, and the
   # pass's BEERS_PROBE_TRACE line prints the count, which must be 0 on every
   # pass.  Each arm also requires the path that used to touch it:
-  # -r lp-lp: the side workers' proofs (12-20 per pass at -j 4; the pre-sniff
-  #   copies on the side threads ran the shared profiler);
+  # -r lp-lp: the side workers' proofs (2-7 per pass at -j 4 since dual
+  #   proofs keep tiny terms on unbounded columns and refuse those proofs,
+  #   upstream HiGHS #3223; 7-15 before; the pre-sniff copies on the side
+  #   threads ran the shared profiler);
   # -r mip-lp: the incumbent candidates of the side workers' pre-sniff
   #   copies, now buffered for the main thread (180 at the first root on
   #   every run), and the pass after the restart at node 723 (serial tree,
@@ -1261,7 +1575,7 @@ if(BUILD_BEERS)
   _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 30
             "_lplp_j4_probe_side_threads"
             --threads 4
-            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, ([3-9]|[1-9][0-9]+) side-worker proofs, 0 side-thread shared accesses"
+            --require "^[[]probe-par[]] 4 workers, [0-9]+ decisions merged, [1-9][0-9]* side-worker proofs, 0 side-thread shared accesses"
             --forbid  ", [1-9][0-9]* side-thread shared accesses"
             --forbid  "shared state touched on a side thread")
   _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 60
@@ -1272,11 +1586,11 @@ if(BUILD_BEERS)
             --forbid  ", [1-9][0-9]* side-thread shared accesses"
             --forbid  "shared state touched on a side thread"
             --solver-arg=--serial-tree
-            --solver-arg=--highs-option --solver-arg=mip_max_nodes=1000)
-  set_tests_properties(beers_bmilplib_410_8_lplp_j4_probe_side_threads_highs_bnb
+            --solver-arg=-o --solver-arg=mip_max_nodes=1000)
+  set_tests_properties(beers_bmilplib_410_8_lplp_j4_probe_side_threads
     PROPERTIES ENVIRONMENT "BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
       PROCESSORS 4)
-  set_tests_properties(beers_bmilplib_410_8_miplp_j4_probe_side_threads_highs_bnb
+  set_tests_properties(beers_bmilplib_410_8_miplp_j4_probe_side_threads
     PROPERTIES ENVIRONMENT
       "BEERS_ALLOW_MIP_LP=1;BEERS_DETERMINISTIC=0;BEERS_PROBE_TRACE=1"
       PROCESSORS 4)
@@ -1289,7 +1603,7 @@ if(BUILD_BEERS)
   # the fork stores the follower objective dl in MAXIMIZE convention).  Plain
   # assert-style binary; see TestLLPresolve.cpp for the case table.
   add_executable(beers-test-ll-presolve TestLLPresolve.cpp)
-  target_link_libraries(beers-test-ll-presolve PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-ll-presolve PRIVATE beers::beers)
   target_compile_features(beers-test-ll-presolve PRIVATE cxx_std_17)
   set_target_properties(beers-test-ll-presolve PROPERTIES UNITY_BUILD OFF)
   add_test(
@@ -1350,15 +1664,6 @@ if(BUILD_BEERS)
     NAME beers_unit_ll_presolve_c1c
     COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_c1c"
   )
-  # Gl/Hl (quadratic follower) stand-down: unit-level, because the .aux
-  # loader cannot express nonzero Gl/Hl.  Loads a firing instance, injects a
-  # Gl (and separately Hl) nonzero, and asserts enabled() is false, no stat
-  # fires, the primal box is untouched and the dual-side appliers no-op; the
-  # un-mutated run is the mutation contrast.
-  add_test(
-    NAME beers_unit_ll_presolve_glstand
-    COMMAND beers-test-ll-presolve "${BEERS_INSTANCE_ROOT}/synthetic/synth_glstand"
-  )
 
   # ---------------------------------------------------------------------------
   # Strong-duality (SD) bounding work: bilevel_sd_exact_row
@@ -1379,7 +1684,7 @@ if(BUILD_BEERS)
   set(BEERS_INTERFIRE_DIR "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction")
 
   add_executable(beers-test-sd-bound TestSdBound.cpp)
-  target_link_libraries(beers-test-sd-bound PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-sd-bound PRIVATE beers::beers)
   target_compile_features(beers-test-sd-bound PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-bound PROPERTIES UNITY_BUILD OFF)
 
@@ -1434,7 +1739,7 @@ if(BUILD_BEERS)
             --forbid "^Detected (implied|declared)-binary leader"
             --require "^  SD root block ")
   set_tests_properties(
-    beers_tree25_miplp_sd_exact_declared_binary_reachability_highs_bnb
+    beers_tree25_miplp_sd_exact_declared_binary_reachability
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
   # bilevel_derived_dual_bounds=off removes the closed form only.  On tree-25
   # the reachability bound boxes every coupled dual by itself, so the rows
@@ -1490,8 +1795,8 @@ if(BUILD_BEERS)
               --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
               --forbid "^Detected declared-binary leader")
     set_tests_properties(
-      beers_synth_sd_reach_declared_${_reach_id}_miplp_sd_exact_declared_binary_highs_bnb
-      beers_synth_sd_reach_declared_${_reach_id}_miplp_sd_exact_declared_binary_off_highs_bnb
+      beers_synth_sd_reach_declared_${_reach_id}_miplp_sd_exact_declared_binary
+      beers_synth_sd_reach_declared_${_reach_id}_miplp_sd_exact_declared_binary_off
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
   endforeach()
 
@@ -1548,10 +1853,10 @@ if(BUILD_BEERS)
             --reference-optimum 6
             --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]3 linking vars, 3 products, complementarity kept[)]$")
   set_tests_properties(
-    beers_synth_sdcover_free_miplp_sd_exact_implied_binary_highs_bnb
-    beers_synth_sdcover_llrow_miplp_sd_exact_refused_highs_bnb
-    beers_synth_sdcover_ulrow_miplp_sd_exact_refused_highs_bnb
-    beers_synth_sdcover_llrow_declared_miplp_sd_exact_declared_binary_highs_bnb
+    beers_synth_sdcover_free_miplp_sd_exact_implied_binary
+    beers_synth_sdcover_llrow_miplp_sd_exact_refused
+    beers_synth_sdcover_ulrow_miplp_sd_exact_refused
+    beers_synth_sdcover_llrow_declared_miplp_sd_exact_declared_binary
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
   # The two other legs of the coverage predicate
   # (sd_exact::gated_network_covers_lower_level), each broken alone on
@@ -1586,7 +1891,7 @@ if(BUILD_BEERS)
               --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]3 linking vars, 3 products, complementarity kept[)]$"
               --forbid "^[[]sd-capbound-lazy[]] published")
     set_tests_properties(
-      beers_synth_sdcover_${_leg}_miplp_sd_exact_declared_binary_no_links_highs_bnb
+      beers_synth_sdcover_${_leg}_miplp_sd_exact_declared_binary_no_links
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
   endforeach()
   _beers_test(beers_synth_sdcover_free "synthetic/synth_sdcover_free" 30
@@ -1595,7 +1900,7 @@ if(BUILD_BEERS)
             --reference-optimum 4 --solver-arg=-V
             --require "^[[]sd-capbound-lazy[]] published 3 links")
   set_tests_properties(
-    beers_synth_sdcover_free_miplp_sd_exact_capacity_links_highs_bnb
+    beers_synth_sdcover_free_miplp_sd_exact_capacity_links
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
 
   # The exact rows next to the pairs on the structural class, where the
@@ -1630,10 +1935,10 @@ if(BUILD_BEERS)
             --require "^ +[1-9][0-9]* SD capacity bound [(]"
             --require "^[[]sd-capbound-remap[]] [1-9][0-9]*/[0-9]+ links survive presolve .*, gen 2,.*$(?s:.)(?:(?![[]sd-capbound-remap[]]).*$(?s:.))*?[[]sd-capbound-lazy[]] Z=.* -> [1-9][0-9]* tightened")
   set_tests_properties(
-    beers_rndgraph50_lplp_sd_exact_implied_binary_j2_highs_bnb
+    beers_rndgraph50_lplp_sd_exact_implied_binary_j2
     PROPERTIES PROCESSORS 2)
   set_tests_properties(
-    beers_rndgraph50_lplp_sd_exact_implied_binary_restart_highs_bnb
+    beers_rndgraph50_lplp_sd_exact_implied_binary_restart
     PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_DEBUG=1")
 
   # The exact formulation from declared types and the closed form alone
@@ -1677,7 +1982,7 @@ if(BUILD_BEERS)
             --require "^[[]sd-exact[]] not built: the dual of follower row .* has the box [[]0, inf[]] [(]bilevel_derived_dual_bounds=off: no closed form[)]$"
             --require "^  SD root block ")
   set_tests_properties(
-    beers_K5050W12.KNP_miplp_sd_exact_declared_binary_no_closed_form_highs_bnb
+    beers_K5050W12.KNP_miplp_sd_exact_declared_binary_no_closed_form
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
   _beers_test(beers_general20-20-10-20-20-4
             "benchmark-interdiction/general20-20-10-20-20-4" 30
@@ -1686,9 +1991,9 @@ if(BUILD_BEERS)
             --forbid "^Detected declared-binary leader"
             --require "^  SD root block ")
   set_tests_properties(
-    beers_K5050W12.KNP_miplp_sd_exact_declared_binary_highs_bnb
-    beers_K5050W12.KNP_miplp_sd_exact_declared_binary_off_highs_bnb
-    beers_general20-20-10-20-20-4_miplp_sd_exact_declared_binary_refused_highs_bnb
+    beers_K5050W12.KNP_miplp_sd_exact_declared_binary
+    beers_K5050W12.KNP_miplp_sd_exact_declared_binary_off
+    beers_general20-20-10-20-20-4_miplp_sd_exact_declared_binary_refused
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
   # The same gate on two small synthetic instances whose leader entries in
   # the follower rows have BOTH signs (so both McCormick sides of the
@@ -1724,8 +2029,8 @@ if(BUILD_BEERS)
               --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
               --forbid "^Detected declared-binary leader")
     set_tests_properties(
-      beers_synth_sd_exact_mixed_${_syn_id}_miplp_sd_exact_declared_binary_highs_bnb
-      beers_synth_sd_exact_mixed_${_syn_id}_miplp_sd_exact_declared_binary_off_highs_bnb
+      beers_synth_sd_exact_mixed_${_syn_id}_miplp_sd_exact_declared_binary
+      beers_synth_sd_exact_mixed_${_syn_id}_miplp_sd_exact_declared_binary_off
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
   endforeach()
   _beers_test(beers_synth_sd_exact_general_int
@@ -1745,8 +2050,8 @@ if(BUILD_BEERS)
             --require "^Detected declared-binary leader with bounded follower duals"
             --require "^  Nodes +([2-9]|[0-9][0-9]+)$")
   set_tests_properties(
-    beers_synth_sd_exact_general_int_miplp_sd_exact_declared_binary_refused_highs_bnb
-    beers_interdiction45-3_miplp_sd_exact_declared_binary_j2_highs_bnb
+    beers_synth_sd_exact_general_int_miplp_sd_exact_declared_binary_refused
+    beers_interdiction45-3_miplp_sd_exact_declared_binary_j2
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
 
   # The capacity-cut composition guard (HPresolve::capacityGuard, issue #182,
@@ -1808,7 +2113,7 @@ if(BUILD_BEERS)
               "benchmark-mixed-integer/${_inst}" 30 ""
               --require-optimal
               --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
-    set_tests_properties(beers_lp_probe_route_${_inst}_highs_bnb PROPERTIES
+    set_tests_properties(beers_lp_probe_route_${_inst} PROPERTIES
       ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
   endforeach()
 
@@ -1879,7 +2184,7 @@ if(BUILD_BEERS)
             --relaxation mip-lp --threads 1 --require-optimal
             --reference-optimum -165.947368 --solver-arg=-V
             --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 unanswered")
-  set_tests_properties(beers_lp_cold_solves_miblp_20_15_50_0110_10_10_mip-lp_highs_bnb
+  set_tests_properties(beers_lp_cold_solves_miblp_20_15_50_0110_10_10_mip-lp
     PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
 
   # The split between the built-in simplex and the node-LP engine.  With
@@ -1914,8 +2219,8 @@ if(BUILD_BEERS)
                 --forbid "^  LP routes ")
       if(_split_relax STREQUAL "mip-lp")  # internal relaxation
         set_tests_properties(
-          beers_lp_builtin_simplex_${_split_name}_mip-lp_highs_bnb
-          beers_lp_builtin_simplex_${_split_name}_mip-lp_simplex_highs_highs_bnb
+          beers_lp_builtin_simplex_${_split_name}_mip-lp
+          beers_lp_builtin_simplex_${_split_name}_mip-lp_simplex_highs
           PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
       endif()
     endforeach()
@@ -1936,7 +2241,7 @@ if(BUILD_BEERS)
                 --solver-arg=-V
                 --require "^ +built-in simplex: 0 solves, 0 it$")
       if(_split_relax STREQUAL "mip-lp")  # internal relaxation
-        set_tests_properties(beers_lp_builtin_simplex_${_split_name}_mip-lp_j2_highs_bnb
+        set_tests_properties(beers_lp_builtin_simplex_${_split_name}_mip-lp_j2
           PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
       endif()
     endforeach()
@@ -1973,7 +2278,7 @@ if(BUILD_BEERS)
   _beers_test(beers_OR10x100-0.50_10.dat-50 "benchmark-interdiction/OR10x100-0.50_10.dat-50" 30
             "_race_gates_ipm_j2"
             --threads 2 --solver-arg=-V
-            --solver-arg=--highs-option --solver-arg=mip_lp_solver=ipm
+            --solver-arg=-o --solver-arg=mip_lp_solver=ipm
             --require "^[[]root-race[]] first LP: not racing: IPM requested via mip_lp_solver$"
             --require "^[[]root-race[]] EF: not racing: IPM requested via mip_lp_solver$"
             --require "^[[]root-race[]] not racing: IPM requested via mip_lp_solver"
@@ -1983,7 +2288,7 @@ if(BUILD_BEERS)
   # caller's LP (optimal, valid basis, the dual's work credited), and a
   # dual that reaches its optimum after a lane's win keeps its answer.
   add_executable(beers-test-root-race TestRootRace.cpp)
-  target_link_libraries(beers-test-root-race PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-root-race PRIVATE beers::beers)
   target_compile_features(beers-test-root-race PRIVATE cxx_std_17)
   set_target_properties(beers-test-root-race PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_root_race COMMAND beers-test-root-race)
@@ -2057,20 +2362,23 @@ if(BUILD_BEERS)
     beers_lp_dives_j3_rndgraph-25_1-3-3_002 PROPERTIES TIMEOUT 400)
 
   # PADM's block solvers take the simplex solver controls of their host
-  # (check_padm_blocks.py).  rndgraph-25_1-3-3_002 has a binarized leader,
-  # so PADM's first block is a MIP with LPs of its own.  The default run
+  # (check_padm_blocks.py).  rndgraph-50_1-3-3_012 has a binarized leader,
+  # so PADM's first block is a MIP with LPs of its own (20 root and 11 dive
+  # LPs).  rndgraph-25_1-3-3_002 had them until feasibility jump minimised
+  # the objective (upstream HiGHS #3310); its block MIPs now close before
+  # the root LP, as do those of tree-25_1-3-3_001.  The default run
   # must show them attempted by the engine in the LP routes block (`padm
   # block LPs`, none refused, dives among them); with
   # bilevel_simplex_solver=highs the run has no LP routes block.  The second
   # block is a continuous LP: the default run must show the `padm block`
   # row with every request attempted by the engine, and with
   # bilevel_node_lp_padm_blocks=off the row must be absent.
-  add_test(NAME beers_lp_padm_blocks_rndgraph-25_1-3-3_002
+  add_test(NAME beers_lp_padm_blocks_rndgraph-50_1-3-3_012
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_padm_blocks.py"
             --solver "$<TARGET_FILE:beers>"
-            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-25_1-3-3_002"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/rndgraph-50_1-3-3_012"
             --time-limit 60)
-  set_tests_properties(beers_lp_padm_blocks_rndgraph-25_1-3-3_002
+  set_tests_properties(beers_lp_padm_blocks_rndgraph-50_1-3-3_012
     PROPERTIES TIMEOUT 400)
 
   # M11c: the route's base re-solve (rebase) keeps its progress across a
@@ -2084,7 +2392,7 @@ if(BUILD_BEERS)
             --require-optimal
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "BEERS_LP_NODE_PROBE level=0 solves=[1-9][0-9]* shaped=[1-9][0-9]* accepted=[1-9]")
-  set_tests_properties(beers_lp_probe_rebase_interKP-400-100-4-3_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_rebase_interKP-400-100-4-3 PROPERTIES
     ENVIRONMENT "BEERS_LP_NODE_LP_REPORT=1")
 
   # The probe route keeps the fixings of informative idle batches: the
@@ -2104,7 +2412,7 @@ if(BUILD_BEERS)
             --require-optimal
             --require "Compl. probe +[1-9][0-9][0-9]+ sides decided"
             --require "value-gate=5 idle/moving batches=[0-9]+/[1-9][0-9]*")
-  set_tests_properties(beers_lp_probe_value_gate_interKP-400-100-4-3_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_value_gate_interKP-400-100-4-3 PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1")
 
   # The value gate stops a pass whose decisions are idle in every sense --
@@ -2120,7 +2428,7 @@ if(BUILD_BEERS)
             "benchmark-pure-integer/ns1688347_0_100" 60 ""
             --require-optimal
             --require "value-gate=5 idle/moving batches=[1-9][0-9]*/0 ")
-  set_tests_properties(beers_lp_probe_value_gate_ns1688347_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_value_gate_ns1688347 PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1")
 
   # The route's cap-out run counts misses: a forced side that converges
@@ -2145,7 +2453,7 @@ if(BUILD_BEERS)
                  "${_beers_neos5050}.mps.gz" COPYONLY)
   configure_file("${BEERS_INSTANCE_ROOT}/benchmark-pure-integer/neos-1337307_50_50.aux"
                  "${_beers_neos5050}.aux" COPYONLY)
-  add_test(NAME beers_lp_probe_capout_missrun_neos-1337307_highs_bnb
+  add_test(NAME beers_lp_probe_capout_missrun_neos-1337307
     COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
             --kkt-solver     "$<TARGET_FILE:beers>"
             --instance       "${_beers_neos5050}"
@@ -2156,7 +2464,7 @@ if(BUILD_BEERS)
             --solver-arg=-o --solver-arg=bilevel_node_lp_cold_solves=off
             --require "LP paused again for [0-9]+ evals after a converged miss"
             --require "Compl. probe +[1-9][0-9]* sides? decided")
-  set_tests_properties(beers_lp_probe_capout_missrun_neos-1337307_highs_bnb PROPERTIES
+  set_tests_properties(beers_lp_probe_capout_missrun_neos-1337307 PROPERTIES
     ENVIRONMENT "BEERS_PROBE_TRACE=1;BEERS_LP_PERTURB_MAX_ROWS=10000")
 
   # Brute force (brief Section 6, test 2): small hand-built synthetic
@@ -2173,7 +2481,7 @@ if(BUILD_BEERS)
   # violated.  miblp_20_20_50_0110_15_5: complementarity cuts fire reliably
   # at the root there under -p off, and the instance is seconds-fast.
   add_executable(beers-test-cut-validity TestCutValidity.cpp)
-  target_link_libraries(beers-test-cut-validity PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-cut-validity PRIVATE beers::beers)
   target_compile_features(beers-test-cut-validity PRIVATE cxx_std_17)
   set_target_properties(beers-test-cut-validity PROPERTIES UNITY_BUILD OFF)
   # Each arm writes cutcheck_opt.txt and cutcheck_point_<k>.txt into its
@@ -2202,7 +2510,7 @@ if(BUILD_BEERS)
   )
 
   add_executable(beers-test-sd-bruteforce TestSdBruteForce.cpp)
-  target_link_libraries(beers-test-sd-bruteforce PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-sd-bruteforce PRIVATE beers::beers)
   target_compile_features(beers-test-sd-bruteforce PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-bruteforce PROPERTIES UNITY_BUILD OFF)
   add_test(
@@ -2284,7 +2592,7 @@ if(BUILD_BEERS)
   # (TestSdRootAggDelivery.cpp).  synth_nolink's lower level has no row
   # mentioning a leader variable, so setup_sd_aggregate_root_template
   # installs a template with a full base form and ZERO links -- the
-  # degenerate-linear delivery branch of HighsSdRootAggregate, which no
+  # degenerate-linear delivery branch of SdRootAggregate, which no
   # curated instance reaches.  That branch used to set its one-shot latch and
   # log a successful append without checking addRow's return, while being fed
   # an UNMAPPED (original-KKT-space) template, because remapSdTemplate was
@@ -2306,7 +2614,7 @@ if(BUILD_BEERS)
   add_executable(beers-test-sd-single-facet-projection
     TestSdSingleFacetProjection.cpp)
   target_link_libraries(beers-test-sd-single-facet-projection PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-sd-single-facet-projection PRIVATE
     cxx_std_17)
   set_target_properties(beers-test-sd-single-facet-projection PROPERTIES
@@ -2323,7 +2631,7 @@ if(BUILD_BEERS)
   # above its exact quotient.
   add_executable(beers-test-cut-rhs-rounding TestCutRhsRounding.cpp)
   target_link_libraries(beers-test-cut-rhs-rounding PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-cut-rhs-rounding PRIVATE cxx_std_17)
   set_target_properties(beers-test-cut-rhs-rounding PROPERTIES
     UNITY_BUILD OFF)
@@ -2335,7 +2643,7 @@ if(BUILD_BEERS)
   # column box (TestSdLinkFormRemap.cpp, a constructed model).
   add_executable(beers-test-sd-link-form-remap TestSdLinkFormRemap.cpp)
   target_link_libraries(beers-test-sd-link-form-remap PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-sd-link-form-remap PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-link-form-remap PROPERTIES
     UNITY_BUILD OFF)
@@ -2374,7 +2682,7 @@ if(BUILD_BEERS)
               --require-optimal --expect-exit 0
               --reference-optimum 1)
   set_tests_properties(
-    beers_synth_sdjoint_capmut0.1_highs_bnb
+    beers_synth_sdjoint_capmut0.1
     PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.1")
 
   # ---------------------------------------------------------------------------
@@ -2464,6 +2772,47 @@ if(BUILD_BEERS)
   )
   set_tests_properties(beers_dvs_nopoint_repro
     PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DVS_TIME=0.005")
+  # Leader-lifted second seed (docs/heuristics.md): satellites1-25_0_100 has
+  # 200 leader/follower twin pairs (identical KKT columns, leader cost 0,
+  # follower cost 0).  When the root LP puts their value on the follower
+  # twins, the completion from the root point reaches -2 against the optimum
+  # -20 and the completion from the lifted point reaches -20.  With the
+  # polish off the completion has to hold the optimum at the root itself
+  # (without the second seed the root incumbent is PADM's -19 and the solve
+  # needs a tree past the limit); the [leader-lift] line shows the twins were
+  # found, and the starred Heuristics row that the lifted completion's point
+  # is the one injected (PADM reaching -20 instead would not pass).  About
+  # 2 s.
+  add_test(
+    NAME beers_leader_lift_root
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
+            --kkt-solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/satellites1-25_0_100"
+            --expect-tag "[leader-lift]" --root-opt -20
+            --expect-line "^ +\\* Completion \\(lift\\) "
+            "--solver-arg=-o" "--solver-arg=bilevel_rounding=off"
+  )
+  set_tests_properties(beers_leader_lift_root
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1")
+  # The same instance under the literature preset, where PADM is the only
+  # root heuristic (docs/heuristics.md, "Leader-lifted second seed"): PADM
+  # from the root point finds nothing, PADM from the lifted point reaches
+  # -20, and the solve closes at the root.  Without the lifted PADM run the
+  # solve does not finish within the limit.  PADM's budget is set in ticks
+  # (BEERS_DETERMINISTIC=1, the default, set here so that the case does not
+  # depend on the machine's load).  About 5 s.
+  add_test(
+    NAME beers_leader_lift_root_padm
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_primal.py"
+            --kkt-solver "$<TARGET_FILE:beers>"
+            --instance "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/satellites1-25_0_100"
+            --time-limit 60
+            --expect-tag "[leader-lift]" --root-opt -20
+            --expect-line "^ +\\* PADM \\(lift\\) "
+            "--solver-arg=--preset" "--solver-arg=literature"
+  )
+  set_tests_properties(beers_leader_lift_root_padm
+    PROPERTIES ENVIRONMENT "BEERS_ROOT_PRIMAL_LOG=1;BEERS_DETERMINISTIC=1")
   # Node PADM stops on its WORK budget under BEERS_DETERMINISTIC
   # (check_node_padm_budget.py; docs/determinism.md, "Node-PADM work
   # budget").  neos-1337307_0_100's node-PADM 1st block refactorizes every
@@ -2543,7 +2892,7 @@ if(BUILD_BEERS)
   set_target_properties(beers-test-user-heur PROPERTIES UNITY_BUILD OFF)
   # The test starts std::threads itself; see unit_tests in ../CMakeLists.txt.
   find_package(Threads REQUIRED)
-  target_link_libraries(beers-test-user-heur PRIVATE ${PROJECT_NAMESPACE}::highs
+  target_link_libraries(beers-test-user-heur PRIVATE beers::beers
     Threads::Threads)
   set(BEERS_UH_GEN "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4")
   set(BEERS_UH_HP1 "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100")
@@ -2625,7 +2974,7 @@ if(BUILD_BEERS)
             --solver-arg=-V
             --require "^ +PADM [(]nodes[)] +[1-9]"
             --forbid  "^  [ *] (Completion|Polish|PADM|DVS|CLNS)(?! [(]nodes[)])")
-  set_tests_properties(beers_user_heur_general20-20-10-20-20-4_nobuiltin_highs_bnb
+  set_tests_properties(beers_user_heur_general20-20-10-20-20-4_nobuiltin
     PROPERTIES ENVIRONMENT "BEERS_NODE_HEUR_START=0")
   add_beers_test_nobuiltin(beers_user_heur_bmilplib_110_10   "benchmark-mixed-integer/bmilplib_110_10"  30)
   add_beers_test_nobuiltin(beers_user_heur_miblp_20_20_50_0110_15_5
@@ -2642,20 +2991,97 @@ if(BUILD_BEERS)
       PASS_REGULAR_EXPRESSION "status Optimal, objective -201[.]51")
   endif()
 
-  # ComplementarityBranchingPolicy (beers/mip/HighsComplementarityBranching.h):
+  # ComplementarityBranchingPolicy (beers/mip/ComplementarityBranching.h):
   # registry + option resolution, the built-in rules on controlled candidate
   # lists (tie-breaking, tiny products, pseudocost fallback, lambda-cleanup
   # re-rank, leverage promotion), and end-to-end solves of small pair models
   # with policies registered BY NAME through the public API -- an example
   # rule, a recording rule asserting the engine's candidate contract (row
   # pairs, upper-side pairs, the pin flip), and abstaining / out-of-range
-  # rules the engine's safety net must absorb.  Catch2, like check/'s suite.
+  # rules the engine's safety net must absorb.  Catch2, like third_party/highs/check/'s suite.
+  # Built-in simplex and HFactor fixes (upstream HiGHS #3353, #3352 + #3354)
+  # under bilevel_simplex_solver=highs: dual phase 1 does not use phase 2's
+  # free-variable list, and a column's minimum pivot respects the absolute
+  # pivot tolerance.
+  add_executable(beers-test-builtin-simplex-fixes TestBuiltinSimplexFixes.cpp)
+  target_link_libraries(beers-test-builtin-simplex-fixes PRIVATE beers::beers)
+  target_compile_features(beers-test-builtin-simplex-fixes PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-builtin-simplex-fixes PRIVATE
+    BEERS_ISSUE2300_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-2300.mps")
+  set_target_properties(beers-test-builtin-simplex-fixes PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_builtin_simplex_fixes COMMAND beers-test-builtin-simplex-fixes)
+  # Presolve robustness fixes (upstream HiGHS #3261, #3270, #3367,
+  # #3385, #3392, #3472, #3566, #3580): upstream's regression models
+  # must presolve fully, reach the right status and not read stale data.
+  add_executable(beers-test-presolve-robustness TestPresolveRobustness.cpp)
+  target_link_libraries(beers-test-presolve-robustness PRIVATE beers::beers)
+  target_compile_features(beers-test-presolve-robustness PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-presolve-robustness PRIVATE
+    BEERS_ISSUE3359_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/3359.mps"
+    BEERS_DOMINATED_COLS_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/dominated-cols-container-overflow.mps")
+  set_target_properties(beers-test-presolve-robustness PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_presolve_robustness COMMAND beers-test-presolve-robustness)
   # The lambda-probe gates' work unit (HighsDomain::getScanWork)
   add_executable(beers-test-scan-work TestScanWork.cpp)
-  target_link_libraries(beers-test-scan-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-scan-work PRIVATE beers::beers)
   target_compile_features(beers-test-scan-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-scan-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_scan_work COMMAND beers-test-scan-work)
+  # Search, MIP start and option fixes (upstream HiGHS #3135, #3523, #3492,
+  # #3456, #3375, #3428): a feasible start of a model presolve calls
+  # infeasible, the start's objective in the presolved model, user
+  # solutions compared in the presolved space, analytic-centre fixings from
+  # a centred point only, moved options and the transpose of a matrix with
+  # spare capacity.
+  add_executable(beers-test-search-start-ipx TestSearchStartIpx.cpp)
+  target_link_libraries(beers-test-search-start-ipx PRIVATE beers::beers)
+  target_compile_features(beers-test-search-start-ipx PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-search-start-ipx PRIVATE
+    BEERS_ISSUE3451_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3451.mps")
+  set_target_properties(beers-test-search-start-ipx PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_search_start_ipx COMMAND beers-test-search-start-ipx)
+  # Tiny coefficients on big domains (upstream HiGHS #3507 with #3223): the
+  # LP aggregator drops a term only when it is negligible over the column's
+  # global domain; issue-3478.lp had a wrong optimum from invalid cuts.
+  add_executable(beers-test-tiny-coefficients TestTinyCoefficients.cpp)
+  target_link_libraries(beers-test-tiny-coefficients PRIVATE beers::beers)
+  target_compile_features(beers-test-tiny-coefficients PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-tiny-coefficients PRIVATE
+    BEERS_ISSUE3478_LP="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3478.lp")
+  set_target_properties(beers-test-tiny-coefficients PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_tiny_coefficients COMMAND beers-test-tiny-coefficients)
+  # Presolve and postsolve fixes for wrong results (upstream HiGHS #3234,
+  # #3260, #3268, #3276, #3285, #3290, #3332, #3411, #3468, #3248, #3313):
+  # upstream's regression models must reach the right status, objective and
+  # postsolved duals.
+  add_executable(beers-test-presolve-wrong-results TestPresolveWrongResults.cpp)
+  target_link_libraries(beers-test-presolve-wrong-results PRIVATE beers::beers)
+  target_compile_features(beers-test-presolve-wrong-results PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-presolve-wrong-results PRIVATE
+    BEERS_ISSUE2900_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-2900.mps"
+    BEERS_ISSUE3461_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3461.mps")
+  set_target_properties(beers-test-presolve-wrong-results PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_presolve_wrong_results COMMAND beers-test-presolve-wrong-results)
+  # Conflict propagation through the watched literals (upstream HiGHS
+  # #3571): a stored conflict propagates when a later bound change activates
+  # a watched literal, not only at the moment it is added, and the second
+  # watch of a conflict added with one open literal is an active literal.
+  add_executable(beers-test-conflict-watch TestConflictWatch.cpp)
+  target_link_libraries(beers-test-conflict-watch PRIVATE beers::beers)
+  target_compile_features(beers-test-conflict-watch PRIVATE cxx_std_17)
+  set_target_properties(beers-test-conflict-watch PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_conflict_watch COMMAND beers-test-conflict-watch)
+  # Validity of learned conflicts (upstream HiGHS #3443, #3275, #3439): the
+  # conflict frontier keeps the stronger of two relaxed bounds, objective
+  # explanations with infinite contributions are refused, and an empty last
+  # conflict synchronises between pools.
+  add_executable(beers-test-conflict-validity TestConflictValidity.cpp)
+  target_link_libraries(beers-test-conflict-validity PRIVATE beers::beers)
+  target_compile_features(beers-test-conflict-validity PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-conflict-validity PRIVATE
+    BEERS_ISSUE3433_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3433.mps")
+  set_target_properties(beers-test-conflict-validity PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_conflict_validity COMMAND beers-test-conflict-validity)
   # The objective clique partition: a greedy partition by objective weight
   # that walks an index of each pivot's cliques when that is cheaper than
   # querying the remaining variables (issue #86) and keeps the remaining
@@ -2667,10 +3093,44 @@ if(BUILD_BEERS)
   # before or during the partition gives the trivial partition, no limit
   # the full one.
   add_executable(beers-test-clique-partition TestCliquePartition.cpp)
-  target_link_libraries(beers-test-clique-partition PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-clique-partition PRIVATE beers::beers)
   target_compile_features(beers-test-clique-partition PRIVATE cxx_std_17)
   set_target_properties(beers-test-clique-partition PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
+  # Validity of cuts and domain reductions (upstream HiGHS #3177, #3179,
+  # #3220, #3320, #3540, #3241 with #3474 and #3481): redundant variable
+  # bounds and per-path bound substitutions in the cut transformation, the
+  # last member of an equality clique, rounded integer bounds, duplicate
+  # size-two cliques and lurking bounds on huge integer bounds.
+  add_executable(beers-test-cut-domain-validity TestCutDomainValidity.cpp)
+  target_link_libraries(beers-test-cut-domain-validity PRIVATE beers::beers)
+  target_compile_features(beers-test-cut-domain-validity PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-cut-domain-validity PRIVATE
+    BEERS_ISSUE3170_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3170.mps"
+    BEERS_ISSUE3171_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/issue-3171.mps")
+  set_target_properties(beers-test-cut-domain-validity PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_cut_domain_validity COMMAND beers-test-cut-domain-validity)
+  # Upstream's large-int-bounds model (minimum 9, integer bounds up to
+  # 4.41e18) with both simplex solvers and four seeds.  Recomputed row and
+  # cut activities rounded each coefficient-times-bound product to double;
+  # the error survived bound tightening and propagation pruned the optimum
+  # (Optimal 1499 or 2903 before the fix).
+  add_executable(beers-test-large-int-bounds TestLargeIntBounds.cpp)
+  target_link_libraries(beers-test-large-int-bounds PRIVATE beers::beers)
+  target_compile_features(beers-test-large-int-bounds PRIVATE cxx_std_17)
+  target_compile_definitions(beers-test-large-int-bounds PRIVATE
+    BEERS_LARGE_INT_BOUNDS_LP="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/large-int-bounds.lp")
+  set_target_properties(beers-test-large-int-bounds PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_large_int_bounds COMMAND beers-test-large-int-bounds)
+  set_tests_properties(beers_unit_large_int_bounds PROPERTIES TIMEOUT 600)
+  # The same with presolve off (issue #233): a cut that complements a column
+  # at a bound of about 1.06e10 lost up to 9.5e-7 of its right-hand side to
+  # double rounding between the bound substitution and its reversal and cut
+  # off the optimum (Optimal 16 or 12 before the fix).
+  add_test(NAME beers_unit_large_int_bounds_presolve_off
+    COMMAND beers-test-large-int-bounds off)
+  set_tests_properties(beers_unit_large_int_bounds_presolve_off PROPERTIES
+    TIMEOUT 600)
   # Symmetry detection's initial refinement stops at the time limit (issue
   # #127, HighsSymmetryDetection::partitionRefinement).  Asserts the stop's
   # log line, kTimeLimit, a wall time within 5 s + 5 s, no presolve stop and
@@ -2682,7 +3142,7 @@ if(BUILD_BEERS)
   # directly on a 60 x 60 grid: a stop that fires ends the search with no
   # symmetries, one that never fires gives the same generators as none.
   add_executable(beers-test-symmetry-time-limit TestSymmetryTimeLimit.cpp)
-  target_link_libraries(beers-test-symmetry-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs Threads::Threads)
+  target_link_libraries(beers-test-symmetry-time-limit PRIVATE beers::beers Threads::Threads)
   target_compile_features(beers-test-symmetry-time-limit PRIVATE cxx_std_17)
   set_target_properties(beers-test-symmetry-time-limit PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_symmetry_time_limit
@@ -2698,7 +3158,7 @@ if(BUILD_BEERS)
   # iteration and an unchanged model, plus presolve's time-limit report when
   # the stop falls in the search.  Each takes a few seconds in Release.
   add_executable(beers-test-dependent-equations-work TestDependentEquationsWork.cpp)
-  target_link_libraries(beers-test-dependent-equations-work PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-dependent-equations-work PRIVATE beers::beers)
   target_compile_features(beers-test-dependent-equations-work PRIVATE cxx_std_17)
   set_target_properties(beers-test-dependent-equations-work PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_dependent_equations_agree
@@ -2728,7 +3188,7 @@ if(BUILD_BEERS)
   # Unchecked (check disabled, or main's library), the tests run 46 s or
   # more and 27-66 s on an i7-11700K in either build, over 5x their bounds.
   add_executable(beers-test-presolve-time-limit TestPresolveTimeLimit.cpp)
-  target_link_libraries(beers-test-presolve-time-limit PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-presolve-time-limit PRIVATE beers::beers)
   target_compile_features(beers-test-presolve-time-limit PRIVATE cxx_std_17)
   set_target_properties(beers-test-presolve-time-limit PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_presolve_time_limit_columns
@@ -2739,12 +3199,12 @@ if(BUILD_BEERS)
                        beers_unit_presolve_time_limit_enumeration
                        PROPERTIES TIMEOUT 60)
   add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
-  target_link_libraries(beers-test-candidate-logging PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-candidate-logging PRIVATE beers::beers)
   target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)
   set_target_properties(beers-test-candidate-logging PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_candidate_logging COMMAND beers-test-candidate-logging)
   add_executable(beers-test-lambda-sparse TestLambdaCleanupSparse.cpp)
-  target_link_libraries(beers-test-lambda-sparse PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-lambda-sparse PRIVATE beers::beers)
   target_compile_features(beers-test-lambda-sparse PRIVATE cxx_std_17)
   set_target_properties(beers-test-lambda-sparse PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_lambda_sparse COMMAND beers-test-lambda-sparse)
@@ -2763,16 +3223,13 @@ if(BUILD_BEERS)
   # The probe-propagation speedups (row range pre-test and its relative
   # clause, two-sided row scan, fused capacity threshold, lambda-probe
   # dual-first scan) keep full solves bit-identical,
-  # in lp-lp, mip-lp and a plain MIP, and their shadows find no mismatch.
-  if(TARGET highs-bin)
-    add_test(NAME beers_lambda_probe_propagation_identity
-      COMMAND ${Python3_EXECUTABLE}
-        "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_probe_propagation.py"
-        "$<TARGET_FILE:beers>" "$<TARGET_FILE:highs-bin>"
-        "${BEERS_INSTANCE_ROOT}" "${PROJECT_SOURCE_DIR}/check/instances/bell5.mps")
-    set_tests_properties(beers_lambda_probe_propagation_identity PROPERTIES
-      TIMEOUT 900)
-  endif()
+  # in lp-lp and mip-lp, and their shadows find no mismatch.
+  add_test(NAME beers_lambda_probe_propagation_identity
+    COMMAND ${Python3_EXECUTABLE}
+      "${CMAKE_CURRENT_SOURCE_DIR}/check_lambda_probe_propagation.py"
+      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  set_tests_properties(beers_lambda_probe_propagation_identity PROPERTIES
+    TIMEOUT 900)
 
 
   # LP request dumps (BEERS_LP_DUMP) are print-only and round-trip
@@ -2878,10 +3335,57 @@ if(BUILD_BEERS)
     set_tests_properties(beers_lp_simplex_highs_matched_${_name} PROPERTIES TIMEOUT 300)
   endforeach()
 
+  # The Beers Catch cases: the LP interface of the solver objects, the
+  # Beers LP engine behind the simplex interface and its services, the warm
+  # re-solve entry of the built-in simplex, auxiliary solves on threads,
+  # presolve with complementarity pairs and the refusal of a quadratic
+  # model.  The runner pins the simplex solver to the built-in
+  # (BeersTestMain.cpp); the second test runs the cases
+  # against the Beers LP engine, without the two that check the built-in's
+  # own re-solve ([highs_simplex_resolve]).  Each test has a working
+  # directory of its own, since cases write files there by fixed names.
+  add_executable(beers-unit-tests
+    BeersTestMain.cpp
+    TestAuxiliarySolve.cpp
+    TestBeersObjectLp.cpp
+    TestBeersObjectLpCalls.cpp
+    TestBeersSimplex.cpp
+    TestBeersSimplexNeutral.cpp
+    TestBeersSimplexServices.cpp
+    TestComplementarityPresolve.cpp
+    TestSimplexResolve.cpp
+    TestSquareHessian.cpp
+    UpstreamTestHelpers.cpp
+    ${PROJECT_SOURCE_DIR}/third_party/highs/check/Avgas.cpp)
+  # TestAuxiliarySolve.cpp and TestBeersObjectLpCalls.cpp construct
+  # std::thread themselves (see beers-test-lp-node-lp for the link rule).
+  target_link_libraries(beers-unit-tests PRIVATE beers::beers
+    Threads::Threads)
+  # The cases include upstream's test helpers as check/<file>.
+  target_include_directories(beers-unit-tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/third_party/highs"
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
+  target_compile_features(beers-unit-tests PRIVATE cxx_std_17)
+  set_target_properties(beers-unit-tests PROPERTIES UNITY_BUILD OFF)
+  target_compile_definitions(beers-unit-tests PRIVATE
+    BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances"
+    BEERS_INSTANCE_ROOT="${BEERS_INSTANCE_ROOT}")
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-highs"
+    "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-beers-lp")
+  add_test(NAME beers_unit_tests COMMAND beers-unit-tests
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-highs")
+  add_test(NAME beers_unit_tests_beers_lp
+    COMMAND beers-unit-tests --simplex-solver beers-lp "~[highs_simplex_resolve]"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-beers-lp")
+  set_tests_properties(beers_unit_tests beers_unit_tests_beers_lp PROPERTIES
+    TIMEOUT 3000)
+  set_tests_properties(beers_unit_tests_beers_lp PROPERTIES
+    LABELS beers_lp_conformance)
+
   add_executable(beers-test-compl-branching TestComplementarityBranching.cpp)
-  target_link_libraries(beers-test-compl-branching PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-compl-branching PRIVATE beers::beers)
   target_include_directories(beers-test-compl-branching PRIVATE
-    "${PROJECT_SOURCE_DIR}/extern/catch")
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
   target_compile_features(beers-test-compl-branching PRIVATE cxx_std_17)
   set_target_properties(beers-test-compl-branching PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_compl_branching COMMAND beers-test-compl-branching)
@@ -2907,9 +3411,9 @@ if(BUILD_BEERS)
   # skip in rowPresolve stops on SIGFPE at seed 0); its benchmark run
   # reached the guard only after a pair restart, at 1 of seeds 0 to 39.
   add_executable(beers-test-mechanism-models TestMechanismModels.cpp)
-  target_link_libraries(beers-test-mechanism-models PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-mechanism-models PRIVATE beers::beers)
   target_include_directories(beers-test-mechanism-models PRIVATE
-    "${PROJECT_SOURCE_DIR}/extern/catch")
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
   target_compile_features(beers-test-mechanism-models PRIVATE cxx_std_17)
   set_target_properties(beers-test-mechanism-models PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_mechanism_models COMMAND beers-test-mechanism-models)
@@ -2918,7 +3422,7 @@ if(BUILD_BEERS)
   # less than the default, through every search rule the default never
   # reaches.  Each case solves in child processes of the binary.
   add_executable(beers-test-node-cut-dual-mask TestNodeCutDualMask.cpp)
-  target_link_libraries(beers-test-node-cut-dual-mask PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-node-cut-dual-mask PRIVATE beers::beers)
   target_compile_features(beers-test-node-cut-dual-mask PRIVATE cxx_std_17)
   add_test(NAME beers_node_cut_dual_mask COMMAND beers-test-node-cut-dual-mask)
   # Tree nodes without an LP verdict, through a test-only node relaxation:
@@ -2926,7 +3430,7 @@ if(BUILD_BEERS)
   # pair fixed whose re-solves fail keeps its bound (the tree ends Unknown).
   add_executable(beers-test-unresolved-node TestUnresolvedNode.cpp)
   target_link_libraries(beers-test-unresolved-node PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-unresolved-node PRIVATE cxx_std_17)
   set_target_properties(beers-test-unresolved-node PROPERTIES
     UNITY_BUILD OFF)
@@ -2936,7 +3440,7 @@ if(BUILD_BEERS)
   endforeach()
   add_executable(beers-test-node-relaxation-seam TestNodeRelaxationSeam.cpp)
   target_link_libraries(beers-test-node-relaxation-seam PRIVATE
-    ${PROJECT_NAMESPACE}::highs)
+    beers::beers)
   target_compile_features(beers-test-node-relaxation-seam PRIVATE cxx_std_17)
   set_target_properties(beers-test-node-relaxation-seam PROPERTIES
     UNITY_BUILD OFF)
@@ -2995,7 +3499,7 @@ if(BUILD_BEERS)
   # reached", exit code 9 and both bounds (issue #156: numerical trouble
   # too), under lp-lp and mip-lp.
   add_executable(beers-test-search-limits TestSearchLimits.cpp)
-  target_link_libraries(beers-test-search-limits PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-search-limits PRIVATE beers::beers)
   target_compile_features(beers-test-search-limits PRIVATE cxx_std_17)
   set_target_properties(beers-test-search-limits PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_search_limits
@@ -3019,7 +3523,7 @@ if(BUILD_BEERS)
   # with an integer column under mip-lp it stays exit 10.  Controls: a relaxation that is infeasible behind a
   # dual-infeasible column, and a plainly infeasible model, still exit 2.
   add_executable(beers-test-unbounded-relaxation TestUnboundedRelaxation.cpp)
-  target_link_libraries(beers-test-unbounded-relaxation PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-unbounded-relaxation PRIVATE beers::beers)
   target_compile_features(beers-test-unbounded-relaxation PRIVATE cxx_std_17)
   set_target_properties(beers-test-unbounded-relaxation PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unbounded_relaxation
@@ -3033,7 +3537,7 @@ if(BUILD_BEERS)
   # the loop; the solve must still end Optimal instead of polling until its
   # time limit.
   add_executable(beers-test-async-tree-unstarted-worker TestAsyncTreeUnstartedWorker.cpp)
-  target_link_libraries(beers-test-async-tree-unstarted-worker PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-async-tree-unstarted-worker PRIVATE beers::beers)
   target_compile_features(beers-test-async-tree-unstarted-worker PRIVATE cxx_std_17)
   set_target_properties(beers-test-async-tree-unstarted-worker PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_async_tree_unstarted_worker
@@ -3047,7 +3551,7 @@ if(BUILD_BEERS)
   # activity 0, 1 and 2 ulps from b) on the same activities, and the row-bound
   # and row-/column-pair tests round alike (TestComplCheckConsistency.cpp).
   add_executable(beers-test-compl-check-consistency TestComplCheckConsistency.cpp)
-  target_link_libraries(beers-test-compl-check-consistency PRIVATE ${PROJECT_NAMESPACE}::highs)
+  target_link_libraries(beers-test-compl-check-consistency PRIVATE beers::beers)
   target_compile_features(beers-test-compl-check-consistency PRIVATE cxx_std_17)
   set_target_properties(beers-test-compl-check-consistency PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_compl_check_consistency

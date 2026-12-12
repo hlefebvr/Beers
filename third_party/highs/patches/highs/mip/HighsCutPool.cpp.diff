@@ -1,0 +1,124 @@
+--- a/highs/mip/HighsCutPool.cpp
++++ b/highs/mip/HighsCutPool.cpp
+@@ -157,6 +157,41 @@
+   ages_[cut] = 1;
+   --numLpCuts;
+   ++ageDistribution[1];
++  // Deferred retraction: the last LP just dropped a cut a separator had
++  // retracted while it was still in use.
++  if (isRetracted(cut)) deleteCutNow(cut);
++}
++
++// Delete a cut that is in the steady not-in-LP state (age >= 0, counted in
++// ageDistribution, propRows carries (age, cut) if propagated).  Mirrors the
++// aging-out path in performAging.
++void HighsCutPool::deleteCutNow(HighsInt cut) {
++  assert(ages_[cut] >= 0);
++  noteCutDeleted(cut);
++  const bool isPropagated = matrix_.columnsLinked(cut);
++  if (isPropagated) {
++    propRows.erase(std::make_pair(ages_[cut], cut));
++    --numPropRows;
++    numPropNzs -= getRowLength(cut);
++  }
++  ageDistribution[ages_[cut]] -= 1;
++  for (HighsDomain::CutpoolPropagation* propagationdomain : propagationDomains)
++    propagationdomain->cutDeleted(cut);
++  matrix_.removeRow(cut);
++  ages_[cut] = -1;
++  rhs_[cut] = kHighsInf;
++  hasSynced_[cut] = false;
++}
++
++void HighsCutPool::retractCut(HighsInt cut) {
++  if (cut < 0 || cut >= (HighsInt)ages_.size()) return;
++  if (retracted_.size() < ages_.size()) retracted_.resize(ages_.size(), 0);
++  if (retracted_[cut]) return;
++  retracted_[cut] = 1;
++  // In an LP right now (age -1): deletion is deferred to lpCutRemoved /
++  // performAging; in-LP cuts are never selected, so the mark alone already
++  // takes it out of circulation.
++  if (ages_[cut] >= 0) deleteCutNow(cut);
+ }
+ 
+ void HighsCutPool::performAging() {
+@@ -198,12 +233,20 @@
+     ageResetWhileLocked_[i].store(0, std::memory_order_relaxed);
+     if (ages_[i] < 0) continue;
+ 
++    // Retraction stragglers (e.g. the parallel deferred lpCutRemoved path
++    // resurrected the age before the mark was seen): delete now.
++    if (isRetracted(i)) {
++      deleteCutNow(i);
++      continue;
++    }
++
+     bool isPropagated = matrix_.columnsLinked(i);
+     if (isPropagated) propRows.erase(std::make_pair(ages_[i], i));
+     ageDistribution[ages_[i]] -= 1;
+     ages_[i] += 1;
+ 
+     if (ages_[i] > agelim) {
++      noteCutDeleted(i);
+       for (HighsDomain::CutpoolPropagation* propagationdomain :
+            propagationDomains)
+         propagationdomain->cutDeleted(i);
+@@ -277,6 +320,10 @@
+       if (thread_safe) continue;
+       ++ages_[i];
+       if (ages_[i] >= agelim) {
++        // Third deletion path (slack aging during selection) -- in practice
++        // the one that retires most cuts, so the family counter must see it
++        // too, not just performAging and retraction.
++        noteCutDeleted(i);
+         uint64_t h = compute_cut_hash(&ARindex[start], &ARvalue[start],
+                                       maxabscoef_[i], end - start);
+ 
+@@ -502,8 +549,16 @@
+ 
+ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
+                               double* Rvalue, HighsInt Rlen, double rhs,
+-                              bool integral, bool propagate,
+-                              bool extractCliques, bool isConflict) {
++                              HighsCutSense sense, bool integral,
++                              bool propagate, bool extractCliques,
++                              bool isConflict) {
++  // Normalize to the pool's storage form a'x <= rhs.  a'x >= rhs is the same
++  // inequality as (-a)'x <= -rhs, so negate coefficients and rhs together.
++  if (sense == HighsCutSense::kGe) {
++    for (HighsInt i = 0; i != Rlen; ++i) Rvalue[i] = -Rvalue[i];
++    rhs = -rhs;
++  }
++
+   mipsolver.mipdata_->debugSolution.checkCut(Rindex, Rvalue, Rlen, rhs);
+ 
+   sortBuffer.resize(Rlen);
+@@ -608,9 +663,17 @@
+     maxabscoef_.resize(rowindex + 1);
+     rowintegral.resize(rowindex + 1);
+   }
++  if (rowindex >= (HighsInt)slot_generation_.size())
++    slot_generation_.resize(rowindex + 1, 0);
++  ++slot_generation_[rowindex];
+ 
+   // set the right hand side and reset the age
+   rhs_[rowindex] = rhs;
++  // The matrix reuses freed row slots: a slot whose previous occupant was
++  // retracted must not pass the mark on to the new cut (performAging would
++  // silently delete every future occupant).
++  if (rowindex < (HighsInt)retracted_.size()) retracted_[rowindex] = 0;
++  if (rowindex < (HighsInt)family_.size()) family_[rowindex] = 0;
+   ages_[rowindex] = std::max(HighsInt{0}, agelim_ - 5);
+   ++ageDistribution[ages_[rowindex]];
+   rowintegral[rowindex] = integral;
+@@ -655,8 +718,9 @@
+       // copy cut into something mutable (addCut reorders so can't take const)
+       idxs.assign(Rindex, Rindex + Rlen);
+       vals.assign(Rvalue, Rvalue + Rlen);
++      // Rows come straight out of this pool, so they are already <= form.
+       syncpool.addCut(mipsolver, idxs.data(), vals.data(), Rlen, rhs_[i],
+-                      rowintegral[i]);
++                      HighsCutSense::kLe, rowintegral[i]);
+       hasSynced_[i] = true;
+     }
+   }

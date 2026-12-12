@@ -1,0 +1,178 @@
+--- a/highs/lp_data/HighsSolution.cpp
++++ b/highs/lp_data/HighsSolution.cpp
+@@ -24,8 +24,6 @@
+ const uint8_t kHighsSolutionLo = -1;
+ const uint8_t kHighsSolutionNo = 0;
+ const uint8_t kHighsSolutionUp = 1;
+-
+-const bool printf_kkt = false;  // true;  //
+ 
+ void getKktFailures(const HighsOptions& options, const HighsModel& model,
+                     const HighsSolution& solution, const HighsBasis& basis,
+@@ -227,9 +225,6 @@
+   // to their bounds are marginal in driving the algorithm so, by
+   // computing the norm as we do, we capture the active bounds of all
+   // these variables.
+-  //
+-  // In PDLP, only the constraint bounds contribute to the norm, but
+-  // do the variable bounds not (also) drive the algorithm
+   //
+   // In simplex the values of the nonbasic variables would be used,
+   // since they determine the RHS of the system solved for the values
+@@ -471,10 +466,8 @@
+     // IPX computes objective_gap = (pobjective-dobjective) / (1.0 +
+     // 0.5*std::fabs(pobjective+dobjective));
+     //
+-    // PDLP computes dRelObjGap = fabs(dPrimalObj - dDualObj) / (1.0 +
+-    // fabs(dPrimalObj) + fabs(dDualObj));
+-    //
+-    // Use the PDLP relative primal-dual objective error
++    // The error used here is fabs(dPrimalObj - dDualObj) / (1.0 +
++    // fabs(dPrimalObj) + fabs(dDualObj))
+     //
+     // The dual objective for a QP has a -(1/2)x^TQx term, and this
+     // can be computed from the gradient (g = Qx + c) as
+@@ -494,7 +487,7 @@
+     primal_dual_objective_error = primal_dual_objective_error / denominator;
+   }
+ 
+-  if (printf_kkt || options.log_dev_level > 0) {
++  if (options.log_dev_level > 0) {
+     highsLogDev(options.log_options, HighsLogType::kInfo,
+                 "getKktFailures:: cost norm = %8.3g; bound norm = %8.3g\n",
+                 highs_norm_costs, highs_norm_bounds);
+@@ -539,8 +532,8 @@
+   // existence of primal and dual feasibilities
+   //
+   // For LP this may mean that primal/dual feasibility of the solution
+-  // is claimed when there are residual errors, or denied when PDLP or
+-  // IPX without crossover are used, since they are deemed feasible
++  // is claimed when there are residual errors, or denied when IPX
++  // without crossover is used, since its solutions are deemed feasible
+   // according to relative tolerances. This will be cleaned up in
+   // Highs::callLpKktCheck, when the existence of a basis determines
+   // whether absolute or relative measures are used.
+@@ -1032,14 +1025,6 @@
+   return true;
+ }
+ 
+-void lpNoBasisKktCheck(HighsModelStatus& model_status, HighsInfo& info,
+-                       const HighsLp& lp, const HighsSolution& solution,
+-                       const HighsOptions& options,
+-                       const std::string& message) {
+-  HighsBasis basis;
+-  lpKktCheck(model_status, info, lp, solution, basis, options, message);
+-}
+-
+ void lpKktCheck(HighsModelStatus& model_status, HighsInfo& info,
+                 const HighsLp& lp, const HighsSolution& solution,
+                 const HighsBasis& basis, const HighsOptions& options,
+@@ -1519,7 +1504,7 @@
+   const bool get_row_activities = ipx_num_row < lp.num_row_;
+   if (get_row_activities) row_activity.assign(lp.num_row_, 0);
+   HighsInt ipx_slack = lp.num_col_;
+-  assert(ipx_num_row == lp.num_row_);
++  assert(ipx_num_row <= lp.num_row_);
+   HighsInt dual_infeasibility_count = 0;
+   double primal_infeasibility;
+   double relative_primal_infeasibility;
+@@ -1839,78 +1824,6 @@
+   return HighsStatus::kOk;
+ }
+ 
+-HighsStatus formSimplexLpBasisAndFactorReturn(
+-    const HighsStatus return_status, HighsLpSolverObject& solver_object) {
+-  HighsLp& lp = solver_object.lp_;
+-  HighsLp& ekk_lp = solver_object.ekk_instance_.lp_;
+-  if (lp.is_moved_) lp.moveBackLpAndUnapplyScaling(ekk_lp);
+-  return return_status;
+-}
+-
+-HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
+-                                        const bool only_from_known_basis) {
+-  // Ideally, forms a SimplexBasis from the HighsBasis in the
+-  // HighsLpSolverObject
+-  //
+-  // If only_from_known_basis is true and
+-  // initialiseSimplexLpBasisAndFactor finds that there is no simplex
+-  // basis, then its error return is passed down
+-  //
+-  // If only_from_known_basis is false, then the basis is completed
+-  // with logicals if it is rank deficient (from singularity or being
+-  // incomplete)
+-  //
+-  HighsStatus return_status = HighsStatus::kOk;
+-  HighsStatus call_status;
+-  HighsLp& lp = solver_object.lp_;
+-  HighsBasis& basis = solver_object.basis_;
+-  HighsOptions& options = solver_object.options_;
+-  HEkk& ekk_instance = solver_object.ekk_instance_;
+-  HighsSimplexStatus& ekk_status = ekk_instance.status_;
+-  lp.ensureColwise();
+-  const bool passed_scaled = lp.is_scaled_;
+-  // Consider scaling the LP
+-  if (!passed_scaled) considerScaling(options, lp);
+-  const bool check_basis = basis.alien || (!basis.valid && basis.useful);
+-  if (check_basis) {
+-    // The basis needs to be checked for rank deficiency, and possibly
+-    // completed if it is rectangular
+-    //
+-    // If it's not valid but useful, but not alien,
+-    // accommodateAlienBasis will assert, so make the basis alien
+-    basis.alien = true;
+-    assert(!only_from_known_basis);
+-    accommodateAlienBasis(solver_object);
+-    basis.alien = false;
+-    // Unapply any scaling used only for factorization to check and
+-    // complete the basis
+-    if (!passed_scaled) lp.unapplyScale();
+-    // Check that any scaling the LP arrived with has not been removed
+-    assert(lp.is_scaled_ == passed_scaled);
+-    return HighsStatus::kOk;
+-  }
+-  // Move the HighsLpSolverObject's LP to EKK
+-  ekk_instance.moveLp(solver_object);
+-  if (!ekk_status.has_basis) {
+-    // The Ekk instance has no simplex basis, so pass the HiGHS basis
+-    HighsStatus call_status = ekk_instance.setBasis(basis);
+-    return_status = interpretCallStatus(options.log_options, call_status,
+-                                        return_status, "setBasis");
+-    if (return_status == HighsStatus::kError)
+-      return formSimplexLpBasisAndFactorReturn(return_status, solver_object);
+-  }
+-  // Now form the invert
+-  assert(ekk_status.has_basis);
+-  call_status =
+-      ekk_instance.initialiseSimplexLpBasisAndFactor(only_from_known_basis);
+-  // If the current basis cannot be inverted, return an error
+-  if (call_status != HighsStatus::kOk)
+-    return formSimplexLpBasisAndFactorReturn(HighsStatus::kError,
+-                                             solver_object);
+-  // Once the invert is formed, move back the LP and remove any scaling.
+-  return formSimplexLpBasisAndFactorReturn(HighsStatus::kOk, solver_object);
+-}
+-
+ void accommodateAlienBasis(HighsLpSolverObject& solver_object) {
+   HighsLp& lp = solver_object.lp_;
+   HighsBasis& basis = solver_object.basis_;
+@@ -2128,20 +2041,6 @@
+         info.primal_dual_objective_error > optimality_tolerance ? 1 : 0,
+         info.primal_dual_objective_error, optimality_tolerance);
+   }
+-  if (printf_kkt) {
+-    printf("grepKktFailures,%s,%s,%s,%g,%d,%d,%d,%d,%d,%d,%d,%d,%g\n",
+-           options.solver.c_str(), lp.model_name_.c_str(),
+-           lp.origin_name_.c_str(), info.max_integrality_violation,
+-           int(info.num_primal_infeasibilities),
+-           int(info.num_dual_infeasibilities),
+-           int(info.num_primal_residual_errors),
+-           int(info.num_dual_residual_errors),
+-           int(info.num_relative_primal_infeasibilities),
+-           int(info.num_relative_dual_infeasibilities),
+-           int(info.num_relative_primal_residual_errors),
+-           int(info.num_relative_dual_residual_errors),
+-           info.primal_dual_objective_error);
+-  }
+   return has_kkt_failures;
+ }
+ 

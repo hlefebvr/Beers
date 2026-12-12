@@ -97,7 +97,7 @@ through the solver object's `getOptions()`, a const view). The test checks that 
 status, bounds, nodes, LP iterations and synthetic ticks.
 
 What the hook does not see: solves that do not go through an object LP
-(the PADM blocks with integer columns or a quadratic objective and the KKT
+(the PADM blocks with integer columns and the KKT
 model on their own `Highs` objects, plain solver objects of the
 heuristics).
 

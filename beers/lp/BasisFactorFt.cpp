@@ -9,15 +9,11 @@
 
 namespace beers { namespace lp {
 
-using factor_impl::benchStats;
-using factor_impl::tsc;
-
 // ---- Forrest-Tomlin epochs -------------------------------------
 
 void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, SolveClass cls, int spikeVar) {
   const FactorEpoch& e = *current_;
   const MinorUpdate& ft = e.ftu;
-  const uint64_t c0 = tsc();
   const int m = lp_->numRow(), n = lp_->numCol();
   out.clear();
   IndexedVector& z = ftWork_;
@@ -39,9 +35,7 @@ void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, So
     }
   }
   PathState* const ps = paths_[int(cls)];
-  const uint64_t c1 = tsc();
   if (e.k) e.minor.solveLower(z, ps[0], tol_, pathMode_, ws_);
-  const uint64_t c2 = tsc();
   z.resizeKeep(ft.dim());
   int64_t w = ft.forward(z, b);
   if (spikeVar >= 0 && cls == SolveClass::kColumn) {
@@ -53,15 +47,12 @@ void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, So
     ftSpikeT_ = ft.count();
     ftSpikeSerial_ = etaSerial(e, ft.count());
   }
-  const uint64_t c3 = tsc();
   // a dense U pass stores the pivots' results at their positions as
   // it goes (out is clear here).  Kept when the result is dense (the
   // expansion below then adds only the logical positions' terms); taken
   // back when it came out sparse.
   bool posWritten = false;
-  const int64_t uWork =
-      ft.solveU(z, ps[1], tol_, pathMode_, ftScratch_, out.values(), e.posOfPivot.data(), &posWritten);
-  if (benchStats()) ftStats_.uWork += uWork;
+  ft.solveU(z, ps[1], tol_, pathMode_, ftScratch_, out.values(), e.posOfPivot.data(), &posWritten);
   if (posWritten && z.indexed()) {
     double* const ov0 = out.values();
     const int32_t* const idx = z.index();
@@ -72,7 +63,6 @@ void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, So
     }
     posWritten = false;
   }
-  const uint64_t c4 = tsc();
   w += ft.spikeEntries();
   lastPivots_ = z.indexed() ? z.count() : ft.dim();
   // Expansion: pivots into positions; R2 logicals x_{L,i} = a_i^T x_S - b_i
@@ -92,12 +82,7 @@ void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, So
   const int32_t* const rindex = lp_->rowIndex();
   const double* const cval = lp_->colValue();
   double* const zv = z.values();
-  if (benchStats() && !z.indexed()) {
-    ++ftStats_.denseU;
-    ftStats_.denseUOut += z.count();
-  }
   bool sparse = z.indexed();
-  const uint64_t e0 = tsc();
   if (sparse) {
     const int32_t* const idx = z.index();
     int64_t bound = 0;
@@ -159,7 +144,6 @@ void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, So
         }
     }
   };
-  const uint64_t e1 = tsc();
   // z is cleared on the way where the expansion visits every entry
   // (the listed ones, or all of them); the posWritten pass visits only
   // the pivots with A21 or appended terms and keeps the separate clear.
@@ -209,7 +193,6 @@ void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, So
     }
     zCleared = true;
   }
-  const uint64_t e2 = tsc();
   {
     auto minusB = [&](int i) {
       const double bi = b[i];
@@ -229,35 +212,17 @@ void BasisFactor::solveColumnFt(const IndexedVector& rhs, IndexedVector& out, So
       for (int i = 0; i < m; ++i) minusB(i);
     }
   }
-  const uint64_t e3 = tsc();
   if (zCleared)
     z.markCleared();
   else
     z.clear();
-  const uint64_t e4 = tsc();
   out.pack(tol_.drop);
   noteEtaWork(w, cls);
-  const uint64_t c5 = tsc();
-  if (benchStats()) {
-    ftStats_.expand[0] += e1 - e0;
-    ftStats_.expand[1] += e2 - e1;
-    ftStats_.expand[2] += e3 - e2;
-    ftStats_.expand[3] += e4 - e3;
-    ftStats_.expand[4] += c5 - e4;
-    ftStats_.outCount += out.count();
-    ++ftStats_.solves;
-    ftStats_.cycles[1] += c5 - c0;
-    ftStats_.cycles[4] += c2 - c1;
-    ftStats_.cycles[5] += c3 - c2;
-    ftStats_.cycles[6] += c4 - c3;
-    ftStats_.cycles[8] += c5 - c4;
-  }
 }
 
 void BasisFactor::solveRowFt(IndexedVector& c, IndexedVector& y, SolveClass cls) {
   const FactorEpoch& e = *current_;
   const MinorUpdate& ft = e.ftu;
-  const uint64_t c0 = tsc();
   const int m = lp_->numRow(), n = lp_->numCol();
   y.clear();
   IndexedVector& z = ftWork_;
@@ -308,9 +273,7 @@ void BasisFactor::solveRowFt(IndexedVector& c, IndexedVector& y, SolveClass cls)
   }
   c.clear();
   PathState* const ps = paths_[int(cls)];
-  const uint64_t c1 = tsc();
   ft.solveUT(z, ps[2], tol_, pathMode_, ftScratch_);
-  const uint64_t c2 = tsc();
   int64_t w = ft.spikeEntries() + ft.backward(z, y);
   z.resizeKeep(e.k);
   if (e.k) e.minor.solveLowerT(z, ps[3], tol_, pathMode_, ws_);
@@ -339,13 +302,6 @@ void BasisFactor::solveRowFt(IndexedVector& c, IndexedVector& y, SolveClass cls)
   z.markCleared();
   y.pack(tol_.drop);
   noteEtaWork(w, cls);
-  const uint64_t c3 = tsc();
-  if (benchStats()) {
-    ftStats_.cycles[2] += c3 - c0;
-    ftStats_.cycles[9] += c1 - c0;
-    ftStats_.cycles[10] += c2 - c1;
-    ftStats_.cycles[11] += c3 - c2;
-  }
 }
 
 void BasisFactor::ftDecide(const FactorEpoch& e) {
@@ -369,13 +325,6 @@ void BasisFactor::ftDecide(const FactorEpoch& e) {
   const double rA = ftRatioAvg_[k], sA = ftShareAvg_[k];
   const bool next =
       e.ft ? !(rA < tol_.ftLeaveRatio || sA < tol_.ftLeaveShare) : (rA >= tol_.ftEnterRatio && sA >= tol_.ftEnterShare);
-  if (benchStats()) {
-    ++ftStats_.decisions[k];
-    ftStats_.ratioSum[k] += ratio;
-    ftStats_.shareSum[k] += share;
-    if (next && !e.ft) ++ftStats_.switchOn;
-    if (!next && e.ft) ++ftStats_.switchOff;
-  }
   if (!next && !e.ft) {
     ftShadowBackoff_ = std::min(64, std::max(1, 2 * ftShadowBackoff_));
     ftShadowSkip_ = ftShadowBackoff_;
@@ -392,7 +341,6 @@ bool BasisFactor::ftSpikeValid(const FactorEpoch& e, int q) const {
 }
 
 void BasisFactor::ftComputeSpike(const FactorEpoch& e, int q) {
-  const uint64_t c0 = tsc();
   const int n = lp_->numCol();
   const MinorUpdate& ft = e.ftu;
   IndexedVector& z = ftSpike_;
@@ -432,11 +380,9 @@ void BasisFactor::ftComputeSpike(const FactorEpoch& e, int q) {
   ft.forward(z, bRow_.values());
   bRow_.clear();
   ftSpikeVar_ = -1;  // not a saved FTRAN spike
-  if (benchStats()) ftStats_.cycles[3] += tsc() - c0;
 }
 
 FtAppend BasisFactor::ftAppend(FactorEpoch& e, int position, int q, double alpha, bool shadow) {
-  const uint64_t c0 = tsc();
   MinorUpdate& ft = e.ftu;
   const int n = lp_->numCol();
   const int k0 = ft.baseDim();
@@ -466,48 +412,22 @@ FtAppend BasisFactor::ftAppend(FactorEpoch& e, int position, int q, double alpha
     if (q >= n && q - n == border) spikeBorder = -1;  // (cannot happen: its logical is basic)
   }
   ft.solveUT(z, ftPath_[p >= 0 ? 0 : 1], tol_, pathMode_, ftScratch_);
-  const int64_t sp0 = ft.spikeEntries(), re0 = ft.rowEtaEntries(), dd0 = ft.deadEntries();
-  const double uOld = p >= 0 ? ft.diagonal(p) : -1.0;
-  double delta = 0;
-  const FtAppend st = ft.append(position, p, border, lv, q, ftSpike_, z, spikeBorder, alpha, tol_, &delta);
+  const FtAppend st = ft.append(position, p, border, lv, q, ftSpike_, z, spikeBorder, alpha, tol_);
   z.clear();
   ftSpike_.clear();
   ftSpikeVar_ = -1;
-  if (!benchStats()) return st;
-  const double err = std::fabs(delta - alpha * uOld) / (1 + std::fabs(delta));
-  if (std::isfinite(err)) ftStats_.maxRelErr = std::max(ftStats_.maxRelErr, err);
-  if (st == FtAppend::kOk) {
-    ++ftStats_.updates;
-    ftStats_.spike += ft.spikeEntries() - sp0;
-    ftStats_.links += ft.spikeEntries() - sp0;
-    ftStats_.rho += ft.rowEtaEntries() - re0;
-    ftStats_.dead += ft.deadEntries() - dd0;
-    ftStats_.borders += border >= 0;
-    const double mm = ft.multMax();
-    ++ftStats_.multHist[mm < 1e2 ? 0 : mm < 1e4 ? 1 : mm < 1e6 ? 2 : 3];
-    ftStats_.smallRatio += std::fabs(delta) < 1e-6 * std::fabs(uOld);
-    const bool qs = q < n;
-    ++ftStats_.kinds[border >= 0 ? (qs ? 1 : 3) : (qs ? 0 : 2)];
-  } else if (st == FtAppend::kAccuracy) {
-    ++ftStats_.rejectAccuracy;
-  } else {
-    ++ftStats_.rejectSmall;
-  }
   (void)shadow;
-  ftStats_.cycles[0] += tsc() - c0;
   return st;
 }
 
 void BasisFactor::ftShadowUpdate(FactorEpoch& e, int position, int q, const IndexedVector& alphaCol) {
   if (e.ftu.count() != etaCount(e) - 1) {
     e.ftShadow = false;
-    if (benchStats()) ++ftStats_.shadowStops;
     return;
   }
   ftComputeSpike(e, q);
   if (ftAppend(e, position, q, alphaCol.values()[position], true) != FtAppend::kOk) {
     e.ftShadow = false;
-    if (benchStats()) ++ftStats_.shadowStops;
   }
 }
 
@@ -519,28 +439,21 @@ bool BasisFactor::updateFt(int position, int q, const IndexedVector& alphaCol) {
     updateRejected_ = true;
     return false;
   }
-  if (ftSpikeValid(e, q)) {
-    if (benchStats()) ++ftStats_.spikeSaved;
-  } else {
-    if (benchStats()) ++ftStats_.spikeRecomputed;
-    ftComputeSpike(e, q);
-  }
+  if (!ftSpikeValid(e, q)) ftComputeSpike(e, q);
   // Mode-rule numerator: what the PFI alternative would store (compact: the
-  // structural components only).  Counted in the same pass as the
-  // nonzeros; the dense pass without data-dependent branches.
-  int64_t nz, nzAlt;
+  // structural components only); the dense pass without data-dependent
+  // branches.
+  int64_t nzAlt;
   if (e.ftAltCompact && ftMode_ == FtMode::kAuto) {
     const MinorUpdate& f = e.ftu;
     const int k0 = f.baseDim(), n = lp_->numCol();
     const double* const av = alphaCol.values();
-    nz = nzAlt = 0;
+    nzAlt = 0;
     if (alphaCol.indexed()) {
       const int32_t* const idx = alphaCol.index();
       for (int a = 0, c = alphaCol.count(); a < c; ++a) {
         const int r = idx[a];
-        if (av[r] == 0) continue;
-        ++nz;
-        if (r == position) continue;
+        if (av[r] == 0 || r == position) continue;
         const int piv = f.pivotOfPosition(r);
         if (piv >= 0 && (piv < k0 || f.enteringOfPivot(piv) < n)) ++nzAlt;
       }
@@ -553,14 +466,12 @@ bool BasisFactor::updateFt(int position, int q, const IndexedVector& alphaCol) {
         const int nzr = av[r] != 0;
         const int piv = pop[r];
         const int32_t ent = f.enteringOfPivot(std::max(piv, k0 - 1));
-        nz += nzr;
         nzAlt += nzr & int(r != position) & int(piv >= 0) & (int(piv < k0) | int(ent < n));
       }
     }
   } else {
-    nz = nzAlt = nonzeros(alphaCol);
+    nzAlt = nonzeros(alphaCol);
   }
-  if (benchStats()) ftStats_.alphaNnz += nz;
   const int64_t a0 = e.ftu.appendedEntries();
   if (ftAppend(e, position, q, pv, false) != FtAppend::kOk) {
     updateRejected_ = true;
