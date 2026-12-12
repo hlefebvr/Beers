@@ -2214,6 +2214,25 @@ if(BUILD_BEERS)
   set_tests_properties(beers_synth_sd_capguard_c5_miplp_runs PROPERTIES
     ENVIRONMENT "BEERS_PRESOLVE_TIMING=1;BEERS_ALLOW_MIP_LP=1")
 
+  # A root SD corner row with a coefficient below the solver's
+  # small_matrix_value (synth_sd_rowwise_lb02104, the random instance
+  # lb02104, under -r mip-lp with the literature preset): the family-3
+  # corner keeps a 4.4e-16 coefficient whose drop it cannot pay for over
+  # the column's box, so the delivery refuses the row instead of letting
+  # addRow drop the coefficient (sdRootDeliverRow).  Before, addRow dropped
+  # it, the row landed uncounted, and the stock restart that follows the
+  # root PADM incumbent threw in its presolve (vector::_M_default_append).
+  # The run must restart and prove the reference optimum 67/5.
+  _beers_test(beers_synth_sd_rowwise_lb02104 "synthetic/synth_sd_rowwise_lb02104" 30
+            "_miplp_literature_tiny_coefficient"
+            --relaxation mip-lp --threads 1 --require-optimal
+            --reference-optimum 13.4
+            --solver-arg=--preset --solver-arg=literature --solver-arg=-V
+            --require "REFUSED an SD corner row [(]family 3, 4 nonzeros[)]: a coefficient below the delivery threshold"
+            --require "inactive integer columns, restarting")
+  set_tests_properties(beers_synth_sd_rowwise_lb02104_miplp_literature_tiny_coefficient
+    PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
+
   # The probe route (M11): the complementarity probe's warm re-solves
   # (its private LP copy past the first, native solve) on Beers LP,
   # checkpointed at the pass base.  Proven optimum, and the probe backend's
