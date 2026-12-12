@@ -99,8 +99,8 @@ surfaces here, in rough order of risk:
 The LP agreement tests `beers_untuned_lp_agreement_{run,optimizelp}` compare the in-tree LP
 solver with pristine 1.15.1 on a sequence of LP solves (CI configures with
 `BEERS_PRISTINE_LP_REFERENCE=ON`). No automated check compares the fork's MIP solver with
-upstream HiGHS on a non-bilevel MIP benchmark — see "Before this is published" in
-[`../../UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md), item 7.
+upstream HiGHS on a non-bilevel MIP benchmark — see "No CI comparison with upstream on MIP
+models" in [`../../third_party/highs/VENDORED.md`](../../third_party/highs/VENDORED.md#no-ci-comparison-with-upstream-on-mip-models).
 
 ## Related
 

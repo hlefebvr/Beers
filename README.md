@@ -100,7 +100,7 @@ no optimum rather than merely not to crash.
 |---|---|
 | **How the solver works** | [`beers/docs/solver_flow.md`](beers/docs/solver_flow.md) — the flow through the solver, in the order it runs. Start here |
 | **Module map and documentation index** | [`beers/README.md`](beers/README.md) — one line per module, plus the index of the 30 design and specification documents |
-| **What the fork changes** | [`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md) — the fork's relationship to upstream, what is bilevel-gated and what is not |
+| **What the fork changes** | [`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md) — the fork's relationship to upstream, what is bilevel-gated and what is not, every patched upstream file |
 | **Changes below the MIP layer** | [`beers/docs/lp_groundwork.md`](beers/docs/lp_groundwork.md) — LP/simplex work that affects *every* model, bilevel or not |
 | **Upstream HiGHS itself** | [`third_party/highs/README.md`](third_party/highs/README.md) — LP/MIP usage, installation |
 
@@ -112,8 +112,9 @@ files written for Beers that live in the vendored block, listed in
 `third_party/highs/`, in upstream's own layout: verbatim files, files with a recorded patch, and
 upstream's tests and instances. The upstream files the fork changed most are Beers code under
 `beers/forked/`, with their HiGHS names, because complementarity has to be understood by the MIP
-layer itself ([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)). The build is the top-level `CMakeLists.txt`
-with `cmake/`, `beers/CMakeLists.txt` (the library) and `beers/app/CMakeLists.txt`.
+layer itself; `VENDORED.md` also says which of the fork's changes are bilevel-specific.
+The build is the top-level `CMakeLists.txt` with `cmake/`, `beers/CMakeLists.txt` (the library)
+and `beers/app/CMakeLists.txt`.
 
 | Path | Contents |
 |---|---|

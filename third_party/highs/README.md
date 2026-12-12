@@ -7,7 +7,7 @@ not the bilevel one.
 
 For the fork — the bilevel solver, what it adds, and how to build and run it — see
 [`README.md`](../../README.md). For what the fork changes relative to upstream, see
-[`UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md).
+[`VENDORED.md`](VENDORED.md).
 
 The text is upstream's without four parts: the badge block, whose badges report on
 upstream's CI; the Meson build instructions, since this fork supports CMake only; the

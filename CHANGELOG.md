@@ -27,6 +27,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- On the upstream ports branch, `third_party/highs/VENDORED.md` is the one
+  document on the fork's relation to upstream HiGHS: base, which changes are
+  bilevel-specific, and every patched upstream file (#422).
 - On the upstream ports branch, the member functions written for Beers of
   the forked node queue, search, separation and debug solution move
   to `beers/mip/*Members.cpp`, so the forked files hold the upstream

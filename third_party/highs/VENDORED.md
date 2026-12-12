@@ -1,16 +1,99 @@
-# Vendored HiGHS
+# Beers and upstream HiGHS
 
-This directory holds upstream [HiGHS](https://github.com/ERGO-Code/HiGHS) in
-upstream's own layout: `highs/` (the solver sources), `check/` (upstream's unit
-tests and test instances), `extern/` (pdqsort, zstr, Catch), `examples/`, and
-upstream's `README.md`, `AUTHORS`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and
-`Version.txt`.  It compiles into the one library together with `beers/`.
+Beers is a fork of [HiGHS](https://github.com/ERGO-Code/HiGHS) extended into a
+solver for **linear bilevel optimization**: the KKT reformulation's
+complementarity conditions are enforced by native branch-and-bound rather than
+by big-M binaries.  Upstream's simplex, interior point and MIP solvers are
+unchanged in behaviour; the repository has no PDLP and no QP solver, and
+`Highs::run` refuses a model with a quadratic objective.
+
+This file is the one record of the fork's relation to upstream: its base, where
+upstream's files live, which of the fork's changes are bilevel-specific, and
+every patched upstream file.
 
 | | |
 |---|---|
 | **Base** | HiGHS v1.15.1, `04024d701` (ERGO-Code/HiGHS, merge of PR #3127) |
+| **Last upstream sync** | `608932cfb`; every commit after it is fork work |
 | **Ports** | single fixes ported from later releases, recorded in [`PORTS.md`](PORTS.md) |
 | **Forked files** | the upstream files Beers changed most live in [`beers/forked/`](../../beers/forked) and are Beers code, not patches |
+
+```bash
+git diff 04024d701 HEAD      # the fork, exactly: the base is an ancestor of HEAD
+git log  04024d701..HEAD     # the fork's commits, none of them upstream's
+```
+
+That diff is the authoritative answer to "what changed".  This file does not
+restate it in prose; for the vendored block it keeps one diff per patched file
+(below).
+
+## Where the files live
+
+Almost every file the fork adds lives under `beers/` or `website/`.  The others
+are the repository's meta files at the top level (`README.md`, `AGENTS.md`,
+`CLAUDE.md`, `CHANGELOG.md`, `RELEASING.md`, `CONTRIBUTING.md` and the like),
+`.agents/`, `.claude/`, `.github/workflows/ci.yml`, and the few files written
+for Beers that live in this directory, listed under "Files written for Beers".
+
+This directory holds upstream HiGHS in upstream's own layout: `highs/` (the
+solver sources), `check/` (upstream's unit tests and test instances), `extern/`
+(pdqsort, zstr, Catch), `examples/`, and upstream's `README.md`, `AUTHORS`,
+`LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and `Version.txt`.  It compiles into
+the one library together with `beers/`.
+
+The upstream files the fork changed most are Beers code under `beers/forked/`,
+with their HiGHS names, next to the simplex interface of the solver object
+(`beers/forked/lp_data/HighsSimplex.{h,cpp}` and `BeersSimplexSolver.{h,cpp}`)
+and the cut helpers that vendored, forked and Beers files include
+(`beers/forked/mip/HighsCutSafety.{h,cpp}` and `HighsCutSense.h`).
+
+| Where the explanations live | |
+|---|---|
+| What the fork is, and how to build and run it | [`README.md`](../../README.md); upstream's README is [`README.md`](README.md) in this directory |
+| The flow through the solver, step by step | [`beers/docs/solver_flow.md`](../../beers/docs/solver_flow.md) |
+| Module map, conventions, and the documentation index | [`beers/README.md`](../../beers/README.md) |
+| The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](../../beers/docs/untuned_lp_side.md) |
+| Other changes below the MIP layer, which affect *every* model | [`beers/docs/lp_groundwork.md`](../../beers/docs/lp_groundwork.md) |
+| How bilevel structure reaches the solver | `beers/forked/lp_data/HighsLp.h`: `BilevelAnnotations` |
+
+## What is bilevel-specific, and what is not
+
+Useful for reviewers, and for deciding what could go upstream.
+
+**Bilevel-gated**, inert unless `HighsLp::bilevel_` is non-empty: everything
+the `beers/` tree implements, the complementarity cut separators,
+lambda-cleanup, complementarity propagation and branching, the complementarity
+presolve routines, and the pair remapping.  Plain LP and MIP solving is
+unaffected at run time.
+
+The *compilation* is not separate: the bodies under `beers/` link into
+`libbeers`, so they are built into every program that links it.  A change there
+can break a plain build even though it cannot change a plain solve.
+
+**Generally applicable, active on every model:**
+
+| Change | Notes |
+|---|---|
+| Free-format MPS reader speedups | Pure win, no behaviour change |
+| `-fno-semantic-interposition` (`beers/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
+| LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |
+| `HighsCutPool` deferred retraction | Fixes a real cut-lifetime bug |
+| `HighsCutSense` | Fixes a class of silent wrong-answer bugs |
+| `HighsDebugSol` / `HighsImplications` hardening | Catches unsound global facts |
+| Postsolve column-transform tracking | Generic mechanism, bilevel-motivated |
+| Presolve dependent-equations search: work limit (`HPresolve.cpp`, `HFactor`) | Behaviour change on every model: the search's factorization stops after 3.2e9 matrix entries visited (a few seconds) where upstream stops after `max(1, min(0.01 x time limit, 1000))` s of wall clock, 1000 s without a time limit; a time limit inside the search stops presolve.  Rows removed are identical on the 19 `check/instances` models that run the search |
+
+### No CI comparison with upstream on MIP models
+
+The LP solver differs from pristine 1.15.1 only as `untuned_lp_side.md` lists,
+and the LP agreement tests `beers_untuned_lp_agreement_{run,optimizelp}`
+compare it with pristine 1.15.1 on a sequence of LP solves.  The MIP-layer
+changes in the table above are argued result-preserving in-source; no CI check
+compares the fork's MIP solver with upstream on non-bilevel models.  A
+regression job against upstream on a MIPLIB subset would turn that argument
+into a check.
+
+## The vendored block
 
 Every file here is verbatim v1.15.1, carries a patch recorded below, is a file
 of v1.16.0, or is one of the few files written for Beers that live here because
@@ -33,6 +116,10 @@ when a patch file has no patched file, and when a file under `third_party/highs/
 or `beers/forked/`, tracked or not, is missing from the manifest.  `records`
 keeps the "why" column; a new row starts with the kind of change it can tell
 from the tags and is given its reason by hand.
+
+`records` writes this whole file.  The text above the include exceptions is
+`VENDORED_HEAD` in `beers/tools/standalone_split.py`: edit it there, then run
+`records`.
 
 ## Merging develop into the ports branch
 
