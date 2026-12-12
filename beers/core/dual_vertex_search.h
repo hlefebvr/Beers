@@ -108,6 +108,8 @@ namespace beers
         // the walk's result unchanged
         double max_dry = 0.0;
         double start_obj = 1e300, best_obj = 1e300;
+        // integer columns the run held fixed (fix_integers)
+        int int_fixed = 0;
         const char* result = "none";
       };
 
@@ -122,8 +124,8 @@ namespace beers
                        const std::vector<double>* col_lb = nullptr,
                        const std::vector<double>* col_ub = nullptr);
 
-      // false when the model is not supported (integer columns, no pairs,
-      // no dual-only rows); run() is then a no-op.
+      // false when the model is not supported (no pairs, no dual-only rows,
+      // an integer column in the dual block); run() is then a no-op.
       bool ok() const { return ok_; }
 
       // Search from bilevel-feasible KKT point `z` (full KKT vector).
@@ -181,6 +183,10 @@ namespace beers
       // apply support membership `in` to plp_ (diff against applied_)
       void apply(const std::vector<char>& in);
       void set_col_bounds(int col);
+      // Fix every integer column at z's value rounded into its box, in plp_
+      // and elp_, and write the fixed value into z; false when a box holds
+      // no integer.
+      bool fix_integers(std::vector<double>& z);
       // solve plp_; returns objective or +inf
       double solve_primal(bool presolved = false);
       bool dual_start(const std::vector<double>& z);
@@ -194,6 +200,10 @@ namespace beers
       std::vector<std::vector<int>> col_sides_;  // primal col -> dual locals
       std::vector<double> col_lo_, col_hi_, row_lo_, row_hi_;  // plp_ orig
       std::vector<double> dlo_, dhi_;       // dual col orig bounds (local)
+      // integer columns and their boxes (build); col_lo_/col_hi_ hold the
+      // run's fixed value for them
+      std::vector<int> int_cols_;
+      std::vector<double> int_lo_, int_hi_;
       std::vector<char> applied_;           // current membership in plp_
       // The walk's LPs, auxiliary LPs on their solver objects (aux_lp).
       std::unique_ptr<BeersObjectLp> plp_;  // full KKT LP (pairs cleared)
