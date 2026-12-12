@@ -41,7 +41,13 @@
  
    # Make test executable
    set(TEST_SOURCES
-@@ -39,7 +31,6 @@
+@@ -33,13 +25,11 @@
+       TestBasisSolves.cpp
+       TestCallbacks.cpp
+       TestCheckSolution.cpp
+-      TestCrossover.cpp
+       TestDualize.cpp
+       TestEkk.cpp
        TestFactor.cpp
        TestFilereader.cpp
        TestHighsCDouble.cpp
@@ -49,7 +55,7 @@
        TestHighsGFkSolve.cpp
        TestHighsHash.cpp
        TestHighsHessian.cpp
-@@ -50,8 +41,6 @@
+@@ -50,8 +40,6 @@
        TestHighsSparseMatrix.cpp
        TestHighsVersion.cpp
        TestHSet.cpp
@@ -58,7 +64,7 @@
        TestInfo.cpp
        TestIO.cpp
        TestIpm.cpp
-@@ -64,16 +53,10 @@
+@@ -64,16 +52,10 @@
        TestLpValidation.cpp
        TestMain.cpp
        TestMipSolver.cpp
@@ -75,7 +81,7 @@
        TestRays.cpp
        TestRunData.cpp
        TestSemiVariables.cpp
-@@ -86,17 +69,6 @@
+@@ -86,17 +68,6 @@
        Avgas.cpp)
  
  
@@ -93,7 +99,7 @@
    if (BUILD_EXTRA_UNIT_TESTS)
        list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
        message(STATUS "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
-@@ -110,6 +82,14 @@
+@@ -110,6 +81,14 @@
  
    set_target_properties(unit_tests PROPERTIES UNITY_BUILD OFF)
  
@@ -108,7 +114,7 @@
  
    if (UNIX)
        target_compile_options(unit_tests PRIVATE "-Wno-unused-variable")
-@@ -118,22 +98,6 @@
+@@ -118,22 +97,6 @@
  
    if (FAST_BUILD)
      target_link_libraries(unit_tests highs Catch)
@@ -131,7 +137,7 @@
    else()
      target_link_libraries(unit_tests libhighs Catch)
    endif()
-@@ -151,21 +115,8 @@
+@@ -151,21 +114,8 @@
    endif()
  
  
@@ -154,7 +160,7 @@
      add_test(NAME unit-test-build
              COMMAND ${CMAKE_COMMAND}
                      --build ${HIGHS_BINARY_DIR}
-@@ -188,6 +139,37 @@
+@@ -188,6 +138,37 @@
      add_test(NAME unit_tests_all COMMAND unit_tests --success)
      set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
    endif()
@@ -192,7 +198,7 @@
  
    # An individual test can be added with the command below but the approach
    # above with a single add_test for all the unit tests automatically detects all
-@@ -200,329 +182,11 @@
+@@ -200,329 +181,11 @@
    # Catch2 installation. So add tests manually if there is no build issues.
    # catch_discover_tests(unit_test)
  
@@ -523,7 +529,7 @@
      add_library(Catch INTERFACE)
      target_include_directories(Catch INTERFACE ${CATCH_INCLUDE_DIR})
  
-@@ -538,7 +202,7 @@
+@@ -538,7 +201,7 @@
      target_link_libraries(unit_tests_extra Catch)
  
      if (BUILD_CXX)
@@ -532,7 +538,7 @@
          target_link_libraries(unit_tests_extra highs)
      endif()
  
-@@ -561,17 +225,33 @@
+@@ -561,17 +224,33 @@
                          DEPENDS unit-test-extra-build)
      set_tests_properties(unit_tests_extra PROPERTIES TIMEOUT 10000) 
  

@@ -617,9 +617,6 @@ TEST_CASE("Kappa", "[highs_basis_solves]") {
 }
 
 TEST_CASE("2913", "[highs_basis_solves]") {
-  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
-  const std::string basis_file = test_name + ".bas";
-
   HighsStatus return_status;
   std::string model_file =
       std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
@@ -633,13 +630,12 @@ TEST_CASE("2913", "[highs_basis_solves]") {
   h.run();
   const HighsBasis& basis = h.getBasis();
   REQUIRE(!basis.valid);
-  REQUIRE(h.writeBasis(basis_file) == HighsStatus::kWarning);
 
   h.setOptionValue("solver", kSimplexString);
   h.setOptionValue("simplex_strategy", 1);
   h.run();
   REQUIRE(basis.valid);
-  REQUIRE(h.writeBasis(basis_file) == HighsStatus::kOk);
+  const HighsBasis saved_basis = basis;
 
   HighsInt simplex_iteration_count0 = h.getInfo().simplex_iteration_count;
 
@@ -656,7 +652,7 @@ TEST_CASE("2913", "[highs_basis_solves]") {
        simplex_strategy <= kSimplexStrategyMax; simplex_strategy++) {
     h.setOptionValue("simplex_strategy", simplex_strategy);
     h.clearSolver();
-    REQUIRE(h.readBasis(basis_file) == HighsStatus::kOk);
+    REQUIRE(h.setBasis(saved_basis) == HighsStatus::kOk);
     h.run();
     REQUIRE(h.getInfo().simplex_iteration_count < simplex_iteration_count0);
     if (dev_run)
@@ -664,6 +660,5 @@ TEST_CASE("2913", "[highs_basis_solves]") {
              int(simplex_strategy), int(h.getInfo().simplex_iteration_count));
   }
 
-  std::remove(basis_file.c_str());
   h.resetGlobalScheduler(true);
 }

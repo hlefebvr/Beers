@@ -181,10 +181,6 @@ lu_int lu_solve_for_update(
     struct lu *this, const lu_int nrhs, const lu_int *irhs, const double *xrhs,
     lu_int *nlhs, lu_int *ilhs, double *xlhs, char trans);
 
-void lu_solve_sparse(
-    struct lu *this, const lu_int nrhs, const lu_int *irhs, const double *xrhs,
-    lu_int *nlhs, lu_int *ilhs, double *xlhs, char trans);
-
 lu_int lu_dfs(
     lu_int i, const lu_int *begin, const lu_int *end, const lu_int *index,
     lu_int top, lu_int *xi, lu_int *pstack, lu_int *marked, const lu_int M);

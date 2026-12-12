@@ -24,30 +24,6 @@ Int LpSolver::LoadModel(Int num_var, const double offset,
     return errflag;
 }
 
-Int LpSolver::LoadIPMStartingPoint(const double* x, const double* xl,
-                                   const double* xu, const double* slack,
-                                   const double* y, const double* zl,
-                                   const double* zu) {
-    const Int m = model_.rows();
-    const Int n = model_.cols();
-    x_start_.resize(n+m);
-    xl_start_.resize(n+m);
-    xu_start_.resize(n+m);
-    y_start_.resize(m);
-    zl_start_.resize(n+m);
-    zu_start_.resize(n+m);
-    Int errflag = model_.PresolveIPMStartingPoint(x, xl, xu, slack, y, zl, zu,
-                                                  x_start_, xl_start_,
-                                                  xu_start_, y_start_,
-                                                  zl_start_, zu_start_);
-    if (errflag) {
-        ClearIPMStartingPoint();
-        return errflag;
-    }
-    MakeIPMStartingPointValid();
-    return 0;
-}
-
 Int LpSolver::Solve() {
     if (model_.empty())
         return info_.status = IPX_STATUS_no_model;
@@ -151,10 +127,6 @@ Int LpSolver::GetBasicSolution(double* x, double* slack, double* y, double* z,
     return 0;
 }
 
-Parameters LpSolver::GetParameters() const {
-    return control_.parameters();
-}
-
 void LpSolver::SetParameters(Parameters new_parameters) {
     control_.parameters(new_parameters);
 }
@@ -176,167 +148,6 @@ void LpSolver::ClearIPMStartingPoint() {
     y_start_.resize(0);
     zl_start_.resize(0);
     zu_start_.resize(0);
-}
-
-Int LpSolver::CrossoverFromStartingPoint(const double* x_start,
-                                         const double* slack_start,
-                                         const double* y_start,
-                                         const double* z_start) {
-    const Int m = model_.rows();
-    const Int n = model_.cols();
-    const Vector& lb = model_.lb();
-    const Vector& ub = model_.ub();
-    const SparseMatrix& AI = model_.AI();
-
-    ClearSolution();
-    control_.hLog("Crossover from starting point\n");
-
-    x_crossover_.resize(n+m);
-    y_crossover_.resize(m);
-    z_crossover_.resize(n+m);
-    crossover_weights_.resize(0);
-    model_.PresolveStartingPoint(x_start, slack_start, y_start, z_start,
-                                 x_crossover_, y_crossover_, z_crossover_);
-
-    // Check that starting point is complementary and satisfies bound and sign
-    // conditions.
-    for (Int j = 0; j < n+m; j++) {
-        if (x_crossover_[j] < lb[j] || x_crossover_[j] > ub[j])
-            return IPX_ERROR_invalid_vector;
-        if (x_crossover_[j] != lb[j] && z_crossover_[j] > 0.0)
-            return IPX_ERROR_invalid_vector;
-        if (x_crossover_[j] != ub[j] && z_crossover_[j] < 0.0)
-            return IPX_ERROR_invalid_vector;
-    }
-
-    // Construct starting basis.
-    basis_.reset(new Basis(control_, model_));
-    if (control_.crash_basis()) {
-        // Take columns in the following order of priority:
-        // - free columns
-        // - columns between their bounds, in increasing number of nonzeros
-        // - columns with zero dual, in increasing number of nonzeros
-        // - Fixed columns and those with nonzero dual
-        Timer timer;
-        Vector colweight(n+m);
-        for (Int j = 0; j < n+m; j++) {
-            Int nz = AI.entries(j);
-            if (lb[j] == ub[j])
-                colweight[j] = 0.0;
-            else if (std::isinf(lb[j]) && std::isinf(ub[j]))
-                colweight[j] = INFINITY;
-            else if (z_crossover_[j] != 0.0)
-                colweight[j] = 0.0;
-            else if (x_crossover_[j] != lb[j] && x_crossover_[j] != ub[j])
-                colweight[j] = m + (m-nz+1);
-            else
-                colweight[j] = m-nz+1;
-        }
-        basis_->ConstructBasisFromWeights(&colweight[0], &info_);
-        info_.time_starting_basis += timer.Elapsed();
-        if (info_.errflag) {
-            ClearSolution();
-            return 0;
-        }
-    }
-
-    RunCrossover();
-    return 0;
-}
-
-Int LpSolver::GetIterate(double* x, double* y, double* zl, double* zu,
-                         double* xl, double* xu) {
-    if (!iterate_)
-        return -1;
-    if (x)
-        std::copy(std::begin(iterate_->x()), std::end(iterate_->x()), x);
-    if (y)
-        std::copy(std::begin(iterate_->y()), std::end(iterate_->y()), y);
-    if (zl)
-        std::copy(std::begin(iterate_->zl()), std::end(iterate_->zl()), zl);
-    if (zu)
-        std::copy(std::begin(iterate_->zu()), std::end(iterate_->zu()), zu);
-    if (xl)
-        std::copy(std::begin(iterate_->xl()), std::end(iterate_->xl()), xl);
-    if (xu)
-        std::copy(std::begin(iterate_->xu()), std::end(iterate_->xu()), xu);
-    return 0;
-}
-
-// Returns a vector of basic statuses that is consistent with the basis and
-// the bounds from the model.
-static std::vector<Int> BuildBasicStatuses(const Basis& basis) {
-    const Model& model = basis.model();
-    const Int m = model.rows();
-    const Int n = model.cols();
-    const Vector& lb = model.lb();
-    const Vector& ub = model.ub();
-    std::vector<Int> basic_statuses(n+m);
-    for (Int j = 0; j < n+m; j++) {
-        if (basis.IsBasic(j)) {
-            basic_statuses[j] = IPX_basic;
-        } else if (std::isfinite(lb[j])) {
-            basic_statuses[j] = IPX_nonbasic_lb;
-        } else if (std::isfinite(ub[j])) {
-            basic_statuses[j] = IPX_nonbasic_ub;
-        } else {
-            basic_statuses[j] = IPX_superbasic;
-        }
-    }
-    return basic_statuses;
-}
-
-Int LpSolver::GetBasis(Int* cbasis, Int* vbasis) {
-    if (!basis_)
-        return -1;
-    if (!basic_statuses_.empty()) {
-        // crossover provides basic statuses
-        model_.PostsolveBasis(basic_statuses_, cbasis, vbasis);
-    } else {
-        model_.PostsolveBasis(BuildBasicStatuses(*basis_), cbasis, vbasis);
-    }
-    return 0;
-}
-
-Int LpSolver::GetKKTMatrix(Int* AIp, Int* AIi, double* AIx, double* g) {
-    if (!iterate_)
-        return -1;
-    if (AIp && AIi && AIx) {
-        const SparseMatrix& AI = model_.AI();
-        std::copy_n(AI.colptr(), AI.cols()+1, AIp);
-        std::copy_n(AI.rowidx(), AI.entries(), AIi);
-        std::copy_n(AI.values(), AI.entries(), AIx);
-    }
-    if (g) {
-        Int m = model_.rows();
-        Int n = model_.cols();
-        for (Int j = 0; j < n+m; j++) {
-            switch (iterate_->StateOf(j)) {
-            case Iterate::State::fixed:
-                g[j] = INFINITY;
-                break;
-            case Iterate::State::free:
-                g[j] = 0.0;
-                break;
-            case Iterate::State::barrier:
-                g[j] = iterate_->zl(j)/iterate_->xl(j) +
-                    iterate_->zu(j)/iterate_->xu(j);
-                assert(std::isfinite(g[j]));
-                assert(g[j] > 0.0);
-                break;
-            default:
-                assert(0);
-            }
-        }
-    }
-    return 0;
-}
-
-Int LpSolver::SymbolicInvert(Int* rowcounts, Int* colcounts) {
-    if (!basis_)
-        return -1;
-    basis_->SymbolicInvert(rowcounts, colcounts);
-    return 0;
 }
 
 void LpSolver::ClearSolution() {
@@ -410,61 +221,6 @@ void LpSolver::RunIPM() {
         info_.centring_tried)
         return;
     RunMainIPM(ipm);
-}
-
-void LpSolver::MakeIPMStartingPointValid() {
-    const Int m = model_.rows();
-    const Int n = model_.cols();
-    const Vector& lb = model_.lb();
-    const Vector& ub = model_.ub();
-    Vector& xl = xl_start_;
-    Vector& xu = xu_start_;
-    Vector& zl = zl_start_;
-    Vector& zu = zu_start_;
-
-    Int numComplementarityProducts = 0;
-    double sumComplementarityProducts = 0.0;
-    for (Int j = 0; j < n+m; ++j) {
-        if (xl[j] > 0.0 && zl[j] > 0.0) {
-            sumComplementarityProducts += xl[j] * zl[j];
-            numComplementarityProducts++;
-        }
-        if (xu[j] > 0.0 && zu[j] > 0.0) {
-            sumComplementarityProducts += xu[j] * zu[j];
-            numComplementarityProducts++;
-        }
-    }
-    const double mu = numComplementarityProducts ?
-        sumComplementarityProducts / numComplementarityProducts : 1.0;
-
-    for (Int j = 0; j < n+m; ++j) {
-        if (std::isfinite(lb[j])) {
-            assert(std::isfinite(xl[j]) && xl[j] >= 0.0);
-            assert(std::isfinite(zl[j]) && zl[j] >= 0.0);
-            if (xl[j] == 0.0 && zl[j] == 0.0)
-                xl[j] = zl[j] = std::sqrt(mu);
-            else if (xl[j] == 0.0)
-                xl[j] = mu / zl[j];
-            else if (zl[j] == 0.0)
-                zl[j] = mu / xl[j];
-        } else {
-            assert(xl[j] == INFINITY);
-            assert(zl[j] == 0.0);
-        }
-        if (std::isfinite(ub[j])) {
-            assert(std::isfinite(xu[j]) && xu[j] >= 0.0);
-            assert(std::isfinite(zu[j]) && zu[j] >= 0.0);
-            if (xu[j] == 0.0 && zu[j] == 0.0)
-                xu[j] = zu[j] = std::sqrt(mu);
-            else if (xu[j] == 0.0)
-                xu[j] = mu / zu[j];
-            else if (zu[j] == 0.0)
-                zu[j] = mu / xu[j];
-        } else {
-            assert(xu[j] == INFINITY);
-            assert(zu[j] == 0.0);
-        }
-    }
 }
 
 void LpSolver::ComputeStartingPoint(IPM& ipm) {

@@ -116,7 +116,7 @@ TEST_CASE("console-file-callback-log", "[highs_io]") {
              console_log ? "console" : "       ", file_log ? "file" : "    ",
              callback_log ? "callback" : "        ");
     h.setOptionValue("log_to_console", console_log);
-    if (file_log) h.openLogFile(test_highs_log);
+    if (file_log) h.setOptionValue("log_file", test_highs_log);
     if (callback_log) {
       file = fopen(test_user_log.c_str(), "w");
       //  void* p_user_callback_data = file;
@@ -131,7 +131,7 @@ TEST_CASE("console-file-callback-log", "[highs_io]") {
       REQUIRE(exists);
       fin.close();
       std::remove(test_highs_log.c_str());
-      h.openLogFile("");
+      h.setOptionValue("log_file", "");
     } else {
       std::ifstream fin(test_highs_log.c_str());
       const bool exists = fin.is_open();

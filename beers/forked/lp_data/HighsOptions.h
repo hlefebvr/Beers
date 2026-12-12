@@ -235,34 +235,6 @@ OptionStatus getLocalOptionType(
 
 void resetLocalOptions(std::vector<OptionRecord*>& option_records);
 
-HighsStatus writeOptionsToFile(
-    FILE* file, const HighsLogOptions& report_log_options,
-    const std::vector<OptionRecord*>& option_records,
-    const bool report_only_deviations = false,
-    const HighsFileType file_type = HighsFileType::kFull);
-void reportOptions(FILE* file, const HighsLogOptions& report_log_options,
-                   const std::vector<OptionRecord*>& option_records,
-                   const bool report_only_deviations = false,
-                   const HighsFileType file_type = HighsFileType::kFull);
-void reportOption(FILE* file, const HighsLogOptions& report_log_options,
-                  const OptionRecordBool& option,
-                  const bool report_only_deviations,
-                  const HighsFileType file_type);
-void reportOption(FILE* file, const HighsLogOptions& report_log_options,
-                  const OptionRecordInt& option,
-                  const bool report_only_deviations,
-                  const HighsFileType file_type);
-void reportOption(FILE* file, const HighsLogOptions& report_log_options,
-                  const OptionRecordDouble& option,
-                  const bool report_only_deviations,
-                  const HighsFileType file_type);
-void reportOption(FILE* file, const HighsLogOptions& report_log_options,
-                  const OptionRecordString& option,
-                  const bool report_only_deviations,
-                  const HighsFileType file_type);
-
-const string kHighsRunLogFile = "Highs.log";
-
 const string kSimplexString = "simplex";
 const string kIpmString = "ipm";
 const string kIpxString = "ipx";
@@ -273,15 +245,12 @@ const HighsInt kKeepNRowsKeepRows = 1;
 
 // Strings for command line options
 const string kModelFileString = "model_file";
-const string kReadBasisFileString = "read_basis_file";
-const string kWriteBasisFileString = "write_basis_file";
 const string kPresolveString = "presolve";
 const string kSolverString = "solver";
 const string kParallelString = "parallel";
 const string kThreadsString = "threads";
 const string kRunCrossoverString = "run_crossover";
 const string kTimeLimitString = "time_limit";
-const string kOptionsFileString = "options_file";
 const string kRandomSeedString = "random_seed";
 const string kWriteSolutionFileString = "solution_file";
 const string kVersionString = "version";
@@ -309,10 +278,8 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
   std::string run_crossover;
   double time_limit;
   std::string read_solution_file;
-  std::string read_basis_file;
   std::string write_model_file;
   std::string solution_file;
-  std::string write_basis_file;
   HighsInt random_seed;
 
   // Options read from the file
@@ -458,10 +425,8 @@ struct HighsOptionsStruct : public beers::core::FeatureControlFields {
         run_crossover(""),
         time_limit(0.0),
         read_solution_file(""),
-        read_basis_file(""),
         write_model_file(""),
         solution_file(""),
-        write_basis_file(""),
         random_seed(0),
         infinite_cost(0.0),
         infinite_bound(0.0),
@@ -888,11 +853,6 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_string);
 
     record_string = new OptionRecordString(
-        kReadBasisFileString, "Read basis file", advanced, &read_basis_file,
-        kHighsFilenameDefault);
-    records.push_back(record_string);
-
-    record_string = new OptionRecordString(
         kWriteModelFileString, "Write model file", advanced, &write_model_file,
         kHighsFilenameDefault);
     records.push_back(record_string);
@@ -900,11 +860,6 @@ class HighsOptions : public HighsOptionsStruct {
     record_string =
         new OptionRecordString(kWriteSolutionFileString, "Write solution file",
                                advanced, &solution_file, kHighsFilenameDefault);
-    records.push_back(record_string);
-
-    record_string = new OptionRecordString(
-        kWriteBasisFileString, "Write basis file", advanced, &write_basis_file,
-        kHighsFilenameDefault);
     records.push_back(record_string);
 
     record_bool = new OptionRecordBool(

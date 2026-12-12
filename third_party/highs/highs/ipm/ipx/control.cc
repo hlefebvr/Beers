@@ -86,10 +86,6 @@ double Control::Elapsed() const {
     return timer_.offset_ + timer_.Elapsed();
 }
 
-const Parameters& Control::parameters() const {
-    return parameters_;
-}
-
 void Control::parameters(const Parameters& new_parameters) {
     parameters_ = new_parameters;
     MakeStream();

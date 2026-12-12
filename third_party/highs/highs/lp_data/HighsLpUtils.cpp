@@ -2733,24 +2733,6 @@ HighsStatus getIndexFromName(
   return HighsStatus::kOk;
 }
 
-HighsStatus readBasisFile(const HighsLogOptions& log_options, HighsLp& lp,
-                          HighsBasis& basis, const std::string& filename) {
-  // Opens a basis file as an ifstream
-  HighsStatus return_status = HighsStatus::kOk;
-  std::ifstream in_file;
-  in_file.open(filename.c_str(), std::ios::in);
-  if (in_file.is_open()) {
-    return_status = readBasisStream(log_options, lp, basis, in_file);
-    in_file.close();
-  } else {
-    highsLogUser(log_options, HighsLogType::kError,
-                 "readBasisFile: Cannot open readable file \"%s\"\n",
-                 filename.c_str());
-    return_status = HighsStatus::kError;
-  }
-  return return_status;
-}
-
 HighsStatus readBasisStream(const HighsLogOptions& log_options, HighsLp& lp,
                             HighsBasis& basis, std::ifstream& in_file) {
   // Reads a basis as an ifstream, returning an error if what's read is

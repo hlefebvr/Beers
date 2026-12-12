@@ -407,7 +407,7 @@ main(int argc, char** argv)
           break;
         case kOptOptionsFile:
           {
-            // HiGHS options-file format (io/LoadOptions.cpp): one
+            // The options-file format of upstream HiGHS: one
             // `name = value` per line; blank lines and comment lines (the
             // first character other than a space or tab is '#') are
             // skipped.  The settings take the file's place in the command

@@ -7,19 +7,7 @@
 
 const bool dev_run = false;
 
-TEST_CASE("info-md", "[highs_info]") {
-  Highs h;
-  h.setOptionValue("output_flag", dev_run);
-  // Use this name so that it can be copied to docs and provides code
-  // coverage
-  const std::string info_file = "HighsInfo.md";
-  REQUIRE(h.writeInfo(info_file) == HighsStatus::kOk);
-  std::remove(info_file.c_str());
-}
-
 TEST_CASE("highs-info", "[highs_info]") {
-  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
-  const std::string highs_info_file = test_name + ".info";
   std::string filename;
   filename = std::string(HIGHS_DIR) + "/check/instances/avgas.mps";
   filename = std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
@@ -31,10 +19,6 @@ TEST_CASE("highs-info", "[highs_info]") {
 
   HighsStatus return_status = highs.readModel(filename);
   REQUIRE(return_status == HighsStatus::kOk);
-
-  // Cannot write info since not valid before run()
-  return_status = highs.writeInfo("");
-  REQUIRE(return_status == HighsStatus::kWarning);
 
   return_status = highs.setOptionValue("solver", "ipm");
   REQUIRE(return_status == HighsStatus::kOk);
@@ -66,14 +50,6 @@ TEST_CASE("highs-info", "[highs_info]") {
   REQUIRE(return_status == HighsStatus::kWarning);
 
   return_status = highs.run();
-  REQUIRE(return_status == HighsStatus::kOk);
-
-  if (dev_run) {
-    return_status = highs.writeInfo("");
-    REQUIRE(return_status == HighsStatus::kOk);
-  }
-
-  return_status = highs.writeInfo(highs_info_file);
   REQUIRE(return_status == HighsStatus::kOk);
 
   // Wrong name for objective
@@ -110,7 +86,5 @@ TEST_CASE("highs-info", "[highs_info]") {
     printf("From getInfo: ipm_iteration_count = %" HIGHSINT_FORMAT "\n",
            highs_info.ipm_iteration_count);
   }
-  std::remove(highs_info_file.c_str());
-
   highs.resetGlobalScheduler(true);
 }

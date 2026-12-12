@@ -36,8 +36,6 @@ HighsStatus getIndexFromName(
     const std::unordered_map<std::string, int>& name2index, HighsInt& index,
     const std::vector<std::string>& names);
 
-HighsStatus readBasisFile(const HighsLogOptions& log_options, HighsLp& lp,
-                          HighsBasis& basis, const std::string& filename);
 HighsStatus readBasisStream(const HighsLogOptions& log_options, HighsLp& lp,
                             HighsBasis& basis, std::ifstream& in_file);
 

@@ -218,7 +218,6 @@ TEST_CASE("MIP-nmck", "[highs_test_mip_solver]") {
   if (dev_run) highs.setOptionValue("log_dev_level", 2);
   HighsStatus return_status = highs.run();
   REQUIRE(return_status == HighsStatus::kOk);
-  if (dev_run) highs.writeInfo("");
   const HighsInfo& info = highs.getInfo();
   REQUIRE(info.num_primal_infeasibilities == 0);
   REQUIRE(info.max_primal_infeasibility == 0);

@@ -306,7 +306,6 @@ bool fileExists(const std::string& file_name) {
 TEST_CASE("highs-files-lp", "[highs_lp_solver]") {
   const std::string test_name = Catch::getResultCapture().getCurrentTestName();
   const std::string write_solution_file = test_name + ".sol";
-  const std::string write_basis_file = test_name + ".bas";
   const std::string write_model_file = test_name + ".mps";
   Highs h;
   h.setOptionValue("output_flag", dev_run);
@@ -315,30 +314,22 @@ TEST_CASE("highs-files-lp", "[highs_lp_solver]") {
   REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
 
   h.setOptionValue("solution_file", write_solution_file);
-  h.setOptionValue("write_basis_file", write_basis_file);
   h.setOptionValue("write_model_file", write_model_file);
 
   h.run();
 
   REQUIRE(fileExists(write_model_file));
   REQUIRE(fileExists(write_solution_file));
-  REQUIRE(fileExists(write_basis_file));
 
   h.setOptionValue("solution_file", "");
-  h.setOptionValue("write_basis_file", "");
   h.setOptionValue("write_model_file", "");
-
-  h.setOptionValue("read_basis_file", write_basis_file);
 
   REQUIRE(h.readModel(write_model_file) == HighsStatus::kOk);
 
   h.run();
 
-  REQUIRE(h.getInfo().simplex_iteration_count == 0);
-
   std::remove(write_model_file.c_str());
   std::remove(write_solution_file.c_str());
-  std::remove(write_basis_file.c_str());
 
   h.resetGlobalScheduler(true);
 }
@@ -346,7 +337,6 @@ TEST_CASE("highs-files-lp", "[highs_lp_solver]") {
 TEST_CASE("highs-files-mip", "[highs_lp_solver]") {
   const std::string test_name = Catch::getResultCapture().getCurrentTestName();
   const std::string write_solution_file = test_name + ".sol";
-  const std::string write_basis_file = test_name + ".bas";
   const std::string write_model_file = test_name + ".mps";
   Highs h;
   h.setOptionValue("output_flag", dev_run);

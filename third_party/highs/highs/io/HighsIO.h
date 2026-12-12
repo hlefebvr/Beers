@@ -109,8 +109,6 @@ std::string highsFormatToString(const char* format, ...);
 const std::string highsBoolToString(const bool b,
                                     const HighsInt field_width = 2);
 
-const std::string highsInsertMdEscapes(const std::string& from_string);
-const std::string highsInsertMdId(const std::string& from_string);
 const std::string highsTimeToString(const double time);
 const std::string highsTimeSecondToString(const double time);
 #endif

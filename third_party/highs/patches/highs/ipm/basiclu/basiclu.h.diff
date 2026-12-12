@@ -36,12 +36,25 @@
  /* ----------------------- */
  /* user callable functions */
  /* ----------------------- */
-@@ -154,6 +162,8 @@
- #include "ipm/basiclu/basiclu_obj_update.h"
- #include "ipm/basiclu/basiclu_obj_free.h"
+@@ -140,7 +148,6 @@
+ #include "ipm/basiclu/basiclu_factorize.h"
+ #include "ipm/basiclu/basiclu_get_factors.h"
+ #include "ipm/basiclu/basiclu_solve_dense.h"
+-#include "ipm/basiclu/basiclu_solve_sparse.h"
+ #include "ipm/basiclu/basiclu_solve_for_update.h"
+ #include "ipm/basiclu/basiclu_update.h"
  
-+double basiclu_wallclock();
+@@ -148,11 +155,9 @@
+ #include "ipm/basiclu/basiclu_obj_initialize.h"
+ #include "ipm/basiclu/basiclu_obj_factorize.h"
+ #include "ipm/basiclu/basiclu_obj_get_factors.h"
+-#include "ipm/basiclu/basiclu_obj_solve_dense.h"
+-#include "ipm/basiclu/basiclu_obj_solve_sparse.h"
+-#include "ipm/basiclu/basiclu_obj_solve_for_update.h"
+-#include "ipm/basiclu/basiclu_obj_update.h"
+ #include "ipm/basiclu/basiclu_obj_free.h"
 +
++double basiclu_wallclock();
+ 
  #ifdef __cplusplus
  }
- #endif
