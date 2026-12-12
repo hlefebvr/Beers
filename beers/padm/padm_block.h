@@ -106,9 +106,11 @@ namespace beers
        *
        *  @param  time_limit  wall seconds for this solve
        *  @param  tick_clamp  if > 0, work limit for this solve, in the
-       *                      units of work() (LP solves only)
-       *  @param  stop        polled during an LP solve; true stops it
-       *                      (nullptr = none)
+       *                      units of work(); a MIP solve reads it at the
+       *                      MIP solver's limit checks against its joint
+       *                      LP's work
+       *  @param  stop        polled during a solve (a MIP solve: at its
+       *                      limit checks); true stops it (nullptr = none)
        *
        *  A work stop and a stop request both map to TIME_LIMIT; an
        *  unmappable outcome to NUMERIC.  A failed solver call throws.
@@ -126,7 +128,8 @@ namespace beers
       Real max_primal_infeasibility() const;
       /// Cumulative deterministic work of this block's solves: update
       /// ticks, build ticks, scan entries, LP presolve and postsolve
-      /// units, as priced for block solves by the block LP.
+      /// units, as priced for block solves by the block LP; for a MIP
+      /// block also the work of its MIP solves' joint LP.
       double work() const;
       /// The point a MIP solve is seeded with (the previous optimal one).
       const RealVector& mip_start() const { return mip_start_; }
@@ -175,6 +178,10 @@ namespace beers
       bool mip_ = false;
       bool primal_simplex_ = false;
       RealVector mip_start_;
+      /// Work of the MIP solves so far: per solve, the last reading of its
+      /// joint LP's work at the solver's limit checks (the MIP interrupt
+      /// callback), which the solver object's own clocks do not see.
+      double mip_work_ = 0.0;
       bool clamp_hit_ = false;
       ClampObservation seen_;        //< written only while tracing
     };
