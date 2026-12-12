@@ -38,6 +38,8 @@
 ///           accept     with the built-in root heuristics OFF, a kFirst
 ///                      submission is the injected point (star) and the
 ///                      incumbent's Src letter is the heuristic's own
+///           accept_miplp  the same under -r mip-lp with an integer leader:
+///                      the heuristic runs and its response is integral
 ///           reject     a point that is linearly feasible but NOT follower
 ///                      optimal is refused by the certification gate
 ///           invalid    wrong sizes / NaN never reach the MIP (kInvalid)
@@ -418,7 +420,7 @@ namespace
           [](const BilevelHeuristicContext&, BilevelCandidateSink&) {}));
         hs.back()->throw_on_start = true;
       }
-    else if (which == "accept")
+    else if (which == "accept" || which == "accept_miplp")
       {
         options.builtin_root_heuristics(false);
         HeuristicSchedule s = sched(kRootBit, RootSlot::kFirst);
@@ -437,6 +439,17 @@ namespace
             note(std::string("fr=") +
                  (fr.status == FollowerResponse::Status::kOk ? "ok" : "fail"));
             if (fr.status != FollowerResponse::Status::kOk) return;
+            {
+              // accept_miplp (a leader of integer columns only): the
+              // response's leader is integral, whatever the LP leader is
+              bool lp_frac = false, fr_int = true;
+              for (double v : x)
+                lp_frac = lp_frac || std::fabs(v - std::round(v)) > 1e-6;
+              for (double v : fr.leader)
+                fr_int = fr_int && std::fabs(v - std::round(v)) <= 1e-9;
+              note(std::string("lp_frac=") + (lp_frac ? "1" : "0"));
+              note(std::string("fr_int=") + (fr_int ? "1" : "0"));
+            }
             // the full-vector format and the leader-only format
             note(std::string("kkt=") + status_name(sink.submit_kkt(kkt_from(ctx, fr))));
             note(std::string("leader=") + status_name(sink.submit_leader(x)));
@@ -1142,8 +1155,12 @@ namespace
           volatile double z = 1.0;
           while (!hog_stop.load(std::memory_order_relaxed)) z = z * 1.0000001 + 1e-9;
         });
+    // accept_miplp: the internal -r mip-lp (BEERS_ALLOW_MIP_LP=1 in the
+    // test's environment), where the leader keeps its integrality
     Problem problem(hb::util::FileHandling::get_mps_filename(path),
-                    hb::util::FileHandling::get_aux_filename(path));
+                    hb::util::FileHandling::get_aux_filename(path),
+                    which == "accept_miplp" ? hb::core::RelaxationMode::MIP_LP
+                                            : hb::core::RelaxationMode::LP_LP);
     Solver solver(problem);
     for (auto& h : hs) solver.add_heuristic(h);
     solver.solve(options);
@@ -1354,8 +1371,21 @@ namespace
         check(result(out, "calls2") == "1",
               "throw: ... and that heuristic still runs (one throw, not disabled)");
       }
-    else if (which == "accept")
+    else if (which == "accept" || which == "accept_miplp")
       {
+        if (which == "accept_miplp")
+          {
+            // the user heuristic runs under -r mip-lp with integer leader
+            // columns (issue #104) and its response is integral
+            // (BEERS_VERBOSE=1 in the case's environment)
+            check(std::regex_search(out, std::regex(
+                    R"(\n\[heuristics\] enabled under mip-lp: [1-9][0-9]* integer leader columns\n)")),
+                  "accept_miplp: the solve ran -r mip-lp with integer leader columns");
+            check(out.find("registered heuristic(s) disabled") == std::string::npos,
+                  "accept_miplp: the user heuristic was not dropped");
+            check(result(out, "fr_int") == "1",
+                  "accept_miplp: follower_response's leader is integral");
+          }
         check(result(out, "fr") == "ok", "accept: follower_response at the LP leader");
         check(result(out, "kkt") == "Queued", "accept: submit_kkt queued at the root");
         check(result(out, "leader") == "Queued", "accept: submit_leader queued at the root");

@@ -171,6 +171,10 @@ int main(int argc, char** argv) {
   // The pair tree is under test: without this the instance gets the exact
   // strong-duality formulation (declared-binary leader, bounded duals).
   options.add_highs_option("bilevel_sd_exact_row", "off");
+  // ... and without the mip-lp heuristics, whose early incumbents change
+  // the tree the seed was chosen for
+  for (const auto& kv : beers_test::kMipLpTreeHeuristicsOff)
+    options.add_highs_option(kv[0], kv[1]);
   solver.solve(options);
   unsetenv("BEERS_VERBOSE");
   std::fflush(stdout);

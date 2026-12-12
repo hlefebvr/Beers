@@ -194,28 +194,50 @@ The banner shows a `Root heuristics  built-in off` row.
 `Highs::setMipHeuristicHook` on the KKT model replaces the bilevel adapter: built-in and user
 heuristics then all go silent -- the registry is the supported path. The
 `kCallbackMipUserSolution` callback is unchanged (bypassed at the hook's call points while the
-adapter is installed). Like the built-ins, user heuristics require the `lp-lp` model; under the internal
-`mip-lp` (`BEERS_ALLOW_MIP_LP=1`, [solver_options.md](solver_options.md)) they are dropped
-with a warning when the leader has integer columns. A leader without integer columns makes
-the `mip-lp` model the `lp-lp` model, and then every heuristic runs as under `lp-lp`
+adapter is installed). User heuristics run in both relaxations, as the built-ins do: under the
+internal `mip-lp` (`BEERS_ALLOW_MIP_LP=1`, [solver_options.md](solver_options.md)) the KKT
+layout is the same, `follower_response` rounds the integer leader columns, and a point with a
+fractional integer column is refused by the integrality pre-gate
 ([`mip-lp` heuristics](#mip-lp-heuristics-issue-104)).
 
 ## `mip-lp` heuristics (issue #104)
 
-The built-in and user heuristics are written for the `lp-lp` model. Under the internal `-r mip-lp`
-(`BEERS_ALLOW_MIP_LP=1`) the follower is continuous too, so the two models differ only in the
-leader columns `mip-lp` keeps integer. `KktReformulation::relax_all_vars` counts them on the
-built model, before the SD-exact path's binarization (the same in both modes);
-`setup_root_heuristics` gates on that count, not on the mode:
+Under the internal `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`) the follower is continuous too, so the
+two models differ only in the leader columns `mip-lp` keeps integer. The built-in and user
+heuristics run in both relaxations (since issue #104; until then `setup_root_heuristics` switched
+completion, rounding, root and node PADM, DVS, the heuristic hook and user heuristics off under
+`mip-lp` whenever the leader had integer columns). Each engine keeps the integer columns
+integral itself:
 
-- **zero:** the `mip-lp` model is the `lp-lp` model, and every heuristic runs unchanged. The
-  solve is the `lp-lp` solve: same heuristic rows, nodes, LP iterations and objective at `-j 1`;
-  only the banner's `Relaxation` row differs. `-V` prints `[heuristics] enabled under mip-lp:
-  the leader has no integer columns`.
-- **nonzero:** greedy/completion, rounding, root and node PADM, DVS and the heuristic hook stay
-  off, and registered user heuristics are dropped with a `[user-heur] ... disabled` warning.
-  Incumbents then come from the tree: node evaluation, the λ-overlay, sub-MIP,
-  complementarity RINS and CLNS at restart roots.
+- **Completion (greedy).** It fixes a leader point and solves the follower LP. Both of its
+  seeds, the supplied LP point and the HPR fallback point, round every integer leader column to
+  the nearest integer and clamp to the box (`BilevelGreedy::leader_seed`); the follower response
+  at an integral leader is checked against the leader rows.
+- **Rounding (the polish).** It fixes the pair sides of a candidate and every integer column at
+  its rounded value, then solves the KKT LP under the leader objective; it already did so for
+  the binarized linking columns of the exact strong-duality rows.
+- **Dual vertex search.** The walk moves on the follower's dual polyhedron, which does not read
+  the leader. Each run fixes every integer column of the KKT model at the start point's value
+  rounded into its box (`DualVertexSearch::fix_integers`; a seeded start is an incumbent and
+  integral already), so every pinned LP optimum is integral there. Until issue #104 the search
+  refused every model with an integer column, in both relaxations, so it never ran on a model
+  with the exact strong-duality rows. The `-V` line of a call ends in `int_fixed=<n>`.
+- **PADM.** The first block keeps the integrality of the certified integer primal columns, the
+  integer leader included, so it is a MIP. Such a block solve is bounded deterministically: a
+  MIP interrupt callback reads its work at the MIP solver's limit checks and stops it at the
+  run's tick clamp, and the work is booked into the run's budget (`mip_solve_work` in
+  `padm_block.cpp`: the larger of the MIP's joint-LP work and its LP iterations times the
+  block's nonzeros times 9 ticks, plus 0.07 iterations per nonzero for its presolve and root).
+  The block runs without RINS and RENS, whose sub-MIPs that work does not see
+  (exp-1-500-5-5_0_100: 6.4 of 7.3 s of a one-node block solve in 85 sub-MIP calls). The charge
+  is a size-scaled estimate: against wall time it ran 3x low on exp-1-500-5-5_0_100 and 5x high
+  on bmilplib_110_10.
+- **User heuristics.** The candidate layout is the same in both relaxations; see
+  [Coexistence](#coexistence).
+
+Every candidate ends in the MIP's acceptance (`trySolution`), which checks integrality on the
+full KKT vector after the integrality pre-gate of `inject_best`. Under `-V` the solve prints
+`[heuristics] enabled under mip-lp: <n> integer leader columns`.
 
 **Guessed-cutoff sub-MIP** (`bilevel_guessed_cutoff_submip`, `runGuessedCutoffSubMip`,
 `beers/mip/RootPrimal.cpp`, issue #275). On these models a good enough cutoff makes the
@@ -360,10 +382,6 @@ high, or is discarded when it does not beat the incumbent.
   MIPLIB-derived instances, seeds 0-2, `-t 120`, it moves points only on cvs16r128-89 (same
   primal bound at the time limit); every run that ends solved keeps the tree of the option off.
 
-Integer-aware heuristics for the nonzero case were measured not worth building now
-([measured_negatives.md](measured_negatives.md#heuristics), issue #104). A leader whose integer
-columns are all fixed by bounds still counts as integer: its `mip-lp` model keeps the integer
-type, so it is not the `lp-lp` model.
 
 ## Zero registrations change nothing
 

@@ -152,7 +152,13 @@ int main(int argc, char** argv) {
   // strong-duality formulation.  (Under lp-lp the structural exact mode
   // stays as the solver sets it.)
   if (relaxation == beers::core::RelaxationMode::MIP_LP)
-    options.add_highs_option("bilevel_sd_exact_row", "off");
+    {
+      options.add_highs_option("bilevel_sd_exact_row", "off");
+      // ... nor its heuristics: their early incumbents end the tree before
+      // the second worker starts
+      for (const auto& kv : beers_test::kMipLpTreeHeuristicsOff)
+        options.add_highs_option(kv[0], kv[1]);
+    }
   const auto t0 = std::chrono::steady_clock::now();
   solver.solve(options);
   const double secs = std::chrono::duration<double>(

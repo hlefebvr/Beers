@@ -87,6 +87,10 @@ void apiCase(const std::string& option, const std::string& value) {
   options.time_limit(120);
   options.threads(1);
   options.add_highs_option(option, value);
+  // the target must be reached before the root proves the optimum
+  if (g_mip_lp)
+    for (const auto& kv : beers_test::kMipLpTreeHeuristicsOff)
+      options.add_highs_option(kv[0], kv[1]);
   solver.solve(options);
   check(solver.status() == expectedStatus(option),
         what + ": status " + beers::core::Solver::exit_msg(solver.status()));
@@ -110,13 +114,23 @@ double reportValue(const std::string& out, const std::string& label) {
   return std::strtod(out.c_str() + row + 3 + label.size(), nullptr);
 }
 
+// -o pairs of kMipLpTreeHeuristicsOff under mip-lp, empty otherwise.
+std::string heuristics_off_args() {
+  std::string args;
+  if (g_mip_lp)
+    for (const auto& kv : beers_test::kMipLpTreeHeuristicsOff)
+      args += std::string(" -o ") + kv[0] + "=" + kv[1];
+  return args;
+}
+
 void cliCase(const std::string& option, const std::string& value) {
   const std::string what = std::string("CLI, ") +
                            (g_mip_lp ? "mip-lp, " : "") + option + "=" + value;
   const std::string out = beers_test::run_capture(
       std::string(g_mip_lp ? "BEERS_ALLOW_MIP_LP=1 " : "") + "\"" + g_beers +
       "\" -i \"" + g_instance + "\" -r " + (g_mip_lp ? "mip-lp" : "lp-lp") +
-      " -j 1 -t 120 -o " + option + "=" + value + " 2>&1; echo \"EXIT=$?\"");
+      " -j 1 -t 120 -o " + option + "=" + value + heuristics_off_args() +
+      " 2>&1; echo \"EXIT=$?\"");
   const size_t at = out.rfind("EXIT=");
   const int code = at == std::string::npos ? -1 : std::atoi(out.c_str() + at + 5);
   check(code == expectedExit(option),

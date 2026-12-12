@@ -4,7 +4,8 @@ CTest helper: the block solvers of PADM take the simplex solver and the
 PADM-block control of the solve they work for, and PADM's continuous linear block LPs go to
 the engine (bilevel_node_lp_padm_blocks).  The instance must be one whose
 PADM first block is a MIP (a binarized leader), so a block solve has LPs
-of its own: tree nodes, dives of the stock heuristics, sub-MIPs.  Its
+of its own: its root and tree nodes (no RINS or RENS sub-MIPs: a MIP
+block runs without them since issue #104).  Its
 second block is a continuous LP.
 
 Three runs, one thread, deterministic mode:
@@ -16,8 +17,9 @@ Three runs, one thread, deterministic mode:
                                 + declined = offered > 0, none unshaped or
                                 clamped); and a `padm block` class row
                                 whose requests were all attempted by the
-                                engine, most of them answered, and a dive
-                                entry in the `padm block LPs` line;
+                                engine, most of them answered, and a mip
+                                (tree node) entry in the `padm block LPs`
+                                line;
   bilevel_node_lp_padm_blocks=off
                                 no `padm block` row: no continuous block
                                 LP was offered to the engine; the MIP
@@ -144,8 +146,8 @@ def main():
         print("FAIL: LPs of a MIP block bypassed the engine "
               f"(offered {offered}, attempted {attempted}, refused {refused})")
         ok = False
-    if "dive" not in on["block_lps"]:
-        print("FAIL: the default run's blocks ran no dive on the engine")
+    if "mip" not in on["block_lps"]:
+        print("FAIL: the default run's blocks ran no tree node LP on the engine")
         ok = False
     if simplex_highs["routes"]:
         print("FAIL: an LP was offered to the engine with "

@@ -803,8 +803,8 @@ namespace beers
       // Leader columns relax_all_vars left integer: 0 under lp-lp, the
       // leader's integer and binary columns under mip-lp.  Counted before
       // enable_sd_exact_mode, whose binarization is the same in both modes.
-      // Zero makes the mip-lp model the lp-lp model, so
-      // setup_root_heuristics gates on it rather than on the mode.
+      // Reported by setup_root_heuristics under -V; no engine is gated on
+      // it (issue #104).
       Index leader_integer_cols_ = 0;
 
 
