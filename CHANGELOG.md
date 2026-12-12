@@ -191,6 +191,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   whose strong-duality block is refused for a free link dual: bounds from the
   relaxation, a level-1 RLT lift of the dual system, and a sign split of the
   free duals.
+- `measured_negatives.md` records an offline screening of a third dual-box
+  provider for the 208 declared-binary `-r mip-lp` instances without exact
+  strong-duality rows: the best of all methods bounds 56 of them, of which
+  only 4 are unsolved at 300 s; it is not built.
 
 ### Removed
 
