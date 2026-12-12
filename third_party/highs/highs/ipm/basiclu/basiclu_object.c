@@ -97,27 +97,6 @@ static lu_int isvalid(struct basiclu_object *obj)
 }
 
 /*
- * lu_clear_lhs() - reset contents of lhs to zero
- */
-static void lu_clear_lhs(struct basiclu_object *obj)
-{
-    lu_int m = obj->xstore[BASICLU_DIM];
-    lu_int nzsparse = obj->xstore[BASICLU_SPARSE_THRESHOLD] * m;
-    lu_int nz = obj->nzlhs;
-    lu_int p;
-
-    if (nz)
-    {
-        if (nz <= nzsparse)
-            for (p = 0; p < nz; p++)
-                obj->lhs[obj->ilhs[p]] = 0;
-        else
-            memset(obj->lhs, 0, m*sizeof(double));
-        obj->nzlhs = 0;
-    }
-}
-
-/*
  * basiclu_obj_initialize()
  */
 lu_int basiclu_obj_initialize(struct basiclu_object *obj, lu_int m)
@@ -242,84 +221,4 @@ lu_int basiclu_obj_get_factors(struct basiclu_object *obj,
                                obj->Ui, obj->Ux, obj->Wi, obj->Wx, rowperm,
                                colperm, Lcolptr, Lrowidx, Lvalue, Ucolptr,
                                Urowidx, Uvalue);
-}
-
-/*
- * basiclu_obj_solve_dense()
- */
-lu_int basiclu_obj_solve_dense(struct basiclu_object *obj, const double rhs[],
-                               double lhs[], char trans)
-{
-    if (!isvalid(obj))
-        return BASICLU_ERROR_invalid_object;
-
-    return basiclu_solve_dense(obj->istore, obj->xstore, obj->Li, obj->Lx,
-                               obj->Ui, obj->Ux, obj->Wi, obj->Wx, rhs, lhs,
-                               trans);
-}
-
-/*
- * basiclu_obj_solve_sparse()
- */
-lu_int basiclu_obj_solve_sparse(struct basiclu_object *obj, lu_int nzrhs,
-                                const lu_int irhs[], const double xrhs[],
-                                char trans)
-{
-    if (!isvalid(obj))
-        return BASICLU_ERROR_invalid_object;
-
-    lu_clear_lhs(obj);
-    return basiclu_solve_sparse(obj->istore, obj->xstore, obj->Li, obj->Lx,
-                                obj->Ui, obj->Ux, obj->Wi, obj->Wx, nzrhs, irhs,
-                                xrhs, &obj->nzlhs, obj->ilhs, obj->lhs, trans);
-}
-
-/*
- * basiclu_obj_solve_for_update()
- */
-lu_int basiclu_obj_solve_for_update(struct basiclu_object *obj, lu_int nzrhs,
-                                    const lu_int irhs[], const double xrhs[],
-                                    char trans, lu_int want_solution)
-{
-    lu_int status = BASICLU_OK;
-
-    if (!isvalid(obj))
-        return BASICLU_ERROR_invalid_object;
-
-    lu_clear_lhs(obj);
-    while (status == BASICLU_OK)
-    {
-        status = basiclu_solve_for_update(obj->istore, obj->xstore, obj->Li,
-                                          obj->Lx, obj->Ui, obj->Ux, obj->Wi,
-                                          obj->Wx, nzrhs, irhs, xrhs,
-                                          want_solution ? &obj->nzlhs : NULL,
-                                          obj->ilhs, obj->lhs, trans);
-        if (status != BASICLU_REALLOCATE)
-            break;
-        status = lu_realloc_obj(obj);
-    }
-
-    return status;
-}
-
-/*
- * basiclu_obj_update()
- */
-lu_int basiclu_obj_update(struct basiclu_object *obj, double xtbl)
-{
-    lu_int status = BASICLU_OK;
-
-    if (!isvalid(obj))
-        return BASICLU_ERROR_invalid_object;
-
-    while (status == BASICLU_OK)
-    {
-        status = basiclu_update(obj->istore, obj->xstore, obj->Li, obj->Lx,
-                                obj->Ui, obj->Ux, obj->Wi, obj->Wx, xtbl);
-        if (status != BASICLU_REALLOCATE)
-            break;
-        status = lu_realloc_obj(obj);
-    }
-
-    return status;
 }

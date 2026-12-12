@@ -1,6 +1,6 @@
 --- a/highs/io/HighsIO.h
 +++ b/highs/io/HighsIO.h
-@@ -104,8 +104,6 @@
+@@ -104,15 +104,11 @@
  
  void highsOpenLogFile(HighsOptions& options, const std::string& log_file);
  
@@ -9,3 +9,10 @@
  std::string highsFormatToString(const char* format, ...);
  
  const std::string highsBoolToString(const bool b,
+                                     const HighsInt field_width = 2);
+ 
+-const std::string highsInsertMdEscapes(const std::string& from_string);
+-const std::string highsInsertMdId(const std::string& from_string);
+ const std::string highsTimeToString(const double time);
+ const std::string highsTimeSecondToString(const double time);
+ #endif

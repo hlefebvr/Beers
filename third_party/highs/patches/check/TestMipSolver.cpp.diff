@@ -1,6 +1,14 @@
 --- a/check/TestMipSolver.cpp
 +++ b/check/TestMipSolver.cpp
-@@ -1098,37 +1098,11 @@
+@@ -218,7 +218,6 @@
+   if (dev_run) highs.setOptionValue("log_dev_level", 2);
+   HighsStatus return_status = highs.run();
+   REQUIRE(return_status == HighsStatus::kOk);
+-  if (dev_run) highs.writeInfo("");
+   const HighsInfo& info = highs.getInfo();
+   REQUIRE(info.num_primal_infeasibilities == 0);
+   REQUIRE(info.max_primal_infeasibility == 0);
+@@ -1098,37 +1097,11 @@
            HighsStatus::kOk);
    REQUIRE(h.setOptionValue(kMipLpSolverString, kIpmString) == HighsStatus::kOk);
  
@@ -40,7 +48,7 @@
            HighsStatus::kError);
  }
  
-@@ -1137,29 +1111,15 @@
+@@ -1137,29 +1110,15 @@
        std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
    Highs h;
    h.setOptionValue("output_flag", dev_run);

@@ -9,8 +9,8 @@ complementarity machinery it depends on lives in the fork's own MIP layer — se
 New here? Read [`docs/solver_flow.md`](docs/solver_flow.md) first — the flow through the
 solver, in the order it runs.
 [`../README.md`](../README.md) is the repository's README: what the solver does, how to
-build and run it. [`../UPSTREAM_DIFF.md`](../UPSTREAM_DIFF.md) states this fork's
-relationship to upstream. This file is the map of *this* directory: one line per module, so you
+build and run it. [`../third_party/highs/VENDORED.md`](../third_party/highs/VENDORED.md) states this
+fork's relationship to upstream. This file is the map of *this* directory: one line per module, so you
 can find the code that owns a given concern.
 
 ---

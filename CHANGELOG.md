@@ -60,6 +60,19 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - `bilevel_derived_dual_bounds=off` switches the closed-form dual bounds off
   for every model; it was overridden where the structural certificate of
   the exact strong-duality rows held.
+- On the upstream ports branch, the second root-heuristic seed is the
+  optimum of the plain LP (the presolved model without the strong-duality
+  rows) instead of the first root LP's, so greedy and PADM run from a point
+  that does not depend on which optimal vertex the root LP returns; one
+  extra LP where an aggregated row is appended (#424).
+- On the upstream ports branch, the automatic choice of the face-canonical
+  branching point is independent of which optimal vertex the node LP
+  returns: it requires a finite bound on every pair dual and counts the
+  violated pairs at the canonical point only, instead of comparing that
+  count with the vertex's (#413).
+- On the upstream ports branch, `third_party/highs/VENDORED.md` is the one
+  document on the fork's relation to upstream HiGHS: base, which changes are
+  bilevel-specific, and every patched upstream file (#422).
 - On the upstream ports branch, the member functions written for Beers of
   the forked node queue, search, separation and debug solution move
   to `beers/mip/*Members.cpp`, so the forked files hold the upstream
@@ -285,6 +298,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   Forrest-Tomlin, compact and eta-pass statistics, engine counters without a
   reader, `Engine::lastStatus`) and `PadmHeuristic::copyright`; trees are
   unchanged (#368).
+- On the upstream ports branch, interface code Beers never calls: the IPX C
+  interface, the IPX helpers without a caller (starting-point loader,
+  debugging getters, the BasicLU object solves), `Highs::crossover`, and
+  the file input and output for basis, options, info, run data, presolved
+  model and log file, with the options `read_basis_file` and
+  `write_basis_file` and the upstream tests of only these; trees are
+  unchanged (#416).
 
 ### Fixed
 

@@ -608,15 +608,28 @@ class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
   bool decided_point_ = false;
 };
 
-// The "auto" selector (measured as one rule; no knobs): on when
-// the model has inequality lower-level rows (row pairs), no free columns
-// (no equality-row duals), at least kAutoMinCandidates violated pairs at the
-// first tree branching, at least kAutoMinCoupledRows coupled follower rows,
-// an incumbent at that node, and a canonical point of that node with at
-// least kAutoFaceRatio x the node point's violated pairs; off otherwise.
-// "An incumbent" is read as a finite upper limit, which an objective cutoff
-// set by the user also gives.  The decision is taken once: an incumbent
-// found later does not turn the face rule on.
+// The "auto" selector (measured as one rule; no knobs): on when the model
+// has inequality lower-level rows (row pairs), no free columns (no
+// equality-row duals), at least kAutoMinCoupledRows coupled follower rows,
+// a finite bound on both sides of every pair's dual column in the node's
+// domain, an incumbent at the first tree branching, and at least kAutoMinCandidates violated
+// pairs at that node's canonical point; off otherwise.  "An incumbent" is
+// read as a finite upper limit, which an objective cutoff set by the user
+// also gives.  The decision is taken once: an incumbent found later does
+// not turn the face rule on.
+//
+// Every input is independent of which optimal vertex the node LP returned:
+// the gates read the model and the bounds that presolve and propagation
+// derived for it, and the canonical point is the minimiser of a
+// fixed objective over the optimal face, which is the same for every
+// optimal vertex up to the LP tolerances (it is identified from the
+// vertex's duals, and any optimal dual identifies the whole optimal face;
+// branching_policies.md, section 7).  The vertex's own violated
+// pairs are logged only.  A test that compares them with the canonical
+// point's decides by the LP solver's pivot path: on multidimensional
+// knapsack interdiction the vertex count moves by up to 45 % between
+// optimal vertices while the canonical count stays put, and the tree with
+// the face rule on does not follow their ratio.
 //
 // The incumbent condition: while the face point is used the lambda-cleanup
 // is skipped, and with it the overlay incumbent of a node whose cleaned
@@ -624,20 +637,37 @@ class FaceCanonicalStrategy : public ComplementarityBranchingPointStrategy {
 // overlay (integer leader, continuous follower, relaxation mip-lp: the
 // bmilplib and xuLarge families, without an incumbent at the first
 // branching in every measured run) the face rule then finds no incumbent
-// at all.  The violated-pair ratio does not keep the rule off there: it
-// sits within a few pairs of the threshold and crosses it with the LP
-// solver's choice among the optimal vertices.
+// at all.
 constexpr HighsInt kAutoMinCandidates = 30;
 // Coupled follower rows: lower-level inequality rows (row pairs) with at
 // least 3 nonzeros, i.e. not a single-item linking row.  With one such row
 // (knapsack interdiction: one follower knapsack) the face rule loses.
 constexpr HighsInt kAutoMinCoupledRows = 2;
-// Face-excess test: the canonical point of the first branching node against
-// the node point.  Where the face objective (minimum generic dual mass)
-// RESOLVES pairs of the vertex, the face rule ranks a near-complementary
-// point and loses (interKP); where it exposes more violated pairs than the
-// vertex (OR) it wins.
-constexpr double kAutoFaceRatio = 1.05;
+// Bounded duals: the face objective minimises a generic dual mass over the
+// optimal face.  Where a pair dual has no finite bound (the general bilevel
+// models derived from MIPLIB), the optimal face reaches along dual directions
+// the LP leaves undetermined, the minimiser sets those duals to zero and
+// resolves pairs instead of exposing them, and the face rule then ranks a
+// nearly complementary point without the lambda-cleanup and loses.  Where
+// every pair dual is boxed (multidimensional knapsack interdiction: the
+// derived dual bounds box the link duals, propagation through stationarity
+// the knapsack-row duals) the canonical point violates about as many pairs
+// as a vertex does and the face rule wins.  The bounds are read from the
+// node's domain, which belongs to the calling search (the global domain may
+// change under concurrent searches).
+HighsInt countUnboundedPairDuals(const HighsMipSolver& mipsolver,
+                                 const HighsDomain& dom) {
+  const auto& lb = dom.col_lower_;
+  const auto& ub = dom.col_upper_;
+  const HighsInt ncol = (HighsInt)lb.size();
+  HighsInt n = 0;
+  auto count = [&](HighsInt c) {
+    if (c >= 0 && c < ncol) n += lb[c] == -kHighsInf || ub[c] == kHighsInf;
+  };
+  for (const auto& p : mipsolver.model_->bilevel_.pairs) count(p.second);
+  for (const auto& p : mipsolver.model_->bilevel_.row_pairs) count(p.second);
+  return n;
+}
 void FaceCanonicalStrategy::decide(const ComplBranchPointContext& ctx) {
   const HighsMipSolver& mipsolver = ctx.mipsolver;
   const HighsMipSolverData& mipdata = *mipsolver.mipdata_;
@@ -648,8 +678,7 @@ void FaceCanonicalStrategy::decide(const ComplBranchPointContext& ctx) {
   for (size_t j = 0; j < glb.size(); ++j)
     nfree += glb[j] == -kHighsInf && gub[j] == kHighsInf;
   const HighsInt nviol = countViolatedPairs(mipdata, ctx.node_point, ctx.localdom);
-  bool on = !mipsolver.model_->bilevel_.row_pairs.empty() && nfree == 0 &&
-            nviol >= kAutoMinCandidates;
+  bool on = !mipsolver.model_->bilevel_.row_pairs.empty() && nfree == 0;
   HighsInt ndense = 0;
   for (const auto& rp : mipsolver.model_->bilevel_.row_pairs) {
     const HighsInt r = rp.first;
@@ -658,6 +687,8 @@ void FaceCanonicalStrategy::decide(const ComplBranchPointContext& ctx) {
       ++ndense;
   }
   if (ndense < kAutoMinCoupledRows) on = false;
+  const HighsInt nunbounded = countUnboundedPairDuals(mipsolver, ctx.localdom);
+  if (nunbounded > 0) on = false;
   const bool incumbent = ctx.upper_limit < kHighsInf;
   if (!incumbent) on = false;
   HighsInt nviol_face = -1;
@@ -668,9 +699,7 @@ void FaceCanonicalStrategy::decide(const ComplBranchPointContext& ctx) {
       nviol_face = countViolatedPairs(mipdata, point_, ctx.localdom);
       decided_point_ = true;
     }
-    // nviol >= kAutoMinCandidates > 0 here.
-    const double rr = nviol_face >= 0 ? (double)nviol_face / nviol : 0.0;
-    if (rr < kAutoFaceRatio) on = false;
+    if (nviol_face < kAutoMinCandidates) on = false;
   }
   ss.decision = on ? 1 : 0;
   if (mipsolver.orig_model_->bilevel_.from_bilevel_driver() &&
@@ -682,12 +711,13 @@ void FaceCanonicalStrategy::decide(const ComplBranchPointContext& ctx) {
   }
   highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                "Face-canonical branching (auto): %s (row pairs %d, free "
-               "columns %d, coupled follower rows %d, incumbent %s, violated "
-               "pairs at first branching %d, at its canonical point %d)\n",
+               "columns %d, coupled follower rows %d, unbounded pair duals "
+               "%d, incumbent %s, violated pairs at first branching %d, at "
+               "its canonical point %d)\n",
                on ? "on" : "off",
                (int)mipsolver.model_->bilevel_.row_pairs.size(), (int)nfree,
-               (int)ndense, incumbent ? "yes" : "no", (int)nviol,
-               (int)nviol_face);
+               (int)ndense, (int)nunbounded, incumbent ? "yes" : "no",
+               (int)nviol, (int)nviol_face);
 }
 
 ComplBranchPoint FaceCanonicalStrategy::prepare(

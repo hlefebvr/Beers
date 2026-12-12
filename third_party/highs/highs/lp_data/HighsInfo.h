@@ -399,10 +399,6 @@ class HighsInfo : public HighsInfoStruct {
   std::vector<InfoRecord*> records;
 };
 
-HighsStatus writeInfoToFile(
-    FILE* file, const bool valid, const HighsInfo& info,
-    const HighsFileType file_type = HighsFileType::kFull);
-
 InfoStatus getInfoIndex(const HighsLogOptions& report_log_options,
                         const std::string& name,
                         const std::vector<InfoRecord*>& info_records,
@@ -430,17 +426,5 @@ InfoStatus getLocalInfoType(const HighsLogOptions& report_log_options,
                             const std::string& name,
                             const std::vector<InfoRecord*>& info_records,
                             HighsInfoType& type);
-
-HighsStatus writeInfoToFile(
-    FILE* file, const bool valid, const std::vector<InfoRecord*>& info_records,
-    const HighsFileType file_type = HighsFileType::kFull);
-void reportInfo(FILE* file, const std::vector<InfoRecord*>& info_records,
-                const HighsFileType file_type = HighsFileType::kFull);
-void reportInfo(FILE* file, const InfoRecordInt64& info,
-                const HighsFileType file_type = HighsFileType::kFull);
-void reportInfo(FILE* file, const InfoRecordInt& info,
-                const HighsFileType file_type = HighsFileType::kFull);
-void reportInfo(FILE* file, const InfoRecordDouble& info,
-                const HighsFileType file_type = HighsFileType::kFull);
 
 #endif

@@ -47,16 +47,13 @@ refactorization loop; unclamped it ran to the -t deadline (12x its 15 s
 pool in work), clamped it spent the whole budget for no point.  At the
 default rate every root run must end within one block-solve step of its
 tick limit, the attempt without a point must stop on the stall far below
-it, and the alternate-seed run must start from the main run's warm-state
-record ([padm-alt-warm] installed=1) and find its point.  The alternate seed
-is the first root LP's optimum, and it exists only where an aggregated
-strong-duality row moves the root vertex away from it; on
-neos-1337307_0_100 none is appended, so these runs use
-OR10x100-0.50_10.dat-50 at seed 3: there the main root PADM run with the
-standard backend ends on the penalty stall (at seed 1 it finds a point and
-never stalls), and the alternate-seed run then finds its point from the
-warm-state record.  The
-clamp arm stays on neos-1337307_0_100.  The clamp arm sets a
+it (neos-1337307_0_100 seed 1, standard backend), and the alternate-seed
+run must start from the main run's warm-state record ([padm-alt-warm]
+installed=1) and find its point.  The alternate seed is the plain LP's
+optimum, and it exists only where an aggregated strong-duality row is
+appended; on neos-1337307_0_100 none is, so the alternate-seed runs use
+OR10x100-0.50_10.dat-50 at seed 3, with the standard backend and with the
+defaults.  The clamp arm stays on neos-1337307_0_100.  The clamp arm sets a
 policy rate so low that the budget is smaller than the first block solve
 (progress probe disarmed): the clamp must stop a run on its ticks.  A run
 over its limit must be over by exactly its interrupted last block solve's
@@ -318,7 +315,9 @@ def wall_mode():
 ROOT_RE = re.compile(r'^\[padm-root-dbg\] iters=(\d+) .*? exit=(.+?) limit=(\w+) '
                      r'ticks_used=(\S+) tick_limit=(\S+) clamp=(\S+)x ', re.M)
 ALT_WARM_RE = re.compile(r'^\[padm-alt-warm\] installed=(\d)$', re.M)
-ALT_ROW_RE = re.compile(r'^\s+\*?\s*PADM \(alt\)\s+(-?[0-9][0-9.e+-]*)\s', re.M)
+# a heuristics-table row with an objective (the count table below it lists
+# the same row with an integer count)
+ALT_ROW_RE = re.compile(r'^\s+\*?\s*PADM \(alt\)\s+(-?[0-9]+\.[0-9]+(?:e[+-]?[0-9]+)?)\s', re.M)
 
 
 def root_runs(env, args=(), standard_clock=None, inst=None, seed='1'):
@@ -370,19 +369,20 @@ def root_overshoot_ok(r, subs):
 
 def root_mode():
     trace = {'BEERS_PADM_SUBSOLVE_TRACE': '1'}
-    # The stall that ends the main run early is a property of the
-    # alternation's trajectory on this instance with the standard backend's
+    # The stall that ends a root run early is a property of the
+    # alternation's trajectory on the instance with the standard backend's
     # vertices (with the engine's the same run stalls at a different
     # alternation): that case pins the block LPs to the standard backend.
-    # The alternate seed needs an appended aggregated row (see the module
-    # docstring): an instance where one is derived.  Seed 3 is a seed on
-    # which its main run stalls, which the first checks need.
-    alt = instance.parent.parent / 'benchmark-interdiction' / 'OR10x100-0.50_10.dat-50'
-    runs, log = root_runs(trace, STANDARD_CLOCK, inst=alt, seed='3')
+    # On neos-1337307_0_100 seed 1 the root run without a point stalls.
+    runs, log = root_runs(trace, STANDARD_CLOCK)
     stalled = [r for r in runs if r['exit'] == 'Max penalty param reached']
     assert stalled, ('no stalled root PADM run', runs)
     for r in stalled:
         assert r['used'] < 0.2 * r['budget'], ('stall did not stop the run early', r)
+    # The alternate seed needs an appended aggregated row (see the module
+    # docstring): an instance where one is derived.
+    alt = instance.parent.parent / 'benchmark-interdiction' / 'OR10x100-0.50_10.dat-50'
+    runs, log = root_runs(trace, STANDARD_CLOCK, inst=alt, seed='3')
     assert ALT_ROW_RE.search(log), ('alternate-seed PADM found no point', log)
     assert ALT_WARM_RE.findall(log) == ['1'], log
     # Default options (the block LPs on the node-LP engine): within budget,

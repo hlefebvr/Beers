@@ -178,11 +178,6 @@ class Highs {
    */
   HighsStatus readModel(const std::string& filename);
 
-  /**
-   * @brief Read in a basis
-   */
-  HighsStatus readBasis(const std::string& filename);
-
 
   /**
    * @brief Presolve the incumbent model, allowing the presolved model
@@ -424,11 +419,6 @@ class Highs {
   HighsStatus setOptionValue(const std::string& option, const char* value);
 
   /**
-   * @brief Read option values from a file
-   */
-  HighsStatus readOptions(const std::string& filename);
-
-  /**
    * @brief Pass a HighsOptions instance to Highs
    */
   HighsStatus passOptions(const HighsOptions& options);
@@ -474,14 +464,6 @@ class Highs {
    * @brief Reset the options to the default values
    */
   HighsStatus resetOptions();
-
-  /**
-   * @brief Write (deviations from default values of) the options to a
-   * file, using the standard format used to read options from a file.
-   * Possible to write only deviations from default values.
-   */
-  HighsStatus writeOptions(const std::string& filename,  //!< The filename
-                           const bool report_only_deviations = false);
 
   /**
    * @brief Returns the number of user-settable options
@@ -557,13 +539,6 @@ class Highs {
                              HighsRunDataType& type) const;
 
   /**
-   * @brief Write run data values to a file, with the extension ".html"
-   * producing HTML, otherwise using the standard format used to read
-   * options from a file.
-   */
-  HighsStatus writeRunData(const std::string& filename = "") const;
-
-  /**
    * @brief Get a const reference to the internal info values.
    */
   const HighsInfo& getInfo() const { return info_; }
@@ -582,13 +557,6 @@ class Highs {
   HighsStatus getInfoValue(const std::string& info, double& value) const;
 
   HighsStatus getInfoType(const std::string& info, HighsInfoType& type) const;
-
-  /**
-   * @brief Write info values to a file, with the extension ".html"
-   * producing HTML, otherwise using the standard format used to read
-   * options from a file.
-   */
-  HighsStatus writeInfo(const std::string& filename = "") const;
 
   /**
    * @brief Get the size of HighsInt
@@ -984,20 +952,10 @@ class Highs {
   HighsStatus writeModel(const std::string& filename = "");
 
   /**
-   * @brief Write out the incumbent presolved model to a file
-   */
-  HighsStatus writePresolvedModel(const std::string& filename = "");
-
-  /**
    * @brief Write out the given model to a file
    */
   HighsStatus writeLocalModel(HighsModel& model,
                               const std::string& filename = "");
-
-  /**
-   * @brief Write out the internal HighsBasis instance to a file
-   */
-  HighsStatus writeBasis(const std::string& filename = "");
 
   /**
    * Methods for incumbent model modification
@@ -1437,18 +1395,6 @@ class Highs {
    * @brief Report profiling
    */
   void reportProfiling() const;
-
-  /**
-   * @brief Run IPX crossover from a given HighsSolution instance and,
-   * if successful, set the internal HighsBasis and HighsSolution
-   * instance
-   */
-  HighsStatus crossover(const HighsSolution& user_solution);
-
-  /**
-   * @brief Open a named log file
-   */
-  HighsStatus openLogFile(const std::string& log_file = "");
 
   /**
    * @brief Close any open log file

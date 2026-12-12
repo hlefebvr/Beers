@@ -190,10 +190,6 @@ class HighsRunData : public HighsRunDataStruct {
   std::vector<RunDataRecord*> records;
 };
 
-HighsStatus writeRunDataToFile(
-    FILE* file, const bool valid, const HighsRunData& run_data,
-    const HighsFileType file_type = HighsFileType::kFull);
-
 RunDataStatus getRunDataIndex(
     const HighsLogOptions& report_log_options, const std::string& name,
     const std::vector<RunDataRecord*>& run_data_records, HighsInt& index);
@@ -215,19 +211,5 @@ RunDataStatus getLocalRunDataType(
     const HighsLogOptions& report_log_options, const std::string& name,
     const std::vector<RunDataRecord*>& run_data_records,
     HighsRunDataType& type);
-
-HighsStatus writeRunDataToFile(
-    FILE* file, const bool valid,
-    const std::vector<RunDataRecord*>& run_data_records,
-    const HighsFileType file_type = HighsFileType::kFull);
-void reportRunData(FILE* file,
-                   const std::vector<RunDataRecord*>& run_data_records,
-                   const HighsFileType file_type = HighsFileType::kFull);
-void reportRunData(FILE* file, const RunDataRecordInt64& run_data,
-                   const HighsFileType file_type = HighsFileType::kFull);
-void reportRunData(FILE* file, const RunDataRecordInt& run_data,
-                   const HighsFileType file_type = HighsFileType::kFull);
-void reportRunData(FILE* file, const RunDataRecordDouble& run_data,
-                   const HighsFileType file_type = HighsFileType::kFull);
 
 #endif

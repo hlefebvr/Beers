@@ -226,9 +226,29 @@ The option `bilevel_complementarity_branching_point` is empty by default, which 
 inputs it received before strategies existed.
 
 **When `auto` chooses `face`.** All of: the model has row pairs, no free column, at least two
-coupled follower rows (row pairs with at least three nonzeros), at least 30 violated pairs at
-the first tree branching, an incumbent at that node, and a canonical point of that node with
-at least 1.05 times the node point's violated pairs. The incumbent condition is there because
+coupled follower rows (row pairs with at least three nonzeros), a finite bound on both sides of
+every pair's dual column in the node's domain, an incumbent at the first tree branching, and at least 30 violated
+pairs at that node's canonical point. No input depends on which optimal vertex the node LP
+returned: the gates read the model and the bounds presolve and propagation derived for it, and
+the canonical point minimises a fixed objective over the
+optimal face, which any optimal dual identifies in full. The vertex's own violated pairs are
+logged but not used. On multidimensional knapsack interdiction the vertex's count moves with
+the vertex the LP returns while the canonical count stays put (OR5x500-0.25_8.dat-50: 163 to
+238 at the vertex against 182 to 185 at the canonical point over five seeds; OR30x250-0.50
+instances: canonical to vertex ratios from 0.96 to 1.12 between the seeds of one instance), and a run's tree with `face` on
+does not follow that ratio, so a test on the ratio decides by the LP's pivot path.
+
+The bounded-dual condition separates the two kinds of models on which `face` was measured.
+Where a pair dual has no finite bound (the general bilevel models derived from MIPLIB: ic97,
+lseu, p0548, pg5, p2756), the face extends along dual directions the LP leaves open; the
+face objective sets those duals to zero, so the canonical point resolves pairs the vertex
+violates rather than exposing new ones, and `face` then ranks a nearly complementary point
+without the λ-cleanup and loses. Where every pair dual is boxed (multidimensional knapsack
+interdiction: the derived dual bounds box the link duals, propagation through stationarity the
+knapsack-row duals), it wins. The coupled-row condition keeps `face` off knapsack
+interdiction, whose duals are boxed too: with one follower knapsack row the face rule loses.
+
+The incumbent condition is there because
 `face` skips the λ-cleanup and with it the overlay incumbent of a node whose cleaned duals
 resolve every pair; on models whose incumbents come from that overlay, `face` without an
 incumbent finds none. "An incumbent" is read as a finite upper limit, so an objective cutoff
@@ -236,10 +256,10 @@ set by the user counts as one. The decision is taken once per solve: an incumben
 does not turn `face` on. So a model whose root heuristics find nothing branches on the node
 point for the whole solve, even if the overlay delivers an incumbent at that very node, and
 on models whose root heuristics succeed only on some seeds the choice varies with the seed.
-Deferring the decision until an incumbent exists is the alternative; it is not measured. The
-ratio test still depends on the vertex the LP solver returned.
+Deferring the decision until an incumbent exists is the alternative; it is not measured.
 The measurements are in [solver_options.md](solver_options.md); ctests
-`beers_branching_point_auto_no_incumbent` and `beers_branching_point_auto_incumbent`.
+`beers_branching_point_auto_no_incumbent`, `beers_branching_point_auto_incumbent` and
+`beers_branching_point_auto_unbounded_duals`.
 
 **What the strategy decides and what it does not.** `prepare()` returns a point (or none)
 and the cleanup behaviour for it (`kRun`, `kSkip`). The engine keeps the

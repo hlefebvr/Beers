@@ -389,18 +389,19 @@ struct HighsMipSolverData {
   // presolve (addSdRootAggregateModelRows).  Never reset: one derivation
   // per solve, restart presolve reduces the rows with the rest of the model.
   bool sd_root_agg_rows_done = false;
-  // The optimal point of the first root LP (the presolved model with the
-  // SD corner rows), solved by the SD root block, in presolved-model column
-  // space.  Published to the user-solution callback at the end-of-root
-  // origin ALONGSIDE `rootlpsol` (as `mip_solution_alt`) where it differs
-  // from it, i.e. where an appended aggregated row moved the root vertex,
-  // so the root heuristics can also warm-start from the point that row has
-  // not displaced and keep whichever incumbent is better.  Empty when the
-  // first LP did not run or the option is off.  Sized in the PRESOLVED
+  // The optimal point of the plain LP (the presolved model without the SD
+  // corner rows and the aggregated row), solved by the SD root block where
+  // it appends an aggregated row, in presolved-model column space.
+  // Published at the first-root-LP and end-of-root origins ALONGSIDE the
+  // root point (as `mip_solution_alt`) where it differs from it, so the
+  // root heuristics also run from a point that does not depend on which
+  // optimal vertex the root LP returned, and keep whichever incumbent is
+  // better.  Empty without an aggregated row, when the plain LP did not
+  // solve to optimality, or with the option off.  Sized in the PRESOLVED
   // column space of the moment it was captured; the publish site re-checks
   // that size against mipsolver.numCol() and drops it on any mismatch
   // (e.g. a restart re-presolve).
-  std::vector<double> sd_first_lp_sol;
+  std::vector<double> sd_plain_lp_sol;
   // The first root LP's optimal basis (docs/sd_architecture.md).  The root
   // LP is the first LP, plus the aggregated row when one was appended, so it
   // is seeded with this basis (that row basic) and re-solved warm.

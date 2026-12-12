@@ -7,20 +7,7 @@
 
 const bool dev_run = false;
 
-TEST_CASE("run-data-md", "[highs_run_data]") {
-  Highs h;
-  h.setOptionValue("output_flag", dev_run);
-  // Use this name so that it can be copied to docs and provides code
-  // coverage
-  const std::string run_data_file = "HighsRunData.md";
-  REQUIRE(h.writeRunData(run_data_file) == HighsStatus::kOk);
-  if (!dev_run) std::remove(run_data_file.c_str());
-}
-
 TEST_CASE("highs-run-data", "[highs_run_data]") {
-  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
-  const std::string highs_run_data_file = test_name + ".run_data";
-
   Highs h;
   if (!dev_run) h.setOptionValue("output_flag", false);
   const HighsRunData& highs_run_data = h.getRunData();
@@ -28,10 +15,6 @@ TEST_CASE("highs-run-data", "[highs_run_data]") {
   auto testRunData = [&](const std::string& filename) {
     HighsStatus return_status = h.readModel(filename);
     REQUIRE(return_status == HighsStatus::kOk);
-
-    // Cannot write run_data since not valid before run()
-    return_status = h.writeRunData("");
-    REQUIRE(return_status == HighsStatus::kWarning);
 
     HighsRunDataType highs_run_data_type;
     return_status = h.getRunDataType("presolved_num_col", highs_run_data_type);
@@ -54,14 +37,6 @@ TEST_CASE("highs-run-data", "[highs_run_data]") {
     REQUIRE(return_status == HighsStatus::kWarning);
 
     return_status = h.run();
-    REQUIRE(return_status == HighsStatus::kOk);
-
-    if (dev_run) {
-      return_status = h.writeRunData("");
-      REQUIRE(return_status == HighsStatus::kOk);
-    }
-
-    return_status = h.writeRunData(highs_run_data_file);
     REQUIRE(return_status == HighsStatus::kOk);
 
     // Wrong name for objective
@@ -130,8 +105,6 @@ TEST_CASE("highs-run-data", "[highs_run_data]") {
   //
   //  filename = std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
   //  testRunData(filename);
-
-  if (!dev_run) std::remove(highs_run_data_file.c_str());
 
   h.resetGlobalScheduler(true);
 }

@@ -4272,16 +4272,16 @@ void HighsMipSolverData::queryExternalSolution(
         publish_src = &lpsol;
     }
     if (publish_alt_seed && publish_src) {
-      // Second root point: the optimum of the SD root block's first LP
-      // (presolved model + corner rows), in the same column space.  Weaker
-      // bound -- the appended aggregated row is what lifts it -- but a
-      // vertex that dense row has NOT displaced, and vertex (not bound) is what the root heuristics
+      // Second root point: the optimum of the plain LP (the presolved model
+      // without the SD rows), in the same column space.  A weaker bound, but
+      // a point that does not depend on which optimal vertex the root LP
+      // returned, and the point (not the bound) is what the root heuristics
       // warm-start from.  Published alongside, never instead of, the
       // primary root point; the bilevel side runs its seed-dependent
       // producers from both and keeps the better OBJECTIVE.
       publish_alt_src =
-          sd_first_lp_sol.size() == static_cast<size_t>(mipsolver.numCol())
-              ? &sd_first_lp_sol
+          sd_plain_lp_sol.size() == static_cast<size_t>(mipsolver.numCol())
+              ? &sd_plain_lp_sol
               : nullptr;
     }
     if (publish_src) {

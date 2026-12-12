@@ -1288,15 +1288,6 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       double scale = 1.0;
       margin = sdGateMargin(d.block, d.ncol0, d.nl, first->colValues(), scale);
       gate_violated = margin < -1e-6 * scale;
-      // Keep the first LP's optimum as a SECOND root-heuristic seed.  An
-      // appended aggregated row moves the root LP to a different vertex,
-      // and greedy's completion and the PADM warm start both read whatever
-      // vertex the root LP lands on.  The point is only ever an ADDITIONAL
-      // candidate seed, published only where it differs from the root
-      // point -- delivery of the rows, the root bound and the tree are
-      // untouched.  bilevel_plain_optimum_seed=off: no second seed.
-      if (mipsolver.options_mip_->bilevel_plain_optimum_seed)
-        mipdata.sd_first_lp_sol = first->colValues();
       // Keep the basis; whether it seeds the root LP is decided once the
       // model rows are known (below).  The MIP keeps it as a HighsBasis
       // (the restart code edits it in HiGHS's index space); the conversion
@@ -1454,6 +1445,56 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                                    : "cold solve",
                        (long long)ef_result.simplex_iterations,
                        ef_result.objective);
+        // The second root-heuristic seed: the optimum of the plain LP, the
+        // presolved model without the corner rows and the aggregated row.
+        // Those rows move the root LP onto a face of the strong-duality
+        // relaxation whose vertices are fractional leader decisions, and
+        // which of its optimal vertices the root LP returns depends on the
+        // pivot path; greedy's completion and the PADM warm start read that
+        // vertex.  The plain LP keeps none of those rows, so its optimum
+        // does not depend on how the root LP was solved, and the root
+        // heuristics run a second pass from it (greedy, then PADM; the
+        // better objective is kept).  Only where an aggregated row is
+        // appended: without one the root LP is the first LP and there is
+        // no second pass.  Solved the way the first LP is solved.
+        // bilevel_plain_optimum_seed=off: no second seed.
+        if (have_agg_row &&
+            mipsolver.options_mip_->bilevel_plain_optimum_seed) {
+          const double tp = mipsolver.timer_.read();
+          std::unique_ptr<BeersObjectLp> plain(new BeersObjectLp());
+          if (cold_route)
+            plain->setUpRouted(*mipsolver.options_mip_);
+          else
+            plain->selectSimplexSolver(*mipsolver.options_mip_);
+          HighsLpRelaxation::applyRelaxationTuning(plain->highs(),
+                                                   *mipsolver.options_mip_);
+          LpSolveRequest plain_request;
+          if (cold_route && plain->routesHints(kLpHintColdStart))
+            plain_request.hints = kLpHintColdStart;
+          HighsLp plain_model = mipdata.presolvedModel;
+          plain_model.integrality_.clear();
+          plain_model.bilevel_ = decltype(plain_model.bilevel_)();
+          bool plain_ok =
+              plain->configure(first_settings) != LpReturn::kError &&
+              plain->loadLp(std::move(plain_model)) == LpReturn::kOk;
+          if (tl < kHighsInf)
+            plain_request.time_limit =
+                std::max(0.0, tl - mipsolver.timer_.read());
+          LpSolveResult plain_result;
+          plain_ok = plain_ok &&
+                     plain->solve(plain_request, plain_result) !=
+                         LpReturn::kError &&
+                     plain_result.status == LpStatus::kOptimal;
+          if (plain_ok) mipdata.sd_plain_lp_sol = plain->colValues();
+          if (sdVerbose())
+            highsLogUser(log_options, HighsLogType::kInfo,
+                         "[sd-root-agg] plain LP (second root seed): %s, "
+                         "%lld simplex iterations, %.2fs\n",
+                         plain_ok ? "optimal"
+                                  : lpStatusToString(plain_result.status),
+                         (long long)plain_result.simplex_iterations,
+                         mipsolver.timer_.read() - tp);
+        }
       } else {
         ef_secs = mipsolver.timer_.read() - ta;
         verdict = std::string("EF not solved to optimality (") +

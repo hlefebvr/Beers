@@ -1,0 +1,89 @@
+--- a/highs/lp_data/HighsRunData.cpp
++++ b/highs/lp_data/HighsRunData.cpp
+@@ -163,86 +163,3 @@
+   type = run_data_records[index]->type;
+   return RunDataStatus::kOk;
+ }
+-
+-HighsStatus writeRunDataToFile(FILE* file, const bool valid,
+-                               const HighsRunData& run_data,
+-                               const HighsFileType file_type) {
+-  return writeRunDataToFile(file, valid, run_data.records, file_type);
+-}
+-
+-HighsStatus writeRunDataToFile(
+-    FILE* file, const bool valid,
+-    const std::vector<RunDataRecord*>& run_data_records,
+-    const HighsFileType file_type) {
+-  const bool documentation_file = file_type == HighsFileType::kMd;
+-  if (!documentation_file && !valid) return HighsStatus::kWarning;
+-  if (documentation_file || valid)
+-    reportRunData(file, run_data_records, file_type);
+-  return HighsStatus::kOk;
+-}
+-
+-void reportRunData(FILE* file,
+-                   const std::vector<RunDataRecord*>& run_data_records,
+-                   const HighsFileType file_type) {
+-  HighsInt num_run_data = run_data_records.size();
+-  for (HighsInt index = 0; index < num_run_data; index++) {
+-    HighsRunDataType type = run_data_records[index]->type;
+-    if (type == HighsRunDataType::kInt64) {
+-      reportRunData(file, ((RunDataRecordInt64*)run_data_records[index])[0],
+-                    file_type);
+-    } else if (type == HighsRunDataType::kInt) {
+-      reportRunData(file, ((RunDataRecordInt*)run_data_records[index])[0],
+-                    file_type);
+-    } else {
+-      reportRunData(file, ((RunDataRecordDouble*)run_data_records[index])[0],
+-                    file_type);
+-    }
+-  }
+-}
+-
+-void reportRunData(FILE* file, const RunDataRecordInt64& run_data,
+-                   const HighsFileType file_type) {
+-  if (file_type == HighsFileType::kMd) {
+-    fprintf(file, "## %s\n- %s\n- Type: long integer\n\n",
+-            highsInsertMdEscapes(run_data.name).c_str(),
+-            highsInsertMdEscapes(run_data.description).c_str());
+-  } else if (file_type == HighsFileType::kFull) {
+-    fprintf(file, "\n# %s\n# [type: int64_t]\n%s = %" PRId64 "\n",
+-            run_data.description.c_str(), run_data.name.c_str(),
+-            *run_data.value);
+-  } else {
+-    fprintf(file, "%-30s = %" PRId64 "\n", run_data.name.c_str(),
+-            *run_data.value);
+-  }
+-}
+-
+-void reportRunData(FILE* file, const RunDataRecordInt& run_data,
+-                   const HighsFileType file_type) {
+-  if (file_type == HighsFileType::kMd) {
+-    fprintf(file, "## %s\n- %s\n- Type: integer\n\n",
+-            highsInsertMdEscapes(run_data.name).c_str(),
+-            highsInsertMdEscapes(run_data.description).c_str());
+-  } else if (file_type == HighsFileType::kFull) {
+-    fprintf(file, "\n# %s\n# [type: HighsInt]\n%s = %" HIGHSINT_FORMAT "\n",
+-            run_data.description.c_str(), run_data.name.c_str(),
+-            *run_data.value);
+-  } else {
+-    fprintf(file, "%-30s = %" HIGHSINT_FORMAT "\n", run_data.name.c_str(),
+-            *run_data.value);
+-  }
+-}
+-
+-void reportRunData(FILE* file, const RunDataRecordDouble& run_data,
+-                   const HighsFileType file_type) {
+-  if (file_type == HighsFileType::kMd) {
+-    fprintf(file, "## %s\n- %s\n- Type: double\n\n",
+-            highsInsertMdEscapes(run_data.name).c_str(),
+-            highsInsertMdEscapes(run_data.description).c_str());
+-  } else if (file_type == HighsFileType::kFull) {
+-    fprintf(file, "\n# %s\n# [type: double]\n%s = %g\n",
+-            run_data.description.c_str(), run_data.name.c_str(),
+-            *run_data.value);
+-  } else {
+-    fprintf(file, "%-30s = %g\n", run_data.name.c_str(), *run_data.value);
+-  }
+-}

@@ -34,40 +34,6 @@ public:
                   const Int* Ai, const double* Ax, const double* rhs,
                   const char* constr_type);
 
-    // Loads a primal-dual point as starting point for the IPM.
-    // @x: size num_var array
-    // @xl: size num_var array, must satisfy xl[j] >= 0 for all j and
-    //      xl[j] == INFINITY iff lb[j] == -INFINITY.
-    // @xu: size num_var array, must satisfy xu[j] >= 0 for all j and
-    //      xu[j] == INFINITY iff ub[j] == INFINITY.
-    // @slack: size num_constr array, must satisfy
-    //         slack[i] == 0 if constr_type[i] == '='
-    //         slack[i] >= 0 if constr_type[i] == '<'
-    //         slack[i] <= 0 if constr_type[i] == '>'
-    // @y: size num_constr array, must satisfy
-    //     y[i] >= 0 if constr_type[i] == '>'
-    //     y[i] <= 0 if constr_type[i] == '<'
-    // @zl: size num_var array, must satisfy zl[j] >= 0 for all j and
-    //      zl[j] == 0 if lb[j] == -INFINITY
-    // @zu: size num_var array, must satisfy zu[j] >= 0 for all j and
-    //      zu[j] == 0 if ub[j] == INFINITY
-    // When a starting point was loading successfully (return value 0), then
-    // the next call to Solve() will start the IPM from that point, except that
-    // primal and dual slacks with value 0 are made positive if necessary. The
-    // IPM will skip the initial iterations and start directly with basis
-    // preconditioning.
-    // At the moment loading a starting point is not possible when the model was
-    // dualized during preprocessing. See parameters to turn dualization off.
-    // Returns:
-    // 0                            success
-    // IPX_ERROR_argument_null      an argument was NULL
-    // IPX_ERROR_invalid_vector     a sign condition was violated
-    // IPX_ERROR_not_implemented    the model was dualized during preprocessing
-    Int LoadIPMStartingPoint(const double* x, const double* xl,
-                             const double* xu, const double* slack,
-                             const double* y, const double* zl,
-                             const double* zu);
-
     // Solves the model that is currently loaded in the object.
     // Returns GetInfo().status.
     Int Solve();
@@ -95,9 +61,8 @@ public:
     Int GetBasicSolution(double* x, double* slack, double* y, double* z,
                          Int* cbasis, Int* vbasis) const;
 
-    // Returns/sets all parameters. Without calling SetParameters(), the solver
-    // uses the default values of a Parameters object.
-    Parameters GetParameters() const;
+    // Sets all parameters. Without calling SetParameters(), the solver uses
+    // the default values of a Parameters object.
     void SetParameters(Parameters new_parameters);
 
     // Sets the callback in control
@@ -109,68 +74,12 @@ public:
     // Discards the starting point (if any).
     void ClearIPMStartingPoint();
 
-    // Runs crossover for the given starting point. The starting point must be
-    // complementary and satisfy bound and sign conditions; i.e. a dual variable
-    // must be non-positive (non-negative) when its primal is not at lower
-    // (upper) bound. Each of the pointer arguments can be NULL, in which case
-    // all elements of the vector are assumed to be zero.
-    // Returns:
-    // 0                            starting point OK
-    // IPX_ERROR_invalid_vector     starting point not complementary or violates
-    //                              bound or sign conditions
-    Int CrossoverFromStartingPoint(const double* x_start,
-                                   const double* slack_start,
-                                   const double* y_start,
-                                   const double* z_start);
-
-    // -------------------------------------------------------------------------
-    // The remaining methods are for debugging.
-    // -------------------------------------------------------------------------
-
-    // Returns the current IPM iterate without postsolve. The method does
-    // nothing when no iterate is available (i.e. when IPM was not started).
-    // @x, @xl, @xu, @zl, @zu: either NULL or size num_cols_solver arrays.
-    // @y: either NULL or size num_rows_solver array.
-    // Returns -1 if no IPM iterate was available and 0 otherwise.
-    Int GetIterate(double* x, double* y, double* zl, double* zu, double* xl,
-                   double* xu);
-
-    // Returns the current basis postsolved.
-    // - If crossover terminated successfully, this is the basis returned by
-    //   GetBasicSolution().
-    // - If crossover failed, this is the basis at which failure occurred.
-    // - If crossover was not called, this is the basis from the IPM
-    //   preconditioner.
-    // - If no basis is available, the method does nothing.
-    // @cbasis: either NULL or size num_constr array.
-    // @vbasis: either NULL or size num_var array.
-    // Returns -1 if no basis was available and 0 otherwise.
-    Int GetBasis(Int* cbasis, Int* vbasis);
-
-    // Returns the constraint matrix from the solver (including slack columns)
-    // and the diagonal from the (1,1) block of the KKT matrix corresponding to
-    // the current IPM iterate. The method does nothing when no IPM iterate is
-    // available (i.e. when IPM was not started).
-    // @AIp: either NULL or size num_cols_solver + 1 array.
-    // @AIi, @AIx: either NULL or size num_entries_solver arrays.
-    // (If any of the three arguments is NULL, the matrix is not returned.)
-    // @g: either NULL or size num_cols_solver array.
-    // Returns -1 if no IPM iterate was available and 0 otherwise.
-    Int GetKKTMatrix(Int* AIp, Int* AIi, double* AIx, double* g);
-
-    // (Efficiently) computes the number of nonzeros per row and column of the
-    // symbolic inverse of the basis matrix.
-    // @rowcounts, @colcounts: either NULL or size num_rows_solver arrays.
-    // Returns -1 if no basis was available and 0 otherwise.
-    Int SymbolicInvert(Int* rowcounts, Int* colcounts);
-
   void setTimerOffset(const double offset) {this->control_.setTimerOffset(offset); }
 
 private:
     void ClearSolution();
     void InteriorPointSolve();
     void RunIPM();
-    void MakeIPMStartingPointValid();
     void ComputeStartingPoint(IPM& ipm);
     void RunInitialIPM(IPM& ipm);
     void BuildStartingBasis();

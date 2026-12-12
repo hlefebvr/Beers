@@ -365,10 +365,9 @@ Two decisions keep every existing getter's HiGHS semantics:
   solution parts, because HiGHS keeps the solution across `setBasis`: the
   implementation still owes them after `onNewBasis`, whatever start it
   takes from the new basis. `getIterate` drops a pending basis once it has
-  replaced it. `readBasis` exports the basis first (it starts from the
-  current one). `setSolution` merges (a primal-only solution keeps the old
-  duals), so it exports everything first, as do `readSolution`,
-  `crossover` and `postsolve`.
+  replaced it. `setSolution` merges (a primal-only solution keeps the old
+  duals), so it exports everything first, as do `readSolution` and
+  `postsolve`.
 
 The cost of (a) for a lazy implementation: the basis is exported before
 every bound edit that follows a solve (a node's branching edit). Keeping it
@@ -379,13 +378,13 @@ contract change.
 
 ### Reader list (`Highs` members that touch `solution_` or `basis_`)
 
-45 functions: 43 out of line (`Highs.cpp`, `HighsInterface.cpp`) and the inline getters `getSolution` and `getBasis`.
+42 functions: 40 out of line (`Highs.cpp`, `HighsInterface.cpp`) and the inline getters `getSolution` and `getBasis`.
 
 | class | functions | hook |
 |---|---|---|
-| getters and exports (8) | `getSolution`, `getBasis`, `getFixedLp`, `getDualObjectiveValue`, `assessPrimalSolution`, `writeSolution`, `writeBasis`, `getBasicVariablesInterface` | export the parts read |
+| getters and exports (7) | `getSolution`, `getBasis`, `getFixedLp`, `getDualObjectiveValue`, `assessPrimalSolution`, `writeSolution`, `getBasicVariablesInterface` | export the parts read |
 | in-place edits (10) | `addColsInterface`, `addRowsInterface`, `deleteColsInterface`, `deleteRowsInterface` (all parts), `changeColBoundsInterface`, `changeRowBoundsInterface`, `changeCoefficientInterface`, `scaleColInterface`, `scaleRowInterface` (basis), plus `feasibleWrtBounds` (primal) | export first |
-| set / replace (6) | `setSolution`, `readSolution`, `crossover` (export all), `readBasis` (export the basis), `setBasis`, `getIterate` (drop the basis) | as listed |
+| set / replace (4) | `setSolution`, `readSolution` (export all), `setBasis`, `getIterate` (drop the basis) | as listed |
 | skeleton entry (1) | `calledOptimizeModel` (also `run`, `presolve`, `postsolve`, which touch the parts only through it) | export all |
 | return checks (2) | `forceHighsSolutionBasisSize` (leaves pending parts alone), `returnFromHighs` (exports the basis before its debug consistency check; everything before `clear()`) | as listed |
 | inside an entry (12) | `runPresolve`, `completeSolutionFromDiscreteAssignment`, `basisForSolution`, `callSolveLp`, `callSolveQp`, `callSolveMip`, `callRunPostsolve`, `returnFromOptimizeModel`, `reportSolvedLpQpStats`, `callLpKktCheck`, `restoreInfCost`, `userScaleSolution` | none: their entry exported everything |
@@ -663,7 +662,7 @@ The object builds its simplex solver from `bilevel_simplex_solver`:
 `highs` builds `HighsSimplex` over its `ekk_instance_`, `beers-lp` (the
 default) builds a `BeersSimplex` through the registered factory. It does so
 at construction and after every option change (`setOptionValue`,
-`passOptions`, `readOptions`, `resetOptions` all end in
+`passOptions`, `resetOptions` all end in
 `optionChangeAction`, which calls `selectSimplexSolver`); when the value
 selects the implementation it already has, nothing happens (one string
 compare). On a switch the current implementation first exports what it
@@ -713,7 +712,7 @@ option set of its process to `highs` through
 `beers::core::set_simplex_solver_process_default`. The same unit
 tests run against the engine with `unit_tests --simplex-solver beers-lp`
 (ctest `beers_lp_conformance_highs_suite`, label `beers_lp_conformance`):
-of the 268 cases of `unit_tests`, 260 conform (the 15 ray cases: 12). The
+of the 259 cases of `unit_tests`, 251 conform (the 15 ray cases: 12). The
 project's own Catch cases (the object-LP cases, the engine's services and
 implementation-neutral forms, `[beers_simplex_services]`,
 `[beers_simplex_neutral]`) are the 100 cases of `beers-unit-tests`

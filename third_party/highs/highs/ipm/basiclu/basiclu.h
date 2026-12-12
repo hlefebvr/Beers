@@ -148,7 +148,6 @@ typedef int lu_int;
 #include "ipm/basiclu/basiclu_factorize.h"
 #include "ipm/basiclu/basiclu_get_factors.h"
 #include "ipm/basiclu/basiclu_solve_dense.h"
-#include "ipm/basiclu/basiclu_solve_sparse.h"
 #include "ipm/basiclu/basiclu_solve_for_update.h"
 #include "ipm/basiclu/basiclu_update.h"
 
@@ -156,10 +155,6 @@ typedef int lu_int;
 #include "ipm/basiclu/basiclu_obj_initialize.h"
 #include "ipm/basiclu/basiclu_obj_factorize.h"
 #include "ipm/basiclu/basiclu_obj_get_factors.h"
-#include "ipm/basiclu/basiclu_obj_solve_dense.h"
-#include "ipm/basiclu/basiclu_obj_solve_sparse.h"
-#include "ipm/basiclu/basiclu_obj_solve_for_update.h"
-#include "ipm/basiclu/basiclu_obj_update.h"
 #include "ipm/basiclu/basiclu_obj_free.h"
 
 double basiclu_wallclock();

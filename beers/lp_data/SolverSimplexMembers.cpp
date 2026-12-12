@@ -24,7 +24,6 @@
 
 #include "beers/data/env_flag.hpp"
 #include "io/Filereader.h"
-#include "io/LoadOptions.h"
 #include "ipm/IpxWrapper.h"
 #include "lp_data/HighsCallbackStruct.h"
 #include "lp_data/HighsInfoDebug.h"
@@ -34,7 +33,6 @@
 #include "mip/HighsMipSolver.h"
 #include "model/HighsHessianUtils.h"
 #include "parallel/HighsParallel.h"
-#include "presolve/ICrashX.h"
 #include "simplex/HSimplex.h"
 #include "simplex/HSimplexDebug.h"
 #include "util/HighsSort.h"
@@ -283,8 +281,7 @@ bool Highs::ownSimplexPathAdmissible(const BeersSimplexEntry entry) const {
   // run() alone: file actions and user objective and bound scaling
   if (entry == BeersSimplexEntry::kRun &&
       (!options_.read_solution_file.empty() ||
-       !options_.read_basis_file.empty() || !options_.write_model_file.empty() ||
-       !options_.solution_file.empty() || !options_.write_basis_file.empty() ||
+       !options_.write_model_file.empty() || !options_.solution_file.empty() ||
        options_.user_objective_scale || options_.user_bound_scale))
     return false;
   // run() alone: a thread count the scheduler this thread is attached to

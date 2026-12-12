@@ -96,7 +96,6 @@ public:
     void setTimerOffset(const double offset) { this->timer_.offset_ = offset; }
 
 
-    const Parameters& parameters() const;
     void parameters(const Parameters& new_parameters);
     void callback(HighsCallback* callback);
 

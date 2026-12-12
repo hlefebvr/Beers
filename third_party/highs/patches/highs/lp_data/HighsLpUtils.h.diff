@@ -1,6 +1,15 @@
 --- a/highs/lp_data/HighsLpUtils.h
 +++ b/highs/lp_data/HighsLpUtils.h
-@@ -203,24 +203,12 @@
+@@ -36,8 +36,6 @@
+     const std::unordered_map<std::string, int>& name2index, HighsInt& index,
+     const std::vector<std::string>& names);
+ 
+-HighsStatus readBasisFile(const HighsLogOptions& log_options, HighsLp& lp,
+-                          HighsBasis& basis, const std::string& filename);
+ HighsStatus readBasisStream(const HighsLogOptions& log_options, HighsLp& lp,
+                             HighsBasis& basis, std::ifstream& in_file);
+ 
+@@ -203,24 +201,12 @@
  // Get the number of integer-valued columns in the LP
  HighsInt getNumInt(const HighsLp& lp);
  
@@ -25,7 +34,7 @@
  
  HighsStatus readSolutionFile(const std::string& filename,
                               const HighsOptions& options, HighsLp& lp,
-@@ -286,8 +274,6 @@
+@@ -286,8 +272,6 @@
  
  HighsLp withoutSemiVariables(const HighsLp& lp, HighsSolution& solution,
                               const double mip_feasibility_tolerance);

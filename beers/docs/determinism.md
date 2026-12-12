@@ -589,9 +589,10 @@ of root PADM, not 15 work-s. The clamp stays as the bound for any other
 block solve that crosses the budget; `beers_padm_root_work_budget` now
 provokes it with a tiny policy rate (`BEERS_TICKS_PER_SEC=1000000`, progress
 probe disarmed) on neos-1337307_0_100 seed 1.  It also checks the stall
-stop and the alternate-seed run.  The alternate seed exists only where an
-aggregated row is appended, so those checks run on OR10x100-0.50_10.dat-50 at
-seed 3, where the main root PADM run ends on the penalty stall.
+stop, on neos-1337307_0_100 seed 1 with the standard backend, where the root
+run without a point stalls, and the alternate-seed run.  The alternate seed
+exists only where an aggregated row is appended, so those checks run on
+OR10x100-0.50_10.dat-50 at seed 3.
 
 **Since the PADM (alt) decoupling (2026-11-16) every stalled run stops**, with or without a
 point, and PADM (alt) starts from the main run's state after its first

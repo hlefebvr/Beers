@@ -826,8 +826,8 @@ costs and a dual re-solve after the jump are measured negatives
 
 ## PADM (alt) warm start (2026-11-16)
 
-PADM (alt), the root run from the alternate root point (the strong-duality
-block's first LP optimum, before the aggregated row), runs on
+PADM (alt), the root run from the alternate root point (the optimum of
+the plain LP, the presolved model without the strong-duality rows), runs on
 the same persistent PADM instance as the main root run. Until this change it
 inherited whatever that run left: both blocks' bases (and the MIP start
 of a MIP 1st block), the objective-cut row with its rhs, and the primal

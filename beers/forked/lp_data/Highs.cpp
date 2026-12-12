@@ -20,7 +20,6 @@
 #include <sstream>
 
 #include "io/Filereader.h"
-#include "io/LoadOptions.h"
 #include "ipm/IpxWrapper.h"
 #include "beers/data/env_flag.hpp"
 #include "lp_data/HighsCallbackStruct.h"
@@ -31,7 +30,6 @@
 #include "mip/HighsMipSolver.h"
 #include "model/HighsHessianUtils.h"
 #include "parallel/HighsParallel.h"
-#include "presolve/ICrashX.h"
 #include "simplex/HSimplex.h"
 #include "simplex/HSimplexDebug.h"
 #include "util/HighsSort.h"
@@ -219,23 +217,6 @@ HighsStatus Highs::setOptionValue(const std::string& option,
   return HighsStatus::kError;
 }
 
-HighsStatus Highs::readOptions(const std::string& filename) {
-  if (filename.size() <= 0) {
-    highsLogUser(options_.log_options, HighsLogType::kWarning,
-                 "Empty file name so not reading options\n");
-    return HighsStatus::kWarning;
-  }
-  HighsLogOptions report_log_options = options_.log_options;
-  switch (loadOptionsFromFile(report_log_options, options_, filename)) {
-    case HighsLoadOptionsStatus::kError:
-    case HighsLoadOptionsStatus::kEmpty:
-      return HighsStatus::kError;
-    default:
-      break;
-  }
-  return optionChangeAction();
-}
-
 HighsStatus Highs::passOptions(const HighsOptions& options) {
   if (passLocalOptions(options_.log_options, options, options_) ==
       OptionStatus::kOk)
@@ -246,31 +227,6 @@ HighsStatus Highs::passOptions(const HighsOptions& options) {
 HighsStatus Highs::resetOptions() {
   resetLocalOptions(options_.records);
   return optionChangeAction();
-}
-
-HighsStatus Highs::writeOptions(const std::string& filename,
-                                const bool report_only_deviations) {
-  this->logHeader();
-  HighsStatus return_status = HighsStatus::kOk;
-  FILE* file;
-  HighsFileType file_type;
-  return_status = interpretCallStatus(
-      options_.log_options,
-      openWriteFile(filename, "writeOptions", file, file_type), return_status,
-      "openWriteFile");
-  if (return_status == HighsStatus::kError) return return_status;
-  if (filename == "") file_type = HighsFileType::kMinimal;
-  // Report to user that options are being written to a file
-  if (filename != "")
-    highsLogUser(options_.log_options, HighsLogType::kInfo,
-                 "Writing the option values to %s\n", filename.c_str());
-  return_status = interpretCallStatus(
-      options_.log_options,
-      writeOptionsToFile(file, options_.log_options, options_.records,
-                         report_only_deviations, file_type),
-      return_status, "writeOptionsToFile");
-  if (file != stdout) fclose(file);
-  return return_status;
 }
 
 // HighsStatus Highs::getOptionType(const char* option, HighsOptionType* type)
@@ -384,27 +340,6 @@ HighsStatus Highs::getRunDataValue(const std::string& run_data,
   }
 }
 
-HighsStatus Highs::writeRunData(const std::string& filename) const {
-  HighsStatus return_status = HighsStatus::kOk;
-  FILE* file;
-  HighsFileType file_type;
-  return_status = interpretCallStatus(
-      options_.log_options,
-      openWriteFile(filename, "writeRunData", file, file_type), return_status,
-      "openWriteFile");
-  if (return_status == HighsStatus::kError) return return_status;
-  // Report to user that options are being written to a file
-  if (filename != "")
-    highsLogUser(options_.log_options, HighsLogType::kInfo,
-                 "Writing the run_data values to %s\n", filename.c_str());
-  return_status = interpretCallStatus(
-      options_.log_options,
-      writeRunDataToFile(file, run_data_.valid, run_data_.records, file_type),
-      return_status, "writeRunDataToFile");
-  if (file != stdout) fclose(file);
-  return return_status;
-}
-
 HighsStatus Highs::getInfoValue(const std::string& info,
                                 HighsInt& value) const {
   InfoStatus status = getLocalInfoValue(options_.log_options, info, info_.valid,
@@ -450,27 +385,6 @@ HighsStatus Highs::getInfoValue(const std::string& info, double& value) const {
   } else {
     return HighsStatus::kError;
   }
-}
-
-HighsStatus Highs::writeInfo(const std::string& filename) const {
-  HighsStatus return_status = HighsStatus::kOk;
-  FILE* file;
-  HighsFileType file_type;
-  return_status =
-      interpretCallStatus(options_.log_options,
-                          openWriteFile(filename, "writeInfo", file, file_type),
-                          return_status, "openWriteFile");
-  if (return_status == HighsStatus::kError) return return_status;
-  // Report to user that options are being written to a file
-  if (filename != "")
-    highsLogUser(options_.log_options, HighsLogType::kInfo,
-                 "Writing the info values to %s\n", filename.c_str());
-  return_status = interpretCallStatus(
-      options_.log_options,
-      writeInfoToFile(file, info_.valid, info_.records, file_type),
-      return_status, "writeInfoToFile");
-  if (file != stdout) fclose(file);
-  return return_status;
 }
 
 /**
@@ -821,39 +735,8 @@ HighsStatus Highs::readModel(const std::string& filename) {
   return returnFromHighs(return_status);
 }
 
-HighsStatus Highs::readBasis(const std::string& filename) {
-  materialiseSimplexAnswer(kBeersSimplexPartBasis);
-  this->logHeader();
-  HighsStatus return_status = HighsStatus::kOk;
-  // Try to read basis file into read_basis
-  HighsBasis read_basis = basis_;
-  return_status = interpretCallStatus(
-      options_.log_options,
-      readBasisFile(options_.log_options, model_.lp_, read_basis, filename),
-      return_status, "readBasis");
-  if (return_status != HighsStatus::kOk) return return_status;
-  // Basis read OK: check whether it's consistent with the LP
-  if (!isBasisConsistent(model_.lp_, read_basis)) {
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "readBasis: invalid basis\n");
-    return HighsStatus::kError;
-  }
-  // Update the HiGHS basis and invalidate any simplex basis for the model
-  basis_ = read_basis;
-  basis_.valid = true;
-  basis_.useful = true;
-  // Follow implications of a new HiGHS basis
-  newHighsBasis();
-  // Can't use returnFromHighs since...
-  return HighsStatus::kOk;
-}
-
 HighsStatus Highs::writeModel(const std::string& filename) {
   return writeLocalModel(model_, filename);
-}
-
-HighsStatus Highs::writePresolvedModel(const std::string& filename) {
-  return writeLocalModel(presolved_model_, filename);
 }
 
 HighsStatus Highs::writeLocalModel(HighsModel& model,
@@ -924,38 +807,6 @@ HighsStatus Highs::writeLocalModel(HighsModel& model,
     delete writer;
   }
   return returnFromHighs(return_status);
-}
-
-HighsStatus Highs::writeBasis(const std::string& filename) {
-  materialiseSimplexAnswer(kBeersSimplexPartBasis);
-  HighsStatus return_status = HighsStatus::kOk;
-  HighsStatus call_status;
-  FILE* file;
-  HighsFileType file_type;
-  call_status = openWriteFile(filename, "writeBasis", file, file_type);
-  return_status = interpretCallStatus(options_.log_options, call_status,
-                                      return_status, "openWriteFile");
-  if (return_status == HighsStatus::kError) return return_status;
-  call_status = normaliseNames(this->options_.log_options, this->model_.lp_);
-  return_status = interpretCallStatus(options_.log_options, call_status,
-                                      return_status, "normaliseNames");
-  assert(call_status != HighsStatus::kError);
-
-  // Report to user that basis is being written
-  if (filename != "") {
-    if (!basis_.valid) {
-      highsLogUser(options_.log_options, HighsLogType::kWarning,
-                   "No basis to write: generated null basis file %s\n",
-                   filename.c_str());
-      return_status = HighsStatus::kWarning;
-    } else {
-      highsLogUser(options_.log_options, HighsLogType::kInfo,
-                   "Writing the basis to %s\n", filename.c_str());
-    }
-  }
-  writeBasisFile(file, options_, model_.lp_, basis_);
-  if (file != stdout) fclose(file);
-  return return_status;
 }
 
 HighsStatus Highs::presolve() {
@@ -1068,8 +919,6 @@ HighsStatus Highs::run() {
   HighsStatus status = HighsStatus::kOk;
   if (this->options_.read_solution_file != "")
     status = this->readSolution(this->options_.read_solution_file);
-  if (this->options_.read_basis_file != "")
-    status = this->readBasis(this->options_.read_basis_file);
   if (this->options_.write_model_file != "")
     status = this->writeModel(this->options_.write_model_file);
 
@@ -1112,8 +961,6 @@ HighsStatus Highs::run() {
   if (this->options_.solution_file != "")
     status = this->writeSolution(this->options_.solution_file,
                                  this->options_.write_solution_style);
-  if (this->options_.write_basis_file != "")
-    status = this->writeBasis(this->options_.write_basis_file);
 
   return status;
 }
@@ -4737,39 +4584,6 @@ void Highs::reportSolvedLpQpStats() {
     highsLogUser(log_options, HighsLogType::kInfo,
                  "HiGHS run time      : %13.2f\n", run_time);
   }
-}
-
-HighsStatus Highs::crossover(const HighsSolution& user_solution) {
-  materialiseSimplexAnswer(kBeersSimplexPartAll);
-  HighsStatus return_status = HighsStatus::kOk;
-  HighsLogOptions& log_options = options_.log_options;
-  HighsLp& lp = model_.lp_;
-  if (lp.isMip()) {
-    highsLogUser(log_options, HighsLogType::kError,
-                 "Cannot apply crossover to solve MIP\n");
-    return_status = HighsStatus::kError;
-  } else if (model_.isQp()) {
-    highsLogUser(log_options, HighsLogType::kError,
-                 "Cannot apply crossover to solve QP\n");
-    return_status = HighsStatus::kError;
-  } else {
-    clearSolver();
-    solution_ = user_solution;
-    // Use IPX crossover to try to form a basic solution
-    return_status = callCrossover(options_, model_.lp_, basis_, solution_,
-                                  model_status_, info_, callback_);
-    if (return_status == HighsStatus::kError) return return_status;
-    // Get the objective and any KKT failures
-    info_.objective_function_value =
-        model_.lp_.objectiveValue(solution_.col_value);
-    getLpKktFailures(options_, model_.lp_, solution_, basis_, info_);
-  }
-  return returnFromHighs(return_status);
-}
-
-HighsStatus Highs::openLogFile(const std::string& log_file) {
-  highsOpenLogFile(options_.log_options, options_.records, log_file);
-  return HighsStatus::kOk;
 }
 
 HighsStatus Highs::closeLogFile() {
