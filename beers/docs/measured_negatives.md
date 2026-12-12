@@ -4021,6 +4021,25 @@ Verdict: not built. A third provider would reach 4 unsolved instances of
 this collection. Reopen if a collection with many unsolved declared-binary
 instances of the totally unimodular or enumerable kind appears.
 
+Follow-up on the four unsolved instances (2026-12-12, throwaway patch on
+1c89d04b86 that reads the screened boxes from a file, `-r mip-lp -t 300`, one
+thread, motherbase): the boxes move no root bound.
+
+- `neos-950242_50_50`: Optimal 24 in 1.7 s at the root on three seeds
+  (3 456 products); without the boxes no incumbent in 300 s at bound 24. The
+  gain is primal: next to the exact rows the stock rounding heuristic finds a
+  feasible point of value 24.
+- `neos-950242_0_100`: an incumbent of 4 instead of none, bound unchanged at
+  1 (also at 900 s); 46 368 products raise the presolve from 0.2 s to 27 s.
+- `cvs16r128-89_50_50`: the box is 0 because the follower's optimal value is
+  0 for every leader decision. No product remains, the instance is the plain
+  MIPLIB instance and stays unsolved.
+- `s100_50_50`: the root LP does not finish in 900 s in either arm.
+
+The boxes of this follow-up were not validated by brute force. The bilevel
+heuristics enabled under `-r mip-lp` in #420 find no incumbent on the two
+`neos-950242` instances as first reviewed.
+
 ### Exact rows of a declared-binary leader: forms tried (2026-12-09)
 
 The declared-binary gate of `bilevel_sd_exact_row` (solver_options.md) went
@@ -4052,6 +4071,28 @@ through four forms before the one kept. All numbers: motherbase, `-r mip-lp
   sub-MIP rule carries the gain (`interKP-500-100-2-4` 268 to 294 s without
   it, 96 to 127 s with it) and costs `OR5x250-0.75_8.dat-100` on all three
   seeds (2 to 9 s without it, 13 to 20 s with it).
+- **Sub-MIP rule alone on every class with exact rows** (2026-12-12,
+  1c89d04b86, one-row form, metalgearray, both arms of an instance run at the
+  same time in one L3 group; the machine carried other load, so the per-pair
+  ratios and node counts are the result, not the absolute times). 596 runs:
+  the 80 declared-binary instances and the 72 gated networks in both
+  relaxations at seed 0, the 37 knapsack interdiction instances on seeds 0
+  to 2. Removing the rule changes no solved count and no optimum. Shifted
+  geometric mean of the time without the rule over the time with it:
+  knapsack interdiction 0.978 over three seeds, OR and weish 1.479, K50xx
+  1.003, `tree-*` 1.183 (`lp-lp`) and 1.240 (`mip-lp`), `rndgraph-*` 1.094
+  and 1.208, all of seed 0 1.147; 81 of the 144 network pairs are more than
+  10 % slower without the rule and 6 faster. Without the rule the sub-MIPs
+  take 110 to 180 s of a 300 s run instead of 55 to 110 s: either the
+  generic separators work at the sub-MIP roots outside the LP-iteration
+  budget (47 s on `interKP-400-100-4-3`, 82 s on `OR30x250-0.50_7.dat-0`),
+  or the changed sub-MIP results lead the main tree to 2 to 5 times more
+  separation rounds (`rndgraph-*`, small OR instances). The rule stays, now
+  on the evidence of the network and OR classes. Two earlier observations
+  of this section do not reproduce on the one-row form: `interKP-500-100-2-4`
+  takes 35, 131 and 85 s with the rule and 47, 76 and 44 s without it, and
+  `OR5x250-0.75_8.dat-100` is slower without the rule (2.8 s to 20.7 s at
+  seed 0), not with it. The reversal was not investigated.
 - **Wall timers** per separator and per stock heuristic in the solving
   report, and a pair-branching counter (`BEERS_PAIR_BRANCH_STATS`): the
   instruments of these rounds, removed with them. What they showed: path
