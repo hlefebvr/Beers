@@ -2188,10 +2188,12 @@ if(BUILD_BEERS)
   # next to the capacity links.  Guarded, no presolve report shows a C5
   # call (so none a release; the build without the guard reports 8 calls in
   # the initial and 27 calls with 1 release in the restart presolve); the
-  # control without the links (no restart there) still calls C5.
+  # control without the links (no restart there) still calls C5.  Both run
+  # with the mip-lp heuristics off (BEERS_MIPLP_TREE_HEUR_OFF): with them
+  # the root proves the optimum before the restart under test.
   _beers_test(beers_synth_sd_capguard_c5 "synthetic/synth_sd_capguard_c5" 30
             "_miplp_guarded"
-            --relaxation mip-lp
+            --relaxation mip-lp ${BEERS_MIPLP_TREE_HEUR_OFF_SA}
             --threads 1 --require-optimal --reference-optimum 1.5
             --solver-arg=-V
             --require "C5 pair release off"
@@ -2203,7 +2205,7 @@ if(BUILD_BEERS)
     ENVIRONMENT "BEERS_PRESOLVE_TIMING=1;BEERS_ALLOW_MIP_LP=1")
   _beers_test(beers_synth_sd_capguard_c5 "synthetic/synth_sd_capguard_c5" 30
             "_miplp_runs"
-            --relaxation mip-lp
+            --relaxation mip-lp ${BEERS_MIPLP_TREE_HEUR_OFF_SA}
             --threads 1 --require-optimal --reference-optimum 1.5
             --solver-arg=-V
             --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
