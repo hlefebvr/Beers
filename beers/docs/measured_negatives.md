@@ -1633,8 +1633,8 @@ below; `solver_options.md` lists it under Removed options.)
 **`mip-lp`-aware primal heuristics: not built (2026-11-27,
 [issue #104](https://github.com/thkleinert/Beers/issues/104)); superseded 2026-12-12.** The issue
 was reopened and the heuristics now run under `-r mip-lp` with integer leader columns
-([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104), which has the measurement: 35 against
-32 solved on a 63-instance panel, time 0.926). The record of the first decision follows. The heuristics are written
+([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104), which has the measurement: 34 against
+32 solved on a 63-instance panel, time 0.952). The record of the first decision follows. The heuristics are written
 for the `lp-lp` model; under the internal `-r mip-lp` they stay off when the leader has
 integer columns. Measured from existing campaign logs (434 instances, `-r mip-lp -t 300 -j 1`,
 build 30022cd76c, matched `lp-lp` reference): 213 unsolved, of which 63 ran the tree without an

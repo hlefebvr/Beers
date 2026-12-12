@@ -249,41 +249,73 @@ Every candidate ends in the MIP's acceptance (`trySolution`), which checks integ
 full KKT vector after the integrality pre-gate of `inject_best`. Under `-V` the solve prints
 `[heuristics] enabled under mip-lp: <n> integer leader columns`.
 
-**Measured (issue #104, 2026-12-12).** `-r mip-lp -j 1 -t 120`, seed 0, a stratified panel of 63
-instances with integer leader columns (interKP 8, xuLarge 5, OR 6, K50xx 4, general 5, weish 2,
+**Measured (issue #104, 2026-12-12/13).** `-r mip-lp -j 1 -t 120`, seed 0, a stratified panel of
+63 instances with integer leader columns (interKP 8, xuLarge 5, OR 6, K50xx 4, general 5, weish 2,
 rndgraph 4, tree 2, 2AP05 4, bmilplib 3, interdiction 2, miblp 2, MIPLIB-derived 16), the build
-before issue #104 (68a27cb95f, heuristics off by the gate) against this branch with one engine at
-a time (the other engines' controls off) and with all of them. Timings are coarse: up to three
-of these runs, and at times other jobs, shared the machine.
+before issue #104 (68a27cb95f, heuristics off by the gate) against this branch. The base, PADM
+and all-engine arms of an instance ran at the same time on three cores of an otherwise idle
+machine, on the final build; the completion and dual vertex search arms (the other engines'
+controls off) come from a first campaign whose runs shared the machine with up to two more of
+these runs, so their times are coarser.
 
 | arm | solved | time (sgm, shift 1) | root incumbent | mean root primal gap | engine time (s, all runs) |
 |---|---|---|---|---|---|
 | gate (before) | 32 | 1.000 | 26 | 0.570 | -- |
-| completion | 33 | 0.930 | 39 | 0.380 | 6.1 |
-| completion + polish | 33 | 0.929 | 39 | 0.380 | 6.3 |
-| dual vertex search | 34 | 0.935 | 46 | 0.340 | 28.5 |
-| PADM (root and node) | 33 | 0.971 | 41 | 0.313 | 72.9 |
-| all | 35 | 0.926 | 53 | 0.190 | 87.9 |
+| completion (first campaign) | 33 | 0.930 | 39 | 0.380 | 6.1 |
+| completion + polish (first campaign) | 33 | 0.929 | 39 | 0.380 | 6.3 |
+| dual vertex search (first campaign) | 34 | 0.935 | 46 | 0.340 | 28.5 |
+| PADM (root and node) | 34 | 0.953 | 47 | 0.208 | 214.8 |
+| all | 34 | 0.952 | 53 | 0.177 | 240.1 |
 
-Before the MIP-block skip (`padm_block.cpp`: a first-block solve whose presolve-and-root
-estimate alone exceeds its clamp is not started) the PADM arm spent 229 s and measured 0.993:
-55 s on bab6_0_100 (57 120 binary leader columns, a run that ended 44 s past `-t`) and 18-20 s on
-each xuLarge1000 instance without finding a point. What PADM still spends goes to five MIPLIB-
-derived instances (ex10_50_50 15 s, eil33-2_0_100 11 s, cvs16r128-89_0_100 9 s, co-100_0_100
-6 s) and OR5x250-0.50_9.dat-50 (8 s); its gains are the root incumbents (41 against 26) and the
-generalized-interdiction family (general20-20-10-20-20-3 33 -> 4.5 s, general20-30-20-20-20-8
-solved). The root primal gap is |root incumbent - best known| / max(|.|),
-1 without a root incumbent. No run of any arm reports an optimum that differs from another arm's
-by more than the gap tolerance, and no Optimal/Infeasible disagreement. On the 27 instances no
-arm solves, the incumbent at the limit is better with all engines on 10, worse on 4
-(OR10x100-0.50_1.dat-50, cap6000-0.900000, eil33-2_0_100, xuLarge1000-10), equal or absent on
-13. interKP on a three-seed same-binary panel (8 instances, seeds 0-2): 12 of 24 solved in both
-arms, time 0.911. The polish never improved a root point under `mip-lp` (about 25 runs): with the
-integer leader columns fixed at the candidate's values it re-optimizes only the follower's face
-and the continuous leader columns, and the completion's point is already the follower's
-response there, so it measured neutral at negligible cost and runs as under `lp-lp`. `-r lp-lp`
-is unchanged: 18 of 18 solved test instances give the same status, nodes and objective as
-before (three time-limited runs differ in nodes reached).
+The root primal gap is |root incumbent - best known| / max(|.|), 1 without a root incumbent. The
+two instances that only the new arms solve are general20-30-20-20-20-8 (101 s) and
+biella1_0_100 (1.1 s); xuLarge1000-1 solved at 118 s in the first campaign and is at the limit
+in the paired run, so it is not counted. No run of any arm reports an optimum that differs from
+another arm's by more than the gap tolerance, and no Optimal/Infeasible disagreement. On the 29
+instances no arm solves, the incumbent at the limit with all engines on is better on 10, worse on
+4 (OR5x500-0.25_2.dat-100 by 0.13 %, cap6000-0.900000 by 0.005 %, xuLarge1000-10 -88.84 against
+-96, xuLarge1000-3 -94.78 against -99), equal or absent on 15; in the first campaign two other
+"worse" cases (eil33-2_0_100, cap6000) were machine load, the paired runs show eil33-2 equal.
+On xuLarge1000-10 the root-LP dual vertex search point triggers the first pair restart at node 0
+(columns 2454 -> 1654) where the base restarts at node 505 (-> 1475); the restart sequences differ
+and the base's -96 is never found. neos-950242_50_50 (`-t 300`; no incumbent in 300 s before):
+root PADM finds the optimum 24 in 0.7 s and the run is Optimal in 1.7 s; neos-950242_0_100 stays
+without an incumbent.
+
+What PADM costs: its root run without an incumbent gets the no-point budget (45 effort seconds
+at `-t 120`), and on the bmilplib instances it spends it on about 30 first-block MIP solves of
+1-2 s each, which the work charge counts close to their wall time (32.6 effort seconds for 37 s
+on bmilplib_360_4): bmilplib_210_2 2.5 -> 13.6 s, bmilplib_310_10 3.2 -> 20.7 s, bmilplib_360_4
+20.2 -> 65.7 s, where the base's tree finds the incumbent quickly. Its gains are the root
+incumbents (47 against 26), the generalized-interdiction family (general20-20-10-20-20-3
+32.5 -> 3.8 s, general20-30-20-20-20-8 solved) and neos-950242_50_50. No run of the PADM or
+all-engine arms ends more than 2 s past `-t`; bab2_0_100 ends 98-102 s past it in all three
+arms, the base included (outside the heuristics). Before the MIP-block repair the rule "skip a
+first-block solve whose quadratic size estimate exceeds the clamp" left PADM without its MIP
+block on 15 of the 63 instances and on both neos-950242; it skips none now.
+
+The dual vertex search from a fractional start (the root-LP and no-point lanes) fixes the integer
+columns at rounded values: in 14 of 21 such runs on the panel that broke a row without a dual
+column (`int_row_viol` > 0), and 13 of those 14 found nothing, for 16.8 s of the panel's DVS time;
+of the 7 runs whose rounded start broke no row, 6 found a point. A check that skips the walk on
+a broken row would save that time and lose one point; it is not built. tree-50_1-5-5_007 (0.6 ->
+1.6 s): with PADM's root point (28) the root's stock sub-MIP finds 25 where the base's finds the
+optimum 24, which the tree then reaches only at node 297. The polish never improved a root point
+under `mip-lp` (about 25 runs): with the integer leader columns fixed at the candidate's values it
+re-optimizes only the follower's face and the continuous leader columns, and the completion's
+point is already the follower's response there, so it measured neutral at negligible cost and
+runs as under `lp-lp`. interKP on a three-seed same-binary panel (8 instances, seeds 0-2, first
+campaign): 12 of 24 solved in both arms, time 0.911.
+
+Under `-r lp-lp` a model without integer columns keeps its tree: every solved vendored test
+instance outside the gated networks keeps status, nodes and objective against the base tip
+(1c89d04b86; time-limited runs differ in the nodes reached). The exact strong-duality models do
+not: their binarized linking columns make PADM's first block a MIP, which now runs without
+sub-MIPs, probing and enumeration and under the work charge, and the dual vertex search now walks
+on them (2.2 s on the 72 gated networks in total, the seeded walk pivoting until its dry window,
+without an improvement). On the 72 gated networks (`tree-*`, `rndgraph-*`, `-r lp-lp -t 120`)
+all 72 stay solved with the same optima, 46 with other node counts, at time 0.947 of the base
+tip.
 
 **Guessed-cutoff sub-MIP** (`bilevel_guessed_cutoff_submip`, `runGuessedCutoffSubMip`,
 `beers/mip/RootPrimal.cpp`, issue #275). On these models a good enough cutoff makes the
