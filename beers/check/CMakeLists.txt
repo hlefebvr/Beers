@@ -1573,15 +1573,18 @@ if(BUILD_BEERS)
   # cannot fail it.  PROCESSORS 2 tells ctest -j that its -j 2 run keeps two
   # threads busy; it schedules, it does not reserve CPUs against other
   # processes.
-  # (The barrier loop runs a model whose PRESOLVED form has no pairs.  Its
-  # replay of the deferred node points has no case here: no bilevel model of
-  # the test instances, the collection or the review panels reaches it with
-  # a node heuristic installed.  parallel_tree_search.md, "The
-  # node-heuristic hook", lists what such a model needs.)
-  add_test(NAME beers_node_hook_parallel_async
-           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
-                   async "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
-  set_tests_properties(beers_node_hook_parallel_async PROPERTIES PROCESSORS 2)
+  # The barrier loop runs a model whose PRESOLVED form has no pairs:
+  # synth_barrier_mkp under -r mip-lp, a binary leader over a follower the
+  # bilevel presolve resolves; since issue #104 such a leader gets the node
+  # heuristics, so the hook is installed (parallel_tree_search.md, "The
+  # node-heuristic hook").
+  foreach(_mode IN ITEMS async barrier)
+    add_test(NAME "beers_node_hook_parallel_${_mode}"
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
+                     ${_mode} "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}")
+  endforeach()
+  set_tests_properties(beers_node_hook_parallel_async
+    beers_node_hook_parallel_barrier PROPERTIES PROCESSORS 2)
 
   # The three feature controls that have no former variable, each switched
   # off, must keep the reference optimum: the complementarity tightening in

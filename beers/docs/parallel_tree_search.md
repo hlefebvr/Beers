@@ -212,29 +212,25 @@ node points: buffered= evicted= replayed= discarded= unreplayed= syncs=
 max-per-sync=` (`buffered` = the sum of the other four); ctest
 `beers_node_hook_parallel_async`.
 
-*The barrier loop's replay has no test since 2026-12-10.*  Its case was the
-exact strong-duality model without pairs, which no longer exists.  The
-replay is not dead code: the loop is chosen from the pairs of the PRESOLVED
-model (`TreeSearchDriver`), and the hook is installed whether or not
-pairs remain.  A bilevel model that uses it needs all of: at least two
+*The barrier loop's replay.*  The loop is chosen from the pairs of the
+PRESOLVED model (`TreeSearchDriver`), and the hook is installed whether or
+not pairs remain.  A bilevel model that uses it needs all of: at least two
 threads, a node heuristic installed, integer columns, and no pair left
-after presolve.  Today that leaves one shape:
-
-* under `-r mip-lp` a model with integer leader columns gets no node
-  heuristic at all (`setup_root_heuristics`, issue #104), and a model
-  without integer columns and without pairs is an LP, with no tree;
-* under `-r lp-lp` integer columns exist only where the exact rows declare
-  an implied-binary leader, and that model registers a pair on every
-  capacity row; the barrier loop needs the MIP presolve to resolve every
-  pair while a tree remains.
-
-The second case is not excluded by an argument.  No instance shows it:
-none of the 72 inter-fire instances, of 700 small gated networks or of the
-test instances has a presolved model without pairs and more than one node
-(scan of 2026-12-10).  When issue #104 installs node heuristics under
-`-r mip-lp`, a leader with integer columns over a lower level that the
-bilevel presolve resolves completely reaches the loop, and the test has to
-come back on such a model.
+after presolve.  From 2026-12-10 (the exact strong-duality rows keep the
+pairs) until issue #104 no bilevel model of the test instances had that
+shape: under `-r mip-lp` a leader with integer columns got no node
+heuristic.  Since issue #104 it does, and a leader with integer columns
+over a lower level that the bilevel presolve resolves completely reaches
+the loop.  The case uses a constructed model,
+`synthetic/synth_barrier_mkp`: 70 binary leader columns in five correlated
+knapsack rows over a follower without rows (a scan of the 434 curated
+instances under `-r mip-lp`, 8 s each, found no pair-free presolved model
+with a tree small enough for a test).  ctest
+`beers_node_hook_parallel_barrier` runs it at `-j 2` with the root
+heuristics off (root PADM's MIP first block is the whole leader problem
+there and closes the root) under a 2000-node limit and requires the
+barrier loop, at least three syncs and at least 32 replayed points, with
+a `-j 1` control (measured: 6 syncs, 82 replayed).
 
 What the hook sees: the node point of whichever worker hit the cadence, up
 to one pause interval old (its node may have branched or been pruned since:
