@@ -1349,7 +1349,8 @@ void HighsMipSolverData::runSetup() {
                      !capacityGuard;
   if (capacityGuard && numRestarts == 0 && beers::util::beers_verbose())
     std::printf("[sd-capbound-guard] on: presolve without existence-based "
-                "reductions, symmetry detection off\n");
+                "reductions (C5 pair release off), symmetry detection "
+                "off\n");
   numCliqueEntriesAfterPresolve = cliquetable.getNumEntries();
   // A restart whose presolve removed every complementarity pair leaves a
   // pairless MIP: from here on this solve, and the sub-MIPs it starts, plunge
