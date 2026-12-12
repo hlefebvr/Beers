@@ -63,7 +63,11 @@ thread_policy(LpSettings& settings, int threads)
 // max(2e-4 s, 6e-9 s x nonzeros), at the calibrated 2.1e8 ticks per
 // second, lies within 0.4x to 2.6x of the wall time on all ten.  It reads
 // only counts the MIP solver reports and the block's size, so it is
-// deterministic.
+// deterministic.  The constants are a fit: they hold for the LP engine, the
+// MIP solver's internals and the machine they were measured on, and move
+// with any of them (docs/determinism.md, "KNOWN LIMITATION" under the
+// BEERS_DETERMINISTIC default-flip measurement: the tick constants are
+// calibrated on one machine).
 constexpr double kMipTicksPerIterationFloor = 42000.0;
 constexpr double kMipTicksPerIterationNnz = 1.26;
 inline double

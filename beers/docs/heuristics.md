@@ -231,7 +231,10 @@ integral itself:
   of 2 000 to 1 454 686 block nonzeros the wall time per LP iteration of a block solve was
   0.8e-4 to 3.4e-4 s up to about 55 000 nonzeros and grew with the size above (1.3e-3 s at
   189 338, 4.7e-3 s at 1 454 686); max(2e-4 s, 6e-9 s x nonzeros) lies within 0.4x to 2.6x of
-  the wall time on all ten, while the joint LP's own work read only 0.03 to 0.34 of it. A block
+  the wall time on all ten, while the joint LP's own work read only 0.03 to 0.34 of it. The
+  constants are a fit tied to the LP engine, the MIP solver's internals and the machine that
+  measured them; see the calibration caveat in [determinism.md](determinism.md) ("KNOWN
+  LIMITATION", under the `BEERS_DETERMINISTIC` default-flip measurement). A block
   solve does only what the callback can
   stop and the charge counts: it runs without sub-MIPs (RINS, RENS, the root reduced-cost
   heuristic; feasibility jump is off by default), whose limit checks do not call back
@@ -282,15 +285,19 @@ and the base's -96 is never found. neos-950242_50_50 (`-t 300`; no incumbent in 
 root PADM finds the optimum 24 in 0.7 s and the run is Optimal in 1.7 s; neos-950242_0_100 stays
 without an incumbent.
 
-What PADM costs: its root run without an incumbent gets the no-point budget (45 effort seconds
-at `-t 120`), and on the bmilplib instances it spends it on about 30 first-block MIP solves of
-1-2 s each, which the work charge counts close to their wall time (32.6 effort seconds for 37 s
-on bmilplib_360_4): bmilplib_210_2 2.5 -> 13.6 s, bmilplib_310_10 3.2 -> 20.7 s, bmilplib_360_4
-20.2 -> 65.7 s, where the base's tree finds the incumbent quickly. Its gains are the root
-incumbents (47 against 26), the generalized-interdiction family (general20-20-10-20-20-3
-32.5 -> 3.8 s, general20-30-20-20-20-8 solved) and neos-950242_50_50. No run of the PADM or
-all-engine arms ends more than 2 s past `-t`; bab2_0_100 ends 98-102 s past it in all three
-arms, the base included (outside the heuristics). Before the MIP-block repair the rule "skip a
+What PADM costs with MIP blocks. Its budgets were sized for LP blocks: the root run without an
+incumbent gets the no-point cap (45 effort seconds at `-t 120`), and node PADM a clamp of 5x its
+remaining budget without an incumbent. Under `mip-lp` root PADM without an incumbent spends the
+cap on about 30 first-block MIP solves of 1-2 s each, which the work charge counts close to their
+wall time (32.6 effort seconds for 37 s on bmilplib_360_4): bmilplib_210_2 2.5 -> 13.6 s,
+bmilplib_310_10 3.2 -> 20.7 s, bmilplib_360_4 20.2 -> 65.7 s, where the base's tree finds the
+incumbent quickly; on the bmilplib instances 67-92 % of the run is PADM. Over the 65
+all-engine runs (the panel and both neos-950242) PADM takes 9.0 % of the run time. Sizing the
+budgets for MIP blocks is tracked in issue #428. Its gains are the root incumbents (47 against
+26), the generalized-interdiction family (general20-20-10-20-20-3 32.5 -> 3.8 s,
+general20-30-20-20-20-8 solved) and neos-950242_50_50. No run of the PADM or all-engine arms
+ends more than 2 s past `-t`; bab2_0_100 ends 98-102 s past it in all three arms, the base
+included, outside the heuristics (issue #429). Before the MIP-block repair the rule "skip a
 first-block solve whose quadratic size estimate exceeds the clamp" left PADM without its MIP
 block on 15 of the 63 instances and on both neos-950242; it skips none now.
 
@@ -307,15 +314,15 @@ point is already the follower's response there, so it measured neutral at neglig
 runs as under `lp-lp`. interKP on a three-seed same-binary panel (8 instances, seeds 0-2, first
 campaign): 12 of 24 solved in both arms, time 0.911.
 
-Under `-r lp-lp` a model without integer columns keeps its tree: every solved vendored test
-instance outside the gated networks keeps status, nodes and objective against the base tip
-(1c89d04b86; time-limited runs differ in the nodes reached). The exact strong-duality models do
-not: their binarized linking columns make PADM's first block a MIP, which now runs without
-sub-MIPs, probing and enumeration and under the work charge, and the dual vertex search now walks
-on them (2.2 s on the 72 gated networks in total, the seeded walk pivoting until its dry window,
-without an improvement). On the 72 gated networks (`tree-*`, `rndgraph-*`, `-r lp-lp -t 120`)
-all 72 stay solved with the same optima, 46 with other node counts, at time 0.947 of the base
-tip.
+Under `-r lp-lp` a model without integer columns keeps an identical tree: every solved vendored
+test instance outside the gated networks keeps status, nodes and objective against the base tip
+(1c89d04b86; time-limited runs differ in the nodes reached). The trees of models with binarized
+linking columns change: their exact strong-duality rows make PADM's first block a MIP, which
+now runs without sub-MIPs, probing and enumeration and under the work charge, and the dual vertex
+search now walks on them (2.2 s on the 72 gated networks in total, the seeded walk pivoting until
+its dry window, without an improvement). On the 72 gated networks (`tree-*`, `rndgraph-*`,
+`-r lp-lp -t 120`) all 72 stay solved with the same optima, and 46 have other node counts; time
+0.965 of the base tip in the review's rerun (0.947 in this branch's run).
 
 **Guessed-cutoff sub-MIP** (`bilevel_guessed_cutoff_submip`, `runGuessedCutoffSubMip`,
 `beers/mip/RootPrimal.cpp`, issue #275). On these models a good enough cutoff makes the
