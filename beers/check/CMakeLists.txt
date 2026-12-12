@@ -1165,14 +1165,18 @@ if(BUILD_BEERS)
   # (generalized interdiction) has an incumbent, no free column and 19
   # coupled follower rows, but 20 pair duals without a finite bound: the bounded-dual condition alone keeps the
   # rule off.  The runs stop on a node limit, not on the clock.  The
-  # mip-lp case switches the bilevel heuristics of issue #104 off: their
-  # early incumbent would remove the no-incumbent premise.
+  # mip-lp case runs with the exact strong-duality rows off and the bilevel
+  # heuristics of issue #104 off: OR10x500 has a declared-binary leader, so
+  # the exact rows would be built, and both they (through the sub-MIP
+  # heuristic they admit, which finds a point at the root) and the bilevel
+  # heuristics give an incumbent before the first pair branching, which
+  # removes the no-incumbent premise.
   add_test(
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
             -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
             -r mip-lp -t 120 -j 1 -V -o mip_max_nodes=500
-            ${BEERS_MIPLP_TREE_HEUR_OFF_O}
+            -o bilevel_sd_exact_row=off ${BEERS_MIPLP_TREE_HEUR_OFF_O}
   )
   set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
     ENVIRONMENT "BEERS_ALLOW_MIP_LP=1"
