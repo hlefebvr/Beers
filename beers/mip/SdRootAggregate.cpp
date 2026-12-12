@@ -847,6 +847,20 @@ static void rebuildGlobalDomainWithPools(HighsMipSolverData& mipdata) {
 // LP relaxation, the cut and conflict pools) takes the matrix to be
 // column-wise: read as column starts, row starts address past the index
 // array or give a different matrix.
+// Append the row lo <= a x to `h`; true when it landed.  addRow can return
+// kWarning for a row it still adds (it drops a tiny coefficient, say), and
+// counting such a row as refused left it in the model but not in the
+// postsolve stack's row map: the next restart's presolve then sized the map
+// below the model and threw (a random mip-lp instance under the literature
+// preset, once root PADM supplied an incumbent before the stock restart).
+static bool sdRootRowLanded(Highs& h, double lo,
+                            const std::vector<HighsInt>& inds,
+                            const std::vector<double>& vals) {
+  const HighsInt before = h.getNumRow();
+  h.addRow(lo, kHighsInf, (HighsInt)inds.size(), inds.data(), vals.data());
+  return h.getNumRow() > before;
+}
+
 static void adoptModelWithAppendedRows(HighsMipSolverData& mipdata,
                                        const Highs& h) {
   mipdata.presolvedModel = h.getLp();
@@ -971,8 +985,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // the log reported a successful append.  A failed append must be a
     // complete no-op instead, so the same-shaped M3 rule as passModel above
     // applies: presolvedModel is only overwritten on success.
-    if (h.addRow(blo, kHighsInf, (HighsInt)bi.size(), bi.data(), bv.data()) !=
-        HighsStatus::kOk) {
+    // Delivered means the row landed: addRow returns kWarning for a row it
+    // still adds (a coefficient it drops, say), so the row count decides,
+    // not the status (sdRootRowLanded).
+    if (!sdRootRowLanded(h, blo, bi, bv)) {
       highsLogUser(log_options, HighsLogType::kWarning,
                    "[sd-root-agg] REFUSED to append the degenerate LINEAR "
                    "lin_sd: addRow rejected the row (%d nonzeros) against the "
@@ -1456,8 +1472,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // only what actually landed, and never count a row we refused.  The
     // corners were checked for deliverable indices before the first LP.
     for (const auto& cr : d.corners) {
-      if (h.addRow(cr.rhs, kHighsInf, (HighsInt)cr.inds.size(), cr.inds.data(),
-                   cr.vals.data()) != HighsStatus::kOk) {
+      if (!sdRootRowLanded(h, cr.rhs, cr.inds, cr.vals)) {
         highsLogUser(log_options, HighsLogType::kWarning,
                      "[sd-root-agg] REFUSED an SD corner row (family %d, %d "
                      "nonzeros): addRow rejected it; not counted.\n",
@@ -1471,8 +1486,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     if (have_agg_row &&
         sdRootAggIndicesDeliverable(log_options, mipdata.presolvedModel,
                                     agg_inds, "the aggregated EF-LP row") &&
-        h.addRow(agg_rhs, kHighsInf, (HighsInt)agg_inds.size(),
-                 agg_inds.data(), agg_vals.data()) == HighsStatus::kOk)
+        sdRootRowLanded(h, agg_rhs, agg_inds, agg_vals))
       appended_agg = 1;
     have_agg_row = appended_agg != 0;
     nnew = appended_agg + appended_corners;
