@@ -1101,20 +1101,25 @@ reduced model above it, a point of `Q(p)` that satisfies `lambda = 0`.
 The natural candidate is `T(q)` for a point `q` of `Q(p)`. It keeps the
 objective and every `h_v` of a link (each is a pair member, so it is moved
 only when it is the released `lambda`, and then lowered to 0). But it does
-not keep the primal part: nothing in the certificate keeps the helper and
-the absorbers in the dual block (a free cost-0 follower or leader column
-qualifies as a helper, a cost-0 primal column singleton of an equality
-row as an absorber), and a column that presolve eliminated earlier is
+not keep the primal part: nothing in the certificate checks the block of
+the helper and the absorbers. On the KKT model as built they are
+dual-block columns (the rows of `lambda` are stationarity rows and rows of
+the strong-duality block, and a primal follower column sits in pair rows,
+which the certificate refuses), but presolve substitutions can bring
+columns of both blocks into one row (see "Which HiGHS presolve reductions
+are safe"), and a column that presolve eliminated earlier is
 reconstructed from the moved columns by the postsolve stack, whatever
-block it belongs to. So `T(q)` lies in `Q(p')` for another optimal primal
-part `p'`, and property (E) fails for `p`. (E) is what lets a later class
+block it belongs to. So `T(q)` can lie above another optimal primal part
+`p'`, and then nothing gives a point of `Q(p)` with `lambda = 0`:
+property (E) can fail for `p`. (E) is what lets a later class
 (P) restriction (the lock-based fixing that the guard keeps) choose its
 optimum freely; without it, a C5 release followed by such a fixing can, as
 far as the proof goes, keep only optima without a representative dual.
 Restricting C5 to dual-block helpers and absorbers with no eliminated
-column depending on them would close this gap for the initial presolve,
-but it is a second form of the rule for one class, and C5 has not fired on
-this class on any instance measured (below). Following the owner's rule,
+column depending on them might close this gap; that was not worked out,
+it would be a second form of the rule for one class, and C5 released no
+pair on the 72 benchmark instances of this class and one pair on 2400
+small networks (below). Following the owner's rule,
 C5 is switched off on models with capacity links instead. With C5 off,
 the question of the implications a restart carries over from a C5 release
 does not arise.
@@ -1153,7 +1158,43 @@ control, is the instrument with power.
 
 ### Cost of the C5 guard (2026-12-12)
 
-COST_PLACEHOLDER
+Two binaries built from the same tree on 2026-12-12, each copied with its
+library into its own directory and run with `LD_LIBRARY_PATH` on it:
+"base" is `feat/exact-sd-unified` at `68a27cb95f` (no C5 guard), "guard"
+is this branch (C5 off under the capacity guard). Instances: all 72 of
+BOBILib network-interdiction/inter-fire (36 `tree-*`, 36 `rndgraph-*`),
+`-r lp-lp` and `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`), `-t 300 -j 1 -V`,
+`BEERS_PRESOLVE_TIMING=1`, the two arms of one cell side by side on two
+pinned CPUs, one further single-thread job on the machine.
+
+| mode | solved guard / base | objectives equal | node counts equal | total time guard / base | shifted geometric mean (1 s) |
+|---|---|---|---|---|---|
+| `lp-lp` | 72 / 72 | 72 of 72 | 72 of 72 | 378.7 s / 378.1 s | 2.269 s / 2.270 s |
+| `mip-lp` | 72 / 72 | 72 of 72 | 72 of 72 | 325.2 s / 325.8 s | 2.022 s / 2.030 s |
+
+Every instance publishes capacity links. In the base arm C5 is called in
+the main presolve (7 calls per run) and releases no pair on any of the 144
+runs, also not in the 22 runs per mode that restart; in the guard arm it
+is not called in the main presolve. The trees are identical, so the guard
+costs nothing measurable on this class; the time differences are noise.
+(C5 is still called in sub-MIPs, where the guard is off by design.)
+
+**Brute force.** The generator of the PR #370 panel (`gen2.py`: tiny
+gated networks, every binary leader point enumerated) was extended by a
+decoupled follower side block (`gen7.py`: rows with right-hand side 0 and
+no leader entry over fixed, free and boxed cost-0 columns, some of them
+tight at every point, an idle budget column fixed at 0, a gate with upper
+bound 0), so that C5 has columns to release next to the capacity links.
+1200 instances (seeds 0-1199), both relaxations, `-t 30 -j 1`, with the
+base binary (C5 unguarded): 2400 runs, 1422 of them with capacity links;
+C5 released a pair in 396 runs, in one of them next to capacity links
+(seed 448 under `mip-lp`, in its restart presolve; vendored as
+`synth_sd_capguard_c5`). No run returned a wrong optimum; 4 runs on
+instances without links reached the time limit. Most instances whose side
+block gives C5 something to release fail the gated-network fingerprint,
+so the panel exercises C5 next to the cut only once. Finding no wrong
+optimum is not a proof that the unguarded C5 is safe; the guard does not
+rest on this panel.
 
 ## Status for the paper
 
