@@ -32,7 +32,6 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   returns: it requires a finite bound on every pair dual and counts the
   violated pairs at the canonical point only, instead of comparing that
   count with the vertex's (#413).
-||||||| 80dacb74bf
 - On the upstream ports branch, `third_party/highs/VENDORED.md` is the one
   document on the fork's relation to upstream HiGHS: base, which changes are
   bilevel-specific, and every patched upstream file (#422).
