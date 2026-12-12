@@ -2107,16 +2107,17 @@ if(BUILD_BEERS)
             --forbid "sd-capbound-guard"
             --require "^  Presolve +22 rows, 41 cols, ")
   # The C5 redundant-pair release is off under the capacity guard (issue
-  # #417): its presolve report (BEERS_PRESOLVE_TIMING) of the main MIP shows
-  # no C5 call with the capacity links, and calls in the matched control
-  # without them.  The report line is the one just before the presolve
-  # summary.
+  # #417): with the capacity links no presolve report (BEERS_PRESOLVE_TIMING,
+  # on stderr) shows a C5 call, and in the matched control without them the
+  # main presolve calls it.  The instance starts no sub-MIP that reaches
+  # the release, so every report of the guarded run reads 0 calls.
   _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
             "_lplp_c5_guarded"
             --threads 1 --require-optimal --reference-optimum 1
             --solver-arg=-V
             --require "C5 pair release off"
-            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(]0 calls[^\\n]*\\n  Presolve +23 rows, 43 cols, ")
+            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(]0 calls"
+            --forbid "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9]")
   set_tests_properties(beers_synth_sd_capguard_lplp_c5_guarded PROPERTIES
     ENVIRONMENT "BEERS_PRESOLVE_TIMING=1")
   _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
@@ -2125,7 +2126,7 @@ if(BUILD_BEERS)
             --solver-arg=-V
             --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
             --forbid "sd-capbound-guard"
-            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9][0-9]* calls[^\\n]*\\n  Presolve +22 rows, 41 cols, ")
+            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9][0-9]* calls")
   set_tests_properties(beers_synth_sd_capguard_lplp_c5_runs PROPERTIES
     ENVIRONMENT "BEERS_PRESOLVE_TIMING=1")
 
