@@ -1059,30 +1059,26 @@ if(BUILD_BEERS)
     PASS_REGULAR_EXPRESSION "Status +Memory limit reached")
 
   # The automatic branching-point rule (branching_policies.md, section 7)
-  # needs an incumbent at the first tree branching before it may choose the
-  # face point.  bmilplib_410_8 under -r mip-lp has none there, and its
-  # violated-pair ratio (40 at the canonical point against 38 at the node
-  # point) alone would turn the rule on: the
-  # decision must be the node point, taken before the face LP (canonical
-  # point -1).  The run stops on a node limit, not on the clock.  The test
-  # tells the incumbent condition from the ratio test only while that ratio
-  # stays at or above 1.05 on this instance.  OR10x500-0.50_6.dat-0 under
-  # -r lp-lp has an incumbent: the ratio test still runs and decides (130
-  # violated pairs at the node point, 139 at the canonical point, from either
-  # root vertex; below 30 the rule would decide before the face LP and this
-  # test would fail).  The cold route (bilevel_node_lp_cold_solves) gives
-  # OR10x100-0.50_10.dat-50, the instance main used for this test, 29
-  # violated pairs at the first branching, and its run decides before the
-  # face LP.
+  # needs boxed pair duals and an incumbent at the first tree branching
+  # before it may choose the face point, and decides both before the face
+  # LP (canonical point -1).  OR10x500-0.50_6.dat-0 has boxed duals and at
+  # least two coupled follower rows; under -r mip-lp it has no incumbent at
+  # its first pair branching (reached after a few hundred nodes of integer
+  # branching), so the incumbent condition alone keeps the rule off.  Under
+  # -r lp-lp it has an incumbent and the rule turns on (140 violated pairs at
+  # the canonical point, at least 30 needed).  general20-20-10-20-20-4
+  # (generalized interdiction) has an incumbent, no free column and 19
+  # coupled follower rows, but 20 pair duals without a finite bound: the bounded-dual condition alone keeps the
+  # rule off.  The runs stop on a node limit, not on the clock.
   add_test(
     NAME beers_branching_point_auto_no_incumbent
     COMMAND $<TARGET_FILE:beers>
-            -i "${BEERS_INSTANCE_ROOT}/benchmark-mixed-integer/bmilplib_410_8"
-            -r mip-lp -t 120 -j 1 -V -o mip_max_nodes=5
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
+            -r mip-lp -t 120 -j 1 -V -o mip_max_nodes=500
   )
   set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
     ENVIRONMENT "BEERS_ALLOW_MIP_LP=1"
-    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): off \\([^\n]*incumbent no, violated pairs at first branching [0-9]+, at its canonical point -1\\)"
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): off \\([^\n]*free columns 0, coupled follower rows [1-9][0-9]*, unbounded pair duals 0, incumbent no, violated pairs at first branching [0-9]+, at its canonical point -1\\)"
     FAIL_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): on")
   add_test(
     NAME beers_branching_point_auto_incumbent
@@ -1091,7 +1087,16 @@ if(BUILD_BEERS)
             -r lp-lp -t 60 -j 1 -V
   )
   set_tests_properties(beers_branching_point_auto_incumbent PROPERTIES
-    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): (on|off) \\([^\n]*incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+\\)")
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): on \\([^\n]*unbounded pair duals 0, incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+\\)")
+  add_test(
+    NAME beers_branching_point_auto_unbounded_duals
+    COMMAND $<TARGET_FILE:beers>
+            -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-10-20-20-4"
+            -r lp-lp -t 60 -j 1 -V -o mip_max_nodes=50
+  )
+  set_tests_properties(beers_branching_point_auto_unbounded_duals PROPERTIES
+    PASS_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): off \\([^\n]*free columns 0, coupled follower rows [1-9][0-9]*, unbounded pair duals [1-9][0-9]*, incumbent yes, violated pairs at first branching [0-9]+, at its canonical point -1\\)"
+    FAIL_REGULAR_EXPRESSION "Face-canonical branching \\(auto\\): on")
 
   # The node queue's self-check on a 1,400-node tree: every queued stack
   # against the domain's reduction, every pop against the stack queued, and
