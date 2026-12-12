@@ -50,22 +50,28 @@ thread_policy(LpSettings& settings, int threads)
 }
 
 // The work of a MIP block solve, in block work units: the larger of the
-// MIP's joint-LP work reading and a charge for its LP iterations scaled by
-// the block's nonzeros, plus a fixed share for its presolve and root
-// (kMipRootItersPerNnz iterations per nonzero, the guessed-cutoff sub-MIP's
-// estimate).  The joint LP alone misses the MIP's presolve, separation,
-// heuristics and sub-MIPs, which dominate a dense block: on
-// bmilplib_110_10 under -r mip-lp a first block of 13 000 nonzeros spends
-// 1-3 s per solve on a few thousand LP iterations.  The charge reads only
-// counts the MIP solver reports, so it is deterministic.
-constexpr double kMipTicksPerIterNnz = 9.0;
-constexpr double kMipRootItersPerNnz = 0.07;
+// MIP's joint-LP work reading and a charge per LP iteration of the solve.
+// The joint LP alone misses most of a block solve (its presolve,
+// separation, propagation and node handling): against wall time it read
+// 0.03-0.34 of the calibrated rate on six instances.  The charge per
+// iteration is fitted to the wall time per LP iteration of block solves
+// under -r mip-lp with the block's sub-MIPs, probing and enumeration off,
+// on ten instances of 2 000 to 1 454 686 block nonzeros: 0.8e-4 to 3.4e-4 s
+// up to about 55 000 nonzeros, then growing with the size (bmilplib_210_2
+// 5.8e-4 s at 64 580, air04-0.100000 2.0e-4 s at 72 965, bmilplib_360_4
+// 1.3e-3 s at 189 338, xuLarge1000-3 4.7e-3 s at 1 454 686).  The fit
+// max(2e-4 s, 6e-9 s x nonzeros), at the calibrated 2.1e8 ticks per
+// second, lies within 0.4x to 2.6x of the wall time on all ten.  It reads
+// only counts the MIP solver reports and the block's size, so it is
+// deterministic.
+constexpr double kMipTicksPerIterationFloor = 42000.0;
+constexpr double kMipTicksPerIterationNnz = 1.26;
 inline double
 mip_solve_work(double joint_lp_ticks, double lp_iterations, double nnz)
 {
-  return std::max(joint_lp_ticks,
-                  (lp_iterations + kMipRootItersPerNnz * nnz) * nnz
-                    * kMipTicksPerIterNnz);
+  const double per_iteration = std::max(kMipTicksPerIterationFloor,
+                                        kMipTicksPerIterationNnz * nnz);
+  return std::max(joint_lp_ticks, lp_iterations * per_iteration);
 }
 
 // The MIP start of a MIP block, completed on the block's LP route.  The
@@ -206,16 +212,34 @@ PadmBlock::impose_integrality(const std::vector<Index>& cols)
   // batched: the per-column setter is O(num_col) inside the solver
   if (!lp_)
     ::beers::util::hgs_vtype_set(model_, cols, ::beers::util::hgs_integer());
-  // No RINS or RENS inside a MIP block: their sub-MIPs (with restarts and
-  // sub-MIPs of their own) carry the cost of a block solve and are not
-  // counted by its work (mip_solve_work).  On exp-1-500-5-5_0_100 under
-  // -r mip-lp, first-block solves of one node spent 6.4 of 7.3 s in 85
-  // sub-MIP calls; root PADM then ran past the -t limit.  The block keeps
-  // its previous iterate as MIP start, its cuts and its tree.
+  // What a MIP block solve does is what its work (mip_solve_work) counts
+  // and what the MIP solver can stop at its limit checks:
+  //  - no sub-MIPs: RINS, RENS and the root reduced-cost heuristic solve
+  //    sub-MIPs (with restarts and sub-MIPs of their own) whose work the
+  //    block does not see and whose limit checks do not call back.  On
+  //    exp-1-500-5-5_0_100 under -r mip-lp first-block solves of one node
+  //    spent 6.4 of 7.3 s in 85 sub-MIP calls.  (Feasibility jump is off by
+  //    default.)
+  //  - no probing and no solution enumeration in the block's presolve:
+  //    both start with clique extraction over the binary rows
+  //    (HPresolve::prepareProbing -> HighsCliqueTable::extractCliques),
+  //    which checks neither the time limit nor a work limit.  On bab6_0_100
+  //    under -r mip-lp (57 120 binary leader columns) one block presolve
+  //    sat 51 s in it, every stack sample inside extractCliques, and the
+  //    solve ended 44 s past -t.
+  // The block keeps its previous iterate as MIP start, its cuts and its
+  // tree; separation is charged through its LP iterations only.
   if (!cols.empty() && !lp_)
     {
       model_.setOptionValue("mip_heuristic_run_rins", false);
       model_.setOptionValue("mip_heuristic_run_rens", false);
+      model_.setOptionValue("mip_heuristic_run_root_reduced_cost", false);
+      model_.setOptionValue("mip_heuristic_run_feasibility_jump", false);
+      HighsInt rule_off = 0;
+      model_.getOptionValue("presolve_rule_off", rule_off);
+      rule_off |= (HighsInt(1) << int(kPresolveRuleProbing))
+                  | (HighsInt(1) << int(kPresolveRuleEnumeration));
+      model_.setOptionValue("presolve_rule_off", rule_off);
     }
   mip_ = mip_ || !cols.empty();
 }
@@ -361,28 +385,6 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
                        const std::atomic<bool>* stop, const TraceTag& tag)
 {
   Highs& m = model_;
-  // A MIP block solve whose presolve-and-root share alone (mip_solve_work
-  // at zero iterations) exceeds the clamp is not started: it could only be
-  // interrupted after the clamp, and on a large leader the MIP's presolve
-  // and root LP are not interrupted at all (bab6_0_100 under -r mip-lp,
-  // 57 120 binary leader columns: one first-block solve ran 52.7 s, past
-  // the -t limit).  The skip is a clamp hit, as the guessed-cutoff sub-MIP
-  // skips a call whose estimate alone exhausts its allowance.
-  if (mip_ && tick_clamp > 0.0
-      && padm_block_detail::mip_solve_work(
-           0.0, 0.0, double(m.getLp().a_matrix_.numNz())) > tick_clamp)
-    {
-      clamp_hit_ = true;
-      if (padm_block_detail::subsolve_trace())
-        std::fprintf(stderr,
-                     "[padm-subsolve] block=%s mip skipped: root estimate "
-                     "%.4g over clamp %.4g (nnz=%d)\n",
-                     tag.block,
-                     padm_block_detail::mip_solve_work(
-                       0.0, 0.0, double(m.getLp().a_matrix_.numNz())),
-                     tick_clamp, int(m.getLp().a_matrix_.numNz()));
-      return MIPSolverExitCode::TIME_LIMIT;
-    }
   // The solver reads time_limit against the model's CUMULATIVE run clock
   // (determinism.md, #27), and this model persists across solves and
   // node-PADM runs: a bare per-solve limit refuses every solve once the

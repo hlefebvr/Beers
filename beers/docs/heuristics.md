@@ -226,12 +226,22 @@ integral itself:
   integer leader included, so it is a MIP. Such a block solve is bounded deterministically: a
   MIP interrupt callback reads its work at the MIP solver's limit checks and stops it at the
   run's tick clamp, and the work is booked into the run's budget (`mip_solve_work` in
-  `padm_block.cpp`: the larger of the MIP's joint-LP work and its LP iterations times the
-  block's nonzeros times 9 ticks, plus 0.07 iterations per nonzero for its presolve and root).
-  The block runs without RINS and RENS, whose sub-MIPs that work does not see
-  (exp-1-500-5-5_0_100: 6.4 of 7.3 s of a one-node block solve in 85 sub-MIP calls). The charge
-  is a size-scaled estimate: against wall time it ran 3x low on exp-1-500-5-5_0_100 and 5x high
-  on bmilplib_110_10.
+  `padm_block.cpp`: the larger of the MIP's joint-LP work and a charge per LP iteration of
+  max(42 000, 1.26 x block nonzeros) ticks). The charge is fitted, not modelled: on ten instances
+  of 2 000 to 1 454 686 block nonzeros the wall time per LP iteration of a block solve was
+  0.8e-4 to 3.4e-4 s up to about 55 000 nonzeros and grew with the size above (1.3e-3 s at
+  189 338, 4.7e-3 s at 1 454 686); max(2e-4 s, 6e-9 s x nonzeros) lies within 0.4x to 2.6x of
+  the wall time on all ten, while the joint LP's own work read only 0.03 to 0.34 of it. A block
+  solve does only what the callback can
+  stop and the charge counts: it runs without sub-MIPs (RINS, RENS, the root reduced-cost
+  heuristic; feasibility jump is off by default), whose limit checks do not call back
+  (exp-1-500-5-5_0_100: 6.4 of 7.3 s of a one-node block solve in 85 sub-MIP calls), and its
+  presolve runs without probing and solution enumeration. Both start with clique extraction
+  (`HPresolve::prepareProbing`, `HighsCliqueTable::extractCliques`), which checks neither the
+  time limit nor a work limit: on bab6_0_100 (57 120 binary leader columns) one block presolve
+  sat 51 s in it, every stack sample inside `extractCliques`, and the solve ended 44 s past
+  `-t`. Without it that block solve takes 2.5 s and stops at the clamp, and the run ends at
+  `-t`. Separation inside a block is charged through its LP iterations only.
 - **User heuristics.** The candidate layout is the same in both relaxations; see
   [Coexistence](#coexistence).
 
