@@ -195,6 +195,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   provider for the 208 declared-binary `-r mip-lp` instances without exact
   strong-duality rows: the best of all methods bounds 56 of them, of which
   only 4 are unsolved at 300 s; it is not built.
+- `measured_negatives.md` records the follow-up run of the screened dual
+  boxes on the four unsolved instances and the measurement of the sub-MIP
+  separator rule on every class with exact strong-duality rows.
 
 ### Removed
 
