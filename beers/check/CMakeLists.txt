@@ -2106,6 +2106,60 @@ if(BUILD_BEERS)
             --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
             --forbid "sd-capbound-guard"
             --require "^  Presolve +22 rows, 41 cols, ")
+  # The C5 redundant-pair release is off under the capacity guard (issue
+  # #417): with the capacity links no presolve report (BEERS_PRESOLVE_TIMING,
+  # on stderr) shows a C5 call, and in the matched control without them the
+  # main presolve calls it.  The instance starts no sub-MIP that reaches
+  # the release, so every report of the guarded run reads 0 calls.
+  _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
+            "_lplp_c5_guarded"
+            --threads 1 --require-optimal --reference-optimum 1
+            --solver-arg=-V
+            --require "C5 pair release off"
+            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(]0 calls"
+            --forbid "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9]")
+  set_tests_properties(beers_synth_sd_capguard_lplp_c5_guarded PROPERTIES
+    ENVIRONMENT "BEERS_PRESOLVE_TIMING=1")
+  _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
+            "_lplp_c5_runs"
+            --threads 1 --require-optimal --reference-optimum 1
+            --solver-arg=-V
+            --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
+            --forbid "sd-capbound-guard"
+            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9][0-9]* calls")
+  set_tests_properties(beers_synth_sd_capguard_lplp_c5_runs PROPERTIES
+    ENVIRONMENT "BEERS_PRESOLVE_TIMING=1")
+  # The same guard in a restart presolve, where C5 would release a pair:
+  # synth_sd_capguard_c5 (gated network of the issue #417 brute-force panel,
+  # generator gen7.py seed 448, gen2.py's network plus a decoupled follower
+  # side block; brute-force optimum 1.5) restarts once under mip-lp, and the
+  # restart presolve of the build without the C5 guard released one pair
+  # next to the capacity links.  Guarded, no presolve report shows a C5
+  # call (so none a release; the build without the guard reports 8 calls in
+  # the initial and 27 calls with 1 release in the restart presolve); the
+  # control without the links (no restart there) still calls C5.
+  _beers_test(beers_synth_sd_capguard_c5 "synthetic/synth_sd_capguard_c5" 30
+            "_miplp_guarded"
+            --relaxation mip-lp
+            --threads 1 --require-optimal --reference-optimum 1.5
+            --solver-arg=-V
+            --require "C5 pair release off"
+            --require "^[[]pair-restart[]] #1 "
+            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(]0 calls"
+            --forbid "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9]"
+            --forbid ", [1-9][0-9]* releases[)]")
+  set_tests_properties(beers_synth_sd_capguard_c5_miplp_guarded PROPERTIES
+    ENVIRONMENT "BEERS_PRESOLVE_TIMING=1;BEERS_ALLOW_MIP_LP=1")
+  _beers_test(beers_synth_sd_capguard_c5 "synthetic/synth_sd_capguard_c5" 30
+            "_miplp_runs"
+            --relaxation mip-lp
+            --threads 1 --require-optimal --reference-optimum 1.5
+            --solver-arg=-V
+            --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
+            --forbid "sd-capbound-guard"
+            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9][0-9]* calls")
+  set_tests_properties(beers_synth_sd_capguard_c5_miplp_runs PROPERTIES
+    ENVIRONMENT "BEERS_PRESOLVE_TIMING=1;BEERS_ALLOW_MIP_LP=1")
 
   # The probe route (M11): the complementarity probe's warm re-solves
   # (its private LP copy past the first, native solve) on Beers LP,
