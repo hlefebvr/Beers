@@ -1035,8 +1035,9 @@ and using it as a pivot is of class (V).
 
 **(A6), since issue #417.** Until #417, (A6) assumed that every pair
 feature keeps its documented contract. The audit below replaces that
-assumption by a classification of each feature from its code path; what
-remains assumed is listed at its end.
+assumption by a classification of each feature from its code path. The
+assumption does not vanish: it moves into (A5), which now also states that
+the table below is complete.
 
 ## The pair features next to the capacity cut (#417)
 
@@ -1070,6 +1071,7 @@ are those of `ll_presolve_spec.md`.
 | feature | where | removes | class | verdict next to the cut |
 |---|---|---|---|---|
 | C1.a duality fixing, C1.b dead rows and bound releases, elastic chain (C1.c), C1.e empty-D pins | `LLPresolve` (front end) | follower bounds pinned, duals pinned to 0, rows flipped to `=` | universal or downward on the dual (see "Four kinds of restriction"); C1.e removes only duals | **proven** (#182: part of the definition of `M`; the composition lemma; single-rule certificates (A3)) |
+| upper-level presolve: interval bound tightening on the leader rows, rounded for integer leader columns | `ULPresolve::fbbt_leader_boxes` (front end, `bilevel_presolve_upper_level`) | leader values that no point satisfying the leader rows takes | valid for every leader-feasible point; follower boxes are read, never written | **proven**: it acts before `M` is built and removes no bilevel-feasible point, so every `Q(p)` is unchanged (the dominated-column fixing that used to live here is now the lock-based fixing in HPresolve, row below) |
 | C1.d dominated bounds, closed form `M_r`, reachability bound `M_v` | `LLPresolve::apply_dominated`, `lambda_bound_derivation.h`, `gated_network_structure.h` | dual values above the bound | existence-based (representative dual) | **proven** (#182: upward shift, downward operator and seed; "The combinations the code builds") |
 | complementarity bound tightening: C2 scratch FBBT, C3 member upper bounds, the free-dual pass, the pair rules `col-dual-zero`, `col-slack-zero`, `col-slack-pos`, `col-dual-pos`, `row-dual-zero`, `row-nonbinding`, `row-pin-active` | `HPresolve::complementarityBoundTighten`, `complFreeDualUbPass` | dual values above an interval bound; the side of a pair whose partner is provably positive; a row pinned active | valid for every point of the system read (interval arithmetic on rows and hard bounds, then the pair condition) | **proven** (class (V)) |
 | C6 infeasibility prescan | `HPresolve::complInfeasiblePrescan` | the whole model, when both sides of a pair are provably positive | valid for every point (read-only) | **proven** (class (V)) |
@@ -1081,6 +1083,10 @@ are those of `ll_presolve_spec.md`.
 | complementarity propagation (member pins, row pins, nonbinding rows) | `HighsDomain` members in `beers/mip/DomainMembers.cpp` (`bilevel_compl_propagation`) | pair sides, row slack | valid for every point of the domain read | **proven** (Lemma 2) |
 | lambda probe pins | `beers/mip/LambdaProbe.cpp` (`bilevel_lambda_probing`) | a pinned primal side in the local domain | valid for every point of the local domain (which may hold cutoff-based bounds) | **proven** (Lemma 2) |
 | root complementarity probe and its decisions, pair-restart check decisions | `beers/mip/MipSolverDataProbe.cpp`, `HighsMipSolverData::incumbentCutoffDecides` (`bilevel_root_probing`, `bilevel_mixed_pair_restarts`) | refuted sides, the whole tree when no improving point exists | cutoff-based ("no solution below the limit") | **proven** while the limit is above the optimum |
+| root reduced-cost caps inside the probe pass: `x <= max(value, lower) + (cutoff - root LP value) / d` on pair members, then propagation | `HighsMipSolverData::applyRootRedcostCaps` | member values above the cap, in the probe's domain (the decisions it leads to reach the global domain) | cutoff-based (reduced-cost fixing against the root LP under the cutoff) | **proven** |
+| FBBT of harvested probe dual proofs on the global domain | `HighsMipSolverData::applyProbeProofFBBT` | column values that violate a dual proof `sum vals x <= rhs` of a refuted probe LP (Farkas or objective-bound exit, globalized against the pristine domain) | cutoff-based: each proof holds for every point of the global domain with objective below the cutoff, and the step is single-row interval arithmetic on it | **proven** |
+| improving-solution lower bound of the root probe: the maximum over probed pairs of `min(zA, zB)`, recorded only below the cutoff and folded into the global lower bound | `HighsMipSolverData::updateProbeImprovingLb`, `updateLowerBound` | no column value; it raises the global dual bound, which ends the search earlier | cutoff-based: an improving point takes one side of each pair, so its objective is at least the LP bound of that side; the points of `W` have the optimal objective, so the bound does not exceed it while the limit is above the optimum | **proven** |
+| global bounds from the open nodes: a column bound becomes the loosest bound of that side over all open nodes | `HighsNodeQueue` (`beers/mip/NodeQueueMembers.cpp`) | values that no open node admits | valid for every point that lies in an open node | **proven**: by Lemma 2 a point of `W` lies in an open node while the limit is above the optimum, so it satisfies the deduced bounds |
 | reduced-cost tightening on pair columns (root replay, node) | `beers/mip/MipSolverDataProbe.cpp` (`bilevel_reduced_cost_tightening`) | member upper bounds | cutoff-based | **proven** |
 | dual clean-up | `beers/mip/LambdaCleanup.cpp` (`bilevel_dual_cleanup`) | a subtree, when the stationarity system has no dual point in the local domain; otherwise it only changes which dual the branching rule scores | valid for every point of the local domain (which may hold cutoff-based bounds) | **proven** (Lemma 2). This corrects the earlier statement that the clean-up imposes nothing |
 | branching-point prune at a gap of zero | `beers/mip/ComplementarityBranching.cpp` | a node whose bound reaches the limit | cutoff-based | **proven** |
@@ -1217,7 +1223,7 @@ For the shipped solver:
   the capacity-cut guard leaves only presolve reductions of these classes
   and switches symmetry handling off on the main MIP; sub-MIPs act on the
   main search only through their solutions.
-* **Proven, pair features (#417):** with the pairs registered next to the
+* **Proven under (A5), pair features (#417):** with the pairs registered next to the
   rows, every pair feature that runs on this class is valid for every
   point of the system it reads, cutoff-based, or one of the representative
   dual bounds of #182; per feature in the table of "The pair features next
@@ -1230,7 +1236,11 @@ For the shipped solver:
   pins, the root probe and the pair-restart decisions, reduced-cost
   tightening on pairs, the dual clean-up's prune, the branching-point
   prune, pair branching, complementarity and bound-product cuts and their
-  globalization, conflicts, pair restarts and the primal heuristics.
+  globalization, conflicts, pair restarts and the primal heuristics; the
+  probe's reduced-cost caps, proof FBBT and improving-solution lower bound,
+  the global bounds from the open nodes and the upper-level presolve. This
+  is conditional on (A5): the table must list every feature that removes
+  points on this class.
 * **Switched off, not proven:** on this class, the existence-based HiGHS
   presolve reductions at applications whose restriction involves a
   dual-block column, the objective-based fixing of a dual-block or
@@ -1283,9 +1293,10 @@ For the shipped solver:
     bounds, cuts or prunes on pair models, not by tracing every call site,
     and the parallel tree's merge of worker domain changes was not audited
     separately;
-  * (A6) is no longer an assumption: since #417 the pair features are
-    classified from their code paths, and the one existence-based pair
-    rule without a proof (C5) is switched off on this class.
+  * (A6) is folded into (A5): since #417 the pair features are classified
+    from their code paths, and the one existence-based pair rule without a
+    proof (C5) is switched off on this class; what remains assumed is that
+    the #417 table is complete, which (A5) states.
 
 ## Evidence (2026-11-29, temporary instruments, not committed)
 
