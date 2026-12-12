@@ -3968,6 +3968,59 @@ capacity links restricted to exact products, and pair branching for the
 rest. Reopen when an instance class with a real mix appears, or when a new
 source of dual boxes gives finite boxes on part of the coupled rows.
 
+### A third dual-box provider for declared-binary instances (screened offline, not built, 2026-12-11)
+
+On 208 instances of the 434 collection under `-r mip-lp` every linking
+variable is declared binary, but `bilevel_sd_exact_row` builds no rows,
+because a coupled follower dual has no finite upper bound from the existing
+providers. 92 of the 208 are unsolved at 300 s. The question was whether a
+generic third provider could supply the missing boxes. The screening was
+offline; the solver was not changed.
+
+Each method was asked to bound every coupled dual of an instance by at most
+1e6. The table counts the instances where it did, of the 208 and of the 92
+unsolved ones. The first two methods give a box valid for every optimal dual;
+the others give a box valid for one optimal vertex per leader decision
+(representative-valid), which is enough for the exact rows.
+
+| method | of 208 | of 92 unsolved |
+|---|---|---|
+| LP over the dual polyhedron | 0 | 0 |
+| bound over the optimal face | 2 | 0 |
+| optimal face plus a singleton shift | 17 | 1 |
+| plus a totally unimodular follower, vertex bound the sum of `abs(d)` | 44 | 4 |
+| plus capped vertex enumeration | 50 | 4 |
+| Hadamard/Cramer bound alone | 26 | 0 |
+| best of all methods | 56 | 4 |
+
+49 of the 56 instances with a usable box already solve. The four unsolved
+ones are `cvs16r128-89_50_50`, `neos-950242_0_100`, `neos-950242_50_50` and
+`s100_50_50`.
+
+Two further candidates collapse by proof. A follower policy combined with
+weak duality gives exactly the bound over the optimal face. The KKT
+relaxation with a cutoff gives exactly the plain LP over the dual polyhedron.
+
+The rest is out of reach for a generic provider. The general20 and general30
+instances (27 of the unsolved ones) have an elastic follower whose slack
+costs 1e5, and a probe shows that the smallest valid box is already 4.7e6 to
+1.7e7. The other 61 unsolved instances are derived from MIPLIB and have no
+finite LP-based bound: coupled equality rows have free duals, some coupled
+rows have no follower column, and some rays span several rows. The exact
+vertex maximum did not close a single row in 200 000 nodes on two of them.
+
+Checks: a brute force over every binary leader decision on 20 small
+instances, and over sampled decisions on larger ones, found no violated
+bound, and the check itself was shown to be live, not vacuous. Limits: on
+`neos-950242` and `s100` almost no sampled leader decision was
+follower-feasible, so their bounds rest on the proof alone. The bounds were
+derived on the raw follower, not on the presolved model. 46 instances hit a
+cap in two of the methods.
+
+Verdict: not built. A third provider would reach 4 unsolved instances of
+this collection. Reopen if a collection with many unsolved declared-binary
+instances of the totally unimodular or enumerable kind appears.
+
 ### Exact rows of a declared-binary leader: forms tried (2026-12-09)
 
 The declared-binary gate of `bilevel_sd_exact_row` (solver_options.md) went
