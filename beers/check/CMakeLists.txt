@@ -2134,7 +2134,9 @@ if(BUILD_BEERS)
   # generator gen7.py seed 448, gen2.py's network plus a decoupled follower
   # side block; brute-force optimum 1.5) restarts once under mip-lp, and the
   # restart presolve of the build without the C5 guard released one pair
-  # next to the capacity links.  Guarded, no presolve releases one; the
+  # next to the capacity links.  Guarded, no presolve report shows a C5
+  # call (so none a release; the build without the guard reports 8 calls in
+  # the initial and 27 calls with 1 release in the restart presolve); the
   # control without the links (no restart there) still calls C5.
   _beers_test(beers_synth_sd_capguard_c5 "synthetic/synth_sd_capguard_c5" 30
             "_miplp_guarded"
@@ -2143,7 +2145,9 @@ if(BUILD_BEERS)
             --solver-arg=-V
             --require "C5 pair release off"
             --require "^[[]pair-restart[]] #1 "
-            --forbid "[(][1-9][0-9]* releases[)]")
+            --require "^[[]c5-timing[]] redundancy [0-9.]+s [(]0 calls"
+            --forbid "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9]"
+            --forbid ", [1-9][0-9]* releases[)]")
   set_tests_properties(beers_synth_sd_capguard_c5_miplp_guarded PROPERTIES
     ENVIRONMENT "BEERS_PRESOLVE_TIMING=1;BEERS_ALLOW_MIP_LP=1")
   _beers_test(beers_synth_sd_capguard_c5 "synthetic/synth_sd_capguard_c5" 30
