@@ -2987,7 +2987,7 @@ if(BUILD_BEERS)
   # the same under -r mip-lp, integer leader (issue #104)
   add_beers_user_heur(accept_miplp "${BEERS_UH_MIBLP}")
   set_tests_properties(beers_user_heur_accept_miplp PROPERTIES
-    ENVIRONMENT "BEERS_ALLOW_MIP_LP=1;BEERS_VERBOSE=1")
+    ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
   add_beers_user_heur(reject  "${BEERS_UH_GEN}")   # not follower-optimal -> refused
   add_beers_user_heur(invalid "${BEERS_UH_GEN}")   # sizes / NaN -> kInvalid
   # The det case and beers_node_padm_load_independent load every core with

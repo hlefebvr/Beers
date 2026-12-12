@@ -1164,6 +1164,10 @@ namespace
     Solver solver(problem);
     for (auto& h : hs) solver.add_heuristic(h);
     solver.solve(options);
+    std::cout << "RESULT relax="
+              << (problem.relaxation_mode() == hb::core::RelaxationMode::MIP_LP
+                    ? "mip-lp" : "lp-lp")
+              << "\nRESULT kkt_mip=" << (problem.model_is_mip() ? 1 : 0) << "\n";
     hog_stop.store(true);
     for (std::thread& t : hogs) t.join();
     std::cout << notes;
@@ -1377,10 +1381,9 @@ namespace
           {
             // the user heuristic runs under -r mip-lp with integer leader
             // columns (issue #104) and its response is integral
-            // (BEERS_VERBOSE=1 in the case's environment)
-            check(std::regex_search(out, std::regex(
-                    R"(\n\[heuristics\] enabled under mip-lp: [1-9][0-9]* integer leader columns\n)")),
-                  "accept_miplp: the solve ran -r mip-lp with integer leader columns");
+            check(result(out, "relax") == "mip-lp" && result(out, "kkt_mip") == "1",
+                  "accept_miplp: the solve ran -r mip-lp on a model with "
+                  "integer columns");
             check(out.find("registered heuristic(s) disabled") == std::string::npos,
                   "accept_miplp: the user heuristic was not dropped");
             check(result(out, "fr_int") == "1",
