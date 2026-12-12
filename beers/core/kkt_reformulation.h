@@ -151,9 +151,8 @@ namespace beers
       enum class ComplKind { CONSTRAINT, VAR_LB, VAR_UB };
 
       // RelaxationMode::LP_LP is the solver's relaxation.  MIP_LP (the
-      // leader keeps its integrality) is internal and experimental: no
-      // primal heuristics when the leader has integer columns (issue
-      // #104).  Every later test of the mode is `== LP_LP` or `!= LP_LP`,
+      // leader keeps its integrality) is internal and experimental.  Every
+      // later test of the mode is `== LP_LP` or `!= LP_LP`,
       // so the constructor admits LP_LP, MIP_LP only under
       // mip_lp_allowed(), and nothing else: it throws a DefaultException
       // with relaxation_refusal() before the instance load.  The CLI checks

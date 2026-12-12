@@ -102,9 +102,7 @@ KktReformulation::relaxation_refusal(RelaxationMode mode)
             why = "BEERS_ALLOW_MIP_LP='" + shown + "' is not understood; ";
           }
         return why +
-               "the mip-lp relaxation is internal and experimental (no "
-               "primal heuristics when the leader has integer columns, "
-               "issue #104); "
+               "the mip-lp relaxation is internal and experimental; "
                "set BEERS_ALLOW_MIP_LP=1 to run it";
       }
 

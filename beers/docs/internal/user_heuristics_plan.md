@@ -357,8 +357,9 @@ heuristic with the machine loaded and requires identical verdicts, objective and
   `BEERS_USERSOL_NODE_FREQ` after `run_mip` (previous value or unset); the built-in branch is
   unchanged.
 - **Lazy node-PADM build** failures are latched (not retried every fire).
-- **`-r mip-lp`**: like the built-ins, user heuristics need the LP-LP KKT layout; they are
-  dropped with a warning.
+- **`-r mip-lp`**: like the built-ins, user heuristics were dropped with a warning under
+  `-r mip-lp` when the leader had integer columns; since issue #104 they run there (the KKT
+  layout is the same, `follower_response` rounds the integer leader columns).
 - **The KKT objective** of a candidate is the model's linear objective plus offset (the KKT
   model of an LP-LP instance is linear).
 - **The `kFirst` budget check.** After a `kFirst` slot that ran, `budget_check()` is taken as
