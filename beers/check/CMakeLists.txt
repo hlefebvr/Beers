@@ -465,10 +465,14 @@ if(BUILD_BEERS)
   # that the first round kept free sides on a nonzero number of columns,
   # and that no restart keeps any.  It checks the rule only: it does not
   # reach the leaf closure that the rule protects (a rejected leaf point
-  # beyond a bound the restart's presolve relied on).
+  # beyond a bound the restart's presolve relied on).  Like the other pair
+  # tree cases under -r mip-lp it runs with bilevel_sd_exact_row=off: with
+  # the exact rows the root takes about 12 s and the tree reaches a few
+  # hundred nodes in 20 s, far from the first restart at node 2 226.
   _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
             "_miplp_restart_free_sides"
             --relaxation mip-lp --threads 1
+            --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
             --solver-arg=--seed --solver-arg=0
             --require "^[[]lp-free-sides[]] restart #1: LP columns with a free side kept: 0 [(]first round: [1-9][0-9]*[)]$"
             --forbid  "^[[]lp-free-sides[]] restart #[0-9]+: LP columns with a free side kept: [1-9]")
