@@ -442,11 +442,15 @@ if(BUILD_BEERS)
             --require "^ +[*] +PADM +4562 ")
   # The dual vertex search: on bmilplib_410_8 (410 integer leader columns,
   # which the root-LP lane walks fixed: int_fixed=410) the lane's point is
-  # the injected one.
+  # the injected one.  The completion and PADM are off, so the case shows
+  # this engine's own point (PADM's beats it with both on).
   _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 60
             "_miplp_heuristic_dvs"
             --relaxation mip-lp --threads 1 --solver-arg=-V
             --solver-arg=-o --solver-arg=mip_max_nodes=1
+            --solver-arg=-o --solver-arg=bilevel_greedy=off
+            --solver-arg=-o --solver-arg=bilevel_padm_root=off
+            --solver-arg=-o --solver-arg=bilevel_padm_node=off
             --require "^[[]heuristics[]] enabled under mip-lp: 410 integer leader columns$"
             --require "^[[]dvs-rootlp[]] .* int_fixed=410 int_row_viol=[0-9]+$"
             --require "^ +[*] +DVS [(]root LP[)] +-?[0-9]")
@@ -1967,8 +1971,10 @@ if(BUILD_BEERS)
   #   _j2       two workers run the asynchronous tree, with the lazy
   #             capacity cuts.  Some runs restart, some do not (the trigger
   #             depends on worker timing); the optimum must hold either way.
-  #   _restart  one thread at seed 2 restarts once from the tree (node 157
-  #             when written), so the capacity links and the product columns
+  #   _restart  one thread at seed 0 restarts once from the tree (seed 2
+  #             until PADM's MIP first blocks lost their sub-MIPs, probing
+  #             and enumeration, issue #104; seeds 0, 8 and 9 restart and
+  #             separate after it now), so the capacity links and the product columns
   #             go through the restart presolve's column remap.  The run
   #             must separate capacity cuts AFTER the restart:
   #             BEERS_SD_CAPBOUND_DEBUG prints the remap of the links per
@@ -1987,7 +1993,7 @@ if(BUILD_BEERS)
   _beers_test(beers_rndgraph50 "benchmark-network-interdiction/rndgraph-50_1-3-3_002" 60
             "_lplp_sd_exact_implied_binary_restart"
             --threads 1 --require-optimal --reference-optimum 9
-            --solver-arg=--seed --solver-arg=2
+            --solver-arg=--seed --solver-arg=0
             --require "^Detected implied-binary leader with bounded follower duals"
             --require "^.pair-restart. #1 "
             --require "^ +[1-9][0-9]* SD capacity bound [(]"
@@ -2496,13 +2502,13 @@ if(BUILD_BEERS)
 
   # PADM's block solvers take the simplex solver controls of their host
   # (check_padm_blocks.py).  rndgraph-50_1-3-3_012 has a binarized leader,
-  # so PADM's first block is a MIP with LPs of its own (14 root and 92 tree
-  # node LPs; no dives since issue #104, which runs MIP blocks without RINS
-  # and RENS).  rndgraph-25_1-3-3_002 had them until feasibility jump minimised
+  # so PADM's first block is a MIP with LPs of its own (since issue #104,
+  # which runs MIP blocks without sub-MIPs, probing and enumeration, mostly
+  # its cold solves).  rndgraph-25_1-3-3_002 had them until feasibility jump minimised
   # the objective (upstream HiGHS #3310); its block MIPs now close before
   # the root LP, as do those of tree-25_1-3-3_001.  The default run
   # must show them attempted by the engine in the LP routes block (`padm
-  # block LPs`, none refused, tree node LPs among them); with
+  # block LPs`, none refused); with
   # bilevel_simplex_solver=highs the run has no LP routes block.  The second
   # block is a continuous LP: the default run must show the `padm block`
   # row with every request attempted by the engine, and with
