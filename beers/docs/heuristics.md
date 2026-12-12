@@ -239,6 +239,42 @@ Every candidate ends in the MIP's acceptance (`trySolution`), which checks integ
 full KKT vector after the integrality pre-gate of `inject_best`. Under `-V` the solve prints
 `[heuristics] enabled under mip-lp: <n> integer leader columns`.
 
+**Measured (issue #104, 2026-12-12).** `-r mip-lp -j 1 -t 120`, seed 0, a stratified panel of 63
+instances with integer leader columns (interKP 8, xuLarge 5, OR 6, K50xx 4, general 5, weish 2,
+rndgraph 4, tree 2, 2AP05 4, bmilplib 3, interdiction 2, miblp 2, MIPLIB-derived 16), the build
+before issue #104 (68a27cb95f, heuristics off by the gate) against this branch with one engine at
+a time (the other engines' controls off) and with all of them. Timings are coarse: up to three
+of these runs, and at times other jobs, shared the machine.
+
+| arm | solved | time (sgm, shift 1) | root incumbent | mean root primal gap | engine time (s, all runs) |
+|---|---|---|---|---|---|
+| gate (before) | 32 | 1.000 | 26 | 0.570 | -- |
+| completion | 33 | 0.930 | 39 | 0.380 | 6.1 |
+| completion + polish | 33 | 0.929 | 39 | 0.380 | 6.3 |
+| dual vertex search | 34 | 0.935 | 46 | 0.340 | 28.5 |
+| PADM (root and node) | 33 | 0.971 | 41 | 0.313 | 72.9 |
+| all | 35 | 0.926 | 53 | 0.190 | 87.9 |
+
+Before the MIP-block skip (`padm_block.cpp`: a first-block solve whose presolve-and-root
+estimate alone exceeds its clamp is not started) the PADM arm spent 229 s and measured 0.993:
+55 s on bab6_0_100 (57 120 binary leader columns, a run that ended 44 s past `-t`) and 18-20 s on
+each xuLarge1000 instance without finding a point. What PADM still spends goes to five MIPLIB-
+derived instances (ex10_50_50 15 s, eil33-2_0_100 11 s, cvs16r128-89_0_100 9 s, co-100_0_100
+6 s) and OR5x250-0.50_9.dat-50 (8 s); its gains are the root incumbents (41 against 26) and the
+generalized-interdiction family (general20-20-10-20-20-3 33 -> 4.5 s, general20-30-20-20-20-8
+solved). The root primal gap is |root incumbent - best known| / max(|.|),
+1 without a root incumbent. No run of any arm reports an optimum that differs from another arm's
+by more than the gap tolerance, and no Optimal/Infeasible disagreement. On the 27 instances no
+arm solves, the incumbent at the limit is better with all engines on 10, worse on 4
+(OR10x100-0.50_1.dat-50, cap6000-0.900000, eil33-2_0_100, xuLarge1000-10), equal or absent on
+13. interKP on a three-seed same-binary panel (8 instances, seeds 0-2): 12 of 24 solved in both
+arms, time 0.911. The polish never improved a root point under `mip-lp` (about 25 runs): with the
+integer leader columns fixed at the candidate's values it re-optimizes only the follower's face
+and the continuous leader columns, and the completion's point is already the follower's
+response there, so it measured neutral at negligible cost and runs as under `lp-lp`. `-r lp-lp`
+is unchanged: 18 of 18 solved test instances give the same status, nodes and objective as
+before (three time-limited runs differ in nodes reached).
+
 **Guessed-cutoff sub-MIP** (`bilevel_guessed_cutoff_submip`, `runGuessedCutoffSubMip`,
 `beers/mip/RootPrimal.cpp`, issue #275). On these models a good enough cutoff makes the
 cutoff-driven reductions collapse the model (interKP-400-100-4-4: about 2 300 nodes under any
