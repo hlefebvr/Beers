@@ -273,6 +273,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- On models with capacity links (`bilevel_sd_capacity_bounds`) the
+  capacity-cut guard also switches off the C5 redundant-pair release
+  (`bilevel_presolve_compl_redundancy`), the one existence-based pair rule
+  without a proof that it keeps an optimum the capacity cuts keep;
+  `beers/docs/sd_capacity_bound.md` classifies every pair feature against
+  the cut and replaces assumption (A6) (#417).
 - Beers LP shifts the wrong signs that follow a basis repair instead of
   starting dual phase 1, which pivoted the removed column back into the
   singular basis and alternated with the next repair; on the root LP of
