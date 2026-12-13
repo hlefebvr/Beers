@@ -304,6 +304,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- PADM's MIP blocks (`-r mip-lp`, or the exact strong-duality rows) no
+  longer spend budgets sized for LP blocks: the work clamp of a block solve
+  is also its MIP's LP iteration limit, so a block's root LP stops at it; node
+  PADM gives a MIP block no 5x safety margin; and a root run's no-point
+  allowance ends at its first point (#428).
 - At `-j >= 2` the fallback LP of an all-integer-fixed node and the
   recovery LP now carry their search's worker, so a point they find goes
   to the worker's buffer instead of the serial acceptance from a worker

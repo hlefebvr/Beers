@@ -223,9 +223,11 @@ integral itself:
   refused every model with an integer column, in both relaxations, so it never ran on a model
   with the exact strong-duality rows. The `-V` line of a call ends in `int_fixed=<n>`.
 - **PADM.** The first block keeps the integrality of the certified integer primal columns, the
-  integer leader included, so it is a MIP. Such a block solve is bounded deterministically: a
-  MIP interrupt callback reads its work at the MIP solver's limit checks and stops it at the
-  run's tick clamp, and the work is booked into the run's budget (`mip_solve_work` in
+  integer leader included, so it is a MIP. Such a block solve is bounded deterministically: the
+  run's tick clamp is the MIP's LP iteration limit (the clamp over the charge per iteration
+  below), which caps every simplex solve of the MIP at the iterations left, and a MIP interrupt
+  callback reads its work at the MIP solver's limit checks; the work is booked into the run's
+  budget (`mip_solve_work` in
   `padm_block.cpp`: the larger of the MIP's joint-LP work and a charge per LP iteration of
   max(42 000, 1.26 x block nonzeros) ticks). The charge is fitted, not modelled: on ten instances
   of 2 000 to 1 454 686 block nonzeros the wall time per LP iteration of a block solve was
@@ -292,8 +294,8 @@ cap on about 30 first-block MIP solves of 1-2 s each, which the work charge coun
 wall time (32.6 effort seconds for 37 s on bmilplib_360_4): bmilplib_210_2 2.5 -> 13.6 s,
 bmilplib_310_10 3.2 -> 20.7 s, bmilplib_360_4 20.2 -> 65.7 s, where the base's tree finds the
 incumbent quickly; on the bmilplib instances 67-92 % of the run is PADM. Over the 65
-all-engine runs (the panel and both neos-950242) PADM takes 9.0 % of the run time. Sizing the
-budgets for MIP blocks is tracked in issue #428. Its gains are the root incumbents (47 against
+all-engine runs (the panel and both neos-950242) PADM takes 9.0 % of the run time. Issue #428
+removed the margins sized for LP blocks; see [PADM with MIP blocks](#padm-with-mip-blocks-issue-428). Its gains are the root incumbents (47 against
 26), the generalized-interdiction family (general20-20-10-20-20-3 32.5 -> 3.8 s,
 general20-30-20-20-20-8 solved) and neos-950242_50_50. No run of the PADM or all-engine arms
 ends more than 2 s past `-t`; bab2_0_100 ends 98-102 s past it in all three arms, the base
@@ -467,6 +469,77 @@ high, or is discarded when it does not beat the incumbent.
   MIPLIB-derived instances, seeds 0-2, `-t 120`, it moves points only on cvs16r128-89 (same
   primal bound at the time limit); every run that ends solved keeps the tree of the option off.
 
+
+## PADM with MIP blocks (issue #428)
+
+A PADM run's budgets were sized for LP blocks, whose solves are cheap and stop long before a
+budget. A MIP 1st block (integer leader columns under `-r mip-lp`, or the exact strong-duality
+rows in either relaxation) reaches whatever it is given, so three margins that LP blocks never
+touched became spend. The 2026-12-12 `-r mip-lp` campaign (434 instances, 300 s, seed 0) had
+root PADM at 2477 s in total against 167 s before #420, 112 instances above 5 s, bmilplib 4.24x
+and xuLarge 1.24x; root PADM runs that found no point took 1480 s of it. The ten instances #420
+newly solves need little PADM (root at most 1.6 s, node at most 4.2 s each; their points come
+after the first block solve). Three rules remove the margins; none adds a constant or an
+option.
+
+- **The work clamp binds inside the block.** It used to be read only in the MIP interrupt
+  callback, at the MIP solver's limit checks, so a block's root LP ran through it
+  (neos-934278_50_50: a node block's root LP of 407 393 iterations, 193 s, 4.1x its clamp;
+  netdiversion_0_100: one root block solve of 222 s, charged 583 effort seconds against a clamp
+  of 4.1). The clamp is now also the block MIP's LP iteration limit, the clamp over the charge
+  per LP iteration (`mip_iteration_limit` in `padm_block.cpp`), so the iterations the charge
+  counts are the ones the limit stops. The MIP caps each simplex solve at the iterations left,
+  as a budgeted sub-MIP does (`Highs::setMipLpIterationLimit`), and at the limit it stops instead
+  of running the interior-point recovery of an unbudgeted MIP (that recovery turned a 2.2 s
+  clamped root LP of lectsched-5-obj_50_50 into 28 s).
+- **No node safety margin.** Node PADM without an incumbent clamps a block solve at 5x the
+  remaining budget, which normal LP block solves never reach. A MIP block reached it in every
+  such run, so each run spent five node budgets (neos-950242_0_100, air04-0.1, bab5, co-100,
+  loue, rahue, toguru: about 75 effort seconds per run without a point). A MIP 1st block gets
+  factor 1 with or without an incumbent.
+- **The no-point allowance buys the first point.** A root run that starts without any point
+  gets `padm_nopoint_cap` (45 effort seconds) instead of the pool left. With MIP blocks it spent
+  the allowance on improvement rounds after its first point: on the panel below the 40 root
+  runs that found a point spent 114 effort seconds before it and 385 after it, and the rounds
+  improved the point in 5 of them (three within 0.65 effort seconds; neos-1109824 after 6.2 and
+  pg5_34 after 35.6). Once such a run holds a point of its own, its budget falls to what a run
+  with a point in hand gets, the pool left, floored at 1 s (`Options::point_tick_limit`).
+
+LP blocks keep every rule they had; `-r lp-lp` trees are identical on 26 of 26 instances
+(OR, air04, atlanta-ip, bab2, core2536, eil33, enigma, ex10, general, highschool, interKP, lseu,
+momentum1, mushroom, n3seq24, neos-950242, nursesched, rndgraph, s250r10, satellites2, sing326,
+sorrell3, square41, tree, vpphard, xuLarge; the rndgraph and tree instances have exact rows and
+MIP blocks).
+
+**Measured** (`-r mip-lp -t 300 -j 1`, seed 0, 64 instances: the bmilplib and xuLarge instances
+slowed by #420, the ten #420 gains, 25 instances above 5 s of root PADM across families, and
+8 controls). Charged PADM work (deterministic, effort seconds summed over the panel):
+
+| arm | root PADM | node PADM | gains solved, same tree |
+|---|---|---|---|
+| before (#420 + #432) | 1756 | 1361 | 10 |
+| clamp inside the block + node factor 1 | 1179 | 524 | 10 |
+| + allowance ends at the first point (shipped) | 926 | 531 | 10 |
+
+Wall time on an otherwise idle machine (the three arms of an instance at the same time, one core
+each): 41 of 64 solved in both arms, shifted geometric mean 0.956 on the 41 (bmilplib 0.957,
+xuLarge 0.914), root PADM 1166 -> 689 s summed over the panel. The ten #420 gains keep their
+trees (seed 0, and seeds 1 and 2 on the nine generalized-interdiction instances). Two primal
+bounds at the time limit move: pg5_34_0_100 -11759 -> -11527 (its improvement came 35.6 effort
+seconds after the first point) and nursesched-sprint02_0_100 1114 -> 1121 (its node point comes
+from a block solve that the root's clamped solves start differently); netdiversion_0_100,
+neos-934278_50_50 and the other runs without a point stay without one, at a fraction of the
+PADM work.
+
+What remains is PADM inside its ordinary budgets: the 15 s root pool and the node pool of 5 %
+of the time limit, which MIP blocks spend where LP blocks did not (bmilplib_310_10: 12.6
+effort seconds of root PADM inside the pool, against 0.1 s under `-r lp-lp`). The charge per
+LP iteration is a fit within about 0.4x to 2.6x of the wall time; it does not see the root
+restarts inside a block MIP (xuLarge500-4: eleven per block solve, presolve 0.84 s of 2.27 s)
+or the separators' own work (cvs16r128-89_50_50: 40-50 % of a block's wall time in the mod-k
+separator's GF(k) solve, which counts no ticks). Candidates that also cut the ordinary
+budgets were measured and not shipped ([measured_negatives.md](measured_negatives.md),
+"PADM budgets for MIP blocks").
 
 ## Zero registrations change nothing
 

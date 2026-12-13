@@ -21,6 +21,42 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### PADM budgets for MIP blocks (2026-12-13, issue #428)
+
+Issue #428 shipped three rules that take the LP-block margins off PADM's MIP blocks
+([heuristics.md](heuristics.md), "PADM with MIP blocks"). Four further candidates were
+measured on the same 64-instance `-r mip-lp` panel (`-t 300 -j 1`, seed 0), each on top of the
+first two rules (the clamp inside the block, node factor 1) or of all three. Charged PADM work is
+deterministic; wall times on the development machine were taken under other users' load and
+are not compared across batches.
+
+- **No no-point allowance for MIP blocks** (a MIP-block root run gets the pool left from the
+  start). Root PADM falls further (xuLarge500-4/-6 and -7: 15-17 instead of 17-45 effort
+  seconds), but the points some runs find inside the allowance are lost: mine-90-10_0_100 ends
+  at -3.68e8 instead of -3.80e8, neos-686190_0_100 at 13290 instead of 7250. The shipped rule
+  ends the allowance at the first point and keeps both.
+- **Scale-aware opening penalty for MIP blocks** (skip the low-open ramp, whose every doubling
+  is a MIP solve). bmilplib and xuLarge root PADM halves (bmilplib_310_10 25 -> 6 s,
+  xuLarge500-4 141 -> 57 s), but the basin changes everywhere: general30-20-10-20-20-9, one of
+  the instances #420 newly solves, goes from 2.10M nodes (Optimal) to 3.32M (time limit),
+  milp_30_30_30_2310_10_29 loses PADM's point (937 -> 12 310 nodes, 3 -> 27 s), nw04-0.1 ends at
+  37 058 instead of 17 352. Rejected: a lottery, not a budget.
+- **Stop a MIP-block run after 8 alternations without a point.** bmilplib root PADM falls by
+  60 % (bmilplib_360_4 32.6 -> 9.9 effort seconds) with every #420 gain on its tree, but
+  milp_30_30_30_2310_10_29 loses its point (found after 9 alternations; 937 -> 12 310 nodes), and
+  the points of bmilplib and xuLarge500-4 come after 9 to 17 alternations, so the count decides
+  which instances keep a point. Not shipped: the 8 is a dial, not a mechanism.
+- **Cap the improvement rounds at 1x or 4x the work to the first point.** Saves about as much
+  as the shipped rule (root 977 and 1111 against 926 effort seconds) but changes trees of the
+  #420 gains (general20-30-20-20-20-8: 639 301 -> 683 848 nodes at both, general30-30-30-20-20-4 at 1x) and
+  adds a ratio constant.
+
+Not built: a charge that counts a block MIP's presolve, restarts and separation work. The charge
+per LP iteration misses them (xuLarge500-4: eleven root restarts per block solve; cvs16r128-89:
+40-50 % of a block's wall time in the mod-k separator), so the ordinary budgets bind late on
+such blocks. Counting them needs work counters inside the MIP solver; switching the generic
+separators off in PADM blocks would change every block's MIP and was not measured.
+
 ### Face-canonical point of the root LP as a root heuristics' seed (2026-12-12, issue #424)
 
 The root heuristics (greedy completion, then PADM) read the root LP vertex, and which optimal
