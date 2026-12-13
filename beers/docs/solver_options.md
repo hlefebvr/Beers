@@ -1,7 +1,7 @@
 # Beers solver options and environment hooks
 
 Maintained reference for every CLI option and environment variable of
-`beers` and the HiGHS fork.  **Keep this list updated**: any
+`beers` and its library, `libbeers`.  **Keep this list updated**: any
 new flag, env var, or bitmask bit lands here in the same commit that
 introduces it.
 

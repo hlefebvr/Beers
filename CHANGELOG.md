@@ -56,6 +56,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - `bilevel_derived_dual_bounds=off` switches the closed-form dual bounds off
   for every model; it was overridden where the structural certificate of
   the exact strong-duality rows held.
+- On the upstream ports branch, the README, the website, `CITATION.cff`,
+  `third_party/highs/VENDORED.md` and the CMake build notes present Beers as a
+  bilevel solver derived from HiGHS: what HiGHS provides, what Beers adds, and
+  that Beers is not a general LP or MIP solver (#431).
 - On the upstream ports branch, the second root-heuristic seed is the
   optimum of the plain LP (the presolved model without the strong-duality
   rows) instead of the first root LP's, so greedy and PADM run from a point
@@ -309,6 +313,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   without a proof that it keeps an optimum the capacity cuts keep;
   `beers/docs/sd_capacity_bound.md` classifies every pair feature against
   the cut and replaces assumption (A6) (#417).
+- On the upstream ports branch, presolve ends at the time limit in two
+  phases that ran past it: inequality strengthening renormalizes a cover's
+  remaining violation before dividing by it, so the quotient is exact and
+  a cover cannot get zero coefficients, which kept the loop running with a
+  step of zero (a restart presolve of `cvs16r128-89_50_50`), and clique
+  extraction from the rows stops at the time limit (`bab2_0_100` spent
+  300 s there under `-t 120`, #429) (#430).
 - Beers LP shifts the wrong signs that follow a basis repair instead of
   starting dual phase 1, which pivoted the removed column back into the
   singular basis and alternated with the next repair; on the root LP of

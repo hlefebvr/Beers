@@ -8266,6 +8266,13 @@ HPresolve::Result HPresolve::strengthenInequalities(
       }
 
       if (cover.empty() || lambda <= smallVal) break;
+      // lambda is a difference of nearly equal sums. HighsCDouble arithmetic
+      // does not renormalize, so its low part can be as large as its high
+      // part, and the divisions below then return a wrong quotient: a
+      // negative one rounds a member's coefficient up to zero, the step
+      // removes the violation without a valid cover, and the strengthened
+      // row is wrong.
+      lambda.renormalize();
 
       HighsInt alpos = *std::min_element(
           cover.begin(), cover.end(), [&](HighsInt i1, HighsInt i2) {

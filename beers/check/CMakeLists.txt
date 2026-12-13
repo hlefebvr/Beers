@@ -3366,6 +3366,14 @@ if(BUILD_BEERS)
   set_tests_properties(beers_unit_presolve_time_limit_columns
                        beers_unit_presolve_time_limit_enumeration
                        PROPERTIES TIMEOUT 60)
+  add_executable(beers-test-strengthen-inequalities TestStrengthenInequalities.cpp)
+  target_link_libraries(beers-test-strengthen-inequalities PRIVATE beers::beers
+    Threads::Threads)
+  target_compile_features(beers-test-strengthen-inequalities PRIVATE cxx_std_17)
+  set_target_properties(beers-test-strengthen-inequalities PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_strengthen_inequalities
+           COMMAND beers-test-strengthen-inequalities)
+  set_tests_properties(beers_unit_strengthen_inequalities PROPERTIES TIMEOUT 60)
   add_executable(beers-test-candidate-logging TestCandidateLogging.cpp)
   target_link_libraries(beers-test-candidate-logging PRIVATE beers::beers)
   target_compile_features(beers-test-candidate-logging PRIVATE cxx_std_17)

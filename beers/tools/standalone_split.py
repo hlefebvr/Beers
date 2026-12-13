@@ -710,11 +710,16 @@ def patch_counts(patch):
 
 VENDORED_HEAD = """# Beers and upstream HiGHS
 
-Beers is a fork of [HiGHS](https://github.com/ERGO-Code/HiGHS) extended into a
-solver for **linear bilevel optimization**: the KKT reformulation's
+Beers is a solver for **linear bilevel optimization** derived from
+[HiGHS](https://github.com/ERGO-Code/HiGHS): the KKT reformulation's
 complementarity conditions are enforced by native branch-and-bound rather than
-by big-M binaries.  Upstream's simplex, interior point and MIP solvers are
-unchanged in behaviour; the repository has no PDLP and no QP solver, and
+by big-M binaries.  It is a hard fork of HiGHS 1.15.1; upstream releases are
+not merged, single upstream fixes are ported.  HiGHS's presolve, MIP framework
+and IPX interior point solver run underneath Beers, with the changes this file
+points to.  Beers LP (`beers/lp/`), Beers' own dual simplex, solves every
+simplex LP by default; the built-in HiGHS simplex is the alternative
+`bilevel_simplex_solver=highs`, which the literature preset selects.  The
+repository has no PDLP, no QP solver and no `highs` executable, and
 `Highs::run` refuses a model with a quadratic objective.
 
 This file is the one record of the fork's relation to upstream: its base, where
@@ -759,7 +764,7 @@ and the cut helpers that vendored, forked and Beers files include
 
 | Where the explanations live | |
 |---|---|
-| What the fork is, and how to build and run it | [`README.md`](../../README.md); upstream's README is [`README.md`](README.md) in this directory |
+| What Beers is, and how to build and run it | [`README.md`](../../README.md); upstream's README is [`README.md`](README.md) in this directory |
 | The flow through the solver, step by step | [`beers/docs/solver_flow.md`](../../beers/docs/solver_flow.md) |
 | Module map, conventions, and the documentation index | [`beers/README.md`](../../beers/README.md) |
 | The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](../../beers/docs/untuned_lp_side.md) |
@@ -771,19 +776,20 @@ and the cut helpers that vendored, forked and Beers files include
 Useful for reviewers, and for deciding what could go upstream.
 
 **Bilevel-gated**, inert unless `HighsLp::bilevel_` is non-empty: everything
-the `beers/` tree implements, the complementarity cut separators,
-lambda-cleanup, complementarity propagation and branching, the complementarity
-presolve routines, and the pair remapping.  Plain LP and MIP solving is
-unaffected at run time.
+the `beers/` tree implements apart from Beers LP, the complementarity cut
+separators, lambda-cleanup, complementarity propagation and branching, the
+complementarity presolve routines, and the pair remapping.  They do not act on
+a model without complementarity pairs.
 
 The *compilation* is not separate: the bodies under `beers/` link into
 `libbeers`, so they are built into every program that links it.  A change there
-can break a plain build even though it cannot change a plain solve.
+can break the build of every such program, upstream's unit tests included.
 
 **Generally applicable, active on every model:**
 
 | Change | Notes |
 |---|---|
+| Beers LP (`beers/lp/`, `beers/lp_iface/`) | The simplex solver of every `Highs` object under the default `bilevel_simplex_solver=beers-lp`; upstream's unit tests select the built-in simplex (`check/TestMain.cpp`) |
 | Free-format MPS reader speedups | Pure win, no behaviour change |
 | `-fno-semantic-interposition` (`beers/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
 | LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |

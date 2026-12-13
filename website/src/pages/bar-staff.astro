@@ -8,13 +8,13 @@ const brewers = [
   { name: "Martin Schmidt", url: "https://martin-schmidt.science", photo: "/staff/martin-schmidt.webp", initials: "MS", beer: "PADM Pils" },
 ];
 ---
-<Base title="Bar staff" description="The people who build Beers and the HiGHS project it is built on. How to cite it and how to contribute.">
+<Base title="Bar staff" description="The people who build Beers and the HiGHS project it derives from. How to cite it and how to contribute.">
   <section class="page">
     <div class="wrap stack">
       <div class="sec-head">
         <div class="eyebrow">Contributors</div>
         <h1 class="page-title">Bar staff</h1>
-        <p class="lede">The people who brew Beers, the brewery it is built on, and how to give them credit.</p>
+        <p class="lede">The people who brew Beers, the brewery it comes from, and how to give them credit.</p>
       </div>
       <div>
         <h2 style="font-size:1.5rem;margin-bottom:18px">Brewers</h2>
@@ -34,7 +34,7 @@ const brewers = [
       </div>
       <div class="prose">
         <h2 style="font-size:1.5rem">The brewery</h2>
-        <p>Beers is a fork of <a href="https://github.com/ERGO-Code/HiGHS">HiGHS</a> by Julian Hall, Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors. The LP, presolve and MIP machinery underneath is theirs; the fork's changes to it are listed in <code>third_party/highs/VENDORED.md</code>.</p>
+        <p>Beers derives from <a href="https://github.com/ERGO-Code/HiGHS">HiGHS</a> by Julian Hall, Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors: it is a hard fork of HiGHS 1.15.1. The presolve, the MIP framework and the IPX interior point solver underneath are theirs. Beers brews the bilevel layer on top, and Beers LP, its own dual simplex, which answers the simplex LPs; the HiGHS simplex stays on tap for the literature preset. Beers' changes to their code are listed in <code>third_party/highs/VENDORED.md</code>.</p>
       </div>
       <div class="prose">
         <h2 style="font-size:1.5rem">Acknowledgements</h2>
@@ -56,8 +56,8 @@ const brewers = [
 &#125;</pre></div>
         </div>
         <div style="display:grid;gap:12px">
-          <h3 style="font-size:1.1rem">Brewed on HiGHS</h3>
-          <p class="lede" style="font-size:1rem">If you use the underlying solver, cite upstream HiGHS too:</p>
+          <h3 style="font-size:1.1rem">Brewed with HiGHS</h3>
+          <p class="lede" style="font-size:1rem">Beers runs on HiGHS, so please cite HiGHS too:</p>
           <div class="bib"><pre>@article&#123;huangfu2018,
   author  = &#123;Huangfu, Q. and Hall, J. A. J.&#125;,
   title   = &#123;Parallelizing the dual revised

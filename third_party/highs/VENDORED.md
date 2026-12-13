@@ -1,10 +1,15 @@
 # Beers and upstream HiGHS
 
-Beers is a fork of [HiGHS](https://github.com/ERGO-Code/HiGHS) extended into a
-solver for **linear bilevel optimization**: the KKT reformulation's
+Beers is a solver for **linear bilevel optimization** derived from
+[HiGHS](https://github.com/ERGO-Code/HiGHS): the KKT reformulation's
 complementarity conditions are enforced by native branch-and-bound rather than
-by big-M binaries.  Upstream's simplex, interior point and MIP solvers are
-unchanged in behaviour; the repository has no PDLP and no QP solver, and
+by big-M binaries.  It is a hard fork of HiGHS 1.15.1; upstream releases are
+not merged, single upstream fixes are ported.  HiGHS's presolve, MIP framework
+and IPX interior point solver run underneath Beers, with the changes this file
+points to.  Beers LP (`beers/lp/`), Beers' own dual simplex, solves every
+simplex LP by default; the built-in HiGHS simplex is the alternative
+`bilevel_simplex_solver=highs`, which the literature preset selects.  The
+repository has no PDLP, no QP solver and no `highs` executable, and
 `Highs::run` refuses a model with a quadratic objective.
 
 This file is the one record of the fork's relation to upstream: its base, where
@@ -49,7 +54,7 @@ and the cut helpers that vendored, forked and Beers files include
 
 | Where the explanations live | |
 |---|---|
-| What the fork is, and how to build and run it | [`README.md`](../../README.md); upstream's README is [`README.md`](README.md) in this directory |
+| What Beers is, and how to build and run it | [`README.md`](../../README.md); upstream's README is [`README.md`](README.md) in this directory |
 | The flow through the solver, step by step | [`beers/docs/solver_flow.md`](../../beers/docs/solver_flow.md) |
 | Module map, conventions, and the documentation index | [`beers/README.md`](../../beers/README.md) |
 | The in-tree LP solver against pristine 1.15.1 | [`beers/docs/untuned_lp_side.md`](../../beers/docs/untuned_lp_side.md) |
@@ -61,19 +66,20 @@ and the cut helpers that vendored, forked and Beers files include
 Useful for reviewers, and for deciding what could go upstream.
 
 **Bilevel-gated**, inert unless `HighsLp::bilevel_` is non-empty: everything
-the `beers/` tree implements, the complementarity cut separators,
-lambda-cleanup, complementarity propagation and branching, the complementarity
-presolve routines, and the pair remapping.  Plain LP and MIP solving is
-unaffected at run time.
+the `beers/` tree implements apart from Beers LP, the complementarity cut
+separators, lambda-cleanup, complementarity propagation and branching, the
+complementarity presolve routines, and the pair remapping.  They do not act on
+a model without complementarity pairs.
 
 The *compilation* is not separate: the bodies under `beers/` link into
 `libbeers`, so they are built into every program that links it.  A change there
-can break a plain build even though it cannot change a plain solve.
+can break the build of every such program, upstream's unit tests included.
 
 **Generally applicable, active on every model:**
 
 | Change | Notes |
 |---|---|
+| Beers LP (`beers/lp/`, `beers/lp_iface/`) | The simplex solver of every `Highs` object under the default `bilevel_simplex_solver=beers-lp`; upstream's unit tests select the built-in simplex (`check/TestMain.cpp`) |
 | Free-format MPS reader speedups | Pure win, no behaviour change |
 | `-fno-semantic-interposition` (`beers/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
 | LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |
@@ -150,7 +156,7 @@ path.  The exceptions, kept by the check:
 
 | file | + | - | why |
 |---|---:|---:|---|
-| `README.md` | 15 | 212 | retitled with a note that it describes upstream HiGHS, not Beers; badges, Meson and Nix builds, the `highs` executable and the Python, C, C# and Fortran interface sections removed |
+| `README.md` | 16 | 212 | retitled with a note that it describes upstream HiGHS, not Beers; badges, Meson and Nix builds, the `highs` executable and the Python, C, C# and Fortran interface sections removed |
 | `THIRD_PARTY_NOTICES.md` | 0 | 50 | removed the notices of AMD, CLI11, METIS and RCM, which the tree does not contain |
 | `check/CMakeLists.txt` | 80 | 401 | the Beers LP conformance run of unit_tests, a working directory of its own for it and for unit_tests_all, its pthread link under LTO, the LP agreement tests and beers/check; removed the instance tests, the Fortran and C API tests and the GPU PDLP branch; removed TestRanging and TestModelProperties with the ranging and ill-conditioning analysis; removed TestCrossover with Highs::crossover |
 | `check/SpecialLps.h` | 0 | 10 | removed blendingMaxLp, used only by the removed ranging test |
@@ -237,7 +243,7 @@ path.  The exceptions, kept by the check:
 | `highs/lp_data/HighsSolution.h` | 0 | 4 | removed lpNoBasisKktCheck (no caller) |
 | `highs/lp_data/HighsSolve.cpp` | 22 | 101 | removed the PDLP and HiPO dispatch; simplex solves go through the object's simplex solver with a solve kind; the IPM clean-up honours the object's clean-up flag |
 | `highs/lp_data/HighsSolve.h` | 0 | 4 | removed usePdlp and useHipo |
-| `highs/mip/HighsCliqueTable.cpp` | 317 | 122 | several size-two cliques per edge in linked lists; the last active member of an equality clique is fixed before the clique is removed; clique extraction in compensated arithmetic with a scaled bound tolerance; cut rows recognised through the postsolve stack; row-bound changes on the domain stack skipped; clique partition through a neighbourhood index with work accounting and a time-limit stop; no open-node pruning on a new edge (the forked node queue keeps no per-column node lists); cuts carry their sense; a probe-thread note |
+| `highs/mip/HighsCliqueTable.cpp` | 328 | 122 | several size-two cliques per edge in linked lists; the last active member of an equality clique is fixed before the clique is removed; clique extraction in compensated arithmetic with a scaled bound tolerance; cut rows recognised through the postsolve stack; row-bound changes on the domain stack skipped; clique partition through a neighbourhood index with work accounting and a time-limit stop; clique and variable-bound extraction from the rows stops at the time limit; no open-node pruning on a new edge (the forked node queue keeps no per-column node lists); cuts carry their sense; a probe-thread note |
 | `highs/mip/HighsCliqueTable.h` | 28 | 5 | size-two clique lists; clique partition with a clique index and a time-limit stop; removed getPresolveFlag and getNumFixings (no caller) |
 | `highs/mip/HighsConflictPool.cpp` | 49 | 1 | conflicts with row entries are not stored or synchronised; debugCheckStoredConflict hook on every stored conflict |
 | `highs/mip/HighsConflictPool.h` | 0 | 4 | removed getModificationCount (no caller) |

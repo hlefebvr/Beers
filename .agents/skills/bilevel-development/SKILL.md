@@ -30,7 +30,8 @@ changed. Test counts are revision-dependent; do not require a remembered count.
 
 Run focused checks during iteration, then the bilevel suite before calling a
 solver change ready. Changes to shared MIP, presolve, LP or annotation paths
-also need relevant ordinary HiGHS tests. The registered end-to-end cases
+also need the upstream unit tests (`unit_tests_all`); a plain LP or MIP solve
+need not keep its behavior or speed. The registered end-to-end cases
 currently use `lp-lp`; they do not exercise the leader-integrality-preserving
 `mip-lp` path, which is internal: set `BEERS_ALLOW_MIP_LP=1` to run
 `-r mip-lp` (refused otherwise). For changes to model construction,

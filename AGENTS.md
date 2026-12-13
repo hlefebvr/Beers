@@ -51,7 +51,10 @@ stored follower objective uses maximize convention, and leader rows cannot
 enter a follower-optimality certificate. Read the subsystem specifications
 before changing reductions, pair remapping or cut validity. Bilevel presolve
 pins bounds and suppresses pairs without shrinking original instance indices.
-Changes in the MIP, presolve or LP layers must preserve ordinary HiGHS behavior.
+Beers is not a general LP or MIP solver: changes in the MIP, presolve or LP
+layers serve bilevel models and need not preserve the behavior or speed of a
+plain LP or MIP solve. The upstream unit tests kept in `third_party/highs/check`
+are part of the test suite and must pass.
 
 Any flag, environment knob, bitmask bit or default change updates
 `beers/docs/solver_options.md` in the same commit. Follow that file's
@@ -63,8 +66,8 @@ current preamble: generic tombstone rows belong in git history, while its
 For code changes, use
 [the development skill](.agents/skills/bilevel-development/SKILL.md).
 CMake is the supported build route. Validate the actual changed worktree,
-run the relevant `beers_*` cases (require a nonzero selection), and broaden checks to ordinary HiGHS when
-shared layers change. Model construction, relaxation and integrality work
+run the relevant `beers_*` cases (require a nonzero selection), and add the upstream unit tests
+(`unit_tests_all`) when shared layers change. Model construction, relaxation and integrality work
 also needs `mip-lp` validation: the registered end-to-end suite uses `lp-lp`.
 `mip-lp` is internal and runs only with `BEERS_ALLOW_MIP_LP=1`
 (`beers/docs/solver_options.md`).

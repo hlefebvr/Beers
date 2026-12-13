@@ -822,6 +822,13 @@ void HighsCliqueTable::fixLastActiveAndRemove(HighsDomain& globaldom,
   removeClique(cliqueid);
 }
 
+// True when the solve has a time limit and its clock has passed it.  Clique
+// extraction then gives up; the solve stops at its next limit check.
+static bool pastTimeLimit(const HighsMipSolver& mipsolver) {
+  return mipsolver.options_mip_->time_limit < kHighsInf &&
+         mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit;
+}
+
 void HighsCliqueTable::extractCliques(
     const HighsMipSolver& mipsolver, std::vector<HighsInt>& inds,
     std::vector<double>& vals, std::vector<int8_t>& complementation, double rhs,
@@ -847,6 +854,9 @@ void HighsCliqueTable::extractCliques(
       HighsInt bincol = inds[perm[i]];
       HighsCDouble impliedub = static_cast<HighsCDouble>(rhs) - vals[perm[i]];
       if (implics.tooManyVarBounds()) break;
+      // The loop costs nbin times (ntotal - nbin): 37 s on a KKT row of
+      // bab2_0_100 with 61 000 binaries and 41 000 continuous columns.
+      if (pastTimeLimit(mipsolver)) return;
       for (HighsInt j = nbin; j != ntotal; ++j) {
         HighsInt col = inds[perm[j]];
         if (globaldom.isFixed(col)) continue;
@@ -1476,6 +1486,7 @@ void HighsCliqueTable::extractCliques(HighsMipSolver& mipsolver,
     HighsInt end = mipsolver.mipdata_->ARstart_[i + 1];
 
     if (mipsolver.mipdata_->postSolveStack.isCutRow(i)) break;
+    if (pastTimeLimit(mipsolver)) return;
 
     // catch set packing and partitioning constraints that already have the form
     // of a clique without transformations and add those cliques with the rows
