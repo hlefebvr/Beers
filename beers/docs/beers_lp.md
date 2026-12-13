@@ -1064,7 +1064,7 @@ The repair LP is always built as a routed LP; its composite has no cleanup lane 
 The integer-tree route takes the tree node LPs that the
 pair-tree route does not serve: the main tree of a model with integer columns
 (`-r mip-lp`, binarized leaders) or without complementarity pairs (plain
-MIPs, models whose exact SD row dropped the pairs), and the tree of every
+MIPs, models whose presolve resolves every pair), and the tree of every
 sub-MIP (RINS, RENS and the other heuristics' sub-MIPs, at any level). The
 tree search sets a tree context on the node's LP around each node evaluation
 (`HighsLpRelaxation::setBeersLpMipTreeContext`, any MIP level) and a trial
@@ -1121,7 +1121,8 @@ searches. Such a search runs on a private copy of a relaxation's LP
 (`HighsLpRelaxation` copy constructor, `clone()` of the backend): the
 complementarity neighbourhood search CLNS at the root
 (`HighsPrimalHeuristics::complementarityLns`, one copy per rung) and the
-dives of the stock neighbourhood heuristics on models without pairs. The
+dives of the stock neighbourhood heuristics on models without pairs or
+with the exact strong-duality rows. The
 search sets a dive context on its LP around each node evaluation and around
 the conflict re-solve of an infeasible node
 (`HighsLpRelaxation::setBeersLpDiveContext`, set by `HighsSearch` when the

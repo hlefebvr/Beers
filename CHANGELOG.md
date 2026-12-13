@@ -41,6 +41,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- Website: How it's brewed and the tap notes describe the exact
+  strong-duality rows next to the pairs, and the restarts and sub-MIP that
+  they bring to `-r lp-lp` models; `beers_lp.md`, `AGENTS.md` and the
+  development skill match the solver as well, and `solver_flow.md` and
+  `solver_options.md` say that the dual vertex search, the stock primal
+  heuristics and the generic separators run on exact-row models (#455).
 - Under the internal `-r mip-lp` the bilevel primal heuristics (completion,
   rounding, dual vertex search, root and node PADM, user heuristics) run
   also when the leader has integer columns, each keeping those columns

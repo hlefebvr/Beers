@@ -171,7 +171,7 @@ Domain and clique structures, plus the λ-cleanup and λ-probe structures. Symme
 
 ## 3. Root node
 
-The stock MIP heuristics cannot produce complementarity-feasible points, so on models with pairs they return at once: trivial heuristics, feasibility jump, rounding, shifting, ZI rounding, RENS, RINS and the feasibility pump. Primal work at the root comes from the bilevel engines below.
+The stock MIP heuristics cannot produce complementarity-feasible points, so on models with pairs they return at once: trivial heuristics, feasibility jump, rounding, shifting, ZI rounding, RENS, RINS and the feasibility pump. The exception is a model with the exact strong-duality rows of 1.6: a point with an integral leader that satisfies the rows satisfies complementarity, so there the root reduced-cost heuristic, randomized and central rounding, shifting, ZI rounding, RENS, RINS and the feasibility pump run as in a plain MIP, also in sub-MIPs; feasibility jump and the trivial heuristics still return at once. Primal work at the root comes from the bilevel engines below.
 
 ### 3.1 Root LP
 
@@ -238,7 +238,7 @@ Complementarity intersection cuts, round by round, until the bound stops moving.
 
 A round propagates, re-solves the LP, propagates reduced costs, runs the separators, and re-evaluates the root (which may probe). While no incumbent exists, the heuristic hook then fires on the re-solved point.
 
-The loop ends when a round finds no cut, finds only template rows, after five rounds without bound movement, or at the round limit: 2√(log₂ of the maximum tree size), which is 2√k for a pure-pair model with k pairs. The stock separators are not registered on models with pairs.
+The loop ends when a round finds no cut, finds only template rows, after five rounds without bound movement, or at the round limit: 2√(log₂ of the maximum tree size), which is 2√k for a pure-pair model with k pairs. The generic separators (tableau, path aggregation, mod-k, implied bounds, cliques) are not registered on models with pairs, except in the main MIP of a model with the exact strong-duality rows of 1.6, where they run next to the complementarity cuts; its sub-MIPs run without them.
 
 1. **Intersection cuts** on violated pairs, at most 30 per call (`-C root`, the default).
 2. **Capacity-bound cuts** on the exact strong-duality path, inert until an incumbent exists.
@@ -339,7 +339,7 @@ The search runs exactly as at `-j 1` until the queue holds 8 open nodes per thre
 
 Each worker has its own queue; every tenth refill takes the best-bound node across all queues, and an idle worker steals from the fullest. The incumbent value is shared without locks. Workers pause on a new solution or every 5 s to synchronise solutions, cut pools and domains.
 
-The parallel tree is not deterministic. The incumbent restart of a pure-pair model (4.9) does not fire in it; the stock huge-tree restart does, and on a model with integer columns the incumbent trigger and the guessed-cutoff restart are checked in the single-worker pre-phase and at each pause ([restart_policy.md](restart_policy.md)). A model whose presolved form has no pairs runs the stock parallel loop instead, which keeps its restarts. Since the exact strong-duality rows keep the pairs (2026-12-10), a bilevel model gets there only when the presolve resolves every pair and integer columns remain; no instance of the collection does.
+The parallel tree is not deterministic. The incumbent restart of a pure-pair model (4.9) does not fire in it; the stock huge-tree restart does, and on a model with integer columns the incumbent trigger and the guessed-cutoff restart are checked in the single-worker pre-phase and at each pause ([restart_policy.md](restart_policy.md)). A model whose presolved form has no pairs runs the stock parallel loop instead, which keeps its restarts. The exact strong-duality rows keep the pairs, so a bilevel model gets there only when the presolve resolves every pair and integer columns remain; no instance of the collection does.
 
 ## 5. Finish
 
