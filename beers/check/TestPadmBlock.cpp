@@ -665,6 +665,38 @@ static void integerBlock() {
   check(refused, "integrality imposed on a block on its LP");
 }
 
+// The time limit of a MIP block is per solve on the MIP solver's own
+// clock, which starts at zero in every solve: the block's solver object
+// must hold the bare limit, not the limit plus the run clock its earlier
+// solves accumulated (an LP block's offset; on a MIP block it let a solve
+// run past its caller's deadline by the block's whole solve history).
+static void mipTimeLimit() {
+  const Model d = model(30, 20, 7u);
+  PadmBlock::TraceTag tag;
+  PadmBlock block;
+  build(block.model(), d);
+  block.impose_integrality({0, 1, 2, 3, 4});
+  for (int k = 0; k < 3; ++k)
+    check(block.solve(1e6, 0.0, nullptr, tag) ==
+              beers::MIPSolverExitCode::OPTIMAL,
+          "MIP time limit: unlimited solve");
+  check(block.model().getRunTime() > 0, "MIP time limit: no run clock");
+  const double limit = 50.0;
+  check(block.solve(limit, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP time limit: limited solve");
+  const double set = block.model().getOptions().time_limit;
+  check(set <= limit && set > 0.9 * limit,
+        "MIP time limit: the block's MIP solve was given " +
+            std::to_string(set) + " s for a limit of " +
+            std::to_string(limit) + " s (run clock " +
+            std::to_string(block.model().getRunTime()) + " s)");
+  // a limit already spent stops the MIP solve at once
+  check(block.solve(0.0, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::TIME_LIMIT,
+        "MIP time limit: a zero limit did not stop the MIP solve");
+}
+
 // Whether `run` throws an exception whose message carries the refusal of a
 // quadratic objective.
 template <class Run>
@@ -773,6 +805,7 @@ int main(int argc, char** argv) {
       routedBlock(seed, false);
     }
     integerBlock();
+    mipTimeLimit();
     mipStartCompletion();
     quadraticRefusal(argv[2]);
   } catch (const std::exception& e) {
