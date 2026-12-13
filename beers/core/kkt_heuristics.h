@@ -696,6 +696,10 @@ namespace beers
         const std::atomic<bool>* stop = nullptr;  // rescue rebuild stop flag
         bool quiet = false;                 // PADM progress lines off
         bool clamp_every = false;           // Options::clamp_every_solve
+        // >= 0: the effort budget, seconds, once the run holds a point of
+        // its own (Options::point_tick_limit), on a MIP 1st block under
+        // BEERS_DETERMINISTIC; < 0: none
+        Real point_cap = Real(-1);
         bool record_warm = false;           // Options::record_warm_state
         std::string dbg = "padm-root-dbg";  // BEERS_PADM_DEBUG line prefix
       };
@@ -727,7 +731,8 @@ namespace beers
       // solves finish far below it, so they finish exactly as without a
       // clamp; a runaway solve (neos-1337307_0_100: a
       // primal 1st block refactorizing every ~3.4 iterations) is still
-      // stopped.  With an incumbent the clamp is the budget itself (1x).
+      // stopped.  With an incumbent the clamp is the budget itself (1x), and
+      // so it is for a MIP 1st block, which reaches any budget it is given.
       // (measurements: docs/determinism.md, "Node-PADM work budget")
       static constexpr double kNodePadmSafetyClampFactor = 5.0;
 

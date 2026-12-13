@@ -3523,12 +3523,16 @@ namespace beers
             //    LP is a penalty subproblem, not the node relaxation, so its
             //    being hard says nothing about the tree: only the safety
             //    clamp kNodePadmSafetyClampFactor x the remaining budget,
-            //    which normal block solves never reach.
+            //    which normal LP block solves never reach.  A MIP 1st block
+            //    reaches any budget it is given (one solve took 37 s without
+            //    a point on neos-950242_0_100 under -r mip-lp), so it gets
+            //    factor 1 too (docs/heuristics.md, "PADM with MIP blocks").
             // (docs/determinism.md, "Node-PADM work budget")
             const double padm_budget_ticks = det_effort()
               ? double(padm_budget_secs) * det_ticks_per_sec() : 0.0;
             const double padm_clamp_factor =
-              have_ub ? 1.0 : kNodePadmSafetyClampFactor;
+              have_ub || r_.heur_.padm_problem_->first_block_is_mip()
+                ? 1.0 : kNodePadmSafetyClampFactor;
             padm_options
               .time_limit(det_effort()
                 ? std::max(Real(0), r_.heur_.wall_left(data_out))
