@@ -492,6 +492,10 @@ option.
   as a budgeted sub-MIP does (`Highs::setMipLpIterationLimit`), and at the limit it stops instead
   of running the interior-point recovery of an unbudgeted MIP (that recovery turned a 2.2 s
   clamped root LP of lectsched-5-obj_50_50 into 28 s).
+  The limit is exact at the block's root, where the runaway solves were. After node 0 the
+  count of iterations left reads a counter that tree, separation and dive iterations reach
+  only later, so a block solve with nodes can pass the limit (22 of 1281 clamped block solves
+  on the panel below, by 1.05x to 3.62x); there the interrupt callback is the stop, as before.
 - **No node safety margin.** Node PADM without an incumbent clamps a block solve at 5x the
   remaining budget, which normal LP block solves never reach. A MIP block reached it in every
   such run, so each run spent five node budgets (neos-950242_0_100, air04-0.1, bab5, co-100,
@@ -503,7 +507,8 @@ option.
   runs that found a point spent 114 effort seconds before it and 385 after it, and the rounds
   improved the point in 5 of them (three within 0.65 effort seconds; neos-1109824 after 6.2 and
   pg5_34 after 35.6). Once such a run holds a point of its own, its budget falls to what a run
-  with a point in hand gets, the pool left, floored at 1 s (`Options::point_tick_limit`).
+  with a point in hand gets, the pool left, floored at 1 s (`Options::point_tick_limit`). The
+  rule acts in deterministic mode only, the default.
 
 LP blocks keep every rule they had; `-r lp-lp` trees are identical on 26 of 26 instances
 (OR, air04, atlanta-ip, bab2, core2536, eil33, enigma, ex10, general, highschool, interKP, lseu,
