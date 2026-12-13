@@ -1203,6 +1203,17 @@ if(BUILD_BEERS)
   )
   set_tests_properties(beers_vendored_split PROPERTIES SKIP_RETURN_CODE 77)
 
+  # The rename map (beers/tools/rename-map.tsv) is applied: no tracked file
+  # outside third_party/highs/ carries a name the map replaces.  Outside a
+  # git work tree the test is reported as skipped.
+  add_test(
+    NAME beers_split_names
+    COMMAND ${Python3_EXECUTABLE}
+            "${PROJECT_SOURCE_DIR}/beers/tools/standalone_split.py" names
+            --check --root "${PROJECT_SOURCE_DIR}"
+  )
+  set_tests_properties(beers_split_names PROPERTIES SKIP_RETURN_CODE 77)
+
   # Preset feature controls match the documented table; the literature
   # branching-point HiGHS option is checked separately by the same script.
   add_test(

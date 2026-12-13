@@ -22,11 +22,13 @@ name: ci
 #      the build whatever the tests say: a red test must not cost every later
 #      run a cold build.
 #   4. a pull request builds only once it is ready for review and only when it
-#      targets `develop` or `main`.  Draft PRs are opened when work starts
-#      and take many pushes; a PR into a collection branch is covered when
-#      that branch's own PR runs.  TRADE-OFF, accepted deliberately: nothing
-#      builds before "ready for review".  `workflow_dispatch` runs any branch
-#      by hand.
+#      targets `develop`, `main` or the collection branch
+#      `feat/upstream-1.16-ports`.  Draft PRs are opened when work starts
+#      and take many pushes.  The collection branch's own PR into develop
+#      stays a draft while ports collect, so the PRs into it are where its
+#      commits build.  TRADE-OFF, accepted deliberately: nothing builds
+#      before "ready for review".  `workflow_dispatch` runs any branch by
+#      hand.
 #
 # Measured before the change: ~132 s for a clean 2-core build on a dev machine,
 # so appreciably longer on a hosted runner -- multiplied by every push.
@@ -42,7 +44,7 @@ on:
       - 'beers/docs/**'
       - 'website/**'
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, feat/upstream-1.16-ports]
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - '**.md'
@@ -114,6 +116,11 @@ jobs:
         run: >
           python3 beers/tools/standalone_split.py check --require-base
           --upstream build/_deps/beers_pristine_highs-src
+
+      # The rename map (beers/tools/rename-map.tsv) is applied: no tracked
+      # file outside third_party/highs/ carries a name the map replaces.
+      - name: Names
+        run: python3 beers/tools/standalone_split.py names --check
 
       # A bare --parallel is make -j without a limit.  With most of the tree
       # missing from the cache that starts every compiler at once, and a
