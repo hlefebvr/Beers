@@ -860,6 +860,17 @@ class HPresolve {
 
   HighsInt numNonzeros() const { return int(Avalue.size() - freeslots.size()); }
 
+  // The nonzeros of a row, for checks of a single rule from outside.
+  void getRowEntries(HighsInt row, std::vector<HighsInt>& index,
+                     std::vector<double>& value) const {
+    index.clear();
+    value.clear();
+    for (const HighsSliceNonzero& nz : getRowVector(row)) {
+      index.push_back(nz.index());
+      value.push_back(nz.value());
+    }
+  }
+
   Result shrinkProblem(HighsPostsolveStack& postsolve_stack);
 
   void addToMatrix(const HighsInt row, const HighsInt col, const double val);

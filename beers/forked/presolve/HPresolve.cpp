@@ -8294,8 +8294,18 @@ HPresolve::Result HPresolve::strengthenInequalities(
         slackupper += upper[cover[i]] * coefs[i];
         step = min(step, reducedcost[cover[i]] / coefs[i]);
       }
-      assert(slackupper >= 0.0);
       step = min(step, maxviolation / coverrhs);
+      // The step relies on the cover inequality sum_i coefs[i] * z_i >=
+      // coverrhs, whose slack s = sum_i coefs[i] * z_i - coverrhs is a new
+      // term in [0, slackupper]. All members at their upper bound satisfy the
+      // row whenever any point does, so a negative slackupper means the cover
+      // inequality cuts off feasible points; this happens when lambda / al is
+      // so small that every coefficient rounds to zero. A step that removes
+      // no violation cannot make progress either. Stop strengthening the row
+      // here: the steps taken so far each rest on a valid cover inequality,
+      // so the reduced costs and the remaining violation still describe a
+      // valid relaxation of the row, as at any other exit of this loop.
+      if (slackupper < 0.0 || step <= 0.0) break;
       maxviolation -= step * coverrhs;
 
       // only the cover members' reduced costs change, so only they can become

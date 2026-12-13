@@ -1,28 +1,52 @@
-// Inequality strengthening (HPresolve::strengthenInequalities) ends on a
-// row whose cover loop builds a remaining violation lambda as a difference
-// of nearly equal extended-precision sums.
+// Inequality strengthening (HPresolve::strengthenInequalities) ends on
+// rows whose cover loop meets a step that cannot make progress, and every
+// row it returns is valid for the original row's feasible set.
 //
-// The row is a cut that a restarted cvs16r128-89_50_50 (mip-lp) carries into
-// the restart presolve: 132 binaries and 78 continuous columns in [0, 1],
-// coefficients in multiples of 1/51, right-hand side 6/51.  At the 110th
-// cover, lambda holds a low part about as large as its high part.  The
-// HighsCDouble division does not renormalize, so lambda / al came out as
-// -0.61 instead of 0.99: both cover members got the coefficient zero, the
-// step took the whole remaining violation (maxviolation 7.82 -> 0) and the
-// new slack term's range was -1.  Its negative product went into the sum of
-// negligible terms, the loop condition stayed true with a step of zero, and
-// the loop never ended -- in the restarted solve, past any time limit.
+// The loop writes a knapsack row as sum_i r_i z_i >= V over complemented
+// columns z_i in [0, u_i] and repeatedly takes a cover inequality
+// sum_i coef_i z_i >= coverrhs out of it.  A cover inequality whose slack
+// range sum_i coef_i u_i - coverrhs is negative cuts off feasible points;
+// added as a term, its negative product went into the sum of negligible
+// terms, the next pass found a step of zero and the loop never ended -- in
+// a restarted solve, past any time limit.
+//
+// The rows:
+// - a cut that a restarted cvs16r128-89_50_50 (mip-lp) carries into the
+//   restart presolve: 132 binaries and 78 continuous columns in [0, 1],
+//   coefficients in multiples of 1/51, right-hand side 6/51.  At the 110th
+//   cover, lambda holds a low part about as large as its high part, and an
+//   unnormalized HighsCDouble division gave lambda / al = -0.61 instead of
+//   0.99, so both cover members got the coefficient zero.
+// - 1e6 x1 + 1.5e6 x2 + y <= 2.5e6 + 1e-4 - g, x binary, y in [0, 1e-4],
+//   for g = 5e-4 and 3e-4: the remaining violation lambda is about 1e-9
+//   times the smallest cover coefficient al, ceil(lambda / al -
+//   small_matrix_value) is zero for both members and the slack range is -1.
+// - the same row for g = 2e-3, where lambda / al is large enough to round
+//   to one.
 //
 // What each assertion guards:
 // - strengthenInequalities returns within the deadline: the loop ends.
 //   Without the fix the call never returns; the deadline thread then fails
 //   the test instead of waiting for the ctest timeout.
-// - the result is kOk.
+// - the result is kOk, and the column bounds and continuous coefficients
+//   are unchanged (the rule changes integer coefficients and the
+//   right-hand side only).
+// - the returned row is valid: every integer point of the box that the
+//   original row admits with some continuous values admits continuous
+//   values that satisfy the returned row.  The continuous columns enter
+//   both rows with the same coefficients, so their sum t ranges over one
+//   interval [tmin, tmax]; for an integer point with activity a.x the
+//   original row admits t up to rhs - a.x, and the returned row must hold
+//   for the largest such t.  The integer points are enumerated by a dynamic
+//   program over the original activity on the lattice of the row's
+//   coefficients, keeping the largest returned activity per lattice value.
 
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -157,75 +181,194 @@ namespace
       {206, 0.39215686274509803, 1}, {207, 0.019607843137254902, 1},
       {208, 0.039215686274509803, 1}, {209, 0.11764705882352941, 1},
   };
+  // One row  sum_j val_j x_j <= rhs  with the columns in index order.
+  struct Column
+  {
+    double val;
+    double lower;
+    double upper;
+    bool integer;
+  };
+  struct Case
+  {
+    std::string name;
+    std::vector<Column> cols;
+    double rhs;
+    // every integer coefficient is a multiple of unit
+    double unit;
+  };
+
+  Case restartCut()
+  {
+    Case c;
+    c.name = "restart cut";
+    c.cols.assign(kNumCol, Column{0.0, 0.0, 1.0, false});
+    for (const Entry& e : kRow)
+      c.cols[e.col] = Column{e.val, 0.0, 1.0, e.integer != 0};
+    c.rhs = kRhs;
+    c.unit = 1.0 / 51.0;
+    return c;
+  }
+
+  Case hugeCover(double gap)
+  {
+    Case c;
+    c.name = "huge cover, gap " + std::to_string(gap);
+    c.cols = {Column{1e6, 0.0, 1.0, true}, Column{1.5e6, 0.0, 1.0, true},
+              Column{1.0, 0.0, 1e-4, false}};
+    c.rhs = 2.5e6 + 1e-4 - gap;
+    c.unit = 5e5;
+    return c;
+  }
+
+  // Runs the rule on the row and checks the returned row against it.
+  void runCase(const Case& c)
+  {
+    const HighsInt n = (HighsInt)c.cols.size();
+    HighsLp lp;
+    lp.num_col_ = n;
+    lp.num_row_ = 1;
+    lp.col_cost_.assign(n, 0.0);
+    lp.row_lower_ = {-kHighsInf};
+    lp.row_upper_ = {c.rhs};
+    lp.a_matrix_.format_ = MatrixFormat::kColwise;
+    lp.a_matrix_.num_col_ = n;
+    lp.a_matrix_.num_row_ = 1;
+    lp.a_matrix_.start_.assign(n + 1, 0);
+    for (HighsInt j = 0; j < n; ++j)
+      {
+        const Column& col = c.cols[j];
+        lp.col_lower_.push_back(col.lower);
+        lp.col_upper_.push_back(col.upper);
+        lp.integrality_.push_back(col.integer ? HighsVarType::kInteger
+                                              : HighsVarType::kContinuous);
+        lp.a_matrix_.start_[j] = (HighsInt)lp.a_matrix_.index_.size();
+        if (col.val != 0.0)
+          {
+            lp.a_matrix_.index_.push_back(0);
+            lp.a_matrix_.value_.push_back(col.val);
+          }
+      }
+    lp.a_matrix_.start_[n] = (HighsInt)lp.a_matrix_.index_.size();
+
+    HighsOptions options;
+    options.output_flag = false;
+    presolve::HPresolve presolve;
+    const std::vector<HighsVarType> integrality = lp.integrality_;
+    check(presolve.okSetInput(lp, options, -1),
+          c.name + ": presolve takes the row");
+    // The LP entry point declares every column continuous; the rule reads
+    // the integrality from the model, so the MIP's is put back.
+    lp.integrality_ = integrality;
+    presolve::HighsPostsolveStack stack;
+    stack.initializeIndexMaps(1, n);
+
+    // The call runs on a worker; a call that does not return fails the test
+    // after the deadline instead of hanging it.
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    bool ok = false;
+    HighsInt num_strengthened = -1;
+    std::thread worker([&] {
+      const auto result =
+          presolve.strengthenInequalities(stack, num_strengthened);
+      std::lock_guard<std::mutex> lock(m);
+      ok = result == std::decay<decltype(result)>::type::kOk;
+      done = true;
+      cv.notify_all();
+    });
+    {
+      std::unique_lock<std::mutex> lock(m);
+      if (!cv.wait_for(lock, std::chrono::seconds(20), [&] { return done; }))
+        {
+          std::fprintf(stderr,
+                       "FAIL: %s: strengthenInequalities did not return in "
+                       "20 s\n",
+                       c.name.c_str());
+          std::fflush(nullptr);
+          std::_Exit(1);
+        }
+    }
+    worker.join();
+    check(ok, c.name + ": strengthenInequalities returns kOk");
+
+    // The returned row and bounds.
+    std::vector<HighsInt> index;
+    std::vector<double> value;
+    presolve.getRowEntries(0, index, value);
+    std::vector<double> val(n, 0.0);
+    for (size_t k = 0; k < index.size(); ++k) val[index[k]] = value[k];
+    const double rhs = lp.row_upper_[0];
+    check(lp.row_lower_[0] == -kHighsInf && std::isfinite(rhs),
+          c.name + ": the returned row is a <= row");
+    bool same = true;
+    double tmin = 0.0;
+    double tmax = 0.0;
+    double scale = std::fabs(c.rhs) + std::fabs(rhs);
+    for (HighsInt j = 0; j < n; ++j)
+      {
+        const Column& col = c.cols[j];
+        same = same && lp.col_lower_[j] == col.lower &&
+               lp.col_upper_[j] == col.upper &&
+               (col.integer || val[j] == col.val);
+        scale += std::fabs(col.val) * col.upper + std::fabs(val[j]) * col.upper;
+        if (col.integer) continue;
+        tmin += std::min(col.val * col.lower, col.val * col.upper);
+        tmax += std::max(col.val * col.lower, col.val * col.upper);
+      }
+    check(same, c.name +
+                    ": bounds and continuous coefficients are unchanged");
+
+    // Largest returned activity per original activity on the lattice; the
+    // entry keeps the original activity of the point it came from.
+    std::map<long long, std::pair<double, double>> best = {{0, {0.0, 0.0}}};
+    for (HighsInt j = 0; j < n; ++j)
+      {
+        const Column& col = c.cols[j];
+        if (!col.integer) continue;
+        std::map<long long, std::pair<double, double>> next;
+        for (const auto& [key, act] : best)
+          for (double x = col.lower; x <= col.upper; x += 1.0)
+            {
+              const double orig = act.first + col.val * x;
+              const double ret = act.second + val[j] * x;
+              const long long k = std::llround(orig / c.unit);
+              auto it = next.find(k);
+              if (it == next.end() || ret > it->second.second)
+                next[k] = {orig, ret};
+            }
+        best = std::move(next);
+      }
+    const double tol = 1e-7 + 1e-12 * scale;
+    double worst = -kHighsInf;
+    long long feasible = 0;
+    for (const auto& [key, act] : best)
+      {
+        const double orig = act.first;
+        if (orig + tmin > c.rhs) continue;
+        ++feasible;
+        const double t = std::min(tmax, c.rhs - orig);
+        worst = std::max(worst, act.second + t - rhs);
+      }
+    check(feasible > 0, c.name + ": the original row has integer points");
+    std::printf("      %s: %lld lattice values, %d entries strengthened, "
+                "largest excess %.3g (tolerance %.3g)\n",
+                c.name.c_str(), feasible, (int)num_strengthened, worst, tol);
+    check(worst <= tol, c.name + ": the returned row is valid");
+  }
 }  // namespace
 
 int main()
 {
-  const HighsInt n = kNumCol;
-  HighsLp lp;
-  lp.num_col_ = n;
-  lp.num_row_ = 1;
-  lp.col_cost_.assign(n, 0.0);
-  lp.col_lower_.assign(n, 0.0);
-  lp.col_upper_.assign(n, 1.0);
-  lp.row_lower_ = {-kHighsInf};
-  lp.row_upper_ = {kRhs};
-  lp.integrality_.assign(n, HighsVarType::kContinuous);
-  lp.a_matrix_.format_ = MatrixFormat::kColwise;
-  lp.a_matrix_.num_col_ = n;
-  lp.a_matrix_.num_row_ = 1;
-  lp.a_matrix_.start_.assign(n + 1, 0);
-  size_t k = 0;
-  for (HighsInt j = 0; j < n; ++j)
-    {
-      lp.a_matrix_.start_[j] = (HighsInt)lp.a_matrix_.index_.size();
-      if (k < kRow.size() && kRow[k].col == j)
-        {
-          lp.a_matrix_.index_.push_back(0);
-          lp.a_matrix_.value_.push_back(kRow[k].val);
-          if (kRow[k].integer) lp.integrality_[j] = HighsVarType::kInteger;
-          ++k;
-        }
-    }
-  lp.a_matrix_.start_[n] = (HighsInt)lp.a_matrix_.index_.size();
-  check(k == kRow.size() && k == 210, "the row has its 210 columns");
-
-  HighsOptions options;
-  options.output_flag = false;
-  presolve::HPresolve presolve;
-  const std::vector<HighsVarType> integrality = lp.integrality_;
-  check(presolve.okSetInput(lp, options, -1), "presolve takes the row");
-  // The LP entry point declares every column continuous; the rule reads the
-  // integrality from the model, so the MIP's is put back.
-  lp.integrality_ = integrality;
-  presolve::HighsPostsolveStack stack;
-  stack.initializeIndexMaps(1, n);
-
-  // The call runs on a worker; a call that does not return fails the test
-  // after the deadline instead of hanging it.
-  std::mutex m;
-  std::condition_variable cv;
-  bool done = false;
-  bool ok = false;
-  HighsInt num_strengthened = -1;
-  std::thread worker([&] {
-    const auto result = presolve.strengthenInequalities(stack, num_strengthened);
-    std::lock_guard<std::mutex> lock(m);
-    ok = result == std::decay<decltype(result)>::type::kOk;
-    done = true;
-    cv.notify_all();
-  });
   {
-    std::unique_lock<std::mutex> lock(m);
-    if (!cv.wait_for(lock, std::chrono::seconds(20), [&] { return done; }))
-      {
-        std::fprintf(stderr,
-                     "FAIL: strengthenInequalities did not return in 20 s\n");
-        std::fflush(nullptr);
-        std::_Exit(1);
-      }
+    const Case c = restartCut();
+    HighsInt nnz = 0;
+    for (const Column& col : c.cols) nnz += col.val != 0.0;
+    check(nnz == 210, "the restart cut has its 210 columns");
   }
-  worker.join();
-  check(ok, "strengthenInequalities returns kOk");
+  for (const Case& c : {restartCut(), hugeCover(5e-4), hugeCover(3e-4),
+                        hugeCover(2e-3)})
+    runCase(c);
   return beers_test::failures == 0 ? 0 : 1;
 }
