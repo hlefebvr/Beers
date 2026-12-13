@@ -2843,6 +2843,7 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   lastDualBound_ = -kLpInf;
   ++counters_.solves;
   ++counters_.coldSolves;
+  basisRepaired_ = false;  // set again by this solve's own factorization
   if (!loaded_) {
     finish(res, Status::kUnreliable, Decline::kNoModel);
     return res;
@@ -3044,6 +3045,11 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   ++counters_.warmSolves;
   artM_ = 0;
   solvePhase1Choice_ = -1;
+  // A repaired factorization of an earlier solve does not reach this
+  // solve's dual repairs: that solve can end (a primal finish) without the
+  // dual repair the flag is meant for, and the wrong signs here come from
+  // this solve's edits.
+  basisRepaired_ = false;
   slackStart_ = false;
   resetTauSwitch();
   primalIters0_ = counters_.primalIterations;
