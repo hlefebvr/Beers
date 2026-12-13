@@ -33,12 +33,7 @@ class HighsMipSolver;
 class HighsMipWorker;
 class HighsImplications;
 class HighsCliqueTable;
-namespace beers {
-namespace mip {
-struct ComplBranchingState;
-struct ComplBranchCandidate;
-}  // namespace mip
-}  // namespace beers
+#include "beers/mip/Forward.h"
 
 class HighsSearch {
  public:

@@ -221,6 +221,7 @@ set(highs_sources
     ../beers/mip/MipSolverDataProbe.cpp
     ../beers/mip/MipSolverDataRemap.cpp
     ../beers/forked/mip/HighsMipWorker.cpp
+    ../beers/mip/MipWorkerMembers.cpp
     ../beers/mip/TreeSearchDriver.cpp
     ../third_party/highs/highs/mip/HighsModkSeparator.cpp
     ../beers/forked/mip/HighsNodeQueue.cpp
@@ -423,6 +424,11 @@ set(highs_headers
     ../beers/mip/LambdaProbe.h
     ../beers/mip/SdRootAggregate.h
     ../beers/mip/MipHeuristicHook.h
+    ../beers/mip/ComplementarityPairCheck.h
+    ../beers/mip/DeferredSolution.h
+    ../beers/mip/Forward.h
+    ../beers/mip/MipSolverDataTypes.h
+    ../beers/mip/ProbeSideThread.h
     ../beers/node/cut_handover.h
     ../beers/node/default_node_relaxation.h
     ../beers/node/node_relaxation.h
@@ -494,6 +500,7 @@ set(highs_headers
     ../beers/forked/presolve/HighsPostsolveStack.h
     ../third_party/highs/highs/presolve/HighsSymmetry.h
     ../beers/forked/presolve/HPresolve.h
+    ../beers/presolve/ComplementarityPresolveCounts.h
     ../third_party/highs/highs/presolve/HPresolveAnalysis.h
     ../third_party/highs/highs/presolve/PresolveComponent.h
     ../third_party/highs/highs/simplex/HApp.h

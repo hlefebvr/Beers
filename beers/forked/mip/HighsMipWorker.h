@@ -20,9 +20,7 @@
 #include "mip/HighsSeparation.h"
 
 class HighsSearch;
-namespace beers {
-class NodeRelaxation;
-}
+#include "beers/mip/Forward.h"
 
 class HighsMipWorker {
  private:

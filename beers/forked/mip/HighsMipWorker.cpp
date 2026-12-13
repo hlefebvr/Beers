@@ -54,18 +54,6 @@ const HighsMipSolver& HighsMipWorker::getMipSolver() const {
   return mipsolver_;
 }
 
-void HighsMipWorker::resetSearch(SearchOrigin origin) {
-  const beers::NodeRelaxationSetup setup{*this, lp_, mipdata_.numRestarts};
-  std::unique_ptr<beers::NodeRelaxation> relaxation =
-      origin == SearchOrigin::kSameRoot
-          ? search_ptr_->relaxation().clone(setup)
-          : beers::createNodeRelaxation(setup);
-  search_ptr_.reset();
-  search_ptr_ =
-      std::unique_ptr<HighsSearch>(new HighsSearch(*this, getPseudocost()));
-  search_ptr_->setRelaxation(std::move(relaxation));
-}
-
 void HighsMipWorker::resetSepa() {
   sepa_ptr_.reset();
   sepa_ptr_ = std::unique_ptr<HighsSeparation>(new HighsSeparation(*this));

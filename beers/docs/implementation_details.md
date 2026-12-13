@@ -43,7 +43,7 @@ while keeping rows strict, which no instance has needed.
 The tolerance is absolute (issue #38, owner's decision: no scale-aware
 `tau_eff`).  In the ORIGINAL space the residual part is therefore judged in
 the rounded form of the stock bound test, `!(v < b - tol) && !(v > b + tol)`
-(`complResidualWithinTol` / `complPairViolation` in `mip/HighsMipSolver.h`),
+(`complResidualWithinTol` / `complPairViolation` in `mip/ComplementarityPairCheck.h`),
 not as `fabs(b - v) <= tol`: where `ulp(b) > tol` (`|b| ~ 1e10`), `b - tol`
 rounds to `b - 1 ulp`, so the residual form would reject a 1-ulp miss that
 the row-bound test on the same row accepts.  `solutionFeasible` (row and

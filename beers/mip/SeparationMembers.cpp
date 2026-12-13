@@ -16,6 +16,8 @@
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsSeparation.h"
 
+HighsSeparation::~HighsSeparation() { flushCutStats(); }
+
 void HighsSeparation::flushCutStats() {
   // mipdata_ is reached through the (const) mip solver reference: the
   // unique_ptr does not propagate const, and the totals are shared state

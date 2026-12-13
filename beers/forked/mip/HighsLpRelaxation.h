@@ -28,16 +28,7 @@ struct HighsCutSet;
 class HighsPseudocost;
 class HighsMipWorker;
 
-// An incumbent candidate an LP found while its shared writes are deferred
-// (parallel root probe, see HighsLpRelaxation::setDeferredSharedWrites).
-// `checked`: the rounding path's point, handed to addIncumbent with its
-// objective; otherwise a point for trySolution (unbounded-LP path).
-struct DeferredSolution {
-  std::vector<double> x;
-  double objective;
-  int source;
-  bool checked;
-};
+#include "beers/mip/DeferredSolution.h"
 
 class HighsLpRelaxation {
  public:

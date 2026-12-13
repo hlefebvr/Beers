@@ -82,8 +82,6 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     sep->setNodeDepthPtr(&cur_node_depth_);
 }
 
-HighsSeparation::~HighsSeparation() { flushCutStats(); }
-
 HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
                                           HighsLpRelaxation::Status& status) {
 

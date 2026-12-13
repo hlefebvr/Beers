@@ -1215,4 +1215,57 @@ class HighsDomain {
   bool isRedundantRow(HighsInt row) const;
 };
 
+// Helpers of the per-entry propagation loops, inline here because
+// HighsDomain.cpp and the Beers propagation members of
+// beers/mip/DomainMembers.cpp both run them.
+
+// The product of a coefficient and a bound is formed in double-double
+// precision, like the bound-change deltas of computeDelta. A product rounded
+// to double loses up to half an ulp of its magnitude, which on huge bounds is
+// far above the feasibility tolerance: a recomputed activity then disagrees
+// with the incrementally updated one, and the error survives once the bound
+// is tightened, so propagation can declare a feasible node infeasible.
+inline HighsCDouble activityContributionMin(double coef, const double& lb,
+                                            const double& ub) {
+  if (coef < 0) {
+    if (ub == kHighsInf) return -kHighsInf;
+
+    return coef * static_cast<HighsCDouble>(ub);
+  } else {
+    if (lb == -kHighsInf) return -kHighsInf;
+
+    return coef * static_cast<HighsCDouble>(lb);
+  }
+}
+
+inline HighsCDouble activityContributionMax(double coef, const double& lb,
+                                            const double& ub) {
+  if (coef < 0) {
+    if (lb == -kHighsInf) return kHighsInf;
+
+    return coef * static_cast<HighsCDouble>(lb);
+  } else {
+    if (ub == kHighsInf) return kHighsInf;
+
+    return coef * static_cast<HighsCDouble>(ub);
+  }
+}
+
+// The range of a column for the capacity thresholds of propagation.
+inline double HighsDomain::boundRange(double upper_bound,
+                                      double lower_bound, double tolerance,
+                                      HighsVarType var_type) const {
+  // The range is infinite if one of the bounds is infinite.
+  if (lower_bound <= -kHighsInf || upper_bound >= kHighsInf) return kHighsInf;
+  double range = upper_bound - lower_bound;
+  return range - (var_type == HighsVarType::kContinuous
+                      ? std::max(0.3 * range, 1000.0 * tolerance)
+                      : tolerance);
+}
+
+// Defined in HighsDomain.cpp; HighsDomain::upperBoundChangeInfeasible of
+// beers/mip/DomainMembers.cpp uses it as well.
+HighsCDouble computeDelta(double val, double oldbound, double newbound,
+                          double inf, HighsInt& numinfs);
+
 #endif

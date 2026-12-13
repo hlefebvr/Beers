@@ -109,6 +109,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `beers/lp_data/SolverSimplexMembers.cpp` and `SolverBilevelMembers.cpp`,
   with the annotation remap of a deletion from the forked
   `HighsInterface.cpp`; every solve is unchanged (#411).
+- On the upstream ports branch, the Beers declarations outside the classes
+  of the forked MIP and presolve headers move to Beers headers that those
+  headers include, and `HighsMipWorker::resetSearch`, the separation
+  destructor and the domain's two-sided row scan, anchored long-row scans
+  and upper-bound infeasibility test move to Beers files; every solve is
+  unchanged (#454).
 - On the upstream ports branch, the free Beers helpers of the forked
   separation, MIP solver and MIP solver data (the generic-separator gate,
   the depth statistics, the status names, the root-timing block, the repair

@@ -138,18 +138,20 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 
 The complementarity machinery sits in the fork's own MIP-layer units under `mip/` and
 `lp_iface/` here, and in the upstream files Beers owns under `forked/`. The member
-functions written for Beers of the forked node queue, search, separation, debug solution, MIP
+functions written for Beers of the forked node queue, search, separation, worker, debug solution, MIP
 solver, MIP solver data, domain and LP relaxation are defined in Beers files under `mip/`
-(`NodeQueueMembers.cpp`, `SearchMembers.cpp`, `SeparationMembers.cpp`, `DebugSolMembers.cpp`,
+(`NodeQueueMembers.cpp`, `SearchMembers.cpp`, `SeparationMembers.cpp`, `MipWorkerMembers.cpp`, `DebugSolMembers.cpp`,
 `MipSolverMembers.cpp`, `MipSolverDataMembers.cpp`, `MipSolverDataProbe.cpp`,
 `MipSolverDataRemap.cpp`, `RootPrimal.cpp`, `DomainMembers.cpp`, `LpRelaxationMembers.cpp`,
 `LpRelaxationFace.cpp`, `LpRelaxationRootRace.cpp`), and those of the forked presolve and
 postsolve stack under `presolve/` (`ComplementarityPresolve.cpp`, `PostsolveAffineMap.cpp`), and
 those of the forked solver object under `lp_data/` (`SolverSimplexMembers.cpp`,
 `SolverBilevelMembers.cpp`); those forked files keep the
-upstream members, the calls, and the Beers members that need a file-local helper of the forked
-file. The free Beers helpers that the forked MIP files call are declared in `mip/SeparationHelpers.h`,
-`mip/MipSolverHelpers.h` and `mip/RepairLp.h`. The smaller changes to
+upstream members and the calls. The free Beers helpers that the forked MIP files call are declared in `mip/SeparationHelpers.h`,
+`mip/MipSolverHelpers.h`, `mip/RepairLp.h` and `mip/PropagationPreTests.h`. The Beers types and
+declarations that the forked headers need outside their classes are in `mip/ComplementarityPairCheck.h`,
+`mip/DeferredSolution.h`, `mip/MipSolverDataTypes.h`, `mip/ProbeSideThread.h`, `mip/Forward.h` and
+`presolve/ComplementarityPresolveCounts.h`, which those headers include. The smaller changes to
 upstream files are patches recorded in `../third_party/highs/VENDORED.md`. If you are looking
 for it, it is here:
 
