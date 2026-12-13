@@ -13,6 +13,7 @@
 // includes
 // ----------------------------------------------------------------------------
 
+#include <algorithm>
 #include <chrono>
 #include <vector>
 #include <iostream>
@@ -130,6 +131,15 @@ namespace beers
       /// of (now - time_resume()).
       double       ticks_used()                 const
       { return problem_.synthetic_ticks() - ticks_resume_; }
+      /// The run's tick budget: Options::tick_limit(), lowered to
+      /// Options::point_tick_limit() once the run holds a point of its own.
+      double       tick_budget(const Options& options) const
+      {
+	return options.tick_limit() > 0.0 && options.point_tick_limit() > 0.0
+	    && !incumbent_solution_.empty()
+	  ? std::min(options.tick_limit(), options.point_tick_limit())
+	  : options.tick_limit();
+      }
       Count         improvement_rounds()        const { return improvement_rounds_; }
       RealVector   primal_solution()           const
       { return incumbent_solution_.empty() ? solution_1st_prev_ : incumbent_solution_; }
@@ -482,7 +492,7 @@ namespace beers
 	// ticks measure the same thing reproducibly, so machine speed cannot
 	// decide how many ADM alternations run.
 	if (options.tick_limit() > 0.0
-	    && heuristic.ticks_used() > options.tick_limit())
+	    && heuristic.ticks_used() > heuristic.tick_budget(options))
 	  {
 	    status_code = StatusCode::TIME_LIMIT_REACHED;
 	    return true;

@@ -2821,11 +2821,15 @@ namespace beers
         r_.heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
 
         Real time_cap = r_.heur_.padm_opts_.time_limit;
+        // the budget of this run without the no-point override (below)
+        Real point_cap = Real(-1);
         if (time_cap <= Real(0))
           {
             time_cap = r_.heur_.heur_pool_ > Real(0)
               ? r_.heur_.heur_pool_left()
               : Real(0.1) * r_.heur_.padm_opts_.bnb_time_limit;
+            if (min_cap > time_cap)
+              point_cap = r_.heur_.heur_budget(time_cap, Real(1), data_out);
             // `min_cap` is the caller's "no point exists yet" override: the
             // completions may have spent the whole soft pool without
             // producing anything, and a PADM run floored at 1 s is not an
@@ -2861,6 +2865,11 @@ namespace beers
         // only a solve that crosses it is cut, where the run was over
         // budget anyway.  (docs/determinism.md, "Root-PADM work budget")
         spec.clamp_every = det_effort();
+        // With MIP blocks the no-point override buys a first point, not the
+        // improvement rounds after it (docs/heuristics.md, "PADM with MIP
+        // blocks"): once the run holds a point its budget falls to what a
+        // run with a point in hand gets.
+        spec.point_cap = point_cap;
 
         const auto padm_t0 = std::chrono::steady_clock::now();
 
@@ -2962,6 +2971,10 @@ namespace beers
           padm_root_options(spec.time_cap, spec.wall_cap, spec.penalty0);
         padm_options.quiet(spec.quiet).clamp_every_solve(spec.clamp_every)
           .record_warm_state(spec.record_warm);
+        if (det_effort() && spec.point_cap >= Real(0)
+            && slot->first_block_is_mip())
+          padm_options.point_tick_limit(
+            std::max(1.0, double(spec.point_cap) * det_ticks_per_sec()));
         const auto padm_attempt = [&](PadmSolver& p) {
           p.set_external_incumbent(pass_best);
           if (spec.seed_first)
