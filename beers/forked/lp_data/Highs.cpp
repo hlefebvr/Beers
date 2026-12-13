@@ -3819,6 +3819,7 @@ HighsStatus Highs::callSolveMip() {
   }
   HighsLp& lp = has_semi_variables ? use_lp : model_.lp_;
   HighsMipSolver solver(callback_, options_, lp, solution_);
+  solver.submip_lp_iteration_limit = mip_lp_iteration_limit_;
   solver.setProfiling(this->profiling_);
   profiling_->start(kSubSolverMip);
   solver.run();
