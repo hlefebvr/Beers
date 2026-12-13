@@ -21,6 +21,47 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Root PADM with a MIP block and a point in hand (2026-12-13, issue #428, PR #447)
+
+The review of #433 proposed to skip a root PADM run whose 1st block is a MIP when the run starts
+with a point in hand (from DVS or a completion), and to leave the improvement to node PADM;
+a weaker form ran one block alternation only. Both were measured on the 64-instance `-r mip-lp`
+panel of #433 plus 25 instances of the families the rule touches (cvs16r128, sorrell3,
+reblock115, five more xuLarge, bmilplib_60_10, interKP, miblp, 2AP05, rndgraph, tree, T1, OR,
+air03, plusBCPIns), `-t 300 -j 1`, seed 0, base 1e32dbb310, the three arms of an instance at
+the same time on one L3 group of an idle machine.
+
+| arm | solved | time on both solved (shift 10 s) | root PADM charged | node PADM charged |
+|---|---|---|---|---|
+| base | 59 of 89 | 1.000 | 1126 | 714 |
+| skip with a point in hand | 59 | 1.002 | 1029 | 714 |
+| one alternation with a point in hand | 59 | 0.991 | 1102 | 713 |
+
+Why it does not pay:
+
+- **The expensive runs are not runs with a point in hand.** The solver's point in hand
+  (`RootHeuristicPass::have_point`) is a point within 50 % of the root dual bound. The DVS
+  points of bmilplib_360_4/_460_1/_210_2 and of the xuLarge instances are further off, so their
+  root PADM runs are no-point runs, which the allowance rule of #433 already governs; the rule
+  does not touch them (their trees and PADM work are unchanged). It fires on bmilplib_160_1 and
+  _210_8 (4.7 -> 0.4 s and 19.0 -> 2.7 s, the same on seeds 1-3), seymour1, sorrell3 (178.6 ->
+  165.4 s), irp and eil33, none of which gains a better point.
+- **Runs that start with a point are mostly cheap and productive.** In the 2026-12-12 campaign
+  127 root PADM runs with a MIP block started with a point (any root candidate before PADM);
+  81 improved it. Of the 79 that took at most 1 s, 71 improved it, often to the final optimum
+  (interKP, 2AP05, interdiction, rndgraph); of the 39 that took over 5 s (745 s together), 7 did.
+  LP blocks under `-r lp-lp` show the same split: 102 of 186 runs of at most 1 s improve, 3 of
+  19 above 5 s (203 s). The yield follows the cost of the run, not the block type, so a rule on
+  block type and a point in hand removes the productive runs with the waste.
+- **What it costs.** interKP-500-100-3-1 1.15-2.1x on seeds 0-3 (70.0 -> 145.4 s at seed 0;
+  PADM's root point is the optimum and closes the tree at node 1), interKP-300-100-2-1 and
+  interKP-200-100-3-2 slower on most seeds, OR5x500-0.25_2.dat-100 115127 -> 115227 and
+  tbfp-network_0_100 64.42 -> 65.42 at the limit. plusBCPIns_15_9_4 moves both ways across seeds.
+  The one-alternation form keeps fewer of the losses (interKP-500 1.15-1.4x) and saves less.
+
+A rule that skips expensive runs only would need a cost threshold, a constant without a
+mechanism; not built.
+
 ### PADM budgets for MIP blocks (2026-12-13, issue #428)
 
 Issue #428 shipped three rules that take the LP-block margins off PADM's MIP blocks
