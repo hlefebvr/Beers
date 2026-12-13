@@ -962,6 +962,12 @@ struct HighsMipSolverData {
   std::atomic<int64_t> node_recoveries_{0};
   std::atomic<int64_t> node_pool_separations_{0};
   std::atomic<int64_t> node_refused_cut_rows_{0};
+  // Capacity cuts (SdCapBoundCuts) added while the parallel lock is on, in
+  // total and by workers other than worker 0 (the main thread); the -V
+  // [async-tree] line reports them, so a test can see that a worker
+  // separated a capacity cut with its own incumbent bound.
+  std::atomic<int64_t> sdcap_cuts_parallel_{0};
+  std::atomic<int64_t> sdcap_cuts_side_workers_{0};
   std::atomic<int64_t> total_lp_iterations;
   std::atomic<int64_t> heuristic_lp_iterations;
   int64_t sepa_lp_iterations;

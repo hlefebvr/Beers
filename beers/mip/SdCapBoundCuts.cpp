@@ -187,6 +187,11 @@ void SdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   }
 
   last_Z_ = Z;
+  if (added && mipdata.parallelLockActive()) {
+    mipdata.sdcap_cuts_parallel_ += added;
+    if (mipworker_ != &mipdata.workers[0])
+      mipdata.sdcap_cuts_side_workers_ += added;
+  }
   if (dbg && added)
     std::fprintf(stderr,
                  "[sd-capbound-lazy] Z=%.6g lambda=%.3g -> %d tightened "
