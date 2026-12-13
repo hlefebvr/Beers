@@ -1797,6 +1797,30 @@ if(BUILD_BEERS)
             "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
             --require-optimal)
 
+  # The capacity cut in the parallel tree (sd_capacity_bound.md, "The
+  # parallel tree next to the capacity cut (#434)").  rndgraph-50_1-3-3_012
+  # publishes capacity links, separates capacity cuts and, at two threads,
+  # opens the frontier gate (16 open nodes) in its serial pre-phase, so the
+  # asynchronous tree runs with the cut; the pre-phase is deterministic, so
+  # the gate opens on every run.  Optimum 69/7.  Both relaxations; the
+  # [async-tree] line (BEERS_VERBOSE) proves the workers ran, the cut count
+  # that the cut was live, the guard line that the guarded model was solved.
+  foreach(_capj2_relax lp-lp mip-lp)
+    string(REPLACE "-" "" _capj2_tag "${_capj2_relax}")
+    _beers_test(beers_sd_capbound_async_j2_rndgraph50_012
+              "benchmark-network-interdiction/rndgraph-50_1-3-3_012" 120
+              "_${_capj2_tag}"
+              --relaxation ${_capj2_relax} --threads 2 --require-optimal
+              --reference-optimum 9.857142857142858
+              --solver-arg=-V
+              --require "^.sd-capbound-guard. on: "
+              --require "^.async-tree. workers=2 "
+              --require "^ +[1-9][0-9]* SD capacity bound ")
+    set_tests_properties(
+      beers_sd_capbound_async_j2_rndgraph50_012_${_capj2_tag}
+      PROPERTIES ENVIRONMENT "BEERS_VERBOSE=1;BEERS_ALLOW_MIP_LP=1")
+  endforeach()
+
   # The provider combination "implied binarity + reachability bound": the
   # structural certificate makes the linking columns of tree-25 binary and
   # the reachability bound boxes the capacity-row duals (the closed form
