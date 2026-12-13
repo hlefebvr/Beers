@@ -148,7 +148,8 @@ postsolve stack under `presolve/` (`ComplementarityPresolve.cpp`, `PostsolveAffi
 those of the forked solver object under `lp_data/` (`SolverSimplexMembers.cpp`,
 `SolverBilevelMembers.cpp`); those forked files keep the
 upstream members, the calls, and the Beers members that need a file-local helper of the forked
-file. The smaller changes to
+file. The free Beers helpers that the forked MIP files call are declared in `mip/SeparationHelpers.h`,
+`mip/MipSolverHelpers.h` and `mip/RepairLp.h`. The smaller changes to
 upstream files are patches recorded in `../third_party/highs/VENDORED.md`. If you are looking
 for it, it is here:
 

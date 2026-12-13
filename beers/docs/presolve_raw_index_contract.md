@@ -291,7 +291,7 @@ measured. No path was found on which the template and sub-MIPs coexist:
   root block, so no template is installed on such a model (solver.cpp: the
   template setup is skipped when `problem_.sd_exact_rows_present()`). A
   sub-MIP of such a model also runs without the generic separators
-  (`genericSeparation` in HighsSeparation.cpp).
+  (`genericSeparation` in beers/mip/SeparationHelpers.h).
 
 This is MEASURED, not proved. Leg (b) is structural, but leg (a) leans on
 the pairs staying registered, and presolve DOES release pairs

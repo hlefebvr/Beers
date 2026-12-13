@@ -26,6 +26,7 @@
 #include "lp_data/HighsModelUtils.h"
 #include "mip/HighsCliqueTable.h"
 #include "beers/mip/ComplementarityBranching.h"
+#include "beers/mip/MipSolverHelpers.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"
 #include "beers/lp_iface/BeersObjectLp.h"
@@ -49,17 +50,6 @@
 using namespace beers::mip;
 
 using std::fabs;
-
-// A bilevel run names two statuses its own way (issue #156): the target
-// stop as the solver reports it (Solver::exit_msg), and a ray as one of the
-// relaxation, which does not decide the bilevel problem (the report's
-// Reason row says so).  Every other status keeps HiGHS's name.
-static std::string bilevelStatusText(HighsModelStatus status) {
-  if (status == HighsModelStatus::kObjectiveTarget)
-    return "Objective target reached";
-  if (status == HighsModelStatus::kUnbounded) return "Unbounded relaxation";
-  return utilModelStatusToString(status);
-}
 
 HighsMipSolver::HighsMipSolver(HighsCallback& callback,
                                const HighsOptions& options, const HighsLp& lp,
@@ -112,70 +102,6 @@ HighsMipSolver::HighsMipSolver(HighsCallback& callback,
 }
 
 HighsMipSolver::~HighsMipSolver() = default;
-
-
-namespace {
-// Baseline snapshot for the [root-timing] block: taken at the start of a
-// root phase, deltas printed at its end (see reportRootTimingBlock).
-struct RootTimingBaseline {
-  double lp0, sep0, rc0, pr0, heur0, t0;
-};
-}  // namespace
-
-// --- [root-timing] block (per root evaluation) --- diagnostic, -V only.
-static void reportRootTimingBlock(const HighsMipSolver& solver,
-                                  HighsInt& root_eval_index,
-                                  const double root_timing_presolve,
-                                  const double root_timing_setup,
-                                  const RootTimingBaseline& base) {
-  if (solver.submip ||
-      !beers::util::beers_env_on("BEERS_VERBOSE", false))
-    return;
-  const HighsMipSolverData& mipdata = *solver.mipdata_;
-  const double rt_total = solver.timer_.read() - base.t0;
-  // evaluateRootLp time includes the compl redcost/probe calls made within
-  // it; subtract them so root-lp shows the pure LP-solve+propagation time.
-  const double rt_lp_phase = mipdata.root_lp_time_ - base.lp0;
-  const double rt_sep = mipdata.root_sep_time_ - base.sep0;
-  const double rt_rc = mipdata.compl_redcost_time_ - base.rc0;
-  const double rt_pr = mipdata.root_probe_time_ - base.pr0;
-  const double rt_lp = std::max(0.0, rt_lp_phase - rt_rc - rt_pr);
-  // The root heuristics (PADM + greedy) run inside the user-solution
-  // callback, which the fork invokes during root evaluation; time them
-  // there and break them out here.
-  const double rt_heur = mipdata.user_solution_cb_time_ - base.heur0;
-  // "other" = trivial/feasibility-jump + root heuristics + propagation +
-  // misc, i.e. the residual after the accounted sub-steps. Clamped: the
-  // buckets approximate a partition of the root-phase wall time.
-  const double rt_other = std::max(
-      0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_heur);
-  // Single per-restart entry, printed as a two-column table rounded to 4
-  // decimals. presolve/setup are one-time (shown only on the initial root).
-  const std::ios_base::fmtflags _f = std::cout.flags();
-  const std::streamsize _p = std::cout.precision();
-  auto row = [](const char* name, double v) {
-    std::cout << "  " << std::left << std::setw(14) << name << std::right
-              << std::setw(10) << v << '\n';
-  };
-  std::cout << "[root-timing] restart=" << root_eval_index << '\n';
-  std::cout << std::fixed << std::setprecision(4);
-  std::cout << "  " << std::left << std::setw(14) << "component"
-            << std::right << std::setw(10) << "time(s)" << '\n';
-  if (root_eval_index == 0) {
-    row("presolve", root_timing_presolve);
-    row("setup", root_timing_setup);
-  }
-  row("root-lp", rt_lp);
-  row("separation", rt_sep);
-  row("compl-redcost", rt_rc);
-  row("compl-probe", rt_pr);
-  row("heuristics", rt_heur);
-  row("other", rt_other);
-  row("root(total)", rt_total);
-  std::cout.flags(_f);
-  std::cout.precision(_p);
-  ++root_eval_index;
-}
 
 // One root evaluation phase (the body of run()'s restart target): pre-root
 // heuristics, evaluateRootNode inside the explicit root-eval window, the

@@ -7,7 +7,8 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 // Members of HighsMipSolver written for Beers: the run banner, the solve
 // diagnostics, the complementarity check of the final solution in the
-// original space, and the unbounded-or-infeasible decision.  The forked
+// original space, and the unbounded-or-infeasible decision; and the free
+// helpers of beers/mip/MipSolverHelpers.h.  The forked
 // beers/forked/mip/HighsMipSolver.cpp keeps the upstream members.
 #include <atomic>
 #include <chrono>
@@ -26,6 +27,7 @@
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/mip/ComplementarityBranching.h"
+#include "beers/mip/MipSolverHelpers.h"
 #include "beers/mip/TreeSearchDriver.h"
 #include "beers/util/MemoryProbe.h"
 #include "lp_data/HighsLpUtils.h"
@@ -549,3 +551,70 @@ void HighsMipSolver::decideUnboundedOrInfeasible() {
                "without presolve, %.2fs)\n",
                verdict, lpStatusToString(status), timer_.read() - t0);
 }
+
+namespace beers {
+namespace mip {
+
+std::string bilevelStatusText(HighsModelStatus status) {
+  if (status == HighsModelStatus::kObjectiveTarget)
+    return "Objective target reached";
+  if (status == HighsModelStatus::kUnbounded) return "Unbounded relaxation";
+  return utilModelStatusToString(status);
+}
+
+void reportRootTimingBlock(const HighsMipSolver& solver,
+                           HighsInt& root_eval_index,
+                           const double root_timing_presolve,
+                           const double root_timing_setup,
+                           const RootTimingBaseline& base) {
+  if (solver.submip ||
+      !beers::util::beers_env_on("BEERS_VERBOSE", false))
+    return;
+  const HighsMipSolverData& mipdata = *solver.mipdata_;
+  const double rt_total = solver.timer_.read() - base.t0;
+  // evaluateRootLp time includes the compl redcost/probe calls made within
+  // it; subtract them so root-lp shows the pure LP-solve+propagation time.
+  const double rt_lp_phase = mipdata.root_lp_time_ - base.lp0;
+  const double rt_sep = mipdata.root_sep_time_ - base.sep0;
+  const double rt_rc = mipdata.compl_redcost_time_ - base.rc0;
+  const double rt_pr = mipdata.root_probe_time_ - base.pr0;
+  const double rt_lp = std::max(0.0, rt_lp_phase - rt_rc - rt_pr);
+  // The root heuristics (PADM + greedy) run inside the user-solution
+  // callback, which the fork invokes during root evaluation; time them
+  // there and break them out here.
+  const double rt_heur = mipdata.user_solution_cb_time_ - base.heur0;
+  // "other" = trivial/feasibility-jump + root heuristics + propagation +
+  // misc, i.e. the residual after the accounted sub-steps. Clamped: the
+  // buckets approximate a partition of the root-phase wall time.
+  const double rt_other = std::max(
+      0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_heur);
+  // Single per-restart entry, printed as a two-column table rounded to 4
+  // decimals. presolve/setup are one-time (shown only on the initial root).
+  const std::ios_base::fmtflags _f = std::cout.flags();
+  const std::streamsize _p = std::cout.precision();
+  auto row = [](const char* name, double v) {
+    std::cout << "  " << std::left << std::setw(14) << name << std::right
+              << std::setw(10) << v << '\n';
+  };
+  std::cout << "[root-timing] restart=" << root_eval_index << '\n';
+  std::cout << std::fixed << std::setprecision(4);
+  std::cout << "  " << std::left << std::setw(14) << "component"
+            << std::right << std::setw(10) << "time(s)" << '\n';
+  if (root_eval_index == 0) {
+    row("presolve", root_timing_presolve);
+    row("setup", root_timing_setup);
+  }
+  row("root-lp", rt_lp);
+  row("separation", rt_sep);
+  row("compl-redcost", rt_rc);
+  row("compl-probe", rt_pr);
+  row("heuristics", rt_heur);
+  row("other", rt_other);
+  row("root(total)", rt_total);
+  std::cout.flags(_f);
+  std::cout.precision(_p);
+  ++root_eval_index;
+}
+
+}  // namespace mip
+}  // namespace beers

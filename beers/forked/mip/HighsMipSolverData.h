@@ -10,7 +10,9 @@
 #ifndef HIGHS_MIP_SOLVER_DATA_H_
 #define HIGHS_MIP_SOLVER_DATA_H_
 
+#include <array>
 #include <atomic>
+#include <cstdint>
 #include <deque>
 #include <map>
 #include <memory>
@@ -132,6 +134,10 @@ enum MipSolutionSource : int {
   kSolutionSourceBilevelUser,
   kSolutionSourceCount
 };
+
+// A node count as the MIP log prints it (defined in HighsMipSolverData.cpp,
+// used by the tree snapshot of beers/mip/MipSolverDataMembers.cpp).
+std::array<char, 22> convertToPrintString(int64_t val);
 
 namespace beers {
 namespace mip {

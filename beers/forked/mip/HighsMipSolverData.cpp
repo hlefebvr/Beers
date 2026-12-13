@@ -35,6 +35,7 @@
 #include "beers/mip/HeuristicCandidate.h"
 #include "mip/HighsCutSafety.h"
 #include "beers/mip/MipHeuristicHook.h"
+#include "beers/mip/RepairLp.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
 #include "beers/mip/SdRootAggregate.h"
@@ -1485,87 +1486,6 @@ void HighsMipSolverData::runSetup() {
                  "\n");
 }
 
-// One persistent certification repair LP per HighsMipSolverData, re-solved
-// warm (the CLNS budget relies on it).  A cold solve presolves unless mip_root_presolve_only: HiGHS
-// skips presolve whenever the LP holds a basis, so the warm re-solves of the
-// persistent LP never presolve.  An unpresolved cold solve is cheaper on
-// xuLarge1000-1 (0.14 vs 0.77 s) but fails supportcase12_0_100's repair
-// after 101 863 iterations at -t 300, where the presolved solve certifies in
-// 64 491 (2026-09-30).
-// A warm repair solve may spend this many times the persistent LP's last
-// optimal cold solve's ticks, and at least the floor (see
-// transformNewIntegerFeasibleSolution).
-static const double kRepairWarmTickFactor = 2.0;
-static const double kRepairWarmTickFloor = 1e6;
-
-// The repair LP's settings.  Every setting has a neutral meaning; the
-// limits (wall time, work cap) are per solve (transformNewIntegerFeasible-
-// Solution).
-static LpSettings repairLpSettings(const HighsMipSolver& mipsolver) {
-  LpSettings settings;
-  settings.output = LpToggle::kOff;
-  // Set primal feasibility tolerance for LP solves according to
-  // mip_feasibility_tolerance. Interestingly, dual feasibility
-  // tolerance not set to smaller tolerance as in
-  // HighsLpRelaxationconstructor.
-  double mip_primal_feasibility_tolerance =
-      mipsolver.options_mip_->mip_feasibility_tolerance;
-  if (!mipsolver.orig_model_->bilevel_.row_pairs.empty())
-    // A row forced active for a complementarity pair has no single
-    // column to snap to an exact value afterward, unlike a fixed column --
-    // its residual is whatever slack the LP's own tolerance allows. Give
-    // it headroom under mip_feasibility_tolerance by keeping HiGHS's own
-    // (tighter) default here instead of loosening to match, so the
-    // residual lands well clear of the edge instead of right on it.
-    mip_primal_feasibility_tolerance =
-        std::min(mip_primal_feasibility_tolerance, 1e-7);
-  settings.primal_feasibility_tolerance = mip_primal_feasibility_tolerance;
-  // Presolve is the LP's choice (HiGHS: "choose") unless only root
-  // presolve is allowed.
-  if (mipsolver.options_mip_->mip_root_presolve_only)
-    settings.presolve = LpToggle::kOff;
-  // Until a good decision can be made on whether to use simplex or
-  // IPX to solve an LP without a basis, use simplex
-  settings.method = LpMethod::kDualSimplex;
-  // Serial, on whichever thread publishes the solution.
-  settings.threads = LpThreads::kSerial;
-  return settings;
-}
-
-// A new repair LP: orig_model_ with integrality and the complementarity
-// pairs cleared (the repair enforces complementarity through its pinned
-// bounds, and solutionFeasible re-checks it on the result) and the given
-// bounds.  nullptr when no LP could be set up (the repair then fails).
-static std::unique_ptr<BeersObjectLp> newRepairLp(
-    const HighsMipSolver& mipsolver, const std::vector<double>& col_lower,
-    const std::vector<double>& col_upper, const std::vector<double>& row_lower,
-    const std::vector<double>& row_upper) {
-  // The repair LP is a routed LP: its cold solve carries the cold hint
-  // (with bilevel_node_lp_cold_solves), its re-solves the auxiliary hint
-  // (solve_repair), tallied in the repair row.
-  const HighsOptions& options = *mipsolver.options_mip_;
-  std::unique_ptr<BeersObjectLp> lp(new BeersObjectLp());
-  lp->setUpRouted(options);
-  // The node route alone: the repair LP carries no cleanup hint.
-  lp->setAuxiliaryRoutes(LpRouteClass::kRepair);
-  // The MIP's minimal solve entry (optimizeLp) and the profiling target it
-  // dereferences.
-  lp->setRunEntry(false);
-  lp->highs().setProfiling(mipsolver.profiling_);
-  if (lp->configure(repairLpSettings(mipsolver)) == LpReturn::kError)
-    return nullptr;
-  HighsLp model = *mipsolver.orig_model_;
-  model.integrality_.clear();
-  model.bilevel_.pairs.clear();
-  model.bilevel_.row_pairs.clear();
-  model.col_lower_ = col_lower;
-  model.col_upper_ = col_upper;
-  model.row_lower_ = row_lower;
-  model.row_upper_ = row_upper;
-  if (lp->loadLp(std::move(model)) == LpReturn::kError) return nullptr;
-  return lp;
-}
-
 double HighsMipSolverData::transformNewIntegerFeasibleSolution(
     const std::vector<double>& sol, const bool possibly_store_as_new_incumbent,
     bool* rejected) {
@@ -2409,7 +2329,7 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
   return true;
 }
 
-static std::array<char, 22> convertToPrintString(int64_t val) {
+std::array<char, 22> convertToPrintString(int64_t val) {
   decltype(convertToPrintString(std::declval<int64_t>())) printString = {};
   double l = std::log10(std::max(1.0, double(val)));
   switch (int(l)) {
@@ -2519,83 +2439,6 @@ void HighsMipSolverData::printSolutionSourceKey() const {
     }
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "%s%s\n", ss.str().c_str(), line < to_line - 1 ? ";" : "");
-  }
-}
-
-// The terminal footer's tree snapshot (and BEERS_BNB_PLOT's data point), four
-// times a second, whether or not a table row prints: between rows it is what
-// shows the search moving.  Called from printDisplayLine and, so that a long
-// dive does not freeze it, after every node the serial search evaluates --
-// `unflushed_nodes` is that search's count not yet added to num_nodes.
-// Cheap when not due: a timer read and a comparison.
-void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
-                                             const int64_t unflushed_nodes) {
-  if (mipsolver.submip || root_eval_active_ ||
-      mipsolver.options_mip_->timeless_log ||
-      !mipsolver.model_->bilevel_.from_bilevel_driver())
-    return;
-  const double now = mipsolver.timer_.read();
-  if (now - last_footer_time_ < 0.25 &&
-      solution_source == kSolutionSourceNone)
-    return;
-  if (!beers::util::log_tree_view()) return;
-  {
-    last_footer_time_ = now;
-    const int64_t shown_nodes = num_nodes + unflushed_nodes;
-    double flb, fub;
-    const double fgap = 1e2 * limitsToGap(lower_bound, upper_bound, flb, fub);
-    char gap_s[32];
-    if (fgap >= 9999.)
-      std::snprintf(gap_s, sizeof(gap_s), "gap large");
-    else
-      std::snprintf(gap_s, sizeof(gap_s), "gap %.2f%%", fgap);
-    // What a reader wants at a glance first: incumbent, bound, gap (the
-    // clocks are the footer's own), then how far the tree has come.
-    const int sense = (int)mipsolver.orig_model_->sense_;
-    const std::string inc_s =
-        upper_bound != kHighsInf
-            ? highsFormatToString("incumbent %.10g", sense * fub) +
-                  (has_follower_obj_
-                       ? highsFormatToString(" \u00b7 follower %.10g",
-                                             follower_obj_)
-                       : std::string())
-            : std::string("no incumbent");
-    char b[240] = "";
-    if (beers::util::log_tree_view()) {
-      // The tree view's table carries the figures: the footer keeps only
-      // the stage and its clocks.
-    } else
-      std::snprintf(b, sizeof(b),
-                    "%s \u00b7 bound %.10g \u00b7 %s \u00b7 %s nodes",
-                    inc_s.c_str(), sense * flb, gap_s,
-                    convertToPrintString(shown_nodes).data());
-    beers::util::log_footer_detail(b);
-    // The source letter marks the incumbent's step on the chart and its row
-    // in the chart's table -- only for a STRICT improvement: HiGHS also
-    // reports solutions that merely tie the incumbent.
-    // "Strict" beyond round-off: a tie can come back smaller in the last
-    // digits, below what the table shows (1e-9 relative).
-    const bool improving =
-        solution_source != kSolutionSourceNone &&
-        (last_plot_ub_ == kHighsInf ||
-         upper_bound <
-             last_plot_ub_ - 1e-9 * std::max(1.0, std::fabs(last_plot_ub_)));
-    if (improving) last_plot_ub_ = upper_bound;
-    const std::string src_s =
-        improving ? solutionSourceToString(solution_source) : std::string();
-    const size_t src_at = src_s.find_first_not_of(' ');
-    beers::util::log_plot_point(
-        sense * flb, sense * fub, upper_bound != kHighsInf, fgap,
-        (long long)shown_nodes,
-        src_at == std::string::npos ? '\0' : src_s[src_at],
-        src_at == std::string::npos
-            ? std::string()
-            : solutionSourceToString(solution_source, false),
-        // Under the async tree the open nodes live in the workers' queues:
-        // the driver's pause sets the count, as for the tree table.
-        (long long)(display_open_nodes_override_ >= 0
-                        ? display_open_nodes_override_
-                        : nodequeue.numActiveNodes()));
   }
 }
 

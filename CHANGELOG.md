@@ -103,6 +103,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `beers/lp_data/SolverSimplexMembers.cpp` and `SolverBilevelMembers.cpp`,
   with the annotation remap of a deletion from the forked
   `HighsInterface.cpp`; every solve is unchanged (#411).
+- On the upstream ports branch, the free Beers helpers of the forked
+  separation, MIP solver and MIP solver data (the generic-separator gate,
+  the depth statistics, the status names, the root-timing block, the repair
+  LP set-up) and `HighsMipSolverData::publishTreeSnapshot` move to Beers
+  files, with their declarations in `beers/mip/SeparationHelpers.h`,
+  `MipSolverHelpers.h` and `RepairLp.h`; every solve is unchanged (#451).
 - On the upstream ports branch, presolve finds the complementarity pairs of
   an empty member column through a column index instead of scanning every
   pair, with identical reductions: presolve of `neos-873061_0_100` takes

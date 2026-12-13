@@ -27,85 +27,9 @@
 #include "mip/HighsTransformedLp.h"
 #include "beers/mip/ComplementarityCuts.h"
 #include "beers/mip/SdCapBoundCuts.h"
+#include "beers/mip/SeparationHelpers.h"
 
 using namespace beers::mip;
-
-namespace {
-// Do the generic MIP separators (tableau, path aggregation, mod-k, implied
-// bounds, cliques) run on this model?  Always without complementarity pairs;
-// with pairs only under the exact strong-duality rows of a leader whose
-// linking columns are binary, declared or implied
-// (BilevelAnnotations::sd_exact_rows).
-//
-// Not in a sub-MIP of such a model, whether or not its presolve left any
-// pair: a sub-MIP heuristic is budgeted in LP iterations, and the
-// separators' own work on the product-column rows is outside that budget.
-bool genericSeparation(const HighsMipSolver& mipsolver) {
-  const bool exact_rows = mipsolver.orig_model_->bilevel_.sd_exact_rows;
-  if (exact_rows && mipsolver.submip) return false;
-  const bool compl_mode = !mipsolver.model_->bilevel_.pairs.empty() ||
-                          !mipsolver.model_->bilevel_.row_pairs.empty();
-  return !compl_mode || exact_rows;
-}
-}  // namespace
-
-// TEMPORARY INSTRUMENTATION (BEERS_DEPTHSTAT=1): where in the tree do node
-// separation rounds happen, and where do they actually lift the node LP
-// bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
-namespace {
-int depthBucket(HighsInt d) {
-  if (d <= 0) return 0;
-  int b = 1;
-  while ((HighsInt{1} << b) <= d && b < 12) ++b;
-  return b;  // 1 -> depth 1, 2 -> 2..3, 3 -> 4..7, ...
-}
-const char* const kDepthBucketName[13] = {
-    "0",      "1",       "2-3",     "4-7",     "8-15",    "16-31", "32-63",
-    "64-127", "128-255", "256-511", "512-1k",  "1k-2k",   "2k+"};
-struct DepthStat {
-  const bool enabled = std::getenv("BEERS_DEPTHSTAT") != nullptr;
-  std::atomic<long> rounds[13];
-  std::atomic<long> improving[13];
-  std::atomic<long> maxdepth{0};
-  // Round-loop shape: how many separate() calls and how many of them ran
-  // more than one separationRound.
-  std::atomic<long> calls{0}, multi{0}, looprounds{0};
-  DepthStat() {
-    for (int i = 0; i < 13; ++i) {
-      rounds[i].store(0);
-      improving[i].store(0);
-    }
-  }
-  ~DepthStat() {
-    if (!enabled) return;
-    long tr = 0, ti = 0;
-    for (int i = 0; i < 13; ++i) {
-      tr += rounds[i].load();
-      ti += improving[i].load();
-    }
-    std::fprintf(stderr,
-                 "[depthstat-round] node sepa rounds %ld, bound-improving %ld "
-                 "(%.1f%%), maxdepth %ld\n",
-                 tr, ti, tr ? 100.0 * ti / tr : 0.0, maxdepth.load());
-    const long c = calls.load();
-    std::fprintf(stderr,
-                 "[depthstat-loop] separate() calls %ld, loop rounds %ld "
-                 "(%.3f/call), multi-round calls %ld (%.1f%%)\n",
-                 c, looprounds.load(), c ? double(looprounds.load()) / c : 0.0,
-                 multi.load(), c ? 100.0 * multi.load() / c : 0.0);
-    for (int i = 0; i < 13; ++i) {
-      const long r = rounds[i].load();
-      if (!r) continue;
-      std::fprintf(stderr,
-                   "[depthstat-round]   d=%-8s rounds %8ld (%5.1f%%) improving "
-                   "%8ld (%5.1f%%)\n",
-                   kDepthBucketName[i], r, 100.0 * r / std::max(1L, tr),
-                   improving[i].load(), 100.0 * improving[i].load() / r);
-    }
-  }
-};
-DepthStat dstat;
-}  // namespace
 
 HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
     : mipworker_(mipworker) {
