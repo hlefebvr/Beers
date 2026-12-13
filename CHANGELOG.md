@@ -275,6 +275,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- On the upstream ports branch, inequality strengthening returns only valid
+  rows: it stops at a cover in which a member's coefficient rounds to zero,
+  as for a member whose reduced cost is about 1e-9 times the largest one, so
+  `1e5 x0 + 5e-5 x1 <= 1e5` with x1 in [0, 1000] is not turned into
+  `0.05 x0 <= 0`; its passes are capped at 1000 per row entry, with a time
+  check every 1000 passes (#446).
 - On the upstream ports branch, the installed package compiles against the
   Beers C++ API (every included header is installed; ctest
   `beers_install_consumer`), carries the HiGHS, pdqsort and zstr licences,
