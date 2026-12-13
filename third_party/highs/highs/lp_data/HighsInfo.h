@@ -95,8 +95,6 @@ struct HighsInfoStruct {
   HighsInt simplex_iteration_count;
   HighsInt ipm_iteration_count;
   HighsInt crossover_iteration_count;
-  HighsInt pdlp_iteration_count;
-  HighsInt qp_iteration_count;
   HighsInt primal_solution_status;
   HighsInt dual_solution_status;
   HighsInt basis_validity;
@@ -197,16 +195,6 @@ class HighsInfo : public HighsInfoStruct {
     record_int = new InfoRecordInt("crossover_iteration_count",
                                    "Iteration count for crossover", advanced,
                                    &crossover_iteration_count, 0);
-    records.push_back(record_int);
-
-    record_int = new InfoRecordInt("pdlp_iteration_count",
-                                   "Iteration count for PDLP solver", advanced,
-                                   &pdlp_iteration_count, 0);
-    records.push_back(record_int);
-
-    record_int =
-        new InfoRecordInt("qp_iteration_count", "Iteration count for QP solver",
-                          advanced, &qp_iteration_count, 0);
     records.push_back(record_int);
 
     record_int = new InfoRecordInt("primal_solution_status",

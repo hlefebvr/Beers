@@ -54,7 +54,10 @@ if(EXISTS "${LOC_PATH}")
   message(FATAL_ERROR "You cannot build in a source directory (or any directory with a CMakeLists.txt file).
     Please make a build subdirectory. Feel free to remove CMakeCache.txt and CMakeFiles.")
 endif()
-option(FAST_BUILD "Fast build: " ON)
+# The vendored files that read FAST_BUILD (the HiGHS unit tests'
+# third_party/highs/check/CMakeLists.txt and HConfig.h.in) see the one form
+# of the build this project has.
+set(FAST_BUILD ON)
 
 find_program(GIT git)
 
@@ -134,15 +137,6 @@ include(CMakeDependentOption)
 CMAKE_DEPENDENT_OPTION(ALL_TESTS "Build all tests" OFF "BUILD_TESTING;BUILD_CXX" OFF)
 message(STATUS "Build all tests: ${ALL_TESTS}")
 
-option(BUILD_EXTRA_UNIT_TESTS "Build extra unit tests" OFF)
-if (BUILD_EXTRA_UNIT_TESTS)
-  message(STATUS "Build extra unit tests: ON")
-endif()
-
-CMAKE_DEPENDENT_OPTION(BUILD_EXTRA_UNIT_ONLY "Build extra unit tests ONLY" OFF "BUILD_EXTRA_UNIT_TESTS" OFF)
-if (BUILD_EXTRA_UNIT_ONLY)
-  message(STATUS "Build only extra unit tests: ON")
-endif()
 
 option(ZLIB "ZLIB" ON)
 message(STATUS "ZLIB: ${ZLIB}")
@@ -400,12 +394,6 @@ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli;libs")
 
 
-if(NOT FAST_BUILD)
-  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${HIGHS_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR})
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${HIGHS_BINARY_DIR}/${CMAKE_INSTALL_BINDIR})
-  set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${HIGHS_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR})
-endif()
-
 include(CheckCXXCompilerFlag)
 if (NOT HIGHS_COVERAGE AND NOT APPLE)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ppc64|powerpc64)")
@@ -495,6 +483,16 @@ if (NOT CMAKE_INSTALL_DOCDIR STREQUAL "" AND BUILD_CXX)
       DESTINATION ${CMAKE_INSTALL_DOCDIR})
   install(FILES third_party/highs/README.md
       DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME README_HiGHS.md)
+  # The licences of the vendored HiGHS code and of the third-party code it
+  # carries (pdqsort, zstr), which libbeers and its headers contain.
+  install(FILES third_party/highs/LICENSE.txt
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME LICENSE_HiGHS.txt)
+  install(FILES third_party/highs/THIRD_PARTY_NOTICES.md
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME THIRD_PARTY_NOTICES_HiGHS.md)
+  install(FILES third_party/highs/extern/pdqsort/license.txt
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME LICENSE_pdqsort.txt)
+  install(FILES third_party/highs/extern/zstr/LICENSE
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME LICENSE_zstr.txt)
 endif()
 
 # Set default generator based on platform
@@ -596,7 +594,7 @@ elseif (DEBUG_MEMORY STREQUAL "Memory")
 endif()
 
 # HiGHS coverage update in progress
-if(FAST_BUILD AND HIGHS_COVERAGE)
+if(HIGHS_COVERAGE)
   if(WIN32)
     message(FATAL_ERROR "Error: code coverage analysis is only available under Linux for now.")
   endif()
@@ -647,153 +645,34 @@ if(FAST_BUILD AND HIGHS_COVERAGE)
 
 endif()
 
-if(NOT FAST_BUILD)
-  # For the moment keep above coverage part in case we are testing at CI.
-  option(CI "CI extended tests" ON)
+CMAKE_DEPENDENT_OPTION(BUILD_CXX_EXAMPLE "Build cxx example" ON "BUILD_EXAMPLES;BUILD_CXX" OFF)
+message(STATUS "Build C++ example: ${BUILD_CXX_EXAMPLE}")
 
-  # Coverage part
-  # 'make coverage' to start the coverage process
-  option(HIGHS_COVERAGE "Activate the code coverage compilation" OFF)
+include(cpp-highs)
 
-  if(HIGHS_COVERAGE)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-      set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}    -O0 --coverage")
-      set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}  -O0 --coverage")
-      set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -O0 --coverage")
-    endif()
-
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-      set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}   -fprofile-arcs -ftest-coverage -Xclang -coverage-cfg-checksum -Xclang -coverage-no-function-names-in-data -Xclang -coverage-version='408*'")
-      set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -fprofile-arcs -ftest-coverage -Xclang -coverage-cfg-checksum -Xclang -coverage-no-function-names-in-data -Xclang -coverage-version='408*'")
-    endif()
-  endif()
-
-  if(HIGHS_COVERAGE)
-    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT CMAKE_BUILD_TYPE STREQUAL "DEBUG")
-      message(FATAL_ERROR "Warning: to enable coverage, you must compile in DEBUG mode")
-    endif()
-  endif()
-
-  if(HIGHS_COVERAGE)
-    if(WIN32)
-      message(FATAL_ERROR "Error: code coverage analysis is only available under Linux for now.")
-    endif()
-
-    find_program(GCOV_PATH gcov)
-    find_program(LCOV_PATH lcov)
-    find_program(GENHTML_PATH genhtml)
-
-    if(NOT GCOV_PATH)
-      message(FATAL_ERROR "gcov not found! Please install lcov and gcov. Aborting...")
-    endif()
-
-    if(NOT LCOV_PATH)
-      message(FATAL_ERROR "lcov not found! Please install lcov and gcov. Aborting...")
-    endif()
-
-    if(NOT GENHTML_PATH)
-      message(FATAL_ERROR "genhtml not found! Please install lcov and gcov. Aborting...")
-    endif()
-
-    # Capturing lcov counters and generating report
-    if(NOT CI)
-      add_custom_target(coverage
-        COMMAND ${LCOV_PATH} --directory ${CMAKE_BINARY_DIR} --zerocounters
-        COMMAND ${LCOV_PATH} --capture --initial --directory ${CMAKE_BINARY_DIR}/bin --output-file ${CMAKE_BINARY_DIR}/coverage.info
-        COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_BINARY_DIR} ${CMAKE_CTEST_COMMAND} -LE "(LONG|FAIL)" || true
-        COMMAND ${LCOV_PATH} --capture --directory ${CMAKE_BINARY_DIR}/bin --directory ${CMAKE_BINARY_DIR}/highs --directory ${CMAKE_BINARY_DIR}/app --directory ${CMAKE_BINARY_DIR}/check --output-file ${CMAKE_BINARY_DIR}/coverage.info
-        COMMAND ${LCOV_PATH} --remove "*/usr/include/*" --output-file ${CMAKE_BINARY_DIR}/coverage.info.cleaned
-        COMMAND ${GENHTML_PATH} -o ${CMAKE_BINARY_DIR}/coverage ${CMAKE_BINARY_DIR}/coverage.info.cleaned
-        COMMAND ${CMAKE_COMMAND} -E remove ${CMAKE_BINARY_DIR}/coverage.info.cleaned
-        VERBATIM
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-        COMMENT "Resetting code coverage counters to zero.
-    Processing code coverage counters and generating report.
-    You can zip the directory ${CMAKE_BINARY_DIR}/coverage and upload the content to a web server.")
-    else()
-      add_custom_target(ci_cov
-        COMMAND ${LCOV_PATH} --directory ${CMAKE_BINARY_DIR} --zerocounters
-        COMMAND ${LCOV_PATH} --capture --initial --directory ${CMAKE_BINARY_DIR}/bin --output-file ${CMAKE_BINARY_DIR}/coverage.info
-        COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_BINARY_DIR} ${CMAKE_CTEST_COMMAND} -LE "(LONG|FAIL)" || true
-        COMMAND ${LCOV_PATH} --capture --directory ${CMAKE_BINARY_DIR}/bin --directory ${CMAKE_BINARY_DIR}/highs --directory ${CMAKE_BINARY_DIR}/app --directory ${CMAKE_BINARY_DIR}/check --output-file ${CMAKE_BINARY_DIR}/coverage.info
-        VERBATIM
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-        COMMENT "Resetting code coverage counters to zero.")
-    endif()
-  endif()
-
-  include_directories(
-    ${HIGHS_BINARY_DIR}
-    ${PROJECT_SOURCE_DIR}/third_party/highs/extern
-    ${PROJECT_SOURCE_DIR}/third_party/highs/extern/zstr
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs
-    ${PROJECT_SOURCE_DIR}/beers/forked
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/io
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/ipx
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/basiclu
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/lp_data
-    ${PROJECT_SOURCE_DIR}/beers/forked/lp_data
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/mip
-    ${PROJECT_SOURCE_DIR}/beers/forked/mip
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/model
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/presolve
-    ${PROJECT_SOURCE_DIR}/beers/forked/presolve
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/simplex
-    ${PROJECT_SOURCE_DIR}/third_party/highs/highs/util)
-
-  # explicitly switch on colored output for ninja
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    if(CMAKE_GENERATOR STREQUAL "Ninja")
-      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fdiagnostics-color=always")
-    endif()
-  endif()
-
-  # if(CMAKE_BUILD_TYPE STREQUAL Debug OR CMAKE_BUILD_TYPE STREQUAL debug)
-  #   enable_cxx_compiler_flag_if_supported("-D_GLIBCXX_DEBUG")
-  # endif()
-
-  # Targets
-  add_subdirectory(beers highs)
+if(BUILD_CXX)
   add_subdirectory(beers/app app)
-  if(BUILD_TESTING)
-    enable_testing()
-    add_subdirectory(third_party/highs/check check)
+  add_subdirectory(third_party/highs/examples examples)
+endif()
+
+if(BUILD_TESTING)
+  enable_testing()
+  add_subdirectory(third_party/highs/check check)
+endif()
+
+if(EXP)
+  add_executable(doctest)
+
+  # target_sources(doctest PRIVATE check/doctest/TestPresolveColumnSingletons.cpp)
+  target_sources(doctest PRIVATE check/doctest/TestPresolveIssue.cpp)
+
+  if(NOT APPLE)
+    # triggers hanging on macOS
+    target_sources(doctest PRIVATE check/doctest/TestGas11.cpp)
   endif()
 
-else(FAST_BUILD)
-  message(STATUS "FAST_BUILD set to on.")
-
-
-  CMAKE_DEPENDENT_OPTION(BUILD_CXX_EXAMPLE "Build cxx example" ON "BUILD_EXAMPLES;BUILD_CXX" OFF)
-  message(STATUS "Build C++ example: ${BUILD_CXX_EXAMPLE}")
-
-  include(cpp-highs)
-
-  if(BUILD_CXX)
-    add_subdirectory(beers/app app)
-    add_subdirectory(third_party/highs/examples examples)
-  endif()
-
-  if(BUILD_TESTING)
-    enable_testing()
-    add_subdirectory(third_party/highs/check check)
-  endif()
-
-  if(EXP)
-    add_executable(doctest)
-
-    # target_sources(doctest PRIVATE check/doctest/TestPresolveColumnSingletons.cpp)
-    target_sources(doctest PRIVATE check/doctest/TestPresolveIssue.cpp)
-
-    if(NOT APPLE)
-      # triggers hanging on macOS
-      target_sources(doctest PRIVATE check/doctest/TestGas11.cpp)
-    endif()
-
-    target_include_directories(doctest PRIVATE extern)
-    target_link_libraries(doctest libbeers)
-  endif()
-
+  target_include_directories(doctest PRIVATE extern)
+  target_link_libraries(doctest libbeers)
 endif()
 
 
@@ -857,9 +736,9 @@ set(CPACK_PACKAGE_VENDOR "Thomas Kleinert, Henri Lefebvre, Martin Schmidt")
 set(CPACK_PACKAGE_CONTACT "The Beers authors <cheers@beers-solver.com>")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/thkleinert/Beers")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "\
-Beers, a solver for linear bilevel optimization problems, and the \
-HiGHS library for linear programming (LP) and mixed-integer \
-programming (MIP) it builds on")
+Beers, a solver for linear bilevel optimization problems: the beers \
+executable and the libbeers library with its headers; libbeers contains \
+a fork of HiGHS 1.15.1")
 
 set(CPACK_COMPONENTS_ALL cli libs)
 set(CPACK_COMPONENT_CLI_DISPLAY_NAME "Beers executable")

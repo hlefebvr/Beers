@@ -776,7 +776,8 @@ worked on their own merits.
    which is the MINIMAL repro -- no propagator needed, so it is much easier
    to instrument than anything above). Are they valid? What is the actual
    coefficient structure that wrecks the basis? This is fork code we own in
-   `highs/mip/HighsProductMcCormickCuts.cpp`, roughly 200 lines, with an
+   `HighsProductMcCormickCuts.cpp` of the product-triples stack (deleted
+   with that stack in commit e3d6a0f12d), roughly 200 lines, with an
    `emitFacet` lambda that already computes the dynamism ratio and is the
    obvious instrumentation point -- a far more tractable target than stock
    `HEkk` internals, and it does not require touching items 2/3 at all.

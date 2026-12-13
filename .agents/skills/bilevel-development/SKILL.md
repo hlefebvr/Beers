@@ -13,7 +13,7 @@ Follow `AGENTS.md` for conventional branch names and PR titles.
 ## Build the source you are reviewing
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BEERS=ON -DBUILD_TESTING=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BEERS=ON -DBUILD_TESTING=ON -DALL_TESTS=ON
 cmake --build build -j 3
 ctest --test-dir build -R beers --output-on-failure --no-tests=error
 ```
