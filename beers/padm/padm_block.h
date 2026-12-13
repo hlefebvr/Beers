@@ -133,7 +133,13 @@ namespace beers
       double work() const;
       /// The point a MIP solve is seeded with (the previous optimal one).
       const RealVector& mip_start() const { return mip_start_; }
-      void set_mip_start(const RealVector& start) { mip_start_ = start; }
+      /// A new start may lead the MIP to another of its optima: it ends the
+      /// memory of the last solve.
+      void set_mip_start(const RealVector& start)
+      {
+        mip_start_ = start;
+        mip_unchanged_ = false;
+      }
       //@}
 
       /** @name  Basis. */
@@ -177,6 +183,21 @@ namespace beers
       LpSettings lp_settings_;       //< of lp_: thread policy, method, output
       bool mip_ = false;
       bool primal_simplex_ = false;
+      /// A MIP block whose model is unchanged since its last solve, which
+      /// ended optimal, and whose solver object still holds that solve's
+      /// solution: the next solve returns it without solving again
+      /// (solve_model).  Edits that change nothing leave it set; any other
+      /// edit, a solver option, a new MIP start, a basis install and a
+      /// direct access to the solver object clear it.
+      bool mip_unchanged_ = false;
+      /// A MIP block's edits: false when the edit leaves the model as it is
+      /// (no solver call then, so the solver object keeps its solution);
+      /// true otherwise, and then the cached solve is void.
+      bool mip_edit_changes(bool changes)
+      {
+        if (changes) mip_unchanged_ = false;
+        return changes;
+      }
       RealVector mip_start_;
       /// Work of the MIP solves so far: per solve, the last reading of its
       /// joint LP's work at the solver's limit checks (the MIP interrupt
