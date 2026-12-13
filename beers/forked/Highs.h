@@ -12,6 +12,7 @@
 #ifndef HIGHS_H_
 #define HIGHS_H_
 
+#include <limits>
 #include <memory>
 #include <sstream>
 
@@ -1496,6 +1497,13 @@ class Highs {
   void setPresolveWorkLimit(const double limit) {
     presolve_work_limit_ = limit;
   }
+  // Stop the next MIP solves once their LP iterations reach `limit`, and cap
+  // each of their simplex solves at the iterations left
+  // (HighsMipSolver::submip_lp_iteration_limit); the int64_t maximum (the
+  // default) removes the limit.  No effect on an LP solve.
+  void setMipLpIterationLimit(const int64_t limit) {
+    mip_lp_iteration_limit_ = limit;
+  }
   // Whether an LP solve by an interior point method finishes with the
   // simplex solver (true, the default): the clean-up of the crossover basis
   // after postsolve, the clean-up after an unwelcome interior point status,
@@ -1712,6 +1720,7 @@ class Highs {
   double cumulative_presolve_work_ = 0.0;
   double cumulative_postsolve_work_ = 0.0;
   double presolve_work_limit_ = kHighsInf;
+  int64_t mip_lp_iteration_limit_ = std::numeric_limits<int64_t>::max();
   // setIpmBasisCleanup
   bool ipm_basis_cleanup_ = true;
   HighsPresolveStatus runPresolve(const bool force_lp_presolve,

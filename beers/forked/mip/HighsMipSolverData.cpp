@@ -4017,8 +4017,7 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
     return true;
   }
 
-  if (mipsolver.submip &&
-      total_lp_iterations >= mipsolver.submip_lp_iteration_limit) {
+  if (total_lp_iterations >= mipsolver.submip_lp_iteration_limit) {
     if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
       highsLogDev(options.log_options, HighsLogType::kInfo,
                   "Reached LP iteration limit\n");

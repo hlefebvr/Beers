@@ -85,9 +85,11 @@ class HighsMipSolver {
   // clears it (HighsMipSolverData::runSetup).
   bool pair_lineage;
   HighsInt max_submip_level;
-  // A sub-MIP stops (kIterationLimit) once its LP iterations reach this; set
-  // by the caller of a work-budgeted sub-MIP (solveSubMip), unlimited
-  // otherwise.
+  // The MIP stops (kIterationLimit) once its LP iterations reach this, and
+  // each of its simplex solves is capped at what is left.  Set by the caller
+  // of a work-budgeted sub-MIP (solveSubMip) and, for a top-level solve, by
+  // Highs::setMipLpIterationLimit (a PADM MIP block's work clamp);
+  // unlimited otherwise.
   int64_t submip_lp_iteration_limit = std::numeric_limits<int64_t>::max();
   // A sub-MIP stops (kInterrupt) once this flag is set: the asynchronous
   // tree's stop flag, handed to a sub-MIP that runs inline in its plunge

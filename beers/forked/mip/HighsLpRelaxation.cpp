@@ -1586,7 +1586,13 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
 
       return Status::kError;
     case LpStatus::kIterationLimit: {
-      if (!mipsolver.submip && resolve_on_error && allow_recovery_resolve_) {
+      // A budgeted MIP (submip_lp_iteration_limit) stops at its limit: the
+      // simplex solve was capped at the iterations it had left, so the
+      // limit is the budget, not a solve to recover.
+      const bool budgeted = mipsolver.submip_lp_iteration_limit !=
+                            std::numeric_limits<int64_t>::max();
+      if (!mipsolver.submip && !budgeted && resolve_on_error &&
+          allow_recovery_resolve_) {
         // M7: recover from the iteration limit with an interior point solve
         // of the same LP on a second instance of the same kind, then
         // re-solve from its basis.
