@@ -834,6 +834,8 @@ void HighsMipSolverData::init() {
   node_recoveries_ = 0;
   node_pool_separations_ = 0;
   node_refused_cut_rows_ = 0;
+  sdcap_cuts_parallel_ = 0;
+  sdcap_cuts_side_workers_ = 0;
   total_lp_iterations = 0;
   heuristic_lp_iterations = 0;
   sepa_lp_iterations = 0;
