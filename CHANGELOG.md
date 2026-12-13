@@ -272,6 +272,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- On the upstream ports branch, the log lines about a user solution whose
+  duals were re-derived print its objective in the original space, as its
+  rejection does; the ports ledger describes what the port of #3313 changed,
+  and the comment on `HighsDomain::boundRange` states what it returns (#439).
 - On the upstream ports branch, inequality strengthening stops at a cover
   whose coefficients all round to zero, which ran without end when the
   remaining violation was about 1e-9 times the smallest cover coefficient,

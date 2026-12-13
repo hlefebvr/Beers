@@ -4428,9 +4428,11 @@ void HighsMipSolverData::queryExternalSolution(
       const bool added = addIncumbent(
           user_solution_cert_.reduced, user_solution_objective_value,
           solution_source, print_display_line, is_user_solution);
-      // A user-submitted repair reports whether the incumbent gate took it.
-      // For built-in heuristic candidates that detail is verbose-only; the
-      // tree table already shows the source of accepted incumbents.
+      // A user-submitted repair reports whether the incumbent gate took it,
+      // with the objective in the original space, as the rejection in
+      // certifyUserSolution prints it.  For built-in heuristic candidates
+      // that detail is verbose-only; the tree table already shows the
+      // source of accepted incumbents.
       if (user_solution_cert_.repaired) {
         if (added) {
           ++lambda_cleanup_.repair_accepted_;
@@ -4442,7 +4444,7 @@ void HighsMipSolverData::queryExternalSolution(
                          "(stationarity residual %.4g)\n",
                          internalHeuristicCandidate(mipsolver)
                              ? "Heuristic candidate" : "User-supplied solution",
-                         user_solution_objective_value, repair_residual);
+                         user_solution_cert_.objective, repair_residual);
           }
         } else if (reportCandidate(mipsolver)) {
           highsLogUser(mipsolver.options_mip_->log_options,
@@ -4453,7 +4455,7 @@ void HighsMipSolverData::queryExternalSolution(
                        "complementarity re-check failed)\n",
                        internalHeuristicCandidate(mipsolver)
                            ? "Heuristic candidate" : "User-supplied solution",
-                       user_solution_objective_value, repair_residual);
+                       user_solution_cert_.objective, repair_residual);
         }
       }
     }

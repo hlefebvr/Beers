@@ -1177,8 +1177,9 @@ class HighsDomain {
   double feastol() const;
 
   // A column's bound range for the capacity thresholds of propagation
-  // (HighsDomain.cpp: infinite for a column with an infinite bound, except
-  // for a continuous column while the MIP presolve runs).
+  // (HighsDomain.cpp): infinite for a column with an infinite bound, else
+  // the range less a margin (the tolerance for an integer column; for a
+  // continuous one the larger of 30 % of the range and 1000 tolerances).
   double boundRange(double upper_bound, double lower_bound, double tolerance,
                     HighsVarType var_type) const;
 
