@@ -87,6 +87,9 @@ namespace beers
         // 0 = the old 1e-9 test.
         double stop_gap = 0.0;
         double stop_abs_gap = 0.0;
+        // count Stats::int_row_viol (a diagnostic printed on the log path
+        // only: it costs a column-wise copy and a pass over the matrix)
+        bool count_row_viol = false;
       };
       struct Stats
       {
@@ -112,7 +115,8 @@ namespace beers
         int int_fixed = 0;
         // rows without a dual column that the fixed (rounded) start point
         // violates by more than 1e-6: a rounded start that breaks such a row
-        // (a leader row) has no feasible pinned LP at this integer point
+        // (a leader row) has no feasible pinned LP at this integer point.
+        // Counted only with Params::count_row_viol; 0 otherwise.
         int int_row_viol = 0;
         const char* result = "none";
       };

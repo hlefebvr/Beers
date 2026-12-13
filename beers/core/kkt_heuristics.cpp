@@ -2099,6 +2099,8 @@ namespace beers
             return false;
           }
         P.stop_obj = dvs_stop_obj();
+        // int_row_viol is printed only on the log line below
+        P.count_row_viol = root_primal_config().log;
         dvs_budget_mode(P, data_out);
         HeuristicManager::HeurRunning live_mark(r_.heur_, "DVS");
         const bool seeded = z_obj < 1e300;
