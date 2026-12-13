@@ -343,7 +343,8 @@ namespace beers::core
              "HBS_PAIR_RESTART"),
       on_off("bilevel_mixed_pair_restarts", &F::bilevel_mixed_pair_restarts,
              "Restart on a large tree improvement of the incumbent on "
-             "pair models with integer columns (-r mip-lp, serial tree), "
+             "pair models with integer columns (-r mip-lp, or exact "
+             "strong-duality rows), "
              "while under 0.1 of the tree weight is pruned (cap chosen on "
              "the issue #87 panel)",
              ""),
@@ -352,7 +353,8 @@ namespace beers::core
              "Sub-MIP of the whole model under a guessed objective bound "
              "halfway between the dual bound and the cutoff, on the solve's "
              "LP work schedule, and the restart its point asks for (pair "
-             "models with integer columns, -r mip-lp)",
+             "models with integer columns: -r mip-lp, or exact "
+             "strong-duality rows)",
              ""),
       on_off("bilevel_candidate_one_opt", &F::bilevel_candidate_one_opt,
              "Before a candidate point is offered, move every costed integer "

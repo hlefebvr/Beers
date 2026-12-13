@@ -286,10 +286,12 @@ measured. No path was found on which the template and sub-MIPs coexist:
   primal heuristic wholesale (HighsPrimalHeuristics.cpp), which is where
   sub-MIPs come from. Measured: max sub-MIP depth 0, and 0 sub-MIP separator
   calls across clique / xuLarge / general / 2AP05.
-* Sub-MIPs do run under bilevel_sd_exact_row (the stock heuristics run next to
-  the pairs there) -- but that mode also SKIPS the lazy-SD setup entirely (solver.h:
-  `else if (!problem_.sd_exact_mode() && lz_mode != 0)`), so no template is
-  installed. Measured: depth 8, zero SD activity.
+* Sub-MIPs do run on a model with the exact strong-duality rows (the stock
+  heuristics run next to the pairs there) -- but the exact rows replace the
+  root block, so no template is installed on such a model (solver.cpp: the
+  template setup is skipped when `problem_.sd_exact_rows_present()`). A
+  sub-MIP of such a model also runs without the generic separators
+  (`genericSeparation` in HighsSeparation.cpp).
 
 This is MEASURED, not proved. Leg (b) is structural, but leg (a) leans on
 the pairs staying registered, and presolve DOES release pairs

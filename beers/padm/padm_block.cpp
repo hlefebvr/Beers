@@ -389,12 +389,22 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
                        const std::atomic<bool>* stop, const TraceTag& tag)
 {
   Highs& m = model_;
-  // The solver reads time_limit against the model's CUMULATIVE run clock
+  const auto wall_entry = std::chrono::steady_clock::now();
+  // An LP solve reads time_limit against the model's CUMULATIVE run clock
   // (determinism.md, #27), and this model persists across solves and
   // node-PADM runs: a bare per-solve limit refuses every solve once the
-  // solves so far add up to it.  Offset it to mean this solve.
-  ::beers::util::hgs_param(m, util::SolverRealParam::TIME_LIMIT,
-                           Real(m.getRunTime()) + Real(time_limit), false);
+  // solves so far add up to it.  Offset it to mean this solve.  A MIP
+  // block's solve is different: the MIP solver reads time_limit against
+  // its OWN clock, which starts at zero in every solve, and passes what is
+  // left of it to every LP it solves (root LP, separation, dives) and to its
+  // presolve.  There the offset added the block's whole solve history to
+  // the limit: a block MIP ran past the caller's deadline by that much
+  // (neos-934278_50_50: a 206 s cold root LP in a node PADM block, the run
+  // ended 14.8 s past -t 300).  Its limit is set bare below, after the
+  // start completion, so that it is also net of the completion's LP.
+  if (!mip_)
+    ::beers::util::hgs_param(m, util::SolverRealParam::TIME_LIMIT,
+                             Real(m.getRunTime()) + Real(time_limit), false);
   // A MIP block solves its LPs on the MIP solver's own instances, whose
   // ticks the solver object's clocks never see: its clamp is a MIP
   // interrupt callback instead, read at the MIP solver's limit checks
@@ -494,10 +504,19 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
       // to re-solve warm from, so the previous iterate seeds it as a MIP
       // start.  An infeasible seed (e.g. cut off by a new objective cut)
       // is silently discarded by the solver, never accepted.
-      ::beers::util::hgs_optimize(
-        m, mip_ ? padm_block_detail::complete_mip_start(m, mip_start_,
-                                                        time_limit, stop)
-                : RealVector());
+      RealVector mip_start;
+      if (mip_)
+        {
+          mip_start = padm_block_detail::complete_mip_start(m, mip_start_,
+                                                            time_limit, stop);
+          // per solve on the MIP solver's own clock (see the top)
+          const Real spent = std::chrono::duration<Real>(
+            std::chrono::steady_clock::now() - wall_entry).count();
+          ::beers::util::hgs_param(m, util::SolverRealParam::TIME_LIMIT,
+                                   std::max(Real(0), Real(time_limit) - spent),
+                                   false);
+        }
+      ::beers::util::hgs_optimize(m, mip_start);
     }
   catch (...)
     {

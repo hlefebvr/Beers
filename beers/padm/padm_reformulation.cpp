@@ -16,10 +16,8 @@ namespace beers
 {
   namespace padm_heuristic
   {
-PadmReformulation::PadmReformulation(const InstanceData& instance_data,
-		      RelaxationMode relaxation_mode)
+PadmReformulation::PadmReformulation(const InstanceData& instance_data)
 	:	  data_(),
-	  relaxation_mode_(relaxation_mode),
 	  has_objective_cut_(false),
 	  objective_cut_row_(0),
 	  strong_duality_error_(4.2e6),
@@ -489,7 +487,8 @@ PadmReformulation::build_1st()
 	// k < num_primal_vars (restrict_primal_columns relies on it).
 	Highs& model = block_1st_.model();
 	ModelBuilder::hpr(model, data_);
-	/// relax integer/binary to continuous if requested
+	/// relax every primal column to continuous (impose_integrality
+	/// restores the certified set)
 	relax_integer_vars();
 	/// require that model matches needed properties for the theory to work
 	require(ModelSanityChecker::sizes_are_sane(model, data_));
@@ -504,15 +503,11 @@ PadmReformulation::build_1st()
 void
 PadmReformulation::relax_integer_vars()
       {
-	if (relaxation_mode_ == RelaxationMode::NONE)
-	  return;
-	const Index ul = data_.ul_num_primal_vars;
-	const Index ll = data_.ll_num_primal_vars;
-	Index start = (relaxation_mode_ == RelaxationMode::LP_LP) ? Index(0) : ul;
-	const Index end = ul + ll;
+	const Index end = data_.ul_num_primal_vars + data_.ll_num_primal_vars;
 	// batched: the per-column setter is O(num_col) inside HiGHS
 	::beers::util::hgs_vtype_range(
-	    block_1st_.model(), start, end - 1, ::beers::util::hgs_continuous());
+	    block_1st_.model(), Index(0), end - 1,
+	    ::beers::util::hgs_continuous());
       }
 
 void

@@ -1223,7 +1223,8 @@ class Highs {
 
   /**
    * @brief Mark this model as carrying the exact strong-duality rows of a
-   * declared-binary leader next to its complementarity pairs.  See
+   * leader whose linking columns are binary (declared or implied) next to
+   * its complementarity pairs.  See
    * BilevelAnnotations::sd_exact_rows.
    */
   HighsStatus setSdExactRows(const bool sd_exact_rows);

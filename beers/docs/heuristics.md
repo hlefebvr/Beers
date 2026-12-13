@@ -111,8 +111,8 @@ the actual remaining allowance and fails immediately below 1 ms.
 
 | Sink call | Input | Route |
 |---|---|---|
-| `submit_kkt(full)` | a full KKT vector (`ctx.num_kkt_cols()`) | certified as given |
-| `submit_primal(x, y)` | leader + follower values | the duals are completed by an LP over the dual block at the fixed primal point (every dual whose primal side is slack pinned to 0) -- independent of the certifier's pair-based dual repair, which does not run on a model without complementarity pairs (the SD-exact path) -- and the completed vector is certified; a `y` that is not a follower optimum has no KKT completion and is **rejected** at once. The completion never starts at or past the `-t` deadline and its wall stop is clamped to it (in deterministic mode too, where its budget is otherwise ticks) |
+| `submit_kkt(full)` | a full KKT vector (`ctx.num_kkt_cols()`) | certified as given. On a model with the exact strong-duality rows (`bilevel_sd_exact_row`) the vector includes their product columns, one per product of a follower dual and a leader column, appended to the model by the build: a full point must fill them (each is `(lambda_p - lo) * (1 - x_j)` or `(lambda_p - lo) * x_j` at the point, see the option's row in [solver_options.md](solver_options.md)); a point of another width is declined with a message. `submit_primal` and `submit_leader` fill them for the caller |
+| `submit_primal(x, y)` | leader + follower values | the duals are completed by an LP over the dual block at the fixed primal point (every dual whose primal side is slack pinned to 0) -- independent of the certifier's pair-based dual repair -- and the completed vector is certified; a `y` that is not a follower optimum has no KKT completion and is **rejected** at once. The completion never starts at or past the `-t` deadline and its wall stop is clamped to it (in deterministic mode too, where its budget is otherwise ticks) |
 | `submit_leader(x)` | leader values only | the follower's response at `x` (`ctx.follower_response`), assembled and certified |
 
 Every format ends in the solver's own gate (`trySolution` -> `certifyUserSolution`: bounds,

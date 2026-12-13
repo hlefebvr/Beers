@@ -636,7 +636,8 @@ namespace beers
           z_int = z;
           if (!fix_integers(z_int)) return finish("int-empty-box");
           stats_.int_fixed = (int)int_cols_.size();
-          stats_.int_row_viol = primal_rows_violated(z_int);
+          if (P.count_row_viol)
+            stats_.int_row_viol = primal_rows_violated(z_int);
         }
       const std::vector<double>& z0 = int_cols_.empty() ? z : z_int;
       dstart_presolve_ = P.start_presolve;

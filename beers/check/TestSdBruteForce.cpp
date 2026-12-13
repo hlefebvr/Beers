@@ -227,8 +227,9 @@ main(int argc, char** argv)
   check_bnb_config(bnb_bin, stem, "",
                     "default", brute_opt, /*require_optimal=*/false);
 
-  // (b) bilevel_sd_exact_row: the persistent exact SD row, leader binarized,
-  // complementarity dropped entirely. Must still reproduce the brute-forced
+  // (b) bilevel_sd_exact_row: the exact SD rows with the linking leader
+  // columns binarized, next to the complementarity pairs (which they make
+  // implied). Must still reproduce the brute-forced
   // optimum -- the point of the test. It reaches Optimal here, but so does
   // baseline on an instance this small, so that is not evidence of the
   // feature working; see the file header's SCOPE note.

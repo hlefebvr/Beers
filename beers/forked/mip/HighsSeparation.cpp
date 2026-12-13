@@ -30,14 +30,12 @@
 
 using namespace beers::mip;
 
-// TEMPORARY INSTRUMENTATION (BEERS_DEPTHSTAT=1): where in the tree do node
-// separation rounds happen, and where do they actually lift the node LP
-// bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
 namespace {
 // Do the generic MIP separators (tableau, path aggregation, mod-k, implied
 // bounds, cliques) run on this model?  Always without complementarity pairs;
-// with pairs only under the exact strong-duality rows of a declared-binary
-// leader (BilevelAnnotations::sd_exact_rows).
+// with pairs only under the exact strong-duality rows of a leader whose
+// linking columns are binary, declared or implied
+// (BilevelAnnotations::sd_exact_rows).
 //
 // Not in a sub-MIP of such a model, whether or not its presolve left any
 // pair: a sub-MIP heuristic is budgeted in LP iterations, and the
@@ -49,7 +47,12 @@ bool genericSeparation(const HighsMipSolver& mipsolver) {
                           !mipsolver.model_->bilevel_.row_pairs.empty();
   return !compl_mode || exact_rows;
 }
+}  // namespace
 
+// TEMPORARY INSTRUMENTATION (BEERS_DEPTHSTAT=1): where in the tree do node
+// separation rounds happen, and where do they actually lift the node LP
+// bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
+namespace {
 int depthBucket(HighsInt d) {
   if (d <= 0) return 0;
   int b = 1;
@@ -122,10 +125,10 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   // target integrality structure that is absent (or subordinate) here and
   // only burn time, so they are not registered.
   //
-  // Under the exact strong-duality rows of a declared-binary leader
-  // (BilevelAnnotations::sd_exact_rows) the integrality structure is
-  // the formulation, so the generic separators are registered next to the
-  // complementarity cuts.  A generic cut is derived from the model rows,
+  // Under the exact strong-duality rows of a leader whose linking columns
+  // are binary, declared or implied (BilevelAnnotations::sd_exact_rows),
+  // the integrality structure is the formulation, so the generic separators
+  // are registered next to the complementarity cuts.  A generic cut is derived from the model rows,
   // the integrality of the integer columns and globally valid bounds
   // (HighsLpRelaxation::slackLower/slackUpper read the global domain's row
   // bounds), so it holds at every point of the row model and with that at

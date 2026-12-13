@@ -1148,9 +1148,19 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
         // which checks integrality.
         if (relaxation_mode_ != RelaxationMode::LP_LP &&
             ::beers::util::beers_verbose())
-          std::cout << "[heuristics] enabled under mip-lp: "
-                    << leader_integer_cols_ << " integer leader column"
-                    << (leader_integer_cols_ == 1 ? "" : "s") << "\n";
+          {
+            // the leader columns the engines keep integral
+            const std::vector<HighsVarType>& integrality =
+              model_.getLp().integrality_;
+            Index n_int = 0;
+            for (Index j = 0; j < data_.ul_num_primal_vars
+                   && j < Index(integrality.size()); ++j)
+              if (integrality[j] != HighsVarType::kContinuous)
+                ++n_int;
+            std::cout << "[heuristics] enabled under mip-lp: " << n_int
+                      << " integer leader column" << (n_int == 1 ? "" : "s")
+                      << "\n";
+          }
         heur_.padm_opts_ = opts;
 
         install_greedy(opts);
@@ -1582,15 +1592,6 @@ KktReformulation::relax_all_vars()
           ? Index(0)
           : data_.ul_num_primal_vars;
         const Index end = data_.num_primal_vars;
-        // The leader columns left integer (below start): read off the
-        // model, not the loader's int/bin counts, so any non-continuous
-        // type counts.
-        leader_integer_cols_ = 0;
-        const std::vector<HighsVarType>& integrality =
-          model_.getLp().integrality_;
-        for (Index j = 0; j < start && j < Index(integrality.size()); ++j)
-          if (integrality[j] != HighsVarType::kContinuous)
-            ++leader_integer_cols_;
         // One batched range call (setting an already-continuous column to
         // continuous is a no-op): the per-column setter is O(num_col)
         // inside HiGHS, and this loop was one of the O(num_col^2) walls on

@@ -37,7 +37,8 @@
 // heuristic is disabled wholesale: the only incumbent source is node
 // evaluation in the B&B search.
 //
-// Except under the exact strong-duality rows of a declared-binary leader
+// Except under the exact strong-duality rows of a leader whose linking
+// columns are binary, declared or implied
 // (BilevelAnnotations::sd_exact_rows): there a point with an integral
 // leader that satisfies the rows satisfies strong duality, hence
 // complementary slackness, so a heuristic's point is complementarity-

@@ -178,11 +178,14 @@ double HighsLpRelaxation::LpRow::getMaxAbsVal(
 // HighsTransformedLp already uses for column bounds (globaldom_.col_lower_).
 // Cut rows are global by construction and keep reading the LP.
 //
-// Inert today (measured 2026-09-09): in complementarity mode HighsSeparation
-// registers only ComplementarityCuts and SdCapBoundCuts, both of
-// which ignore their transLp argument, and the transformed LP is built
-// nowhere else -- so no pinned row currently reaches a pooled cut.  Correct
-// by construction here rather than by that distant registration decision.
+// Load-bearing on models with the exact strong-duality rows
+// (BilevelAnnotations::sd_exact_rows): there HighsSeparation registers the
+// generic separators next to ComplementarityCuts and SdCapBoundCuts on a
+// pair model, so a row pinned by row-active complementarity branching does
+// reach the transformed LP, and the global reading here is what keeps their
+// pooled cuts globally valid.  Pair models without the mark register only
+// ComplementarityCuts and SdCapBoundCuts, which ignore their transLp
+// argument.
 double HighsLpRelaxation::slackLower(HighsInt row,
                                      const HighsDomain& globaldom) const {
   switch (lprows[row].origin) {

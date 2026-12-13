@@ -441,7 +441,7 @@ namespace beers
                                          bool quiet) const
       {
         std::unique_ptr<PadmProblem> p(
-          new PadmProblem(r_.data_, RelaxationMode::LP_LP));
+          new PadmProblem(r_.data_));
         // Output stays OFF regardless of -V.  -V is the HOST solve's
         // verbosity; PADM's two block LPs are internal machinery re-solved
         // once per ADM iteration, so forwarding it printed a full HiGHS
@@ -2099,6 +2099,8 @@ namespace beers
             return false;
           }
         P.stop_obj = dvs_stop_obj();
+        // int_row_viol is printed only on the log line below
+        P.count_row_viol = root_primal_config().log;
         dvs_budget_mode(P, data_out);
         HeuristicManager::HeurRunning live_mark(r_.heur_, "DVS");
         const bool seeded = z_obj < 1e300;
@@ -4124,10 +4126,9 @@ namespace beers
             xy.insert(xy.end(), y.begin(), y.end());
             // The duals are COMPLETED here, by an LP at the fixed primal
             // point (user_complete_duals), not left to the certifier's dual
-            // repair: that one is pair-based and does not run on a model
-            // without complementarity pairs (the SD-exact path), where every
-            // zero-dual submission would be refused.  The completed vector
-            // still goes through the full certification.
+            // repair, so a primal-only submission does not depend on that
+            // repair finding duals from zeros.  The completed vector still
+            // goes through the full certification.
             // The -t deadline binds in both modes: in det mode the tick
             // account alone would let the completion start (or run) past it.
             const double deadline = ctx_.deadline_left();
