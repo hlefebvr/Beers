@@ -1421,8 +1421,16 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
         // appended: without one the root LP is the first LP and there is
         // no second pass.  Solved the way the first LP is solved.
         // bilevel_plain_optimum_seed=off: no second seed.
+        //
+        // Cold, not from the first LP's basis: a start from that basis would
+        // tie the returned vertex to the first LP's pivot path, which is what
+        // this seed is meant not to depend on.  The solve's limits are checked
+        // first (checkLimits: time, user interrupt, memory); a solve that
+        // has reached one skips the seed and stops after presolve with that
+        // status.
         if (have_agg_row &&
-            mipsolver.options_mip_->bilevel_plain_optimum_seed) {
+            mipsolver.options_mip_->bilevel_plain_optimum_seed &&
+            !mipdata.checkLimits()) {
           const double tp = mipsolver.timer_.read();
           std::unique_ptr<BeersObjectLp> plain(new BeersObjectLp());
           if (cold_route)

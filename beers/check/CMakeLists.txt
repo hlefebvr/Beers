@@ -373,6 +373,19 @@ if(BUILD_BEERS)
   target_compile_features(beers-test-sd-root-restart PRIVATE cxx_std_17)
   set_target_properties(beers-test-sd-root-restart PROPERTIES UNITY_BUILD OFF)
   add_test(NAME beers_unit_sd_root_restart COMMAND beers-test-sd-root-restart)
+  # Two root solves keep to the solve's limits (TestRootSolveLimits.cpp):
+  # the analytic centre's interior point solve on a random LP with 600000
+  # columns (52 s without a limit) ends within its 2 s limit plus 5 s with
+  # kTimeLimit and no centre stored (control: a small LP without a limit
+  # gets a centre); a user interrupt before the plain LP of the second
+  # root-heuristic seed skips it (control: solved without one); a restart
+  # drops that LP's optimum.  About 3 s and 1 GB.
+  add_executable(beers-test-root-solve-limits TestRootSolveLimits.cpp)
+  target_link_libraries(beers-test-root-solve-limits PRIVATE beers::beers)
+  target_compile_features(beers-test-root-solve-limits PRIVATE cxx_std_17)
+  set_target_properties(beers-test-root-solve-limits PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_root_solve_limits COMMAND beers-test-root-solve-limits)
+  set_tests_properties(beers_unit_root_solve_limits PROPERTIES TIMEOUT 120)
 
   # Stock mip-lp restarts after SD delivery exercise the postsolve row map
   # when rebuilding an incumbent. The optimum was verified with restarts off.

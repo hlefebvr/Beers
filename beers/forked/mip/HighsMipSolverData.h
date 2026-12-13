@@ -398,9 +398,9 @@ struct HighsMipSolverData {
   // optimal vertex the root LP returned, and keep whichever incumbent is
   // better.  Empty without an aggregated row, when the plain LP did not
   // solve to optimality, or with the option off.  Sized in the PRESOLVED
-  // column space of the moment it was captured; the publish site re-checks
-  // that size against mipsolver.numCol() and drops it on any mismatch
-  // (e.g. a restart re-presolve).
+  // column space of the moment it was captured; a restart drops it (its
+  // presolve can shift or scale the columns it keeps), and the publish site
+  // re-checks its size against mipsolver.numCol().
   std::vector<double> sd_plain_lp_sol;
   // The first root LP's optimal basis (docs/sd_architecture.md).  The root
   // LP is the first LP, plus the aggregated row when one was appended, so it
