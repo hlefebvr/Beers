@@ -773,7 +773,7 @@ below, which this list must be read together with.
 | objective propagation, reduced-cost fixing, conflicts from the cutoff | `HighsDomain`, `HighsRedcostFixing` | cutoff-based |
 | root probing and clique-table work | `HighsMipSolverData` | valid for every point |
 | analytic-centre fixing (a column whose analytic centre of the LP relaxation lies on a bound is fixed there) | `HighsMipSolverData::finishAnalyticCenterComputation` | valid for every point of that LP relaxation in exact arithmetic (the analytic centre lies in the relative interior); it uses a tolerance |
-| tableau, path-aggregation and mod-k cuts, clique and implied-bound cuts | `HighsSeparation`, `HighsCliqueTable`, `HighsImplications` | valid for every point of the system they read (the generic separators run under the annotation `sd_exact_rows`); the tableau and path-aggregation separators read global row sides (`HighsLpRelaxation::slackLower` / `slackUpper`); the mod-k separator reads the LP's row bounds, which carry node-local row pins, and pools its cuts as global: **open**, issue #436 |
+| tableau, path-aggregation and mod-k cuts, clique and implied-bound cuts | `HighsSeparation`, `HighsCliqueTable`, `HighsImplications` | valid for every point of the system they read (the generic separators run under the annotation `sd_exact_rows`). The tableau, path-aggregation and mod-k separators all build their cut from a homogeneous aggregation `sum_i w_i (a_i x - s_i) = 0` of LP rows with their slack columns (`HighsLpAggregator::addRow`) and pass it with right-hand side 0 to `HighsCutGeneration::generateCut`, which substitutes every slack through `HighsTransformedLp` with its GLOBAL bounds (`HighsLpRelaxation::slackLower` / `slackUpper` read the global domain's row bounds) and every column through global bounds and global variable bounds. The path and mod-k separators also read the LP's own row bounds, which carry node-local row pins (`HighsPathSeparator.cpp:31-50` to classify rows, `HighsModkSeparator.cpp:98-122` to set up the mod-k system that chooses the weights), but those reads only choose WHICH aggregation is tried; the cut's validity rests on the global slack bounds alone. Checked for issue #436 (#434): not a gap. The slack readers are load-bearing for all three |
 | capacity cuts | `SdCapBoundCuts` | (C3) |
 | strategy-value cuts | root cuts of the bilevel layer | valid at every bilevel-feasible point |
 | complementarity cuts, bound-product cuts, node-cut globalization, lambda probing, pair probing and pair reduced-cost tightening, complementarity propagation, dual clean-up, pair restarts | `bilevel_*` features | act since 2026-12-10; classified one by one in "The pair features next to the capacity cut (#417)" |
@@ -1236,9 +1236,21 @@ point above it, not of a chosen one.
 So the tree side is universal: each restriction preserves every point of
 `W`, and a family of restrictions that each preserve every point of `W`
 preserves every point of `W` together, in whatever order and from whatever
-thread they come. Merging is sound as soon as three things hold, which the
+thread they come. Merging is sound as soon as four things hold, which the
 rest of this section shows:
 
+* **(P0)** the master domain, the master cut and conflict pools, the
+  clique table, the implications and mipdata's limits are written only
+  while every worker is parked or joined (at a pause, between barrier
+  rounds, before the workers exist and after they are joined); the
+  workers read them without a lock between pauses (node-cut
+  globalization reads the master domain, `ComplementarityCuts.cpp:2358`;
+  clique separation reads it, `HighsCliqueTable.cpp:1823`; a worker's
+  domain propagates over the master pools registered with it; objective
+  propagation reads mipdata's limit), and those reads are sound only
+  because nothing writes these structures meanwhile. A main-thread write
+  between pauses would break (P1) silently; the temporary node LPs without
+  a worker were such a write (fixed, below);
 * **(P1)** every fact a worker publishes (into its copy of the global
   domain, its cut pool, its conflict pool, the lock-free limits, its
   solution buffer) is of one of the kinds of Lemma 2 and was derived from
@@ -1290,7 +1302,11 @@ These values change in three ways.
    postsolve map; under (A1) a point that passes them is a point of `M`,
    so its objective is at least the optimum by (C1), and the serial
    acceptance takes it unless its upper bound is already at or below the
-   point's objective. The point itself is buffered (`solutions_`) whenever
+   point's objective. (The serial gate compares the point's objective in
+   the presolved model with its upper bound before it transforms the
+   point, while the worker sets its limit from the objective recomputed
+   in the original space; the two values agree up to roundoff, which lies
+   inside the feasibility tolerance that the Theorem already allows.) The point itself is buffered (`solutions_`) whenever
    it improves the worker's bound. With candidate one-opt, the moved point
    lowers the limits and the point as given is buffered; the serial
    acceptance rebuilds the same moved point from it (the step depends on the
@@ -1342,7 +1358,7 @@ node relaxation (`beers/node`). Line numbers are those of
 |---|---|---|---|---|
 | worker global-domain changes up | `TreeSearchDriver::syncGlobalDomain` (`TreeSearchDriver.cpp:299`), at each pause and after each barrier round | the change stack of `G_i` (column bounds, and row bounds that complementarity propagation pushes as `isRow` entries), presolved space of the current model; only tightenings are applied to the master | yes | **proven**: `G_i` changes only by propagation of `G_i` (over its rows, the worker and master cut and conflict pools, cliques and implications; `pruneNode`, conflict analysis) and by the master's changes pushed down; by induction each entry holds at every point of `W` (Lemma 2), so their union does |
 | master domain down | `resetGlobalDomain` / `doResetWorkerDomain` (`:323-370`) | the master's change stack replayed into every `G_i`, workers parked or joined | yes | **proven**: copies of facts that hold on `W` |
-| cut pools | `syncPools` (`:287`), `HighsCutPool::syncCutPool` | worker cuts that entered an LP, added to the master pool with propagation and clique extraction on | yes | **proven**: every cut a worker pools is global by construction (the generic separators read global bounds, `slackLower`/`slackUpper`, with the mod-k exception below; complementarity and bound-product cuts are globalized against the master domain; conflict cuts from dual proofs are refused when the LP's row bounds differ from `G_i`'s, `rowBoundsLocallyModified`); capacity cuts hold on every `Q(p)` by (C3), see the next row. Propagation and clique extraction from a valid cut are valid for every point that satisfies it |
+| cut pools | `syncPools` (`:287`), `HighsCutPool::syncCutPool` | worker cuts that entered an LP, added to the master pool with propagation and clique extraction on | yes | **proven**: every cut a worker pools is global by construction (the generic separators generate every cut from an aggregation with slacks that `HighsTransformedLp` substitutes through global bounds, `slackLower`/`slackUpper`; their reads of the LP's node-local row bounds only choose the aggregation, see the mod-k item below; complementarity and bound-product cuts are globalized against the master domain; conflict cuts from dual proofs are refused when the LP's row bounds differ from `G_i`'s, `rowBoundsLocallyModified`); capacity cuts hold on every `Q(p)` by (C3), see the next row. Propagation and clique extraction from a valid cut are valid for every point that satisfies it |
 | capacity cuts in a worker | `SdCapBoundCuts::separateLpSolution` (`SdCapBoundCuts.cpp:100`) | rows `u - h + m y >= 0` over the remapped link columns, `m` from `Z` = the worker's `upper_bound` | yes | **proven**: the worker's `upper_bound` is set only by (P3) item 1 (a point of `M`) or by a rebase from mipdata (an accepted point), so `Z >= phi*` and (C3) holds; the per-worker caches (`last_Z_`, `emitted_M_`) only suppress emissions; links are remapped only at a restart, on the main thread |
 | conflict pools | `syncPools`, `HighsConflictPool::syncConflictPool` | conflicts | yes | **proven**: conflict analysis returns early on pair models (`HighsDomain.cpp:3740`, `3768`, `3793`), so in the asynchronous loop the pools stay empty; in the barrier loop the model has no pairs, hence no row pins, and a conflict is valid for every point of the system read, or cutoff-based |
 | clique table, implications | shared `mipdata_->cliquetable`, `mipdata_->implications` | read only under the parallel lock: clique merging, probing, `cleanupVarbounds` and clique extraction are skipped while the lock is on; the worker's clique-neighbourhood query count is deferred to the pause | no (in workers) | **proven**: written only on the main thread (root, pauses, restarts), from valid rows and cuts or under the cutoff (`extractObjCliques` in the serial acceptance), as at `-j 1` |
@@ -1355,13 +1371,15 @@ node relaxation (`beers/node`). Line numbers are those of
 | primal heuristics in a worker (randomized rounding, RENS, RINS, dives, the guessed-cutoff sub-MIP on worker 0) | `TreeSearchDriver::runHeuristics`, `HighsPrimalHeuristics`, `RootPrimal.cpp:103` | solutions to the worker's buffer; dual-proof conflict cuts of dives to the worker's cut pool | prunes via limits | **proven**: solutions under (P3); proof cuts against `G_i` under the worker's limit (cutoff-based); a sub-MIP copies the clique table, implications and pseudocosts in (`const`) and writes back none of them; the guessed cutoff stays inside its sub-MIP and only steers the next guess |
 | node-heuristic hook (node PADM, user `kNode` heuristics) | deferred node points, replayed at the pause (`runDeferredNodeQueries`) | points to the serial acceptance | prunes via limits | **proven**: runs on the main thread with the lock off, as at `-j 1` |
 | restart vote, incumbent and guessed-cutoff restart checks | worker 0's vote, the pause (`incumbentCutoffDecides`) | a restart decision; the check's probe decisions into the master domain | yes | **proven**: a restart decision removes no point by itself, and the restart runs as at `-j 1` (P2); the probe decisions are cutoff-based ("root complementarity probe" in the #417 table) and are applied on the main thread with the workers parked |
-| statistics and steering state | pseudocosts (`syncGlobalPseudoCost`), node, leaf and LP counters, `pruned_treeweight` (under `stats_mx`), the cut-use and globalization phases, the branching-point decision (atomics, a mutex) | numbers | no | **proven**: they choose what to branch on, which heuristics to run and when to restart, never which points to remove; several counters are read without the lock (`checkLocalLimits`, the guessed-cutoff schedule), which affects only those choices |
+| statistics and steering state | pseudocosts (`syncGlobalPseudoCost`), node, leaf and LP counters, `pruned_treeweight` (under `stats_mx`), the cut-use and globalization phases, the branching-point decision (atomics, a mutex), the node-relaxation counters (`node_recoveries_` and its neighbours are `std::atomic`, `HighsMipSolverData.h:960-964`), the parallel capacity-cut counts of the `[async-tree]` line (atomics) | numbers | no | **proven**: they choose what to branch on, which heuristics to run and when to restart, never which points to remove; several counters are read without the lock (`checkLocalLimits`, the guessed-cutoff schedule), which affects only those choices |
+| warm-start tag of a stolen node | `HighsSearch.cpp:854-855` (the node's `LpStartTag`), `BeersLpRoute.cpp:146-155` (`startSerial`) | the donor's start tags and a liveness holder into the donor's start store; the recipient matches a tag by payload kind and engine generation, not by store, so a foreign tag can select one of the recipient's own kept starts | no | **proven**: it chooses the starting basis of the node LP only; the LP is solved to its own status whatever the start (the holder is an atomic `shared_ptr` count, `BeersLpStartStore.cpp:153`) |
 | dual bound | `updateLowerBound` at pauses and rounds: the minimum over the public queues, the global queue and the bounds of stacks abandoned at a limit; `unsolved_node_lb_` | the reported dual bound | ends the search at the gap tolerance | **proven**: a node's lower bound is valid for every point of `W` in it, and at a pause every worker is parked with its nodes drained into its public queue |
 | a worker's global domain proven infeasible | `plunge` sets `st.infeasible` (`TreeSearchDriver.cpp:1576`) | closes the whole tree | yes | **proven**: `G_i` holds only facts satisfied by `W`, so it is infeasible only when `W` is empty, i.e. when some limit is at or below the optimum, and then (P3) records the incumbent |
 | parallel root probe (side threads, `bilevel_parallel_root_probe`) | `MipSolverDataProbe.cpp:2300-2420`, at the root and inside the serial acceptance | side decisions through a shared bus; proofs globalized against a pristine copy of the master domain at the pass's start, under the pass's cutoff | yes | **proven**: each decision refutes a side for every point of the probe domain, with the decisions it drained before, whose objective is below the cutoff; by induction over the bus order every point of `W` satisfies all of them, as in the serial pass |
 | root LP race, PADM lanes, root analytic centre and symmetry tasks | `LpRelaxationRootRace.cpp`, `heuristic_manager.cpp`, `HighsMipSolverData.cpp:449-587` | one LP solution; candidate points through the serial acceptance; the analytic centre | analytic-centre fixing | **proven**: the same results as the serial computations of the table "Tree-side restrictions" (symmetry detection is off under the guard) |
 
-Two defects turned up on the way; neither is specific to the capacity cut.
+One defect turned up on the way, and one suspected gap was checked;
+neither is specific to the capacity cut.
 
 * **Temporary node LPs without a worker (fixed in #434).** The fallback LP
   of an all-integer-fixed node (`HighsSearch::branch`) and the recovery LP
@@ -1373,14 +1391,55 @@ Two defects turned up on the way; neither is specific to the capacity cut.
   search's worker, like every other worker LP; the point goes to the
   worker's buffer. The routes are rare (the recovery LP serves node
   relaxations other than the default only).
-* **Mod-k cuts from node-local row pins (open, issue #436).** The mod-k
-  separator takes its base rows' sides from the LP's own row bounds, which
-  carry the node-local pins of row-active branching. For a row pair whose
-  presolved row is one-sided at its lower side the pin becomes the `<=`
-  side mod-k uses, and a cut derived from it is valid only below the pin,
-  yet it is pooled as global. This is the same at `-j 1`; it is a gap in
-  the row "tableau, path-aggregation and mod-k cuts" of "Tree-side
-  restrictions", not in the parallel tree. Not reproduced.
+* **Mod-k cuts from node-local row pins (issue #436): checked, not a
+  gap.** The mod-k separator reads the LP's own row bounds, which carry
+  the node-local pins of row-active branching, and for a row pair whose
+  presolved row is one-sided at its lower side the pin would become the
+  `<=` side of its mod-k system. That system only chooses the weights
+  `w`. The cut itself is generated from the homogeneous aggregation
+  `sum_i w_i (a_i x - s_i) = 0` with right-hand side 0
+  (`HighsModkSeparator.cpp`, `foundCut`: `rhs = 0.0` before each
+  `generateCut`), and `HighsTransformedLp` substitutes each slack `s_i`
+  through its global bounds (`slackLower` / `slackUpper`) and each column
+  through global bounds, so the cut holds at every point of the model's
+  rows and global bounds whatever the pins are; a pin can only make mod-k
+  try a combination whose cut then turns out not violated. A census with
+  a temporary counter (`-j 1`, all 72 gated networks in both relaxations
+  and 30 further interdiction instances in both, 15 of which get the exact
+  rows under `-r mip-lp`; on these 159 runs with the exact rows 45 850
+  mod-k system rows over 22 168 separation calls and 2 409 mod-k cuts)
+  found no system row whose side differed from the global one: all
+  160 locally modified rows had a raised lower bound on a `<=` row (an
+  upper-side pin), whose `<=` side is the global one, and no lower-side
+  pin occurred. So no mod-k cut was even built from a pinned side, and the
+  argument above, not the census, is what rules out a leak.
+
+### Separators and propagators on `sd_exact_rows` models (#436)
+
+Every component below runs on a model with the exact rows, at `-j 1` and in
+every worker. The question for each is whether a GLOBAL cut or fact can
+depend on a node-local bound (a branching bound, a row pin pushed into the
+LP by `flushDomain`, a local propagation result). Line numbers as above.
+
+| component | where | node-local input | global output | why the output is global |
+|---|---|---|---|---|
+| tableau separator | `HighsTableauSeparator.cpp:199-235` | the node LP's basis and point | cut pool | aggregation of LP rows with slacks, `rhs = 0`, `generateCut` through `HighsTransformedLp` (global slack and column bounds) |
+| path separator | `HighsPathSeparator.cpp:31-50, 205-363, 391-540` | LP row bounds (pins included) to classify rows as `=`, `<=`, `>=`; the LP point | cut pool | as the tableau separator; the classification only chooses the rows to aggregate |
+| mod-k separator | `HighsModkSeparator.cpp:93-122` (system), `207-243` (`foundCut`) | LP row bounds to set up the GF(k) system that picks the weights | cut pool | the weights only choose the aggregation; the cut is generated with `rhs = 0.0` through `HighsTransformedLp` |
+| cMIR, lifted knapsack and mixed covers | `HighsCutGeneration.cpp:217, 281, 505, 1053` | none (they act on the transformed row) | the cut of the calling separator | work on `HighsTransformedLp`'s row, which reads global bounds only; no LP row bound is read (searched) |
+| implied-bound cuts | `HighsImplications.cpp:658` (`separateImpliedBounds`) | the LP point | cut pool | cached global implications and the worker's global domain; probing is skipped under the parallel lock |
+| clique cuts | `HighsCliqueTable.cpp:1811` (`separateCliques`) | the LP point | cut pool | the global clique table; reads the master domain (premise (P0)) |
+| complementarity (intersection) cuts | `ComplementarityCuts.cpp:2306-2330, 2473-2490` | at the root, the root LP (local = global); at nodes, the node LP | cut pool | root cuts only at the root evaluation (`root_eval_active_`), node cuts are off by default (`bilevel_compl_node_cuts`); when on, the node-local cut is never pooled and only its companion globalized against the master domain is (`poolGlobalCut`, `:660`) |
+| bound-product cuts | `ComplementarityCuts.cpp:963` | node LP | cut pool | need node cuts (off by default); globalized against the master domain |
+| capacity cuts | `SdCapBoundCuts.cpp:100-185` | none (no LP read beyond column counts) | cut pool | `Z` from the worker's incumbent bound, (C3) |
+| SD root aggregate, strategy-value cuts | `SdRootAggregate.cpp`, root cuts of the bilevel layer | root only | model rows / cut pool | built at the root on the global domain |
+| cut-pool separation | `HighsSeparation.cpp:337-342` | the LP point | LP rows (selection) | selects existing global cuts |
+| domain propagation, complementarity propagation | `HighsDomain`, `DomainMembers.cpp` | local domains propagate locally | a worker's global domain | the global domain propagates only over global rows, pools and its own bounds |
+| dual proofs, conflicts | `HighsLpRelaxation.cpp:977, 1092`; `HighsDomain.cpp:3740, 3767, 3793` | node LP | conflict cuts | refused when the LP's row bounds differ from the global domain's (`rowBoundsLocallyModified`); conflict analysis returns early on pair models |
+| reduced-cost fixing, λ-probe, dual clean-up | `HighsRedcostFixing.cpp`, `LambdaProbe.cpp`, `LambdaCleanup.cpp` | node LP | local domain only | node steps write the local domain; root steps run on the main thread on the master domain |
+
+No zero-half separator exists in this code base. No component turns a
+node-local bound into a global cut or fact.
 
 ### Nodes moved between workers
 
@@ -1467,10 +1526,17 @@ clean. This is a crash at the root, not a wrong answer.
 
 ctest `beers_sd_capbound_async_j2_rndgraph50_012_{lplp,miplp}` runs
 `rndgraph-50_1-3-3_012` at `-j 2` in both relaxations against its optimum
-69/7 and requires the capacity-cut guard, the `[async-tree] workers=2` line
-and a positive capacity-cut count; the gate opens in the deterministic
-serial pre-phase, so the asynchronous tree runs on every run (checked at
-seeds 0-2: 181 to 230 capacity cuts).
+69/7 and requires the capacity-cut guard and the `[async-tree] workers=2`
+line with positive counts `capcuts-parallel` (capacity cuts added under
+the parallel lock) and `capcuts-side-workers` (those added by a worker
+other than worker 0, the main thread): a worker separated a capacity cut
+with its own incumbent bound, the step of the row "capacity cuts in a
+worker" (47 of 94 at seeds 0-4; each worker's separator emits every link
+once at its first separation with an incumbent). The gate opens in the
+deterministic serial pre-phase, so the asynchronous tree runs on every
+run. The control `beers_sd_capbound_async_j2_rndgraph50_012_capoff`
+(`bilevel_sd_capacity_bounds=off`) requires both counts to be 0 and the
+guard line to be absent, so the counts are not vacuously positive.
 
 ## Status for the paper
 
@@ -1534,10 +1600,6 @@ For the shipped solver:
   with no worker running, and every limit a worker prunes against comes
   from a point of `M` that the serial acceptance records or beats (see
   "The parallel tree next to the capacity cut (#434)").
-* **Open, not specific to the parallel tree:** mod-k cuts built from rows
-  whose LP bounds carry a node-local row pin (issue #436): the mod-k
-  separator takes its rows' sides from the LP, not from the global
-  domain, and pools the cut as global. Not reproduced.
 * **Not covered, not switched off:** lifting for probing
   (`mip_lifting_for_probing >= 0`, an advanced HiGHS option, off by
   default). The guard does not disable it.
@@ -1572,7 +1634,8 @@ For the shipped solver:
     assembled from the main components and the code paths that write
     bounds, cuts or prunes on pair models, not by tracing every call site
     (the channels of the parallel tree were enumerated separately for
-    #434, which found the mod-k exception of issue #436);
+    #434, which also checked the generic separators' reads of node-local
+    row bounds, issue #436);
   * (A6) is folded into (A5): since #417 the pair features are classified
     from their code paths, and the one existence-based pair rule without a
     proof (C5) is switched off on this class; what remains assumed is that
