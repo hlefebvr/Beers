@@ -441,7 +441,7 @@ namespace beers
                                          bool quiet) const
       {
         std::unique_ptr<PadmProblem> p(
-          new PadmProblem(r_.data_, RelaxationMode::LP_LP));
+          new PadmProblem(r_.data_));
         // Output stays OFF regardless of -V.  -V is the HOST solve's
         // verbosity; PADM's two block LPs are internal machinery re-solved
         // once per ADM iteration, so forwarding it printed a full HiGHS

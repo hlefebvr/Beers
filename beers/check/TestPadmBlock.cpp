@@ -580,7 +580,7 @@ static void reformulationWarmState(const std::string& stem) {
   using beers::padm_heuristic::PadmReformulation;
   beers::util::InstanceLoader loader(stem + ".mps.gz", stem + ".aux");
   const beers::util::InstanceData data = loader.get_instance_data();
-  PadmReformulation p(data, beers::padm_heuristic::RelaxationMode::LP_LP);
+  PadmReformulation p(data);
   p.configure_models(1, false);
   // The built-in simplex's block clock: a restore must show its refactor
   // (the engine books no factor-build work of its own)

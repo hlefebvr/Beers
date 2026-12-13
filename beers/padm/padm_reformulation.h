@@ -93,11 +93,13 @@ namespace beers
        *          (parsed once by the host KktReformulation) rather than a file
        *          pair, so the bilevel problem is never parsed twice.
        *
+       *          The 1st block is built with every primal column
+       *          continuous in either relaxation; integrality enters only
+       *          through impose_integrality (the certified set).
+       *
        *  @param  instance_data: the shared parsed bilevel instance
-       *  @param  relaxation_mode: relax integer/binary to continuous (NONE, MIP_LP, LP_LP)
        */
-      PadmReformulation(const InstanceData& instance_data,
-		      RelaxationMode relaxation_mode = RelaxationMode::NONE);
+      explicit PadmReformulation(const InstanceData& instance_data);
 
       /**
        *  @brief  Build the two PADM models.
@@ -335,8 +337,8 @@ namespace beers
        *          only the linking leader columns the KKT model re-binarized
        *          (enable_sd_exact_mode), which can be strictly smaller than
        *          the source file's integer columns.  This deliberately
-       *          overrides relaxation_mode_ for exactly these columns and no
-       *          others: blanket source integrality would over-constrain the
+       *          overrides the all-continuous build for exactly these
+       *          columns and no others: blanket source integrality would over-constrain the
        *          alternation on instances where nothing certifies.  Call
        *          after build_models(); 1st-block solves become MIPs.
        *
@@ -466,8 +468,8 @@ namespace beers
       build_1st();
 
       /**
-       *  @brief  Relax integer/binary primal variables to continuous according to relaxation_mode_.
-       *          MIP_LP: lower level only; LP_LP: both levels.
+       *  @brief  Relax every integer/binary primal variable of the 1st
+       *          block to continuous (both levels).
        */
       void
       relax_integer_vars();
@@ -492,7 +494,6 @@ namespace beers
       // takes a non-const InstanceData&, and SparseMatrix caches unique
       // indices lazily).
       InstanceData data_;
-      RelaxationMode relaxation_mode_;
       bool has_objective_cut_;  //< Whether the objective cut row exists in the 1st model
       Index objective_cut_row_; //< Row index of the objective cut in the 1st model
       RealVector base_coeffs_1st_; //< Invariant objective part of the 1st model (cu, du)
