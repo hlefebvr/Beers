@@ -152,13 +152,15 @@ const std::vector<double>* HighsSearch::completeLeafLambda(
 HighsSearch::NodeResult HighsSearch::recoverWithJointRelaxation() {
   ++mipsolver.mipdata_->node_recoveries_;
   HighsLpRelaxation lpCopy(mipsolver);
-  loadNodeLp(lpCopy);
-  // The temporary LP belongs to this search's worker: under the parallel
-  // lock a candidate it finds must go to the worker's buffer and a dual
-  // proof must use the worker's global domain.  Without a worker, the LP
-  // would call the serial addIncumbent from a worker thread, which writes
-  // the master domain while the other workers run.
+  // The temporary LP belongs to this search's worker, as every other
+  // worker LP: under the parallel lock a candidate it finds goes to the
+  // worker's buffer and a dual proof uses the worker's global domain.
+  // Without a worker, the LP would call the serial addIncumbent from a
+  // worker thread, which writes the master domain while the other
+  // workers run.  Set before loadNodeLp, so that loadModel takes the
+  // worker's global bounds (the master's at -j 1, where they agree).
   lpCopy.setMipWorker(mipworker);
+  loadNodeLp(lpCopy);
   const size_t stack_size = nodestack.size();
   std::unique_ptr<beers::NodeRelaxation> outerRelaxation =
       std::move(relaxation_);
