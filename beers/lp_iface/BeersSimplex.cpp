@@ -700,8 +700,6 @@ HighsStatus BeersSimplex::directResolve(BeersSimplexResolveState& state,
   state.info.simplex_iteration_count = HighsInt(outcome.iterations);
   state.info.ipm_iteration_count = 0;
   state.info.crossover_iteration_count = 0;
-  state.info.pdlp_iteration_count = 0;
-  state.info.qp_iteration_count = 0;
   state.info.basis_validity = kBasisValidityValid;
   state.info.objective_function_value =
       outcome.has_state ? lp.objectiveValue(answer.col_value) : 0;
@@ -2071,8 +2069,6 @@ void BeersSimplex::writeRouteAnswer(const BeersLpRoutes::Outcome outcome,
   info.ipm_iteration_count = HighsInt(std::max<LpCount>(0, result.ipm_iterations));
   info.crossover_iteration_count =
       HighsInt(std::max<LpCount>(0, result.crossover_iterations));
-  info.pdlp_iteration_count = 0;
-  info.qp_iteration_count = 0;
   info.primal_solution_status = HighsInt(result.primal_status);
   info.dual_solution_status = HighsInt(result.dual_status);
   info.basis_validity =

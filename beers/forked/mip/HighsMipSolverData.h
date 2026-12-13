@@ -398,9 +398,9 @@ struct HighsMipSolverData {
   // optimal vertex the root LP returned, and keep whichever incumbent is
   // better.  Empty without an aggregated row, when the plain LP did not
   // solve to optimality, or with the option off.  Sized in the PRESOLVED
-  // column space of the moment it was captured; the publish site re-checks
-  // that size against mipsolver.numCol() and drops it on any mismatch
-  // (e.g. a restart re-presolve).
+  // column space of the moment it was captured; a restart drops it (its
+  // presolve can shift or scale the columns it keeps), and the publish site
+  // re-checks its size against mipsolver.numCol().
   std::vector<double> sd_plain_lp_sol;
   // The first root LP's optimal basis (docs/sd_architecture.md).  The root
   // LP is the first LP, plus the aggregated row when one was appended, so it
@@ -962,6 +962,12 @@ struct HighsMipSolverData {
   std::atomic<int64_t> node_recoveries_{0};
   std::atomic<int64_t> node_pool_separations_{0};
   std::atomic<int64_t> node_refused_cut_rows_{0};
+  // Capacity cuts (SdCapBoundCuts) added while the parallel lock is on, in
+  // total and by workers other than worker 0 (the main thread); the -V
+  // [async-tree] line reports them, so a test can see that a worker
+  // separated a capacity cut with its own incumbent bound.
+  std::atomic<int64_t> sdcap_cuts_parallel_{0};
+  std::atomic<int64_t> sdcap_cuts_side_workers_{0};
   std::atomic<int64_t> total_lp_iterations;
   std::atomic<int64_t> heuristic_lp_iterations;
   int64_t sepa_lp_iterations;

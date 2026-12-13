@@ -469,6 +469,17 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     ipm.setOptionValue("ipm_iteration_limit", 200);
     ipm.setOptionValue("run_crossover", kHighsOffString);
     ipm.setOptionValue("run_centring", true);
+    // The solve's remaining time, read when the task starts: the task may
+    // wait in the queue, and the root waits for it (taskGroup.sync, or the
+    // task group's destructor on an early return), so a solve without a
+    // limit would run past the solve's own.  A solve stopped by it ends with
+    // kTimeLimit and leaves analyticCenter empty, so no stopped iterate is
+    // used.
+    const double time_left =
+        mipsolver.options_mip_->time_limit - mipsolver.timer_.read();
+    if (time_left <= 0) return;
+    if (time_left < kHighsInf)
+      ipm.setOptionValue("time_limit", time_left);
     HighsLp lpmodel(*mipsolver.model_);
     lpmodel.col_cost_.assign(lpmodel.num_col_, 0.0);
     lpmodel.integrality_.clear();
@@ -479,6 +490,10 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     if (mipsolver.profiling_) mipsolver.profiling_->start(profiling_clock);
     ipm.optimizeLp();
     if (mipsolver.profiling_) mipsolver.profiling_->stop(profiling_clock);
+    if (ipm.getModelStatus() == HighsModelStatus::kTimeLimit) {
+      analyticCenterStatus = HighsModelStatus::kTimeLimit;
+      return;
+    }
     if (HighsInt(sol.size()) != mipsolver.numCol()) return;
     analyticCenterStatus = ipm.getModelStatus();
     // The model status only indicates that the LP is solved, which is
@@ -834,6 +849,8 @@ void HighsMipSolverData::init() {
   node_recoveries_ = 0;
   node_pool_separations_ = 0;
   node_refused_cut_rows_ = 0;
+  sdcap_cuts_parallel_ = 0;
+  sdcap_cuts_side_workers_ = 0;
   total_lp_iterations = 0;
   heuristic_lp_iterations = 0;
   sepa_lp_iterations = 0;
@@ -2065,6 +2082,11 @@ void HighsMipSolverData::performRestart() {
   // remove the current incumbent. Any incumbent is already transformed into the
   // original space and kept there
   incumbent.clear();
+  // The plain LP optimum is a point of the presolved space before this
+  // restart.  The restart's presolve can shift or scale a column it keeps
+  // (an integer column's lower bound moved to zero, for one), so a point
+  // of the same length can still mean other values: drop it.
+  sd_plain_lp_sol.clear();
   pruned_treeweight = 0;
   nodequeue.clear();
   globalOrbits.reset();
@@ -4428,9 +4450,11 @@ void HighsMipSolverData::queryExternalSolution(
       const bool added = addIncumbent(
           user_solution_cert_.reduced, user_solution_objective_value,
           solution_source, print_display_line, is_user_solution);
-      // A user-submitted repair reports whether the incumbent gate took it.
-      // For built-in heuristic candidates that detail is verbose-only; the
-      // tree table already shows the source of accepted incumbents.
+      // A user-submitted repair reports whether the incumbent gate took it,
+      // with the objective in the original space, as the rejection in
+      // certifyUserSolution prints it.  For built-in heuristic candidates
+      // that detail is verbose-only; the tree table already shows the
+      // source of accepted incumbents.
       if (user_solution_cert_.repaired) {
         if (added) {
           ++lambda_cleanup_.repair_accepted_;
@@ -4442,7 +4466,7 @@ void HighsMipSolverData::queryExternalSolution(
                          "(stationarity residual %.4g)\n",
                          internalHeuristicCandidate(mipsolver)
                              ? "Heuristic candidate" : "User-supplied solution",
-                         user_solution_objective_value, repair_residual);
+                         user_solution_cert_.objective, repair_residual);
           }
         } else if (reportCandidate(mipsolver)) {
           highsLogUser(mipsolver.options_mip_->log_options,
@@ -4453,7 +4477,7 @@ void HighsMipSolverData::queryExternalSolution(
                        "complementarity re-check failed)\n",
                        internalHeuristicCandidate(mipsolver)
                            ? "Heuristic candidate" : "User-supplied solution",
-                       user_solution_objective_value, repair_residual);
+                       user_solution_cert_.objective, repair_residual);
         }
       }
     }

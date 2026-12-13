@@ -6,7 +6,6 @@ set(include_dirs
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/beers/forked>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/io>
-  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/highs/io/filereader>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/ipx>
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/highs/ipm/basiclu>
@@ -423,6 +422,7 @@ set(highs_headers
     ../beers/mip/LambdaCleanupTrace.h
     ../beers/mip/LambdaProbe.h
     ../beers/mip/SdRootAggregate.h
+    ../beers/mip/MipHeuristicHook.h
     ../beers/node/cut_handover.h
     ../beers/node/default_node_relaxation.h
     ../beers/node/node_relaxation.h
@@ -446,6 +446,12 @@ set(highs_headers
     ../beers/core/solver.h
     ../beers/core/strategy_cuts.h
     ../beers/core/ul_presolve.h
+    ../beers/core/det_effort.hpp
+    ../beers/core/lambda_bound_oracle.hpp
+    ../beers/core/options.hpp
+    ../beers/core/root_primal.hpp
+    ../beers/core/status_codes.hpp
+    ../beers/core/time_traits.hpp
     ../beers/data/aux_file_parser.h
     ../beers/data/aux_lp.h
     ../beers/data/model_ops.h
@@ -453,9 +459,25 @@ set(highs_headers
     ../beers/data/instance_loader.h
     ../beers/data/model_builder.h
     ../beers/data/solution_handler.h
+    ../beers/data/default_exception.hpp
+    ../beers/data/dual_column_facts.hpp
+    ../beers/data/env_flag.hpp
+    ../beers/data/file_handling.hpp
+    ../beers/data/hgs_options.hpp
+    ../beers/data/ll_row_view.hpp
+    ../beers/data/mip_solver_exit_codes.hpp
+    ../beers/data/model_sanity_checker.hpp
+    ../beers/data/pbc.hpp
+    ../beers/data/solver_parameters.hpp
+    ../beers/data/sparse_matrix.hpp
+    ../beers/data/sparse_vector.hpp
+    ../beers/data/variable_vector.hpp
     ../beers/padm/padm_heuristic.h
     ../beers/padm/padm_block.h
     ../beers/padm/padm_reformulation.h
+    ../beers/padm/default_terminator.hpp
+    ../beers/padm/options.hpp
+    ../beers/padm/status_codes.hpp
     ../third_party/highs/highs/model/HighsHessian.h
     ../third_party/highs/highs/model/HighsHessianUtils.h
     ../third_party/highs/highs/model/HighsModel.h

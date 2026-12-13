@@ -499,7 +499,7 @@ again on the iterations and the time the request has left:
      that pivots it in for the leaving variable
      (`DualSimplex::noteSmallPivotStart`). The bar only keeps the restart
      from running where it cannot help (enigma-0.500000 seed 4 of
-     `check/lp_dumps` has its entry between 1e-9 and 1e-7 and records
+     `beers/check/lp_dumps` has its entry between 1e-9 and 1e-7 and records
      none; a test pins it); it is not what keeps the restart's answers
      sound (below), and original units are the user's.
    - *Attempt.* When step 3 ends Unreliable, that basis is installed

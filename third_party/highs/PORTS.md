@@ -141,7 +141,7 @@ literature preset), `factor` (`HFactor`), `ipx`, `lp` (LP and model infrastructu
 | #3306 | postsolve | Thread-safe aliases in zero-cost-singleton undo | | not applicable | | Code from #2962 |
 | #3310 | heuristics | Feasibility jump: objective sign, ranges for negative coefficients, equality bounds | yes | ported | #228 | Feasibility jump pushed the objective the wrong way (pairless); about 30 lines |
 | #3312 | domain | Keep the clique table consistent through presolve | | open | | Large overlap with fork patches; measure clique-heavy sub-MIPs |
-| #3313 | postsolve | Dual value and basis status of a removed duplicate row; original indices for equation additions | yes | ported | #226 | Used by the reduce/expand route of Beers LP; about 25 lines |
+| #3313 | postsolve | Dual value and basis status of a removed duplicate row: the dual multiplied by the row scale, the row nonbasic at the side that did the tightening | yes | ported | #226 | Used by the reduce/expand route of Beers LP; about 25 lines |
 | #3318 | presolve | Implied-bound bookkeeping on coefficient changes | no | not applicable | | Fixes code from #3270 and #3286 |
 | #3319 | ipx | IPX with free rows: mapped slack indices, no read past the end | yes | ported | #228 | Wrong model handed to IPX; 3 lines |
 | #3320 | domain | Round new bounds of integer columns | yes | ported | #225 | Fractional integer bounds; about 6 lines in a hot function |

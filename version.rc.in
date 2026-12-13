@@ -24,14 +24,14 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "HIGHS\0"
-            VALUE "FileDescription", "Commit @GITHASH@ compiled with @CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@\0"
+            VALUE "CompanyName", "The Beers authors\0"
+            VALUE "FileDescription", "Beers library, commit @GITHASH@ compiled with @CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@\0"
             VALUE "FileVersion", "@PROJECT_VERSION@\0"
-            VALUE "InternalName", "highs\0"
-            VALUE "LegalCopyright", "Copyright (c) 2024 HiGHS. All rights reserved.\0"
+            VALUE "InternalName", "beers\0"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Thomas Kleinert, Henri Lefebvre, Martin Schmidt. Contains HiGHS, Copyright (c) 2026 HiGHS. MIT licence.\0"
             VALUE "Licence", "MIT\0"
-            VALUE "Info", "https://highs.dev/\0"
-            VALUE "ProductName", "Highs\0"
+            VALUE "Info", "https://github.com/thkleinert/Beers\0"
+            VALUE "ProductName", "Beers\0"
             VALUE "ProductVersion", "@PROJECT_VERSION@\0"
         END
     END

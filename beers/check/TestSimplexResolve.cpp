@@ -29,8 +29,6 @@ void requireSameState(const Highs& reference, const Highs& candidate,
   REQUIRE(a.simplex_iteration_count == b.simplex_iteration_count);
   REQUIRE(a.ipm_iteration_count == b.ipm_iteration_count);
   REQUIRE(a.crossover_iteration_count == b.crossover_iteration_count);
-  REQUIRE(a.pdlp_iteration_count == b.pdlp_iteration_count);
-  REQUIRE(a.qp_iteration_count == b.qp_iteration_count);
   REQUIRE(a.primal_solution_status == b.primal_solution_status);
   REQUIRE(a.dual_solution_status == b.dual_solution_status);
   REQUIRE(a.basis_validity == b.basis_validity);

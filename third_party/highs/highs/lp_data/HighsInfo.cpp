@@ -20,8 +20,6 @@ void HighsInfo::invalidate() {
   simplex_iteration_count = -1;
   ipm_iteration_count = -1;
   crossover_iteration_count = -1;
-  pdlp_iteration_count = -1;
-  qp_iteration_count = -1;
   basis_validity = kBasisValidityInvalid;
   centring_status = kCentringStatusNone;
   objective_function_value = 0;
@@ -80,8 +78,6 @@ bool HighsInfo::equal(const HighsInfo& info_) const {
   if (info_.ipm_iteration_count != this->ipm_iteration_count) return false;
   if (info_.crossover_iteration_count != this->crossover_iteration_count)
     return false;
-  if (info_.pdlp_iteration_count != this->pdlp_iteration_count) return false;
-  if (info_.qp_iteration_count != this->qp_iteration_count) return false;
   if (info_.primal_solution_status != this->primal_solution_status)
     return false;
   if (info_.dual_solution_status != this->dual_solution_status) return false;

@@ -44,7 +44,11 @@ and propagation over globally valid cuts.  A queued node is bounds plus
 branch marks *relative to the donor's copy*; installed against a copy that
 differs by such facts it decodes to a subproblem that is larger or smaller
 by a region containing no improving solution -- wasted work at worst, never
-a lost optimum.  Pauses re-equalise the copies.
+a lost optimum.  Pauses re-equalise the copies.  Next to the SD capacity
+cut, whose bound holds only at a representative follower dual, the same
+invariant carries over: every channel between workers is listed and proven
+in [sd_capacity_bound.md](sd_capacity_bound.md), "The parallel tree next to
+the capacity cut (#434)".
 
 **Frontier gate.** The workers spawn only once the serial search has
 opened 8 nodes per thread; until then the

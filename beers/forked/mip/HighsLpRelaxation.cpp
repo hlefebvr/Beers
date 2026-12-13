@@ -178,6 +178,14 @@ double HighsLpRelaxation::LpRow::getMaxAbsVal(
 // HighsTransformedLp already uses for column bounds (globaldom_.col_lower_).
 // Cut rows are global by construction and keep reading the LP.
 //
+// These two readers are what makes the generic separators' cuts global even
+// though the path and mod-k separators read the LP's own (node-local) row
+// bounds: those reads only choose the aggregation (the path separator's row
+// classification, the mod-k system that picks the weights); every cut is
+// generated from a homogeneous aggregation of rows with their slacks and
+// right-hand side 0, whose slacks HighsTransformedLp substitutes through
+// slackLower/slackUpper (issue #436, sd_capacity_bound.md).
+//
 // Load-bearing on models with the exact strong-duality rows
 // (BilevelAnnotations::sd_exact_rows): there HighsSeparation registers the
 // generic separators next to ComplementarityCuts and SdCapBoundCuts on a
