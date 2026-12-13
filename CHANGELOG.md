@@ -301,6 +301,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- At `-j >= 2` the fallback LP of an all-integer-fixed node and the
+  recovery LP now carry their search's worker, so a point they find goes
+  to the worker's buffer instead of the serial acceptance from a worker
+  thread; the audit of the parallel tree next to the SD capacity cut is
+  written out in `sd_capacity_bound.md` (#434).
 - A root strong-duality corner row whose coefficient lies below the
   solver's `small_matrix_value` is now refused unless the drop can be paid
   for over the column's box; before, `addRow` dropped the coefficient, the
