@@ -697,6 +697,46 @@ static void mipTimeLimit() {
         "MIP time limit: a zero limit did not stop the MIP solve");
 }
 
+// The tick clamp of a MIP block binds inside its LPs: it becomes an LP
+// iteration limit of the block's MIP solve (the clamp over the block's
+// charge per iteration), and every simplex solve of the MIP is capped at the
+// iterations left.  Read only at the MIP solver's limit checks, the clamp
+// let a block's root LP run to its end (neos-934278_50_50: a 407 393
+// iteration root LP in a node PADM block, 4x its clamp).  The limit is
+// lifted after the solve.
+static void mipClampInsideLp() {
+  const Model d = model(240, 180, 5u);
+  std::vector<int> ints;
+  for (int j = 0; j < 40; ++j) ints.push_back(j);
+  PadmBlock::TraceTag tag;
+  PadmBlock free_block, block;
+  build(free_block.model(), d);
+  build(block.model(), d);
+  free_block.impose_integrality(ints);
+  block.impose_integrality(ints);
+  check(free_block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP clamp: unclamped solve");
+  const HighsInt free_iters =
+      free_block.model().getInfo().simplex_iteration_count;
+  // the block's charge per LP iteration at this size: the 42 000 floor
+  const int64_t limit = 10;
+  check(free_iters > 4 * limit,
+        "MIP clamp: the unclamped solve takes only " +
+            std::to_string(free_iters) + " LP iterations");
+  const beers::MIPSolverExitCode code =
+      block.solve(1e6, double(limit) * 42000.0, nullptr, tag);
+  const HighsInt iters = block.model().getInfo().simplex_iteration_count;
+  check(code != beers::MIPSolverExitCode::OPTIMAL && block.clamp_hit(),
+        "MIP clamp: the clamped solve was not stopped at its clamp");
+  check(iters <= limit,
+        "MIP clamp: " + std::to_string(iters) +
+            " LP iterations under a clamp of " + std::to_string(limit));
+  check(block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP clamp: the limit outlived its solve");
+}
+
 // Whether `run` throws an exception whose message carries the refusal of a
 // quadratic objective.
 template <class Run>
@@ -806,6 +846,7 @@ int main(int argc, char** argv) {
     }
     integerBlock();
     mipTimeLimit();
+    mipClampInsideLp();
     mipStartCompletion();
     quadraticRefusal(argv[2]);
   } catch (const std::exception& e) {

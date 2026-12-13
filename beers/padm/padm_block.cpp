@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -76,6 +77,22 @@ mip_solve_work(double joint_lp_ticks, double lp_iterations, double nnz)
   const double per_iteration = std::max(kMipTicksPerIterationFloor,
                                         kMipTicksPerIterationNnz * nnz);
   return std::max(joint_lp_ticks, lp_iterations * per_iteration);
+}
+
+// The LP iteration limit that makes a MIP block solve's work reach at most
+// `tick_clamp` through its iterations: the charge per iteration of
+// mip_solve_work turned around.  It is enforced inside the block's LPs (each
+// simplex solve is capped at the iterations left), so a long root LP stops
+// at the clamp too; the interrupt callback only sees the work at the MIP
+// solver's limit checks.
+inline int64_t
+mip_iteration_limit(double tick_clamp, double nnz)
+{
+  const double per_iteration = std::max(kMipTicksPerIterationFloor,
+                                        kMipTicksPerIterationNnz * nnz);
+  const double limit = std::ceil(tick_clamp / per_iteration);
+  return limit >= 9e18 ? std::numeric_limits<int64_t>::max()
+                       : std::max<int64_t>(1, int64_t(limit));
 }
 
 // The MIP start of a MIP block, completed on the block's LP route.  The
@@ -444,8 +461,12 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
         nullptr);
       m.startCallback(kCallbackMipInterrupt);
       if (tick_clamp > 0.0)
-        m.setPresolveWorkLimit(tick_clamp
-                               / BeersObjectLp::kPolicyTicksPerPresolveWork);
+        {
+          m.setPresolveWorkLimit(tick_clamp
+                                 / BeersObjectLp::kPolicyTicksPerPresolveWork);
+          m.setMipLpIterationLimit(
+            padm_block_detail::mip_iteration_limit(tick_clamp, mip_nnz));
+        }
     }
   const bool tracing = padm_block_detail::subsolve_trace();
   seen_ = ClampObservation();
@@ -525,6 +546,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
         {
           m.stopCallback(kCallbackMipInterrupt);
           m.setPresolveWorkLimit(kHighsInf);
+          m.setMipLpIterationLimit(std::numeric_limits<int64_t>::max());
           mip_work_ += mip_seen;
         }
       throw;
@@ -533,6 +555,7 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
     {
       m.stopCallback(kCallbackMipInterrupt);
       m.setPresolveWorkLimit(kHighsInf);
+      m.setMipLpIterationLimit(std::numeric_limits<int64_t>::max());
       // the whole solve's iterations, also past the last limit check
       mip_seen = std::max(mip_seen, padm_block_detail::mip_solve_work(
         0.0,
@@ -557,9 +580,11 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
     std::chrono::duration<double>(
       std::chrono::steady_clock::now() - wall0).count());
   if (clamp) disarm();
-  clamp_hit_ = (clamp || mip_clamped) && tick_clamp > 0.0
+  // a MIP block also stops at the clamp's iteration limit
+  clamp_hit_ = (clamp || mip_) && tick_clamp > 0.0
     && !(stop && stop->load(std::memory_order_relaxed))
-    && m.getModelStatus() == HighsModelStatus::kInterrupt;
+    && (m.getModelStatus() == HighsModelStatus::kInterrupt
+        || (mip_ && m.getModelStatus() == HighsModelStatus::kIterationLimit));
   // not on a MIP block: its work is invisible here (see clamp)
   if (tracing && !mip_)
     trace(tag, start, work0, time_limit, int(m.getModelStatus()),
