@@ -1556,7 +1556,8 @@ class DualSimplex {
   bool phase1Active_ = false;  // the aux phase 1 bounds are installed
   bool phase1Resume_ = false;  // phase 1 resumes at the next warm solve
   // The last factorization repaired a singular basis: the dual repair that
-  // follows it shifts every wrong sign (repairUnboxed).
+  // follows it shifts every wrong sign (repairUnboxed).  Cleared at the
+  // start of every solve.
   bool basisRepaired_ = false;
   // Effective unboxedCleanupTol of the loaded LP.
   double unboxedTol() const {

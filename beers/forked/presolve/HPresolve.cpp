@@ -8237,11 +8237,22 @@ HPresolve::Result HPresolve::strengthenInequalities(
     const double smallVal =
         std::max(100 * primal_feastol,
                  primal_feastol * static_cast<double>(maxviolation));
+    // Each pass lowers maxviolation by step * coverrhs > 0 and removes at
+    // least one cover member, or brings maxviolation to zero, but it can add
+    // a slack term, so the number of passes has no bound in terms of the row
+    // alone. A slack term's range is at most 1000 plus the members' ranges,
+    // and a chain of slack terms that each take the step of a member with a
+    // small reduced cost runs about one pass per unit of that range; the
+    // passes are capped at 1000 per eligible entry, and the time limit is
+    // checked every 1000 passes.
+    const size_t maxPasses = 1000 * (indices.size() + 1);
+    size_t numPasses = 0;
     while (true) {
       if (maxviolation - continuouscontribution - smallcontribution <=
               smallVal ||
-          indices.empty())
+          indices.empty() || numPasses == maxPasses)
         break;
+      if (++numPasses % 1000 == 0) HPRESOLVE_CHECKED_CALL(checkTimeLimit());
 
       pdqsort(indices.begin(), indices.end(), [&](HighsInt i1, HighsInt i2) {
         return std::make_pair(reducedcost[i1], i1) >
@@ -8286,16 +8297,46 @@ HPresolve::Result HPresolve::strengthenInequalities(
       HighsCDouble coverrhs = max(ceil(lambda / al - primal_feastol), 1.0);
       HighsCDouble slackupper = -coverrhs;
 
+      // The step relies on the cover inequality sum_i coefs[i] * z_i >=
+      // coverrhs; its slack s = sum_i coefs[i] * z_i - coverrhs becomes a new
+      // integer term in [0, slackupper]. Every point of the row satisfies
+      // sum_i r_i z_i >= lambda over the cover, since lambda subtracts the
+      // largest contribution of every other term. With m_i = min(r_i, lambda)
+      // also sum_i m_i z_i >= lambda: either a member with r_i >= lambda has
+      // z_i >= 1, or all such members are zero and both sums agree. The z_i
+      // are nonnegative integers, so for any al > 0 rounding the
+      // coefficients m_i / al up and then the right-hand side lambda / al up
+      // keeps the inequality valid; coverrhs rounds lambda / al down within
+      // primal_feastol, which only weakens it. coefs[i] rounds m_i / al
+      // within small_matrix_value, so it can fall short of the exact rounded
+      // coefficient by that much: for coefs[i] >= 1 a relative error of at
+      // most small_matrix_value in that coefficient. A member with
+      // coefs[i] = 0, though, has m_i > 0 (r_i > smallVal, lambda > smallVal)
+      // and is dropped entirely; it can cover lambda on its own, so the
+      // inequality cuts off feasible points. This happens when m_i / al is at
+      // most small_matrix_value: for every member when lambda / al is that
+      // small, or for a member with a small reduced cost when al is the
+      // largest one.
       HighsCDouble step = kHighsInf;
+      bool zerocoef = false;
       for (size_t i = 0; i != cover.size(); ++i) {
         coefs[i] =
             static_cast<double>(ceil(min(reducedcost[cover[i]], lambda) / al -
                                      options->small_matrix_value));
+        if (coefs[i] < 1.0) zerocoef = true;
         slackupper += upper[cover[i]] * coefs[i];
         step = min(step, reducedcost[cover[i]] / coefs[i]);
       }
-      assert(slackupper >= 0.0);
       step = min(step, maxviolation / coverrhs);
+      // Stop strengthening the row at a cover with a zero coefficient, at a
+      // negative slack range (the members at their upper bounds satisfy the
+      // row whenever any point does, so the cover inequality would cut off
+      // feasible points) and at a step that removes no violation. Every step
+      // taken so far used coefficients of at least one, so the reduced costs
+      // and the remaining violation describe a relaxation of the row that is
+      // valid up to that coefficient rounding, as at any other exit of this
+      // loop.
+      if (zerocoef || slackupper < 0.0 || step <= 0.0) break;
       maxviolation -= step * coverrhs;
 
       // only the cover members' reduced costs change, so only they can become

@@ -56,6 +56,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - `bilevel_derived_dual_bounds=off` switches the closed-form dual bounds off
   for every model; it was overridden where the structural certificate of
   the exact strong-duality rows held.
+- On the upstream ports branch, CI runs for ready pull requests into
+  `feat/upstream-1.16-ports`, and CI and the test `beers_split_names` check
+  that the rename map is applied (`standalone_split.py names --check`) (#437).
 - On the upstream ports branch, the README, the website, `CITATION.cff`,
   `third_party/highs/VENDORED.md` and the CMake build notes present Beers as a
   bilevel solver derived from HiGHS: what HiGHS provides, what Beers adds, and
@@ -319,6 +322,37 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   without a proof that it keeps an optimum the capacity cuts keep;
   `beers/docs/sd_capacity_bound.md` classifies every pair feature against
   the cut and replaces assumption (A6) (#417).
+- On the upstream ports branch, inequality strengthening returns only valid
+  rows: it stops at a cover in which a member's coefficient rounds to zero,
+  as for a member whose reduced cost is about 1e-9 times the largest one, so
+  `1e5 x0 + 5e-5 x1 <= 1e5` with x1 in [0, 1000] is not turned into
+  `0.05 x0 <= 0`; its passes are capped at 1000 per row entry, with a time
+  check every 1000 passes (#446).
+- On the upstream ports branch, the installed package compiles against the
+  Beers C++ API (every included header is installed; ctest
+  `beers_install_consumer`), carries the HiGHS, pdqsort and zstr licences,
+  build-tree binaries have no empty RUNPATH elements, `-DBUILD_CXX_EXE=OFF`
+  configures and builds, and the dead `FAST_BUILD=OFF` branch, the extra
+  unit test build and the unset PDLP and QP iteration counts are removed
+  (#441).
+- On the upstream ports branch, two root solves keep to the solve's limits:
+  the plain LP behind the second root-heuristic seed is skipped once a limit
+  (time, user interrupt, memory) is reached, and its point is dropped at a
+  restart, whose presolve can shift or scale the columns it keeps; the
+  analytic-centre interior point solve gets the solve's remaining time, and
+  a centre it stopped at the limit is not used (#442).
+- On the upstream ports branch, Beers LP clears its basis-repair mark at the
+  start of every solve: a repair in a solve that ended by primal pivots left
+  it set, and the next warm solve then shifted every large wrong sign of its
+  own edits instead of choosing dual phase 1 for them (#440).
+- On the upstream ports branch, the log lines about a user solution whose
+  duals were re-derived print its objective in the original space, as its
+  rejection does; the ports ledger describes what the port of #3313 changed,
+  and the comment on `HighsDomain::boundRange` states what it returns (#439).
+- On the upstream ports branch, inequality strengthening stops at a cover
+  whose coefficients all round to zero, which ran without end when the
+  remaining violation was about 1e-9 times the smallest cover coefficient,
+  and keeps only the valid steps taken before (#438).
 - On the upstream ports branch, presolve ends at the time limit in two
   phases that ran past it: inequality strengthening renormalizes a cover's
   remaining violation before dividing by it, so the quotient is exact and

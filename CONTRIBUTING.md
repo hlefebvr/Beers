@@ -5,7 +5,7 @@ Pull up a stool. Contributions are welcome, from a typo fix to a new branching r
 ## Build and test
 
 ```shell
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BEERS=ON -DBUILD_TESTING=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_BEERS=ON -DBUILD_TESTING=ON -DALL_TESTS=ON
 cmake --build build -j
 ctest --test-dir build -R beers
 ```

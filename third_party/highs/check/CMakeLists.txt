@@ -10,7 +10,7 @@ function(beers_configure_check_config)
 endfunction()
 
 
-if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
+if (NOT FAST_BUILD OR ALL_TESTS)
   # prepare Catch library
   set(CATCH_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch)
   add_library(Catch INTERFACE)
@@ -67,15 +67,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestUserScale.cpp
       Avgas.cpp)
 
-
-  if (BUILD_EXTRA_UNIT_TESTS)
-      list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
-      message(STATUS "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
-      include(highs-unit-tests)
-
-      set(TEST_SOURCES ${TEST_SOURCES} ${HIGHS_EXTRA_UNIT_TESTS})
-      message(STATUS ${TEST_SOURCES})
-  endif()
 
   add_executable(unit_tests ${TEST_SOURCES})
 
@@ -180,50 +171,6 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
   # Another way of adding the tests. Needs a script from github repo and a
   # Catch2 installation. So add tests manually if there is no build issues.
   # catch_discover_tests(unit_test)
-
-endif()
-
-if (BUILD_EXTRA_UNIT_TESTS AND BUILD_EXTRA_UNIT_ONLY)
-    # prepare Catch library
-    set(CATCH_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch)
-    add_library(Catch INTERFACE)
-    target_include_directories(Catch INTERFACE ${CATCH_INCLUDE_DIR})
-
-
-    list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
-    message(STATUS "${PROJECT_SOURCE_DIR}/check/highs-unit-tests")
-    include(highs-unit-tests)
-
-    set(TEST_SOURCES TestMain.cpp ${HIGHS_EXTRA_UNIT_TESTS})
-    message(STATUS ${TEST_SOURCES})
-
-    add_executable(unit_tests_extra ${TEST_SOURCES})
-    target_link_libraries(unit_tests_extra Catch)
-
-    if (BUILD_CXX)
-        beers_configure_check_config()
-        target_link_libraries(unit_tests_extra highs)
-    endif()
-
-    add_test(NAME unit-test-extra-build
-          COMMAND ${CMAKE_COMMAND}
-                  --build ${HIGHS_BINARY_DIR}
-                  --target unit_tests_extra
-                  #  --config ${CMAKE_BUILD_TYPE}
-          )
-
-    # Avoid that several build jobs try to concurretly build.
-    set_tests_properties(unit-test-extra-build
-                        PROPERTIES
-                        RESOURCE_LOCK unittestbin)
-
-    # create a binary running all the tests in the executable
-    add_test(NAME unit_tests_extra COMMAND unit_tests_extra --success)
-    set_tests_properties(unit_tests_extra
-                        PROPERTIES
-                        DEPENDS unit-test-extra-build)
-    set_tests_properties(unit_tests_extra PROPERTIES TIMEOUT 10000) 
-
 
 endif()
 

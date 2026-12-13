@@ -966,6 +966,50 @@ void testBasisRepairShifts() {
   check(repairShifts > 0, "basis-repair: no wrong sign of the repair was shifted");
 }
 
+// The basis repair's shift rule covers the dual repair that follows the
+// repair in the same solve only.  A primal cold start from the singular
+// basis of testBasisRepairShifts repairs it and reaches the optimum by
+// primal pivots, without a dual repair after the factorization.  The next
+// warm solve edits the cost of x0 (no upper bound) to a large wrong sign:
+// under the large-LP rule (phase1LargeRows) that wrong sign starts phase 1;
+// it is not shifted as a wrong sign of the repair.
+void testBasisRepairFlagPerSolve() {
+  Dense A{2, 3, std::vector<double>(6, 0.0)};
+  A.at(0, 0) = 1;
+  A.at(0, 1) = 1;
+  A.at(1, 0) = 1;
+  A.at(1, 1) = 1;
+  A.at(1, 2) = 1;
+  LpModel md = toModel(A, {-1, -2, 0}, {0, 0, 0}, {inf, inf, 10}, {-inf, -inf}, {4, 5});
+  DualSimplex ds;
+  ds.config().phase1LargeRows = 1;
+  check(ds.load(md), "repair-per-solve load");
+  LpBasis bs;
+  bs.valid = true;
+  bs.col_status = {LpBasisStatus::kBasic, LpBasisStatus::kBasic, LpBasisStatus::kLower};
+  bs.row_status = {LpBasisStatus::kUpper, LpBasisStatus::kUpper};
+  Request primal;
+  primal.method = Method::kPrimal;
+  Result r = ds.solveFromBasis(bs, primal);
+  check(r.status == Status::kOptimal && std::fabs(r.objective + 8.0) < 1e-9,
+        std::string("repair-per-solve primal start: ") + statusName(r.status) + " " + fmt(r.objective));
+  const int64_t shifts0 = ds.counters().repairShifts;
+  const int64_t triggers0 = ds.counters().phase1Triggers;
+  Edits ed;
+  ed.costs.push_back({0, -100.0});
+  md.col_cost[0] = -100.0;
+  Request dual;
+  dual.method = Method::kDual;
+  r = ds.solve(ed, dual);
+  check(r.status == Status::kOptimal && std::fabs(r.objective + 400.0) < 1e-7,
+        std::string("repair-per-solve warm: ") + statusName(r.status) + " " + fmt(r.objective));
+  check(ds.counters().repairShifts == shifts0,
+        "repair-per-solve: a wrong sign of the next solve was shifted as one of the repair");
+  check(ds.counters().phase1Triggers > triggers0, "repair-per-solve: the wrong sign did not start phase 1");
+  const Kkt kk = kktCheck(md, md.col_lower, md.col_upper, md.row_lower, md.row_upper, ds);
+  check(kk.ok(1e-7), "repair-per-solve: kkt " + kk.str());
+}
+
 // Request::perturbColdEntry: a solve that enters from a basis
 // (solveFromBasis) takes the entry perturbation only when the request asks
 // for it (or Config::perturbColdSolves is set); both reach the optimum.
@@ -6199,6 +6243,7 @@ int main(int argc, char** argv) {
     testEngineSeed();
     testPerturbColdEntry();
     testBasisRepairShifts();
+    testBasisRepairFlagPerSolve();
     testPerturbCosted();
     testRefinePrimal();
     testPriceRowsBitwise();

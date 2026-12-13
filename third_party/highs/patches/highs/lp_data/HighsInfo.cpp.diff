@@ -1,14 +1,23 @@
 --- a/highs/lp_data/HighsInfo.cpp
 +++ b/highs/lp_data/HighsInfo.cpp
-@@ -23,6 +23,7 @@
-   pdlp_iteration_count = -1;
-   qp_iteration_count = -1;
+@@ -20,9 +20,8 @@
+   simplex_iteration_count = -1;
+   ipm_iteration_count = -1;
+   crossover_iteration_count = -1;
+-  pdlp_iteration_count = -1;
+-  qp_iteration_count = -1;
    basis_validity = kBasisValidityInvalid;
 +  centring_status = kCentringStatusNone;
    objective_function_value = 0;
    mip_dual_bound = 0;
    mip_gap = kHighsInf;
-@@ -85,6 +86,7 @@
+@@ -79,12 +78,11 @@
+   if (info_.ipm_iteration_count != this->ipm_iteration_count) return false;
+   if (info_.crossover_iteration_count != this->crossover_iteration_count)
+     return false;
+-  if (info_.pdlp_iteration_count != this->pdlp_iteration_count) return false;
+-  if (info_.qp_iteration_count != this->qp_iteration_count) return false;
+   if (info_.primal_solution_status != this->primal_solution_status)
      return false;
    if (info_.dual_solution_status != this->dual_solution_status) return false;
    if (info_.basis_validity != this->basis_validity) return false;
@@ -16,7 +25,7 @@
    if (info_.objective_function_value != this->objective_function_value)
      return false;
    if (info_.mip_dual_bound != this->mip_dual_bound) return false;
-@@ -361,75 +363,3 @@
+@@ -361,75 +359,3 @@
    type = info_records[index]->type;
    return InfoStatus::kOk;
  }

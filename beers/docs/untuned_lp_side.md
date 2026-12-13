@@ -53,7 +53,7 @@ option the two tests are not registered.
   `BEERS_NODE_PROFILE` prints MIP-side lines only.
 - One compile flag of the fork's build is not part of pristine 1.15.1's
   build: `-fno-semantic-interposition` on the shared library
-  (`beers/CMakeLists.txt`, FAST_BUILD `highs` target, Unix, GCC or Clang).
+  (`beers/CMakeLists.txt`, `libbeers` target, Unix, GCC or Clang).
   It is a setting of the library build as a whole and names no HiGHS source
   file. Building without it costs 2.0 % of total time at default settings
   and 2.5 % under the literature preset (434 instances, 300 s, one thread,

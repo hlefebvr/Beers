@@ -1,6 +1,6 @@
 --- a/highs/lp_data/HighsInfo.h
 +++ b/highs/lp_data/HighsInfo.h
-@@ -90,7 +90,7 @@
+@@ -90,16 +90,15 @@
  // todo: when creating the new info don't forget underscores for class
  // variables but no underscores for struct
  struct HighsInfoStruct {
@@ -9,7 +9,9 @@
    int64_t mip_node_count;
    HighsInt simplex_iteration_count;
    HighsInt ipm_iteration_count;
-@@ -100,6 +100,7 @@
+   HighsInt crossover_iteration_count;
+-  HighsInt pdlp_iteration_count;
+-  HighsInt qp_iteration_count;
    HighsInt primal_solution_status;
    HighsInt dual_solution_status;
    HighsInt basis_validity;
@@ -17,7 +19,24 @@
    double objective_function_value;
    double mip_dual_bound;
    double mip_gap;
-@@ -229,6 +230,12 @@
+@@ -198,16 +197,6 @@
+                                    &crossover_iteration_count, 0);
+     records.push_back(record_int);
+ 
+-    record_int = new InfoRecordInt("pdlp_iteration_count",
+-                                   "Iteration count for PDLP solver", advanced,
+-                                   &pdlp_iteration_count, 0);
+-    records.push_back(record_int);
+-
+-    record_int =
+-        new InfoRecordInt("qp_iteration_count", "Iteration count for QP solver",
+-                          advanced, &qp_iteration_count, 0);
+-    records.push_back(record_int);
+-
+     record_int = new InfoRecordInt("primal_solution_status",
+                                    "Model primal solution status: 0 => No "
+                                    "solution; 1 => Infeasible point; "
+@@ -229,6 +218,12 @@
          advanced, &basis_validity, kBasisValidityInvalid);
      records.push_back(record_int);
  
@@ -30,7 +49,7 @@
      record_double = new InfoRecordDouble("objective_function_value",
                                           "Objective function value", advanced,
                                           &objective_function_value, 0);
-@@ -391,10 +398,6 @@
+@@ -391,10 +386,6 @@
   public:
    std::vector<InfoRecord*> records;
  };
@@ -41,7 +60,7 @@
  
  InfoStatus getInfoIndex(const HighsLogOptions& report_log_options,
                          const std::string& name,
-@@ -424,16 +427,4 @@
+@@ -424,16 +415,4 @@
                              const std::vector<InfoRecord*>& info_records,
                              HighsInfoType& type);
  
