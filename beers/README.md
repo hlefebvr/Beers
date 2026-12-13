@@ -1,16 +1,17 @@
 # `beers` — Beers, the bilevel solver
 
-This directory is Beers, the LP-LP bilevel solver that uses HiGHS. Its bodies
-compile into `libbeers` (so a change here can break a plain `highs` build, even though it
-cannot change a plain LP or MIP *solve*), and the driver is `beers/app/RunBeers.cpp`. The
-complementarity machinery it depends on lives in the fork's own MIP layer — see
+This directory is Beers, the LP-LP bilevel solver. Its bodies compile into `libbeers`
+together with the HiGHS code in `../third_party/highs/` (so a change here can break the build
+of every program that links the library, upstream's unit tests included), and the driver is
+`beers/app/RunBeers.cpp`. The complementarity machinery it depends on lives in Beers' own MIP
+layer — see
 [Where the rest of the solver lives](#where-the-rest-of-the-solver-lives).
 
 New here? Read [`docs/solver_flow.md`](docs/solver_flow.md) first — the flow through the
 solver, in the order it runs.
 [`../README.md`](../README.md) is the repository's README: what the solver does, how to
-build and run it. [`../third_party/highs/VENDORED.md`](../third_party/highs/VENDORED.md) states this
-fork's relationship to upstream. This file is the map of *this* directory: one line per module, so you
+build and run it. [`../third_party/highs/VENDORED.md`](../third_party/highs/VENDORED.md) states Beers'
+relation to HiGHS. This file is the map of *this* directory: one line per module, so you
 can find the code that owns a given concern.
 
 ---
@@ -20,7 +21,7 @@ can find the code that owns a given concern.
 Given a bilevel problem — the leader minimizes `c'x + d'y` subject to `Ax + By ≥ a`, where
 `y` must be optimal for the follower's LP `min { f'y : Cx + Dy ≤ b, ly ≤ y ≤ uy }` — the
 solver replaces follower optimality by its KKT conditions and hands the resulting
-single-level model to HiGHS.
+single-level model to the MIP layer: HiGHS's MIP solver, extended for complementarity.
 
 The KKT system is linear except for **complementarity**: for each follower row,
 `λ_i · (b_i − C_i x − D_i y) = 0`. Rather than linearizing that with binary indicators and
@@ -258,8 +259,7 @@ cmake --build build -j
 The instance path is given **without** file extension; the solver reads
 `<path>.mps.gz` and `<path>.aux`.
 
-CMake is the only supported build system in this fork. The inherited Bazel and Meson
-builds have been removed.
+CMake is the only build system; there is no Bazel or Meson build.
 
 ```bash
 ctest --test-dir build -R beers        # the bilevel test cases

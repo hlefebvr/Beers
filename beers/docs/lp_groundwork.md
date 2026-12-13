@@ -1,8 +1,8 @@
 # LP and simplex groundwork
 
-Changes this fork makes **below** the MIP layer — in `Highs`, `HEkk`, the simplex NLA, the
-build, the MPS reader and the LP relaxation's cut handling. Most are active on **every**
-model this fork solves, including plain LPs and MIPs.
+Changes Beers makes to HiGHS code **below** the MIP layer — in `Highs`, `HEkk`, the simplex
+NLA, the build, the MPS reader and the LP relaxation's cut handling. Most are active on
+**every** model the solver builds, including its LPs and MIPs without complementarity pairs.
 
 The in-tree LP solver (`simplex/`, `lp_data/` and `util/` of `third_party/highs/highs/`, with the forked `beers/forked/Highs.h` and `beers/forked/lp_data/`) is
 pristine HiGHS 1.15.1 plus work counters, three correctness fixes, a debug-level gate and the

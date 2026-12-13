@@ -1,16 +1,17 @@
 # HiGHS — upstream's README
 
 This is the README of upstream [HiGHS](https://github.com/ERGO-Code/HiGHS), kept here
-because this repository is a fork of it and builds upstream's `libhighs` library, unchanged
-in behaviour apart from having no PDLP and no QP solver. Everything below describes **that** solver,
-not the bilevel one.
+because Beers derives from HiGHS and this directory holds the HiGHS code that Beers builds
+into its library, `libbeers`. Everything below describes **upstream HiGHS**, not Beers, and
+not all of what it lists is in this repository: there is no PDLP, no QP solver, no HiPO, no
+`highs` executable and no language interface.
 
-For the fork — the bilevel solver, what it adds, and how to build and run it — see
-[`README.md`](../../README.md). For what the fork changes relative to upstream, see
+For Beers — the bilevel solver, what it adds, and how to build and run it — see
+[`README.md`](../../README.md). For Beers' relation to HiGHS, see
 [`VENDORED.md`](VENDORED.md).
 
 The text is upstream's without four parts: the badge block, whose badges report on
-upstream's CI; the Meson build instructions, since this fork supports CMake only; the
+upstream's CI; the Meson build instructions, since Beers supports CMake only; the
 section on running the `highs` executable; and the sections on the Python, C, C# and
 Fortran interfaces and on the Nix build. This repository contains none of them.
 

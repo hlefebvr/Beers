@@ -16,7 +16,7 @@ url: "https://beers-solver.com"
 repository-code: "https://github.com/thkleinert/Beers"
 references:
   - type: article
-    notes: "HiGHS, the solver Beers is built on"
+    notes: "HiGHS, the solver Beers derives from"
     authors:
       - given-names: Q.
         family-names: Huangfu

@@ -1,24 +1,8 @@
-# HiGHS CMake Build Instructions
-
-| OS       | C++   |
-|:-------- | :---: |
-| Linux    | [![Status][linux_cpp_svg]][linux_cpp_link] |
-| MacOS    | [![Status][macos_cpp_svg]][macos_cpp_link] |
-| Windows  | [![Status][windows_cpp_svg]][windows_cpp_link] |
-
-[linux_cpp_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-linux-cpp.yml/badge.svg
-[linux_cpp_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-linux-cpp.yml
-[macos_cpp_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-macos-cpp.yml/badge.svg
-[macos_cpp_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-macos-cpp.yml
-[windows_cpp_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-windows-cpp.yml/badge.svg
-[windows_cpp_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/cmake-windows-cpp.yml
-
-<!--# ?branch=main -->
-<br>
+# Building Beers with CMake
 
 *Contents*
 
-- [HiGHS CMake Build Instructions](#highs-cmake-build-instructions)
+- [Building Beers with CMake](#building-beers-with-cmake)
   - [Introduction](#introduction)
   - [Requirement](#requirement)
   - [Supported compilers](#supported-compilers)
@@ -26,19 +10,19 @@
   - [Install](#install)
   - [Windows](#windows)
 - [CMake Options](#cmake-options)
-- [Integrating HiGHS in your CMake Project](#integrating-highs-in-your-cmake-project)
+- [Using libbeers in your CMake project](#using-libbeers-in-your-cmake-project)
 
 ## Introduction
 
-HiGHS can be built from source using CMake: <http://www.cmake.org/>. CMake works by generating native Makefiles or build projects that can be used in the compiler environment of your choice.
+Beers is built from source using CMake: <http://www.cmake.org/>. CMake works by generating native Makefiles or build projects that can be used in the compiler environment of your choice.
 
-HiGHS can be built as a standalone project or it could be incorporated into an existing CMake project.
+An installed `libbeers` can be used from another CMake project (below).
 
 ## Requirement
 You'll need:
 
 * `CMake >= 3.15`.
-* A C++11 compiler
+* A C++17 compiler
 
 ## Supported compilers
 
@@ -54,12 +38,12 @@ Here is a list of the supported compilers:
 To build the C++ library and executable run
 
 ``` bash
-cd HiGHS
+cd Beers
 cmake -S. -B build
 cmake --build build --parallel
 ```
 
-This generates HiGHS in the `build` directory with the library and the `beers` executable. To perform a quick test to see whether the compilation was successful, run `ctest` from within the build folder.
+This builds the library `libbeers` and the `beers` executable in the `build` directory. To perform a quick test to see whether the compilation was successful, run `ctest` from within the build folder.
 
 ``` bash
 ctest
@@ -70,7 +54,7 @@ On Windows, the configuration type must be specified:
 ctest -C Release
 ```
 
-The default compiler for HiGHS on Windows is MSVC, to use `mingw64` some additional cmake flags are required:
+The default compiler on Windows is MSVC, to use `mingw64` some additional cmake flags are required:
 ``` bash
 cmake -D CMAKE_CXX_COMPILER=g++ -D CMAKE_C_COMPILER=gcc -G "MinGW Makefiles" -S. -B build
 ```
@@ -90,7 +74,7 @@ To install in a specified installation directory run CMake with the
 `CMAKE_INSTALL_PREFIX` flag set:
 
 ``` bash
-cmake -S. -B build -DCMAKE_INSTALL_PREFIX=/path/to/highs_install
+cmake -S. -B build -DCMAKE_INSTALL_PREFIX=/path/to/beers_install
 cmake --build build --parallel
 cmake --install build
 ```
@@ -110,14 +94,14 @@ It is also possible to specify a specific Visual studio version to build with:
     cmake --build build
 ```
 
-When building under Windows, some extra options are available.  One is building a 32 bit version or a 64 bit version. The default build is 64 bit. To build 32 bit, the following commands can be used from the `HiGHS/` directory:
+When building under Windows, some extra options are available.  One is building a 32 bit version or a 64 bit version. The default build is 64 bit. To build 32 bit, the following commands can be used from the repository root:
 
 ```shell
     cmake -A Win32 -S . -B buildWin32
     cmake --build buildWin32
 ```
 
-Another thing specific for windows is the calling convention, particularly important for the HiGHS dynamic library (dll). The default calling convention in windows is cdecl calling convention, however, dlls are most often compiled with stdcall. Most applications which expect stdcall, can't access dlls with cdecl and vice versa. To change the default calling convention from cdecl to stdcall the following option can be added
+Another thing specific for windows is the calling convention, particularly important for the dynamic library (dll). The default calling convention in windows is cdecl calling convention, however, dlls are most often compiled with stdcall. Most applications which expect stdcall, can't access dlls with cdecl and vice versa. To change the default calling convention from cdecl to stdcall the following option can be added
 ```shell
     cmake -DSTDCALL=ON -S . -B build
     cmake --build build
@@ -162,11 +146,11 @@ Following is a list of available options:
 cmake -S. -Bbuild -LH
 ``` -->
 
-HiGHS can be integrated into other CMake-based projects.
+An installed `libbeers` can be used from other CMake-based projects.
 
-# Integrating HiGHS in your CMake Project
+# Using libbeers in your CMake project
 
-If you already have HiGHS installed on your system, you can use `find_package()` to include HiGHS in your C++ CMake project.
+If Beers is installed on your system, `find_package()` includes the library in your C++ CMake project.
 
 ```
 project(LOAD_BEERS LANGUAGES CXX)
@@ -186,23 +170,4 @@ set(beers_DIR path_to_beers_install/lib/cmake/beers)
 adds the installation path to `beers_DIR`. This is equivalent to building this project with
 ``` bash
 cmake -Dbeers_DIR=path_to_beers_install/lib/cmake/beers ..
-```
-
-Alternatively, if you wish to include the code of HiGHS within your project, FetchContent is also available as follows:
-
-```
-project(LOAD_HIGHS LANGUAGES CXX)
-
-include(FetchContent)
-
-FetchContent_Declare(
-    highs
-    GIT_REPOSITORY "https://github.com/ERGO-Code/HiGHS.git"
-    GIT_TAG        "latest"
-)
-
-FetchContent_MakeAvailable(highs)
-
-add_executable(main call_from_cpp.cc)
-target_link_libraries(main highs::highs)
 ```

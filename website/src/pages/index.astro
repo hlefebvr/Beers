@@ -3,7 +3,7 @@ import Base from "../layouts/Base.astro";
 import Pint from "../components/Pint.astro";
 import { quickStart, readingList } from "../data/site.js";
 ---
-<Base title="Home" description="Beers, a Bilevel Exact and Extensible Research Solver: complementarity branch-and-bound for linear bilevel problems, built on HiGHS. No big-M.">
+<Base title="Home" description="Beers, a Bilevel Exact and Extensible Research Solver: complementarity branch-and-bound for linear bilevel problems, derived from HiGHS. No big-M.">
   <section class="page">
     <div class="wrap stack">
       <div class="hero">
@@ -11,7 +11,7 @@ import { quickStart, readingList } from "../data/site.js";
           <h1 class="wordmark" aria-label="BEERS"><span>B</span><span>E</span><span>E</span><span>R</span><span>S</span></h1>
           <div class="acronym">A <b>B</b>ilevel <b>E</b>xact and <b>E</b>xtensible <b>R</b>esearch <b>S</b>olver</div>
           <p class="tagline">The leader pours.<br>The follower settles.</p>
-          <p class="lede">Beers is a solver for linear bilevel problems, built on HiGHS. It branches on complementarity directly, so there are no binary indicators and no big-M constants to guess.</p>
+          <p class="lede">Beers is a solver for linear bilevel problems. It branches on complementarity directly, so there are no binary indicators and no big-M constants to guess.</p>
           <div class="ctas">
             <a class="btn primary" href="#pour">Pour one</a>
             <a class="btn ghost" href="/how-its-brewed/">See how it's brewed</a>
@@ -51,7 +51,7 @@ import { quickStart, readingList } from "../data/site.js";
         </div>
         <div class="code">
           <button class="copy" type="button" data-copy={quickStart}>Copy</button>
-<pre><span class="c"># builds `highs` and `beers`</span>
+<pre><span class="c"># builds `libbeers` and `beers`</span>
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 
