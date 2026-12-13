@@ -153,6 +153,12 @@ HighsSearch::NodeResult HighsSearch::recoverWithJointRelaxation() {
   ++mipsolver.mipdata_->node_recoveries_;
   HighsLpRelaxation lpCopy(mipsolver);
   loadNodeLp(lpCopy);
+  // The temporary LP belongs to this search's worker: under the parallel
+  // lock a candidate it finds must go to the worker's buffer and a dual
+  // proof must use the worker's global domain.  Without a worker, the LP
+  // would call the serial addIncumbent from a worker thread, which writes
+  // the master domain while the other workers run.
+  lpCopy.setMipWorker(mipworker);
   const size_t stack_size = nodestack.size();
   std::unique_ptr<beers::NodeRelaxation> outerRelaxation =
       std::move(relaxation_);
