@@ -21,15 +21,15 @@
 #include "../extern/pdqsort/pdqsort.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsCutPool.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "mip/HighsMipSolverData.h"
 #include "beers/data/env_flag.hpp"
 #include "beers/mip/PropagationPreTests.h"
 
 #if defined(__GNUC__) || defined(__clang__)
-#define HIGHS_DOMAIN_FORCE_INLINE inline __attribute__((always_inline))
+#define BEERS_FORCE_INLINE inline __attribute__((always_inline))
 #else
-#define HIGHS_DOMAIN_FORCE_INLINE inline
+#define BEERS_FORCE_INLINE inline
 #endif
 
 using namespace beers::mip;
@@ -1720,7 +1720,7 @@ HighsInt HighsDomain::propagateRowLower(const HighsInt* Rindex,
 // minimal activity, else the lower side) and stopping at the first true one
 // gives the same answer and the same queue.
 template <bool kMinActivityMoved>
-HIGHS_DOMAIN_FORCE_INLINE void HighsDomain::markPropagateUnqueued(
+BEERS_FORCE_INLINE void HighsDomain::markPropagateUnqueued(
     HighsInt row) {
   // Use node-local row bounds (equal to the model bounds unless row-active
   // branching tightened this row) so a tightened row keeps re-propagating.
@@ -3263,7 +3263,7 @@ void HighsDomain::tightenCoefficients(HighsInt* inds, double* vals,
     // above maxactivity - rhs, with the side lowered by (|a| - d) times the
     // bound the term attains its maximum at; d is that difference rounded
     // up, the side is summed exactly and rounded up once.
-    const double d = highsRoundCutRhs(maxabscoef, HighsCutSense::kLe);
+    const double d = roundCutRhs(maxabscoef, CutSense::kLe);
     HighsCDouble upper = rhs;
     HighsInt tightened = 0;
     for (HighsInt i = 0; i != len; ++i) {
@@ -3285,7 +3285,7 @@ void HighsDomain::tightenCoefficients(HighsInt* inds, double* vals,
       // printf("tightened %" HIGHSINT_FORMAT " coefficients, rhs changed from
       // %g to %g\n",
       //       tightened, rhs, double(upper));
-      rhs = highsRoundCutRhs(upper, HighsCutSense::kLe);
+      rhs = roundCutRhs(upper, CutSense::kLe);
     }
   }
 }

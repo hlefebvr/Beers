@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsCutSafety.h
+/**@file mip/CutSafety.h
  * @brief Shared numerical-hygiene helpers for cut coefficient lists.
  *
  * Extracted from HighsCutGeneration::postprocessCut so that both the native
@@ -13,14 +13,14 @@
  * projected cuts, ...) apply exactly the same tiny-coefficient cleanup.
  */
 
-#ifndef MIP_HIGHS_CUT_SAFETY_H_
-#define MIP_HIGHS_CUT_SAFETY_H_
+#ifndef BEERS_MIP_CUT_SAFETY_H_
+#define BEERS_MIP_CUT_SAFETY_H_
 
 #include <cmath>
 #include <vector>
 
 #include "lp_data/HConst.h"
-#include "mip/HighsCutSense.h"
+#include "mip/CutSense.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsInt.h"
 
@@ -44,7 +44,7 @@ class HighsDomain;
 /// its violation.  Callers whose cuts live on large-bound columns should skip
 /// the drop entirely rather than tune the threshold (see
 /// HighsCutGeneration::finalizeAndAddCut's skipTinyDrop).
-bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
+bool safeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
                                    HighsCDouble& rhs,
                                    const HighsDomain& globaldom,
                                    double min_coeff_value);
@@ -75,19 +75,19 @@ bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
 ///
 /// The rhs is double-double and each compensation is the exact product of
 /// the coefficient and the bound, so the caller rounds the right-hand side
-/// once, with highsRoundCutRhs, after its last change.
-void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
+/// once, with roundCutRhs, after its last change.
+void safeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
                                           std::vector<double>& vals,
                                           HighsCDouble& rhs,
-                                          HighsCutSense sense,
+                                          CutSense sense,
                                           const double* box_lower,
                                           const double* box_upper,
                                           double tiny_tol, double max_shift);
-inline void highsSafeDropTinyCoefficientsOverBox(
+inline void safeDropTinyCoefficientsOverBox(
     std::vector<HighsInt>& inds, std::vector<double>& vals, HighsCDouble& rhs,
-    HighsCutSense sense, const std::vector<double>& box_lower,
+    CutSense sense, const std::vector<double>& box_lower,
     const std::vector<double>& box_upper, double tiny_tol, double max_shift) {
-  highsSafeDropTinyCoefficientsOverBox(inds, vals, rhs, sense,
+  safeDropTinyCoefficientsOverBox(inds, vals, rhs, sense,
                                        box_lower.data(), box_upper.data(),
                                        tiny_tol, max_shift);
 }
@@ -99,7 +99,7 @@ inline void highsSafeDropTinyCoefficientsOverBox(
 /// products in HighsCDouble, with every product exact, and rounds it here
 /// once: a plain double sum rounds once per term, which near bounds of 1e10
 /// and above cuts off feasible points by more than the feasibility tolerance.
-inline double highsRoundCutRhs(const HighsCDouble& rhs, HighsCutSense sense) {
+inline double roundCutRhs(const HighsCDouble& rhs, CutSense sense) {
   // Arithmetic on HighsCDouble does not keep |lo| below half an ulp of hi,
   // so renormalize first: then r is the nearest double and the remainder
   // below carries the sign of rhs - r.
@@ -109,9 +109,9 @@ inline double highsRoundCutRhs(const HighsCDouble& rhs, HighsCutSense sense) {
   if (!std::isfinite(r)) return r;
   // x - r is exact (two_sum), so its sign says on which side r lies.
   const double below = double(x - r);
-  if (sense == HighsCutSense::kGe && below < 0.0)
+  if (sense == CutSense::kGe && below < 0.0)
     r = std::nextafter(r, -kHighsInf);
-  else if (sense == HighsCutSense::kLe && below > 0.0)
+  else if (sense == CutSense::kLe && below > 0.0)
     r = std::nextafter(r, kHighsInf);
   return r;
 }
@@ -128,8 +128,8 @@ inline double highsRoundCutRhs(const HighsCDouble& rhs, HighsCutSense sense) {
 /// bound.  Returns false, with `coef` and `side` unchanged, when the exact
 /// value is not a double and both bounds are infinite: no finite side makes
 /// that row valid with a double coefficient.
-inline bool highsRoundCoefficientOverBox(HighsCDouble exact, double lower,
-                                         double upper, HighsCutSense sense,
+inline bool roundCoefficientOverBox(HighsCDouble exact, double lower,
+                                         double upper, CutSense sense,
                                          double& coef, HighsCDouble& side) {
   exact.renormalize();
   double a = double(exact);
@@ -145,7 +145,7 @@ inline bool highsRoundCoefficientOverBox(HighsCDouble exact, double lower,
   // kGe pays the maximum of d * x: the upper bound for d > 0; kLe pays the
   // minimum: the lower bound for d > 0.
   auto payingBound = [&](double dr) {
-    return (dr > 0) == (sense == HighsCutSense::kGe) ? upper : lower;
+    return (dr > 0) == (sense == CutSense::kGe) ? upper : lower;
   };
   double bound = payingBound(d);
   if (std::abs(bound) >= kHighsInf) {
@@ -162,16 +162,16 @@ inline bool highsRoundCoefficientOverBox(HighsCDouble exact, double lower,
 
 /// The quotient num / den on the given side of the exact quotient: at or
 /// below it for kGe, at or above it for kLe (den != 0, both finite).
-inline double highsRoundQuotient(double num, double den, HighsCutSense sense) {
+inline double roundQuotient(double num, double den, CutSense sense) {
   double q = num / den;
   if (!std::isfinite(q)) return q;
   // q - num/den has the sign of (q * den - num) * den; q * den - num is
   // exact in double-double.
   const double r = double(HighsCDouble(q) * den - num);
   const double q_minus_exact = den > 0 ? r : -r;
-  if (sense == HighsCutSense::kGe && q_minus_exact > 0.0)
+  if (sense == CutSense::kGe && q_minus_exact > 0.0)
     q = std::nextafter(q, -kHighsInf);
-  else if (sense == HighsCutSense::kLe && q_minus_exact < 0.0)
+  else if (sense == CutSense::kLe && q_minus_exact < 0.0)
     q = std::nextafter(q, kHighsInf);
   return q;
 }
@@ -182,9 +182,9 @@ inline double highsRoundQuotient(double num, double den, HighsCutSense sense) {
 /// themselves), the lower end is rounded down and the upper end up, so
 /// [lower(), upper()] encloses the form's exact range.  A side is infinite
 /// as soon as one term is unbounded on it; a zero coefficient adds nothing.
-class HighsBoxInterval {
+class BoxInterval {
  public:
-  explicit HighsBoxInterval(HighsCDouble shift = 0.0)
+  explicit BoxInterval(HighsCDouble shift = 0.0)
       : lo_(shift), hi_(shift) {}
   void add(HighsCDouble a, double l, double u) {
     // Renormalized, the high word carries the sign of the value.
@@ -203,10 +203,10 @@ class HighsBoxInterval {
       hi_ += a * at_hi;
   }
   double lower() const {
-    return lo_inf_ ? -kHighsInf : highsRoundCutRhs(lo_, HighsCutSense::kGe);
+    return lo_inf_ ? -kHighsInf : roundCutRhs(lo_, CutSense::kGe);
   }
   double upper() const {
-    return hi_inf_ ? kHighsInf : highsRoundCutRhs(hi_, HighsCutSense::kLe);
+    return hi_inf_ ? kHighsInf : roundCutRhs(hi_, CutSense::kLe);
   }
 
  private:
@@ -222,7 +222,7 @@ class HighsBoxInterval {
 /// short-circuit: the original guard bails on an infinite selected bound even
 /// for a zero coefficient, and this helper preserves that verdict exactly (no
 /// NaN can arise, since the bound is checked before the multiplication).
-inline bool highsIntervalAddBoxedTermExact(double a, double lo, double up,
+inline bool intervalAddBoxedTermExact(double a, double lo, double up,
                                            bool want_min, HighsCDouble& acc) {
   const double b = (a > 0) == want_min ? lo : up;
   if (b <= -kHighsInf || b >= kHighsInf) return false;

@@ -27,9 +27,9 @@
 ///
 /// The single-facet projection's coefficient sums and the closed-form dual
 /// bound dl/a are checked against their exact values, and
-/// highsRoundCoefficientOverBox on a <= row for both of its branches.
+/// roundCoefficientOverBox on a <= row for both of its branches.
 ///
-/// A last case checks highsRoundCutRhs's direction for both senses, also on
+/// A last case checks roundCutRhs's direction for both senses, also on
 /// a double-double whose low part exceeds half an ulp of its high part.
 ///
 /// @author  Thomas Kleinert
@@ -40,7 +40,7 @@
 
 #include "beers/core/lambda_bound_derivation.h"
 #include "lp_data/HighsOptions.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "beers/mip/SdRootAggregate.h"
 #include "util/HighsCDouble.h"
 
@@ -145,7 +145,7 @@ void aggregationCoefficientCase() {
     exact_coef[col[r]] += HighsCDouble(duals[r]) * coefs[r];
     side += HighsCDouble(duals[r]) * lo[r];
   }
-  const double side_down = highsRoundCutRhs(side, HighsCutSense::kGe);
+  const double side_down = roundCutRhs(side, CutSense::kGe);
   HighsCDouble nearest_act = 0.0;
   for (int c = 0; c < 2; ++c)
     nearest_act += HighsCDouble(double(exact_coef[c])) * tight[c];
@@ -349,7 +349,7 @@ void closedFormBoundCase() {
   check(margin >= 0.0, what);
 }
 
-// highsRoundCoefficientOverBox on a <= row: 1/3 as a coefficient of x in
+// roundCoefficientOverBox on a <= row: 1/3 as a coefficient of x in
 // [-2, 4].  Its nearest double r lies below 1/3 (residual d > 0), which the
 // minimum of d x pays, at x = -2: side += 2d.  With x unbounded below the
 // coefficient is rounded up instead and its residual, below 0, is paid at
@@ -364,8 +364,8 @@ void coefficientOverBoxCase() {
   for (int b = 0; b < 2; ++b) {
     double coef = 0.0;
     HighsCDouble side = 1.0;
-    const bool ok = highsRoundCoefficientOverBox(
-        third, boxes[b].lo, boxes[b].up, HighsCutSense::kLe, coef, side);
+    const bool ok = roundCoefficientOverBox(
+        third, boxes[b].lo, boxes[b].up, CutSense::kLe, coef, side);
     bool holds = ok;
     for (double x : {boxes[b].lo, boxes[b].up}) {
       if (std::abs(x) >= kHighsInf) continue;
@@ -383,8 +383,8 @@ void coefficientOverBoxCase() {
   }
   double coef = 7.0;
   HighsCDouble side = 1.0;
-  check(!highsRoundCoefficientOverBox(third, -kHighsInf, kHighsInf,
-                                      HighsCutSense::kLe, coef, side) &&
+  check(!roundCoefficientOverBox(third, -kHighsInf, kHighsInf,
+                                      CutSense::kLe, coef, side) &&
             coef == 7.0 && double(side) == 1.0,
         "coefficient over box: a free column fails and changes nothing");
 }
@@ -416,25 +416,25 @@ void projectionCase() {
 
 void directionCase() {
   const HighsCDouble third = HighsCDouble(1.0) / 3.0;
-  const double ge = highsRoundCutRhs(third, HighsCutSense::kGe);
-  const double le = highsRoundCutRhs(third, HighsCutSense::kLe);
+  const double ge = roundCutRhs(third, CutSense::kGe);
+  const double le = roundCutRhs(third, CutSense::kLe);
   check(double(third - ge) >= 0.0 && double(third - le) <= 0.0 &&
             std::nextafter(ge, kHighsInf) == le,
-        "highsRoundCutRhs: kGe rounds down, kLe rounds up, one ulp apart");
+        "roundCutRhs: kGe rounds down, kLe rounds up, one ulp apart");
   const HighsCDouble exact = 2.5;
-  check(highsRoundCutRhs(exact, HighsCutSense::kGe) == 2.5 &&
-            highsRoundCutRhs(exact, HighsCutSense::kLe) == 2.5,
-        "highsRoundCutRhs: a double side is returned unchanged");
+  check(roundCutRhs(exact, CutSense::kGe) == 2.5 &&
+            roundCutRhs(exact, CutSense::kLe) == 2.5,
+        "roundCutRhs: a double side is returned unchanged");
   // A value whose low part is not below half an ulp of its high part:
   // (2^60 + 1) - 2^60 leaves high 0 and low 1, and adding 1e-20 gives high
   // 1e-20 and low 1, i.e. 1 + 1e-20.  Rounded up it must exceed 1.
   const HighsCDouble unnormalized =
       (HighsCDouble(std::ldexp(1.0, 60)) + 1.0) - std::ldexp(1.0, 60) +
       1e-20;
-  check(highsRoundCutRhs(unnormalized, HighsCutSense::kLe) ==
+  check(roundCutRhs(unnormalized, CutSense::kLe) ==
                 std::nextafter(1.0, kHighsInf) &&
-            highsRoundCutRhs(unnormalized, HighsCutSense::kGe) == 1.0,
-        "highsRoundCutRhs: an unnormalized 1 + 1e-20 rounds up past 1 and "
+            roundCutRhs(unnormalized, CutSense::kGe) == 1.0,
+        "roundCutRhs: an unnormalized 1 + 1e-20 rounds up past 1 and "
         "down to 1");
 }
 

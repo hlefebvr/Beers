@@ -40,7 +40,7 @@
 #include "beers/mip/SdRootAggregate.h"
 #include "beers/util/MemoryProbe.h"
 #include "lp_data/HighsModelUtils.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"

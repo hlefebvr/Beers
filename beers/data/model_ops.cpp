@@ -38,7 +38,7 @@ hgs_read(Highs& m, std::string filename)
           // HiGHS reads .mps.gz natively when built with zlib; only fall
           // back to an external gunzip when that fails.
           if (m.readModel(filename) == HighsStatus::kOk) return;
-          char tmp_base[] = "/tmp/highs_mps_XXXXXX";
+          char tmp_base[] = "/tmp/beers_mps_XXXXXX";
           int fd = mkstemp(tmp_base);
           if (fd == -1)
             throw beers::util::DefaultException("HGS_MODEL_OPS::read", "mkstemp failed");

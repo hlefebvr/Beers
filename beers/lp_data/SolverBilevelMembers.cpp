@@ -41,7 +41,7 @@
 #include "lp_data/HighsModelUtils.h"
 #include "util/HighsMatrixUtils.h"
 
-HighsStatus Highs::setMipHeuristicHook(HighsMipHeuristicHook* hook) {
+HighsStatus Highs::setMipHeuristicHook(MipHeuristicHook* hook) {
   this->callback_.mip_heuristic_hook = hook;
   return HighsStatus::kOk;
 }

@@ -39,7 +39,7 @@
 #include "mip/HighsPseudocost.h"
 #include "mip/MipTimer.h"
 #include "util/HighsCDouble.h"
-#include "util/HighsCondVarWait.h"
+#include "beers/util/CondVarWait.h"
 #include "util/HighsHash.h"
 
 // The MIP layer indexes the LP with HighsInt and hands its index arrays to

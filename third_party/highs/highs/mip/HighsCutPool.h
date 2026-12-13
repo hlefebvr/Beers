@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "lp_data/HConst.h"
-#include "mip/HighsCutSense.h"
+#include "mip/CutSense.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsDynamicRowMatrix.h"
 
@@ -227,10 +227,10 @@ class HighsCutPool {
   // Add a cut derived as (Rindex, Rvalue, Rlen, rhs) read in `sense`.  The
   // pool stores every cut as a'x <= rhs, so a kGe caller's coefficients and
   // rhs are negated IN PLACE here; the caller must not negate by hand.
-  // `sense` is required -- see HighsCutSense.h for why.
+  // `sense` is required -- see CutSense.h for why.
   HighsInt addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
                   double* Rvalue, HighsInt Rlen, double rhs,
-                  HighsCutSense sense, bool integral = false,
+                  CutSense sense, bool integral = false,
                   bool propagate = true, bool extractCliques = true,
                   bool isConflict = false);
 

@@ -488,7 +488,7 @@ namespace beers
       }
 
       void
-      KktHeuristics::run_heuristics(const HighsMipHeuristicCallPoint call_point,
+      KktHeuristics::run_heuristics(const MipHeuristicCallPoint call_point,
                      const HighsCallbackOutput* data_out,
                      HighsCallbackInput* data_in)
       {
@@ -503,16 +503,16 @@ namespace beers
           user_solve_start(data_out);
         switch (call_point)
           {
-            case HighsMipHeuristicCallPoint::kFirstRootLp:
+            case MipHeuristicCallPoint::kFirstRootLp:
               root_lp_heuristics(data_out, data_in);
               break;
-            case HighsMipHeuristicCallPoint::kRootSepaRound:
+            case MipHeuristicCallPoint::kRootSepaRound:
               sepa_round_heuristics(data_out, data_in);
               break;
-            case HighsMipHeuristicCallPoint::kRootDone:
+            case MipHeuristicCallPoint::kRootDone:
               root_done_heuristics(data_out, data_in);
               break;
-            case HighsMipHeuristicCallPoint::kNode:
+            case MipHeuristicCallPoint::kNode:
               node_heuristics(data_out, data_in);
               break;
           }
@@ -4935,7 +4935,7 @@ namespace beers
 
       void
       KktReformulation::HeurHookAdapter::runHeuristics(
-          HighsMipHeuristicCallPoint call_point,
+          MipHeuristicCallPoint call_point,
           const HighsCallbackOutput& data_out,
           HighsCallbackInput& data_in)
       {

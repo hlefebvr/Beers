@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-#include "mip/HighsCutSense.h"
+#include "mip/CutSense.h"
 #include "mip/HighsSeparator.h"
 
 namespace beers {
@@ -108,7 +108,7 @@ class ComplementarityCuts : public HighsSeparator {
   void addGlobalCutToPool(SepCtx& ctx, std::vector<HighsInt>& inds,
                           std::vector<double>& vals, double rhs, bool is_bpc);
   void poolGlobalCut(SepCtx& ctx, std::vector<HighsInt> inds,
-                     std::vector<double> vals, double rhs, HighsCutSense sense,
+                     std::vector<double> vals, double rhs, CutSense sense,
                      bool is_bpc);
   void drainGlobalBuffer(bool pool, SepCtx& ctx);
   void decideGlobalizePhase(SepCtx& ctx);

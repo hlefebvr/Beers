@@ -67,7 +67,7 @@ bool sdTemplateCoveredOnStoredBoxes(const HighsLp::SdTemplate& tmpl);
 /// that cancel exactly are dropped; nothing else is (the caller applies the
 /// permanent-row tiny-coefficient rule).  The coefficient sums are exact in
 /// double-double; each is rounded with its residual paid on the side over the
-/// box [box_lower, box_upper] (highsRoundCoefficientOverBox) and the side is
+/// box [box_lower, box_upper] (roundCoefficientOverBox) and the side is
 /// rounded down once.  Returns false, with no row, when a coefficient on a
 /// column free on both sides is not a double.
 bool sdSingleFacetProjection(

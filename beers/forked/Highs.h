@@ -1367,7 +1367,7 @@ class Highs {
    * native heuristic call points (see beers/mip/MipHeuristicHook.h).  The
    * hook is not owned and must outlive every subsequent run() call.
    */
-  HighsStatus setMipHeuristicHook(HighsMipHeuristicHook* hook);
+  HighsStatus setMipHeuristicHook(MipHeuristicHook* hook);
 
   /**
    * @brief Start callback of given type

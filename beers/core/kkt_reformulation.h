@@ -696,7 +696,7 @@ namespace beers
       // installed by setup_root_heuristics).  Not owned by HiGHS; this
       // object outlives the model_ member it is installed on, so the
       // pointer can never dangle during a run.
-      struct HeurHookAdapter final : HighsMipHeuristicHook
+      struct HeurHookAdapter final : MipHeuristicHook
       {
         Self* owner = nullptr;
         // Body in kkt_heuristics.cpp (constructs the complete KktHeuristics).
@@ -705,7 +705,7 @@ namespace beers
         // HighsMipSolverData::queryExternalSolution, so it catches and
         // swallows LOUDLY -- see the fuller note with the definition.
         void
-        runHeuristics(HighsMipHeuristicCallPoint call_point,
+        runHeuristics(MipHeuristicCallPoint call_point,
                       const HighsCallbackOutput& data_out,
                       HighsCallbackInput& data_in) override;
       };

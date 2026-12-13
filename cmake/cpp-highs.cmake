@@ -54,11 +54,6 @@ set_target_properties(libbeers PROPERTIES
 ## Install rules ##
 ###################
 include(GNUInstallDirs)
-include(GenerateExportHeader)
-# BASE_NAME keeps the header highs_export.h and its HIGHS_EXPORT macros.
-GENERATE_EXPORT_HEADER(libbeers BASE_NAME highs)
-install(FILES ${PROJECT_BINARY_DIR}/highs_export.h
-  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 
 # install(RUNTIME_DEPENDENCY_SET highs_runtime_deps

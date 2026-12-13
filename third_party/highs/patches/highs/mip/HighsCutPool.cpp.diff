@@ -80,12 +80,12 @@
                                double* Rvalue, HighsInt Rlen, double rhs,
 -                              bool integral, bool propagate,
 -                              bool extractCliques, bool isConflict) {
-+                              HighsCutSense sense, bool integral,
++                              CutSense sense, bool integral,
 +                              bool propagate, bool extractCliques,
 +                              bool isConflict) {
 +  // Normalize to the pool's storage form a'x <= rhs.  a'x >= rhs is the same
 +  // inequality as (-a)'x <= -rhs, so negate coefficients and rhs together.
-+  if (sense == HighsCutSense::kGe) {
++  if (sense == CutSense::kGe) {
 +    for (HighsInt i = 0; i != Rlen; ++i) Rvalue[i] = -Rvalue[i];
 +    rhs = -rhs;
 +  }
@@ -118,7 +118,7 @@
 +      // Rows come straight out of this pool, so they are already <= form.
        syncpool.addCut(mipsolver, idxs.data(), vals.data(), Rlen, rhs_[i],
 -                      rowintegral[i]);
-+                      HighsCutSense::kLe, rowintegral[i]);
++                      CutSense::kLe, rowintegral[i]);
        hasSynced_[i] = true;
      }
    }

@@ -4,9 +4,7 @@
   third_party/highs/   upstream HiGHS 1.15.1 (tag v1.15.1, 04024d701) in
                        upstream's own layout: files that are verbatim or
                        carry a recorded patch, files from v1.16.0, upstream's
-                       unit tests and instances, and the few files written
-                       for Beers that live with them (generic utilities
-                       beside upstream's own).
+                       unit tests and instances.
   beers/forked/        upstream files Beers owns, with their HiGHS class
                        names, and the simplex interface and the cut helpers
                        beside them.
@@ -60,10 +58,11 @@ Commands
   move --step S [--docs] [--check]
                             carry out move S (vendored or beers); with
                             --docs only the Markdown path rewrite
-  names [--check]           apply beers/tools/rename-map.tsv to the Beers
-                            tree: git mv of the renamed files and the token
-                            rewrite of every tracked text file outside
-                            third_party/highs/ (read_rename_map says how)
+  names [--check]           apply beers/tools/rename-map.tsv, the names
+                            Beers wrote: git mv of the renamed files and the
+                            token rewrite of every tracked text file outside
+                            the vendored block's records (read_rename_map
+                            says how)
   check [--upstream DIR] [--require-base]
                             what the tests and CI run: the manifest covers
                             the tree (tracked and untracked files), each move
@@ -165,9 +164,9 @@ FORKED_FILES = (
 # vendored, forked and Beers files include (in beers/mip/, the path below
 # beers/ kept).  They move with the forked files.
 NEW_FORKED = (
-    "beers/mip/HighsCutSafety.cpp",
-    "beers/mip/HighsCutSafety.h",
-    "beers/mip/HighsCutSense.h",
+    "beers/mip/CutSafety.cpp",
+    "beers/mip/CutSafety.h",
+    "beers/mip/CutSense.h",
     "highs/lp_data/BeersSimplexSolver.cpp",
     "highs/lp_data/BeersSimplexSolver.h",
     "highs/lp_data/HighsSimplex.cpp",
@@ -184,20 +183,14 @@ BUILD_FILES = {
 # generic utilities beside upstream's own: source path -> (destination,
 # why).  A source under beers/ joins the block with the beers move, one in
 # upstream's directories with the vendored move.
-BEERS_IN_VENDOR = {
-    "highs/util/HighsCondVarWait.h": (
-        VENDOR + "/highs/util/HighsCondVarWait.h",
-        "a generic utility beside upstream's parallel code (a "
-        "condition-variable wait ThreadSanitizer can follow); included by "
-        "forked and Beers files"),
-}
+BEERS_IN_VENDOR = {}
 # The include lines that follow them (the only source edits of a move).
 INCLUDE_EDITS = {
     "beers": [
-        ('#include "beers/mip/HighsCutSafety.h"',
-         '#include "mip/HighsCutSafety.h"'),
-        ('#include "beers/mip/HighsCutSense.h"',
-         '#include "mip/HighsCutSense.h"'),
+        ('#include "beers/mip/CutSafety.h"',
+         '#include "mip/CutSafety.h"'),
+        ('#include "beers/mip/CutSense.h"',
+         '#include "mip/CutSense.h"'),
     ],
 }
 
@@ -208,9 +201,9 @@ INCLUDE_ALLOWLIST = (
     # The switch that runs the upstream suite against the Beers LP engine.
     ("check/TestMain.cpp", "beers/core/feature_controls.h", None),
     # The cut helpers, until they join the forked files.
-    ("highs/mip/HighsCutGeneration.cpp", "beers/mip/HighsCutSafety.h",
+    ("highs/mip/HighsCutGeneration.cpp", "beers/mip/CutSafety.h",
      "beers"),
-    ("highs/mip/HighsCutPool.h", "beers/mip/HighsCutSense.h", "beers"),
+    ("highs/mip/HighsCutPool.h", "beers/mip/CutSense.h", "beers"),
 )
 
 # Build edits a move needs beyond the path rewrite: (path after the move,
@@ -747,8 +740,7 @@ restate it in prose; for the vendored block it keeps one diff per patched file
 Almost every file the fork adds lives under `beers/` or `website/`.  The others
 are the repository's meta files at the top level (`README.md`, `AGENTS.md`,
 `CLAUDE.md`, `CHANGELOG.md`, `RELEASING.md`, `CONTRIBUTING.md` and the like),
-`.agents/`, `.claude/`, `.github/workflows/ci.yml`, and the few files written
-for Beers that live in this directory, listed under "Files written for Beers".
+`.agents/`, `.claude/` and `.github/workflows/ci.yml`.
 
 This directory holds upstream HiGHS in upstream's own layout: `highs/` (the
 solver sources), `check/` (upstream's unit tests and test instances), `extern/`
@@ -760,7 +752,7 @@ The upstream files the fork changed most are Beers code under `beers/forked/`,
 with their HiGHS names, next to the simplex interface of the solver object
 (`beers/forked/lp_data/HighsSimplex.{h,cpp}` and `BeersSimplexSolver.{h,cpp}`)
 and the cut helpers that vendored, forked and Beers files include
-(`beers/forked/mip/HighsCutSafety.{h,cpp}` and `HighsCutSense.h`).
+(`beers/forked/mip/CutSafety.{h,cpp}` and `CutSense.h`).
 
 | Where the explanations live | |
 |---|---|
@@ -794,7 +786,7 @@ can break the build of every such program, upstream's unit tests included.
 | `-fno-semantic-interposition` (`beers/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
 | LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |
 | `HighsCutPool` deferred retraction | Fixes a real cut-lifetime bug |
-| `HighsCutSense` | Fixes a class of silent wrong-answer bugs |
+| `CutSense` | Fixes a class of silent wrong-answer bugs |
 | `HighsDebugSol` / `HighsImplications` hardening | Catches unsound global facts |
 | Postsolve column-transform tracking | Generic mechanism, bilevel-motivated |
 | Presolve dependent-equations search: work limit (`HPresolve.cpp`, `HFactor`) | Behaviour change on every model: the search's factorization stops after 3.2e9 matrix entries visited (a few seconds) where upstream stops after `max(1, min(0.01 x time limit, 1000))` s of wall clock, 1000 s without a time limit; a time limit inside the search stops presolve.  Rows removed are identical on the 19 `check/instances` models that run the search |
@@ -812,9 +804,8 @@ into a check.
 ## The vendored block
 
 Every file here is verbatim v1.15.1, carries a patch recorded below, is a file
-of v1.16.0, or is one of the few files written for Beers that live here because
-they are generic utilities (listed below); the Beers-written headers vendored
-files include live in `beers/forked/`.  [`patches/`](patches) holds one
+or is a file of v1.16.0; the Beers-written headers vendored files include live
+in `beers/forked/`.  [`patches/`](patches) holds one
 unified diff per patched file, against the v1.15.1 file of the same upstream
 path.  The manifest [`beers/tools/split-manifest.tsv`](../../beers/tools/split-manifest.tsv)
 lists every file with its class.
@@ -946,13 +937,15 @@ def render_records(root, rows, base, old_md):
     md = VENDORED_HEAD
     md += "\n".join(allowlist_lines(done)) + "\n"
     md += VENDORED_TABLE_HEAD + "\n".join(table) + "\n"
-    md += ("\n## Files written for Beers\n\n"
-           "Beers files that live in this block, because they are generic "
-           "utilities.\n\n")
-    md += "\n".join(sorted(
+    written = sorted(
         "- `%s`: %s" % (r.destination[len(VENDOR) + 1:],
                         BEERS_IN_VENDOR[r.source][1])
-        for r in added if r.klass == "W")) + "\n"
+        for r in added if r.klass == "W")
+    if written:
+        md += ("\n## Files written for Beers\n\n"
+               "Beers files that live in this block, because they are generic "
+               "utilities.\n\n")
+        md += "\n".join(written) + "\n"
     md += ("\n## Files from v1.16.0\n\n"
            "Files with no v1.15.1 counterpart, identical to v1.16.0 "
            "(ported test instances).\n\n")
@@ -1524,11 +1517,17 @@ def cmd_move(root, args):
 # ---------------------------------------------------------------- names
 
 RENAME_MAP = "beers/tools/rename-map.tsv"
-# Never rewritten by the names command: the vendored block keeps upstream's
-# names, the changelog records what was, the map names the old names on
-# purpose, and the manifest's source column records where a file came from.
-NAMES_SKIP_PREFIX = (VENDOR + "/",)
-NAMES_SKIP = {"CHANGELOG.md", RENAME_MAP, MANIFEST}
+# Never rewritten by the names command: the provenance records and licence
+# notices of the vendored block, the changelog, which records what was, the
+# map, which names the old names on purpose, and the manifest, whose source
+# column records where a file came from.  The map renames names Beers wrote;
+# in a vendored file they stand only in the lines of its recorded patch, so
+# the names command rewrites the vendored block too, and records regenerates
+# the patches.
+NAMES_SKIP_PREFIX = (PATCH_DIR + "/",)
+NAMES_SKIP = {"CHANGELOG.md", RENAME_MAP, MANIFEST, VENDORED_MD, PORTS_MD} | {
+    VENDOR + "/" + f for f in ("LICENSE.txt", "AUTHORS", "README.md",
+                               "THIRD_PARTY_NOTICES.md", "Version.txt")}
 NAMES_CODE_EXT = (".c", ".cc", ".cpp", ".h", ".hh", ".hpp", ".py")
 NAMES_TEXT_EXT = NAMES_CODE_EXT + (
     ".md", ".txt", ".cmake", ".sh", ".yml", ".yaml", ".in", ".html", ".tsv",
@@ -1566,7 +1565,7 @@ def read_rename_map(root):
             if posixpath.dirname(old) != posixpath.dirname(new):
                 raise SplitError("file row leaves its directory: %s" % old)
             for p in (old, new):
-                if p.startswith(NAMES_SKIP_PREFIX):
+                if p.startswith(VENDOR + "/"):
                     raise SplitError("file row inside %s: %s" % (VENDOR, p))
         elif not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", old):
             raise SplitError("token row is not an identifier: %s" % old)

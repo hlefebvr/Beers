@@ -549,12 +549,12 @@ void HighsCutPool::separateLpCutsAfterRestart(HighsCutSet& cutset) {
 
 HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
                               double* Rvalue, HighsInt Rlen, double rhs,
-                              HighsCutSense sense, bool integral,
+                              CutSense sense, bool integral,
                               bool propagate, bool extractCliques,
                               bool isConflict) {
   // Normalize to the pool's storage form a'x <= rhs.  a'x >= rhs is the same
   // inequality as (-a)'x <= -rhs, so negate coefficients and rhs together.
-  if (sense == HighsCutSense::kGe) {
+  if (sense == CutSense::kGe) {
     for (HighsInt i = 0; i != Rlen; ++i) Rvalue[i] = -Rvalue[i];
     rhs = -rhs;
   }
@@ -720,7 +720,7 @@ void HighsCutPool::syncCutPool(const HighsMipSolver& mipsolver,
       vals.assign(Rvalue, Rvalue + Rlen);
       // Rows come straight out of this pool, so they are already <= form.
       syncpool.addCut(mipsolver, idxs.data(), vals.data(), Rlen, rhs_[i],
-                      HighsCutSense::kLe, rowintegral[i]);
+                      CutSense::kLe, rowintegral[i]);
       hasSynced_[i] = true;
     }
   }

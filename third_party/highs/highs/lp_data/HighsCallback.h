@@ -43,7 +43,7 @@ enum ExternalMipSolutionQueryOrigin {
 
 // fork addition: solver-driven external heuristics
 // (beers/mip/MipHeuristicHook.h)
-class HighsMipHeuristicHook;
+class MipHeuristicHook;
 
 /**
  * Struct to handle callback output data
@@ -185,7 +185,7 @@ struct HighsCallback {
   // heuristic call points (see beers/mip/MipHeuristicHook.h).  NOT owned
   // here, and deliberately NOT reset by clear(): clear() runs inside
   // setCallback, which an installer may never call.
-  HighsMipHeuristicHook* mip_heuristic_hook = nullptr;
+  MipHeuristicHook* mip_heuristic_hook = nullptr;
   Highs* highs = nullptr;
   std::vector<bool> active;
   HighsCallbackOutput data_out;

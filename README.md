@@ -110,10 +110,8 @@ no optimum rather than merely not to crash.
 
 ## Repository layout
 
-Every file Beers adds is under `beers/`, apart from the repository's meta files and the few
-files written for Beers that live in the vendored block, listed in
-[`third_party/highs/VENDORED.md`](third_party/highs/VENDORED.md). Upstream HiGHS lives in
-`third_party/highs/`, in upstream's own layout: verbatim files, files with a recorded patch, and
+Every file Beers adds is under `beers/`, apart from the repository's meta files. Upstream HiGHS
+lives in `third_party/highs/`, in upstream's own layout: verbatim files, files with a recorded patch, and
 upstream's tests and instances. The HiGHS files Beers changed most are Beers code under
 `beers/forked/`, with their HiGHS names, because complementarity has to be understood by the MIP
 layer itself; `VENDORED.md` also says which of Beers' changes to HiGHS code are bilevel-specific.
@@ -131,7 +129,7 @@ and `beers/app/CMakeLists.txt`.
 | `beers/check/` | The bilevel test suite and its vendored instances |
 | `beers/docs/` | Specifications, subsystem designs, and the research record — including measured *negative* results |
 | `beers/examples/`, `beers/cmake/`, `beers/tools/` | The user-heuristic example; build helpers (version, pristine-LP reference); maintenance scripts |
-| `beers/forked/mip/` | HiGHS MIP files Beers owns: complementarity propagation and branching hooks, pair remapping; the cut helpers `HighsCutSafety` and `HighsCutSense` |
+| `beers/forked/mip/` | HiGHS MIP files Beers owns: complementarity propagation and branching hooks, pair remapping; the cut helpers `CutSafety` and `CutSense` |
 | `beers/forked/presolve/HPresolve.cpp` | The complementarity-aware presolve routines |
 | `beers/forked/lp_data/HighsLp.h` | `BilevelAnnotations` — how bilevel structure reaches the solver |
 | `third_party/highs/` | Upstream HiGHS 1.15.1, verbatim or with the patches recorded in `VENDORED.md` |

@@ -8,7 +8,7 @@
 #include "mip/HighsCutGeneration.h"
 
 #include "../extern/pdqsort/pdqsort.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsTransformedLp.h"
@@ -793,9 +793,9 @@ bool HighsCutGeneration::postprocessCut(const HighsDomain& globaldom,
 
   // remove small coefficients (safe rhs compensation over the global domain)
   // and compact the surviving support. The drop + compaction is shared with
-  // the bilevel fork's injected-cut paths via highsSafeDropTinyCoefficients so
+  // the bilevel fork's injected-cut paths via safeDropTinyCoefficients so
   // both get identical numerical hygiene.
-  if (!highsSafeDropTinyCoefficients(rowlen, inds, vals, rhs, globaldom,
+  if (!safeDropTinyCoefficients(rowlen, inds, vals, rhs, globaldom,
                                      minCoefficientValue)) {
     return false;
   }
@@ -1189,7 +1189,7 @@ bool HighsCutGeneration::generateCut(HighsTransformedLp& transLp,
   // tolerance, add it to the cutpool
   HighsInt cutindex = cutpool.addCut(lpRelaxation.getMipSolver(), inds_.data(),
                                      vals_.data(), inds_.size(), rhs_,
-                                     HighsCutSense::kLe,
+                                     CutSense::kLe,
                                      integralSupport && integralCoefficients);
 
   // only return true if cut was accepted by the cutpool, i.e. not a duplicate
@@ -1287,7 +1287,7 @@ bool HighsCutGeneration::generateConflict(const HighsDomain& localdomain,
 
   HighsInt cutindex = cutpool.addCut(lpRelaxation.getMipSolver(),
                                      proofinds.data(), proofvals.data(), rowlen,
-                                     proofrhs, HighsCutSense::kLe, cutintegral,
+                                     proofrhs, CutSense::kLe, cutintegral,
                                      true, true, true);
 
   // only return true if cut was accepted by the cutpool, i.e. not a duplicate
@@ -1348,7 +1348,7 @@ bool HighsCutGeneration::finalizeAndAddCut(const HighsDomain& globaldom,
   // tolerance, add it to the cutpool
   HighsInt cutindex = cutpool.addCut(
       lpRelaxation.getMipSolver(), inds_.data(), vals_.data(), inds_.size(),
-      rhs_, HighsCutSense::kLe, integralSupport && integralCoefficients,
+      rhs_, CutSense::kLe, integralSupport && integralCoefficients,
       propagate, extractCliques);
 
   // only return true if cut was accepted by the cutpool, i.e. not a duplicate

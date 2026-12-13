@@ -7440,7 +7440,7 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
         if (std::isfinite(rhs))
           mipsolver->mipdata_->getCutPool().addCut(
               *mipsolver, cutinds.data(), cutvals.data(), cutinds.size(), rhs,
-              hasUpper ? HighsCutSense::kLe : HighsCutSense::kGe,
+              hasUpper ? CutSense::kLe : CutSense::kGe,
               rowsizeInteger[i] + rowsizeImplInt[i] == rowsize[i] &&
                   rowCoefficientsIntegral(i, 1.0),
               true, false, false);

@@ -42,7 +42,7 @@ inline int num_threads() {
 // Size of the scheduler the calling thread belongs to, or 0 when it belongs
 // to none (a fresh std::thread, or after shutdown).  Highs::run() on this
 // thread succeeds only with threads = this value or 0; see
-// HighsAuxiliarySolve.h.
+// AuxiliarySolve.h.
 inline int attached_num_threads() {
   return HighsTaskExecutor::hasExecutor() ? num_threads() : 0;
 }

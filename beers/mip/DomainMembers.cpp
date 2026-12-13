@@ -25,7 +25,7 @@
 #include "beers/mip/PropagationPreTests.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsCutPool.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolverData.h"
 

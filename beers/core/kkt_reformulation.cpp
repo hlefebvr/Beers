@@ -19,7 +19,7 @@
 #include <beers/data/env_flag.hpp>
 #include <beers/data/log_layout.hpp>
 
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "beers/mip/SdRootAggregate.h"
 #include "parallel/HighsParallel.h"
 
@@ -1195,7 +1195,7 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
                    std::to_string(heur_.user_node_pub_freq_).c_str(), 1);
           }
         // First-class invocation: the MIP core drives the heuristics
-        // through the HighsMipHeuristicHook at its native call points
+        // through the MipHeuristicHook at its native call points
         // (first root LP before separation, per incumbent-less separation
         // round, end of root, node cadence) -- see run_heuristics in
         // kkt_heuristics.hpp.  This replaces the kCallbackMipUserSolution
@@ -1403,11 +1403,11 @@ KktReformulation::ensure_c_rows()
 void
 KktReformulation::cix_box_bounds(const SparseVector& C_i, Real& lo, Real& hi) const
       {
-        // Rounded outward (HighsBoxInterval): the box encloses the exact
+        // Rounded outward (BoxInterval): the box encloses the exact
         // range of C_i x, so a point box means C_i x is that double at every
         // point of the box, and the root's intersection with it stays an
         // enclosure.
-        HighsBoxInterval box;
+        BoxInterval box;
         for (Count e = 0; e < C_i.num_nonzeros(); ++e)
           {
             const Index c = C_i.index(e);

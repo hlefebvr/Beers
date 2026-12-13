@@ -20,9 +20,9 @@
 #include <vector>
 
 #include "Highs.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "mip/HighsLpRelaxation.h"
-#include "mip/HighsCutSense.h"
+#include "mip/CutSense.h"
 #include "mip/HighsMipSolverData.h"
 
 namespace beers {
@@ -77,12 +77,12 @@ struct SdAggDerivation {
 };
 
 // Interval of the affine form val'x + shift over the current column boxes,
-// rounded outward (HighsBoxInterval): it encloses the form's exact range.
+// rounded outward (BoxInterval): it encloses the form's exact range.
 void formInterval(const std::vector<HighsInt>& idx,
                   const std::vector<HighsCDouble>& val,
                   const std::vector<double>& cl, const std::vector<double>& cu,
                   const HighsCDouble& shift, double& lo, double& hi) {
-  HighsBoxInterval box(shift);
+  BoxInterval box(shift);
   for (size_t k = 0; k < idx.size(); ++k)
     box.add(val[k], cl[idx[k]], cu[idx[k]]);
   lo = box.lower();
@@ -162,7 +162,7 @@ double sdGateMargin(const std::vector<BlockRow>& block, HighsInt ncol0,
 // box_lower/box_upper are the base model's column bounds: the emitted row is
 // delivered as a PERMANENT `>= rhs` model row, so a tiny coefficient may only
 // be dropped against a compensating rhs weakening over that box (see the
-// highsSafeDropTinyCoefficientsOverBox contract).  max_drop_shift caps how
+// safeDropTinyCoefficientsOverBox contract).  max_drop_shift caps how
 // much weakening is accepted; beyond it the coefficient is kept.
 bool sdAggregateBlock(const HighsLogOptions& log_options,
                       const std::vector<BlockRow>& block, HighsInt ncol0,
@@ -190,7 +190,7 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
   // The z-residual test is ABSOLUTE, deliberately: it must NOT scale with
   // the row's own magnitude.  z columns are FREE and ZERO-COST, so there is
   // no box to charge a residual coefficient against -- unlike the base
-  // columns below, where highsSafeDropTinyCoefficientsOverBox can pay for a
+  // columns below, where safeDropTinyCoefficientsOverBox can pay for a
   // dropped term with a compensating rhs weakening.  ANY surviving z
   // coefficient invalidates the projected row, whatever the row scale, as
   // the comment above already said.  The former test was
@@ -213,15 +213,15 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
   // sum_c max_box(d_c x_c), the maximum taken at the upper bound for d_c > 0
   // and at the lower bound for d_c < 0.  When that bound is infinite the
   // coefficient is rounded the other way, so the residual changes sign and
-  // the other bound pays (highsRoundCoefficientOverBox).  A column free on
+  // the other bound pays (roundCoefficientOverBox).  A column free on
   // both sides cannot pay: a coefficient on it that is not a double leaves
   // no valid row with double coefficients, so no row is built.
   inds.clear();
   vals.clear();
   for (HighsInt c = 0; c < ncol0; ++c) {
     double a = 0.0;
-    if (!highsRoundCoefficientOverBox(agg[c], box_lower[c], box_upper[c],
-                                      HighsCutSense::kGe, a, exact_rhs)) {
+    if (!roundCoefficientOverBox(agg[c], box_lower[c], box_upper[c],
+                                      CutSense::kGe, a, exact_rhs)) {
       if (sdVerbose())
         highsLogUser(log_options, HighsLogType::kInfo,
                      "[sd-root-agg] coefficient of free column %d is not a "
@@ -239,10 +239,10 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
   // that term's box MAXIMUM tightens the row, and this row is appended to the
   // model permanently.  The base space contains free lambda columns, where no
   // finite compensation exists and the coefficient has to survive.
-  highsSafeDropTinyCoefficientsOverBox(inds, vals, exact_rhs,
-                                       HighsCutSense::kGe, box_lower,
+  safeDropTinyCoefficientsOverBox(inds, vals, exact_rhs,
+                                       CutSense::kGe, box_lower,
                                        box_upper, 1e-11, max_drop_shift);
-  rhs = highsRoundCutRhs(exact_rhs, HighsCutSense::kGe);
+  rhs = roundCutRhs(exact_rhs, CutSense::kGe);
   return !inds.empty();
 }
 
@@ -254,7 +254,7 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
 void sdLinkBoxes(const HighsLp& base, const HighsLp::SdLink& lk,
                  double& u_lo, double& u_hi, double& e_lo, double& e_hi,
                  double& v_lo, double& v_hi) {
-  HighsBoxInterval ubox(lk.u_shift);
+  BoxInterval ubox(lk.u_shift);
   if (!lk.u_form_index.empty()) {
     // Multi-column affine recovery: u = u_form'w + u_shift (u_col is the
     // -1 sentinel).  Interval of the form over the live boxes.
@@ -361,9 +361,9 @@ HighsInt foldConstantSdLinks(const HighsLp& base,
   std::vector<double> base_value;
   for (const auto& t : acc) {
     double a = 0.0;
-    if (!highsRoundCoefficientOverBox(t.second, base.col_lower_[t.first],
+    if (!roundCoefficientOverBox(t.second, base.col_lower_[t.first],
                                       base.col_upper_[t.first],
-                                      HighsCutSense::kGe, a, side))
+                                      CutSense::kGe, a, side))
       return 0;
     if (a == 0.0) continue;
     base_index.push_back(t.first);
@@ -375,7 +375,7 @@ HighsInt foldConstantSdLinks(const HighsLp& base,
     if (!fold[p]) out.links.push_back(tmpl.links[p]);
   out.base_index = std::move(base_index);
   out.base_value = std::move(base_value);
-  out.base_const = -highsRoundCutRhs(side, HighsCutSense::kGe);
+  out.base_const = -roundCutRhs(side, CutSense::kGe);
   return nfold;
 }
 
@@ -464,15 +464,15 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
     r.value.push_back(1.0);
     for (const auto& t : G) {
       double a = 0.0;
-      if (!highsRoundCoefficientOverBox(t.second, base.col_lower_[t.first],
+      if (!roundCoefficientOverBox(t.second, base.col_lower_[t.first],
                                         base.col_upper_[t.first],
-                                        HighsCutSense::kLe, a, R))
+                                        CutSense::kLe, a, R))
         return false;
       if (a == 0.0) continue;
       r.index.push_back(t.first);
       r.value.push_back(a);
     }
-    r.up = highsRoundCutRhs(R, HighsCutSense::kLe);
+    r.up = roundCutRhs(R, CutSense::kLe);
     r.family = family;
     r.link = p;
     block.push_back(std::move(r));
@@ -603,9 +603,9 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
       bool payable = true;
       for (const auto& t : acc) {
         double a = 0.0;
-        if (!highsRoundCoefficientOverBox(t.second, base.col_lower_[t.first],
+        if (!roundCoefficientOverBox(t.second, base.col_lower_[t.first],
                                           base.col_upper_[t.first],
-                                          HighsCutSense::kGe, a, crhs)) {
+                                          CutSense::kGe, a, crhs)) {
           payable = false;
           break;
         }
@@ -619,11 +619,11 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
       // `>= cr.rhs` model row, so a tiny coefficient costs a compensating rhs
       // weakening over the column box, and an unbounded column keeps its
       // coefficient.  The side is rounded down once, after the drop.
-      highsSafeDropTinyCoefficientsOverBox(cr.inds, cr.vals, crhs,
-                                           HighsCutSense::kGe, base.col_lower_,
+      safeDropTinyCoefficientsOverBox(cr.inds, cr.vals, crhs,
+                                           CutSense::kGe, base.col_lower_,
                                            base.col_upper_, 1e-11,
                                            max_drop_shift);
-      cr.rhs = highsRoundCutRhs(crhs, HighsCutSense::kGe);
+      cr.rhs = roundCutRhs(crhs, CutSense::kGe);
       if (cr.inds.empty()) continue;
       const double dbg_level = envFrac("BEERS_SD_ROOT_AGG_DEBUG", 0.0);
       if (dbg_level != 0.0) {
@@ -731,8 +731,8 @@ bool sdSingleFacetProjection(
   vals.clear();
   for (const auto& t : acc) {
     double a = 0.0;
-    if (!highsRoundCoefficientOverBox(t.second, box_lower[t.first],
-                                      box_upper[t.first], HighsCutSense::kGe,
+    if (!roundCoefficientOverBox(t.second, box_lower[t.first],
+                                      box_upper[t.first], CutSense::kGe,
                                       a, exact_rhs)) {
       inds.clear();
       vals.clear();
@@ -743,7 +743,7 @@ bool sdSingleFacetProjection(
       vals.push_back(a);
     }
   }
-  rhs = highsRoundCutRhs(exact_rhs, HighsCutSense::kGe);
+  rhs = roundCutRhs(exact_rhs, CutSense::kGe);
   return true;
 }
 
@@ -851,7 +851,7 @@ static void rebuildGlobalDomainWithPools(HighsMipSolverData& mipdata) {
 // Append the permanent row lo <= a x to `h`.  addRow drops every
 // coefficient at or below the solver's small_matrix_value without touching
 // the side, which is not valid for a `>=` row in general; the derivation's
-// own drop (highsSafeDropTinyCoefficientsOverBox at 1e-11) keeps a
+// own drop (safeDropTinyCoefficientsOverBox at 1e-11) keeps a
 // coefficient it cannot pay for over the column's box.  So the delivery
 // applies the same box-paid drop at the delivery threshold first: a tiny
 // coefficient on a bounded column is dropped with its cost paid into the
@@ -868,12 +868,12 @@ static bool sdRootDeliverRow(Highs& h, double lo, std::vector<HighsInt> inds,
                              double max_shift) {
   const double tiny = h.getOptions().small_matrix_value;
   HighsCDouble rhs = lo;
-  highsSafeDropTinyCoefficientsOverBox(inds, vals, rhs, HighsCutSense::kGe,
+  safeDropTinyCoefficientsOverBox(inds, vals, rhs, CutSense::kGe,
                                        col_lower, col_upper, tiny, max_shift);
   for (double a : vals)
     if (std::abs(a) <= tiny) return false;
   if (inds.empty()) return false;
-  const double side = highsRoundCutRhs(rhs, HighsCutSense::kGe);
+  const double side = roundCutRhs(rhs, CutSense::kGe);
   const HighsInt before = h.getNumRow();
   const HighsStatus st =
       h.addRow(side, kHighsInf, (HighsInt)inds.size(), inds.data(), vals.data());
@@ -1109,11 +1109,11 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // projection's side is rounded down already; it moves here only by a
     // drop, which is rounded down again.
     HighsCDouble row_rhs = row.rhs;
-    highsSafeDropTinyCoefficientsOverBox(
-        row.inds, row.vals, row_rhs, HighsCutSense::kGe,
+    safeDropTinyCoefficientsOverBox(
+        row.inds, row.vals, row_rhs, CutSense::kGe,
         mipdata.presolvedModel.col_lower_, mipdata.presolvedModel.col_upper_,
         1e-11, drop_shift_cap);
-    row.rhs = highsRoundCutRhs(row_rhs, HighsCutSense::kGe);
+    row.rhs = roundCutRhs(row_rhs, CutSense::kGe);
     if (payable && !row.inds.empty()) {
       d.corners.push_back(std::move(row));
       projection_built = true;

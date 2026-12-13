@@ -41,7 +41,7 @@
 // The solver-chosen call points, mirroring where evaluateRootNode runs the
 // native heuristics (see HighsMipSolverData::evaluateRootNode /
 // rootSeparationRound):
-enum class HighsMipHeuristicCallPoint {
+enum class MipHeuristicCallPoint {
   // The plain root LP optimum (firstlpsol), BEFORE any root cut
   // separation -- the timing at which the native ziRound / randomized
   // rounding / shifting run.  Seed: firstlpsol, plus the alternate
@@ -59,14 +59,14 @@ enum class HighsMipHeuristicCallPoint {
   kNode,
 };
 
-class HighsMipHeuristicHook {
+class MipHeuristicHook {
  public:
-  virtual ~HighsMipHeuristicHook() = default;
+  virtual ~MipHeuristicHook() = default;
   // data_out carries the published seed(s) and search state (bounds,
   // synthetic_ticks for deterministic budgeting); data_in is the injection
   // channel, with the solver's certifier installed for the duration of the
   // call so trySolution returns the real acceptance verdict.
-  virtual void runHeuristics(HighsMipHeuristicCallPoint call_point,
+  virtual void runHeuristics(MipHeuristicCallPoint call_point,
                              const HighsCallbackOutput& data_out,
                              HighsCallbackInput& data_in) = 0;
 };

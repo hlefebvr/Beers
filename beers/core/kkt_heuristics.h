@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Heuristics orchestration for the KKT reformulation, driven by
-///         the MIP core through HighsMipHeuristicHook (run_heuristics):
+///         the MIP core through MipHeuristicHook (run_heuristics):
 ///         the root heuristic round (greedy follower-response completion,
 ///         its polish, PADM, the alternate-seed re-runs, DVS) on the first
 ///         root LP point -- that one is its own object, RootHeuristicPass
@@ -215,7 +215,7 @@ namespace beers
       void
       ensure_padm_problem();
 
-      // ---- Solver-driven heuristic entry (HighsMipHeuristicHook) ----------
+      // ---- Solver-driven heuristic entry (MipHeuristicHook) ----------
       //
       // The MIP core invokes run_heuristics at its native heuristic call
       // points (beers/mip/MipHeuristicHook.h), publishing the
@@ -226,7 +226,7 @@ namespace beers
       // data_in->trySolution / setSolution with the solver's certifier
       // installed for the duration of the call.
       void
-      run_heuristics(const HighsMipHeuristicCallPoint call_point,
+      run_heuristics(const MipHeuristicCallPoint call_point,
                      const HighsCallbackOutput* data_out,
                      HighsCallbackInput* data_in);
 

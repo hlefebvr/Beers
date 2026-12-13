@@ -40,7 +40,7 @@
 #include "parallel/HighsParallel.h"
 #include "simplex/SimplexConst.h"
 #include "util/HighsCDouble.h"
-#include "util/HighsCondVarWait.h"
+#include "beers/util/CondVarWait.h"
 #include "util/HighsHash.h"
 
 bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,

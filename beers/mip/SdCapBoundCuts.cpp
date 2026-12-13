@@ -179,7 +179,7 @@ void SdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
     // u - h + m_new*y >= 0
     HighsInt inds[3] = {lk.u_col, lk.h_col, lk.y_col};
     double vals[3] = {1.0, -1.0, m_new};
-    cutpool.addCut(mipsolver, inds, vals, 3, 0.0, HighsCutSense::kGe,
+    cutpool.addCut(mipsolver, inds, vals, 3, 0.0, CutSense::kGe,
                    /*integral=*/false, /*propagate=*/false,
                    /*extractCliques=*/false);
     emitted_M_[i] = m_new;

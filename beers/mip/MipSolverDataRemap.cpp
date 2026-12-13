@@ -36,7 +36,7 @@
 #include "beers/mip/SdRootAggregate.h"
 #include "beers/util/MemoryProbe.h"
 #include "lp_data/HighsModelUtils.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsPseudocost.h"
 #include "mip/HighsRedcostFixing.h"
@@ -630,16 +630,16 @@ void divBounds(double lb, double ub, double s, double& olb, double& oub) {
   const double at_hi = s > 0 ? ub : lb;
   olb = std::abs(at_lo) >= kHighsInf
             ? -kHighsInf
-            : highsRoundQuotient(at_lo, s, HighsCutSense::kGe);
+            : roundQuotient(at_lo, s, CutSense::kGe);
   oub = std::abs(at_hi) >= kHighsInf
             ? kHighsInf
-            : highsRoundQuotient(at_hi, s, HighsCutSense::kLe);
+            : roundQuotient(at_hi, s, CutSense::kLe);
 }
 
 // Bounds on a + s*b from boxes of a and b (inf-safe), rounded outward.
 void sumScaledBounds(double alb, double aub, double blb, double bub, double s,
                      double& olb, double& oub) {
-  HighsBoxInterval box;
+  BoxInterval box;
   box.add(1.0, alb, aub);
   box.add(s, blb, bub);
   olb = box.lower();
@@ -990,7 +990,7 @@ void SdTemplateRemapper::mapRowChannel() {
 // The base form is summed in double-double; lin_sd reads  base'w + sum_p z_p
 // >= -base_const, so each coefficient is rounded with its residual paid on
 // the side -base_const over the presolved column box [lower, upper]
-// (highsRoundCoefficientOverBox), and base_const is rounded up.  A
+// (roundCoefficientOverBox), and base_const is rounded up.  A
 // coefficient on a free column that is not a double disables the template.
 void SdTemplateRemapper::publish(HighsLp::SdTemplate& dst,
                                  const std::vector<double>& lower,
@@ -1006,8 +1006,8 @@ void SdTemplateRemapper::publish(HighsLp::SdTemplate& dst,
     for (const auto& t : base_acc) {
       // Same rule as transformForm: keep every nonzero.
       double a = 0.0;
-      if (!highsRoundCoefficientOverBox(t.second, lower[t.first],
-                                        upper[t.first], HighsCutSense::kGe, a,
+      if (!roundCoefficientOverBox(t.second, lower[t.first],
+                                        upper[t.first], CutSense::kGe, a,
                                         side)) {
         usable = false;
         fail.where = "base";
@@ -1019,7 +1019,7 @@ void SdTemplateRemapper::publish(HighsLp::SdTemplate& dst,
       out.base_index.push_back(t.first);
       out.base_value.push_back(a);
     }
-    out.base_const = -highsRoundCutRhs(side, HighsCutSense::kGe);
+    out.base_const = -roundCutRhs(side, CutSense::kGe);
     dst = std::move(out);
   }
 }

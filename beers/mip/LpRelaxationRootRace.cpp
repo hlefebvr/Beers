@@ -40,7 +40,7 @@
 #include "parallel/HighsParallel.h"
 #include "simplex/SimplexConst.h"
 #include "util/HighsCDouble.h"
-#include "util/HighsCondVarWait.h"
+#include "beers/util/CondVarWait.h"
 #include "util/HighsHash.h"
 
 // ---------------------------------------------------------------------------
@@ -350,7 +350,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
     try {
       {
         std::unique_lock<std::mutex> lk(launch.m);
-        if (highs::condVarWaitFor(launch.cv, lk,
+        if (beers::util::condVarWaitFor(launch.cv, lk,
                                   std::chrono::duration<double>(grace),
                                   [&] { return launch.dual_done; }))
           return;
@@ -485,7 +485,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
             timer.read() >= race_deadline)
           shared->lane_stop.store(true, std::memory_order_release);
         std::unique_lock<std::mutex> lk(launch.m);
-        highs::condVarWaitFor(launch.cv, lk, std::chrono::milliseconds(20));
+        beers::util::condVarWaitFor(launch.cv, lk, std::chrono::milliseconds(20));
       }
     } catch (...) {
       // The launcher failed (its lanes, if any, are joined by the caller):

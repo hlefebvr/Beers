@@ -5,11 +5,11 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file util/HighsCondVarWait.h
+/**@file beers/util/CondVarWait.h
  * @brief condition_variable::wait_for that ThreadSanitizer can follow
  */
-#ifndef UTIL_HIGHS_COND_VAR_WAIT_H_
-#define UTIL_HIGHS_COND_VAR_WAIT_H_
+#ifndef BEERS_UTIL_COND_VAR_WAIT_H_
+#define BEERS_UTIL_COND_VAR_WAIT_H_
 
 #include <chrono>
 #include <condition_variable>
@@ -17,14 +17,14 @@
 #include <utility>
 
 #if defined(__SANITIZE_THREAD__)
-#define HIGHS_TSAN_BUILD 1
+#define BEERS_TSAN_BUILD 1
 #elif defined(__has_feature)
 #if __has_feature(thread_sanitizer)
-#define HIGHS_TSAN_BUILD 1
+#define BEERS_TSAN_BUILD 1
 #endif
 #endif
 
-namespace highs {
+namespace beers::util {
 
 // std::condition_variable::wait_for with a predicate.  Production builds
 // call wait_for itself.  A ThreadSanitizer build waits on system_clock
@@ -40,7 +40,7 @@ bool condVarWaitFor(std::condition_variable& cv,
                     std::unique_lock<std::mutex>& lock,
                     const std::chrono::duration<Rep, Period>& rel_time,
                     Predicate pred) {
-#ifdef HIGHS_TSAN_BUILD
+#ifdef BEERS_TSAN_BUILD
   return cv.wait_until(lock, std::chrono::system_clock::now() + rel_time,
                        std::move(pred));
 #else
@@ -53,13 +53,13 @@ template <class Rep, class Period>
 std::cv_status condVarWaitFor(
     std::condition_variable& cv, std::unique_lock<std::mutex>& lock,
     const std::chrono::duration<Rep, Period>& rel_time) {
-#ifdef HIGHS_TSAN_BUILD
+#ifdef BEERS_TSAN_BUILD
   return cv.wait_until(lock, std::chrono::system_clock::now() + rel_time);
 #else
   return cv.wait_for(lock, rel_time);
 #endif
 }
 
-}  // namespace highs
+}  // namespace beers::util
 
 #endif

@@ -5,15 +5,15 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file mip/HighsCutSafety.cpp */
+/**@file mip/CutSafety.cpp */
 
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 
 #include <cmath>
 
 #include "mip/HighsDomain.h"
 
-bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
+bool safeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
                                    HighsCDouble& rhs,
                                    const HighsDomain& globaldom,
                                    double min_coeff_value) {
@@ -43,10 +43,10 @@ bool highsSafeDropTinyCoefficients(HighsInt& len, HighsInt* inds, double* vals,
   return true;
 }
 
-void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
+void safeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
                                           std::vector<double>& vals,
                                           HighsCDouble& rhs,
-                                          HighsCutSense sense,
+                                          CutSense sense,
                                           const double* box_lower,
                                           const double* box_upper,
                                           double tiny_tol, double max_shift) {
@@ -64,7 +64,7 @@ void highsSafeDropTinyCoefficientsOverBox(std::vector<HighsInt>& inds,
       const HighsInt c = inds[i];
       // kGe compensates at the term's box MAXIMUM, kLe at its MINIMUM (see
       // the header note on the sense-dependent direction).
-      const double bound = sense == HighsCutSense::kGe
+      const double bound = sense == CutSense::kGe
                                ? (a > 0 ? box_upper[c] : box_lower[c])
                                : (a > 0 ? box_lower[c] : box_upper[c]);
       // The compensation only exists when the bound carrying it is FINITE.

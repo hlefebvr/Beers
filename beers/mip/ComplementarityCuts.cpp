@@ -105,7 +105,7 @@
 #include "lp_data/HighsLp.h"
 #include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "util/HighsCDouble.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
@@ -586,13 +586,13 @@ static double colResidualUpperBound(const HighsDomain& gdom, HighsInt col,
   if (s_sign > 0)
     return gdom.col_upper_[col] >= kHighsInf
                ? kHighsInf
-               : highsRoundCutRhs(
+               : roundCutRhs(
                      HighsCDouble(gdom.col_upper_[col]) - bound_val,
-                     HighsCutSense::kLe);
+                     CutSense::kLe);
   return gdom.col_lower_[col] <= -kHighsInf
              ? kHighsInf
-             : highsRoundCutRhs(HighsCDouble(bound_val) - gdom.col_lower_[col],
-                                HighsCutSense::kLe);
+             : roundCutRhs(HighsCDouble(bound_val) - gdom.col_lower_[col],
+                                CutSense::kLe);
 }
 
 // Upper bound on the residual of a row pair via interval arithmetic on the
@@ -617,15 +617,15 @@ double ComplementarityCuts::rowResidualUpperBound(const SepCtx& ctx,
     const double a = ARvalue[k];
     // upper side (s_sign +1): res = bv - a'x, need the activity minimum.
     // lower side (s_sign -1): res = a'x - bv, need the activity maximum.
-    if (!highsIntervalAddBoxedTermExact(
+    if (!intervalAddBoxedTermExact(
             a, global ? ctx.gdom.col_lower_[j] : ctx.model_lp.col_lower[j],
             global ? ctx.gdom.col_upper_[j] : ctx.model_lp.col_upper[j],
             /*want_min=*/s_sign > 0, act))
       return kHighsInf;
   }
   // An upper bound: rounded up once from the exact difference.
-  return highsRoundCutRhs(s_sign > 0 ? bound_val - act : act - bound_val,
-                          HighsCutSense::kLe);
+  return roundCutRhs(s_sign > 0 ? bound_val - act : act - bound_val,
+                          CutSense::kLe);
 }
 
 // Pool a globally valid cut held in the buffer's canonical a'x >= rhs
@@ -637,7 +637,7 @@ void ComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
                                                   double rhs, bool is_bpc) {
   const HighsInt row = ctx.cutpool.addCut(
       ctx.mip, inds.data(), vals.data(), static_cast<HighsInt>(inds.size()),
-      rhs, HighsCutSense::kGe,
+      rhs, CutSense::kGe,
       /*integral=*/false, /*propagate=*/false,
       /*extractCliques=*/false);
   // addCut returns -1 for a duplicate it rejected; only accepted cuts move
@@ -660,9 +660,9 @@ void ComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
 void ComplementarityCuts::poolGlobalCut(SepCtx& ctx,
                                              std::vector<HighsInt> inds,
                                              std::vector<double> vals,
-                                             double rhs, HighsCutSense sense,
+                                             double rhs, CutSense sense,
                                              bool is_bpc) {
-  if (sense == HighsCutSense::kLe) {
+  if (sense == CutSense::kLe) {
     for (double& v : vals) v = -v;
     rhs = -rhs;
   }
@@ -829,13 +829,13 @@ void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         // <= 1 holds with any smaller nonnegative factors wherever r * l ==
         // 0, r <= s_ub and l <= l_ub, whatever the sign of the other one.
         const double s_coef =
-            vp.s_sign * highsRoundQuotient(1.0, s_ub, HighsCutSense::kGe);
+            vp.s_sign * roundQuotient(1.0, s_ub, CutSense::kGe);
         bpc_inds = {vp.id_s, vp.col_l};
         bpc_vals = {s_coef,
-                    highsRoundQuotient(1.0, l_ub, HighsCutSense::kGe)};
-        bpc_rhs = highsRoundCutRhs(
+                    roundQuotient(1.0, l_ub, CutSense::kGe)};
+        bpc_rhs = roundCutRhs(
             HighsCDouble(1.0) + HighsCDouble(s_coef) * vp.s_bound_val,
-            HighsCutSense::kLe);
+            CutSense::kLe);
       } else {
         // Expand the residual through the row's coefficients.
         const auto& ARstart = mip.mipdata_->ARstart_;
@@ -851,11 +851,11 @@ void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         // the global box; a cut with such a coefficient on a free column
         // that is not a double is not built.
         const double asign =
-            -vp.s_sign * highsRoundQuotient(1.0, s_ub, HighsCutSense::kGe);
+            -vp.s_sign * roundQuotient(1.0, s_ub, CutSense::kGe);
         HighsCDouble side =
             HighsCDouble(1.0) + HighsCDouble(asign) * vp.s_bound_val;
         HighsCDouble lam_coef =
-            highsRoundQuotient(1.0, l_ub, HighsCutSense::kGe);
+            roundQuotient(1.0, l_ub, CutSense::kGe);
         bool payable = true;
         for (HighsInt k = ARstart[vp.id_s]; k < ARstart[vp.id_s + 1]; ++k) {
           if (ARindex[k] == vp.col_l) {
@@ -863,9 +863,9 @@ void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
             continue;
           }
           double a = 0.0;
-          if (!highsRoundCoefficientOverBox(
+          if (!roundCoefficientOverBox(
                   HighsCDouble(asign) * ARvalue[k], gdom.col_lower_[ARindex[k]],
-                  gdom.col_upper_[ARindex[k]], HighsCutSense::kLe, a, side)) {
+                  gdom.col_upper_[ARindex[k]], CutSense::kLe, a, side)) {
             payable = false;
             break;
           }
@@ -874,9 +874,9 @@ void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         }
         double l_coef = 0.0;
         if (payable &&
-            !highsRoundCoefficientOverBox(lam_coef, gdom.col_lower_[vp.col_l],
+            !roundCoefficientOverBox(lam_coef, gdom.col_lower_[vp.col_l],
                                           gdom.col_upper_[vp.col_l],
-                                          HighsCutSense::kLe, l_coef, side))
+                                          CutSense::kLe, l_coef, side))
           payable = false;
         if (!payable) {
           if (gstats.enabled) ++gstats.bpc_unpayable;
@@ -884,7 +884,7 @@ void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         }
         bpc_inds.push_back(vp.col_l);
         bpc_vals.push_back(l_coef);
-        bpc_rhs = highsRoundCutRhs(side, HighsCutSense::kLe);
+        bpc_rhs = roundCutRhs(side, CutSense::kLe);
       }
       // Same dynamism screen as the intersection cuts.
       double maxc = 0.0, minc = kHighsInf;
@@ -952,7 +952,7 @@ void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
         const HighsInt brow =
             cutpool.addCut(mip, bpc_inds.data(), bpc_vals.data(),
                            static_cast<HighsInt>(bpc_inds.size()), bpc_rhs,
-                           HighsCutSense::kLe,
+                           CutSense::kLe,
                            /*integral=*/false, /*propagate=*/false,
                            /*extractCliques=*/false);
         if (brow >= 0) {
@@ -960,7 +960,7 @@ void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
           cutpool.setCutFamilyBpc(brow);
         }
       } else {
-        poolGlobalCut(ctx, bpc_inds, bpc_vals, bpc_rhs, HighsCutSense::kLe,
+        poolGlobalCut(ctx, bpc_inds, bpc_vals, bpc_rhs, CutSense::kLe,
                       /*is_bpc=*/true);
       }
       ++bpc_emitted_;
@@ -1415,7 +1415,7 @@ bool ComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
   // Expand row displacement terms (a_k'x - bound)/t into column
   // coefficients via A.  A column's coefficient is summed exactly in
   // double-double and rounded once, its residual paid on the side over the
-  // box (highsRoundCoefficientOverBox); a coefficient on a free column that
+  // box (roundCoefficientOverBox); a coefficient on a free column that
   // is not a double abandons the cut.
   bool any_row_slack = false;
   for (HighsInt k = 0; k < numRow; ++k)
@@ -1434,8 +1434,8 @@ bool ComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
         }
       }
       if (!touched) continue;
-      if (!highsRoundCoefficientOverBox(coef, box_lo[j], box_up[j],
-                                        HighsCutSense::kGe, cut_coeff_[j],
+      if (!roundCoefficientOverBox(coef, box_lo[j], box_up[j],
+                                        CutSense::kGe, cut_coeff_[j],
                                         cut_rhs)) {
         if (cdiag.enabled) ++cdiag.f_unpayable;
         return false;
@@ -1475,8 +1475,8 @@ bool ComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
     out.inds.push_back(j);
     out.vals.push_back(cut_coeff_[j]);
   }
-  highsSafeDropTinyCoefficientsOverBox(out.inds, out.vals, cut_rhs,
-                                       HighsCutSense::kGe, box_lo, box_up,
+  safeDropTinyCoefficientsOverBox(out.inds, out.vals, cut_rhs,
+                                       CutSense::kGe, box_lo, box_up,
                                        /*tiny_tol=*/1e-10,
                                        /*max_shift=*/feastol);
   if (out.inds.empty()) {
@@ -1509,7 +1509,7 @@ bool ComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
     return false;
   }
 
-  out.rhs = highsRoundCutRhs(cut_rhs, HighsCutSense::kGe);
+  out.rhs = roundCutRhs(cut_rhs, CutSense::kGe);
   // Every ray is anchored at a finite bound, so this holds; a non-finite
   // side would make the cut meaningless rather than weak.
   if (!std::isfinite(out.rhs)) return false;
@@ -1694,14 +1694,14 @@ void ComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
         pair.at_upper
             ? (model_lp.col_lower[col_s] <= -kHighsInf
                    ? kHighsInf
-                   : highsRoundCutRhs(HighsCDouble(pair.bound_val) -
+                   : roundCutRhs(HighsCDouble(pair.bound_val) -
                                           model_lp.col_lower[col_s],
-                                      HighsCutSense::kLe))
+                                      CutSense::kLe))
             : (model_lp.col_upper[col_s] >= kHighsInf
                    ? kHighsInf
-                   : highsRoundCutRhs(HighsCDouble(model_lp.col_upper[col_s]) -
+                   : roundCutRhs(HighsCDouble(model_lp.col_upper[col_s]) -
                                           pair.bound_val,
-                                      HighsCutSense::kLe));
+                                      CutSense::kLe));
     violated.push_back({p_s, p_l, s_val, l_val, s_res_ub,
                         model_lp.col_upper[col_l],
                         pair.at_upper ? -1.0 : 1.0, s_val * l_val, col_s,
@@ -1815,7 +1815,7 @@ void ComplementarityCuts::selectNodeCuts(SepCtx& ctx,
     // Accepted candidate: pool its globally valid variant (mode 2).
     if (!cand.ginds.empty())
       poolGlobalCut(ctx, cand.ginds, cand.gvals, cand.grhs,
-                    HighsCutSense::kGe, /*is_bpc=*/false);
+                    CutSense::kGe, /*is_bpc=*/false);
     accepted_inds.push_back(cand.inds);
     accepted_vals.push_back(cand.vals);
     accepted_norms.push_back(cand.norm);

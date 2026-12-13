@@ -116,7 +116,7 @@ class HighsCutGeneration {
   /// cutpool if it is violated enough.
   ///
   /// skipTinyDrop controls the tiny-coefficient cleanup; see
-  /// highsSafeDropTinyCoefficients and its use in postprocessCut.  It
+  /// safeDropTinyCoefficients and its use in postprocessCut.  It
   /// defaults to the historical behaviour.
   ///
   /// propagate / extractCliques are forwarded verbatim to

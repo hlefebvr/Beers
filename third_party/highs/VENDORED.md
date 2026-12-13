@@ -37,8 +37,7 @@ restate it in prose; for the vendored block it keeps one diff per patched file
 Almost every file the fork adds lives under `beers/` or `website/`.  The others
 are the repository's meta files at the top level (`README.md`, `AGENTS.md`,
 `CLAUDE.md`, `CHANGELOG.md`, `RELEASING.md`, `CONTRIBUTING.md` and the like),
-`.agents/`, `.claude/`, `.github/workflows/ci.yml`, and the few files written
-for Beers that live in this directory, listed under "Files written for Beers".
+`.agents/`, `.claude/` and `.github/workflows/ci.yml`.
 
 This directory holds upstream HiGHS in upstream's own layout: `highs/` (the
 solver sources), `check/` (upstream's unit tests and test instances), `extern/`
@@ -50,7 +49,7 @@ The upstream files the fork changed most are Beers code under `beers/forked/`,
 with their HiGHS names, next to the simplex interface of the solver object
 (`beers/forked/lp_data/HighsSimplex.{h,cpp}` and `BeersSimplexSolver.{h,cpp}`)
 and the cut helpers that vendored, forked and Beers files include
-(`beers/forked/mip/HighsCutSafety.{h,cpp}` and `HighsCutSense.h`).
+(`beers/forked/mip/CutSafety.{h,cpp}` and `CutSense.h`).
 
 | Where the explanations live | |
 |---|---|
@@ -84,7 +83,7 @@ can break the build of every such program, upstream's unit tests included.
 | `-fno-semantic-interposition` (`beers/CMakeLists.txt`) | Bit-identical results, about 2 % of total time on the 434-instance set |
 | LP solver: work counters, three correctness fixes, the NLA debug-level gate | Listed in `untuned_lp_side.md`; checked against pristine 1.15.1 by the LP agreement tests |
 | `HighsCutPool` deferred retraction | Fixes a real cut-lifetime bug |
-| `HighsCutSense` | Fixes a class of silent wrong-answer bugs |
+| `CutSense` | Fixes a class of silent wrong-answer bugs |
 | `HighsDebugSol` / `HighsImplications` hardening | Catches unsound global facts |
 | Postsolve column-transform tracking | Generic mechanism, bilevel-motivated |
 | Presolve dependent-equations search: work limit (`HPresolve.cpp`, `HFactor`) | Behaviour change on every model: the search's factorization stops after 3.2e9 matrix entries visited (a few seconds) where upstream stops after `max(1, min(0.01 x time limit, 1000))` s of wall clock, 1000 s without a time limit; a time limit inside the search stops presolve.  Rows removed are identical on the 19 `check/instances` models that run the search |
@@ -102,9 +101,8 @@ into a check.
 ## The vendored block
 
 Every file here is verbatim v1.15.1, carries a patch recorded below, is a file
-of v1.16.0, or is one of the few files written for Beers that live here because
-they are generic utilities (listed below); the Beers-written headers vendored
-files include live in `beers/forked/`.  [`patches/`](patches) holds one
+or is a file of v1.16.0; the Beers-written headers vendored files include live
+in `beers/forked/`.  [`patches/`](patches) holds one
 unified diff per patched file, against the v1.15.1 file of the same upstream
 path.  The manifest [`beers/tools/split-manifest.tsv`](../../beers/tools/split-manifest.tsv)
 lists every file with its class.
@@ -247,10 +245,10 @@ path.  The exceptions, kept by the check:
 | `highs/mip/HighsCliqueTable.h` | 28 | 5 | size-two clique lists; clique partition with a clique index and a time-limit stop; removed getPresolveFlag and getNumFixings (no caller) |
 | `highs/mip/HighsConflictPool.cpp` | 49 | 1 | conflicts with row entries are not stored or synchronised; debugCheckStoredConflict hook on every stored conflict |
 | `highs/mip/HighsConflictPool.h` | 0 | 4 | removed getModificationCount (no caller) |
-| `highs/mip/HighsCutGeneration.cpp` | 73 | 65 | exact cut right-hand side (compensated products, transformed right-hand side in HighsCDouble, huge bound products rejected); tiny coefficients dropped through highsSafeDropTinyCoefficients, optionally skipped; cuts carry their sense |
+| `highs/mip/HighsCutGeneration.cpp` | 73 | 65 | exact cut right-hand side (compensated products, transformed right-hand side in HighsCDouble, huge bound products rejected); tiny coefficients dropped through safeDropTinyCoefficients, optionally skipped; cuts carry their sense |
 | `highs/mip/HighsCutGeneration.h` | 21 | 3 | skipTinyDrop option for cut postprocessing and the finalized cut |
 | `highs/mip/HighsCutPool.cpp` | 67 | 3 | deferred cut retraction and slot generations; addCut takes the cut's sense (a >= cut is negated); counts of a cut family's additions and deletions |
-| `highs/mip/HighsCutPool.h` | 64 | 8 | cut retraction, slot generations and cut-family counters; addCut takes the cut's sense (HighsCutSense); agelim clamped to at least 1 in the ageDistribution resize; removed getRowNormalization (no caller) |
+| `highs/mip/HighsCutPool.h` | 64 | 8 | cut retraction, slot generations and cut-family counters; addCut takes the cut's sense (CutSense); agelim clamped to at least 1 in the ageDistribution resize; removed getRowNormalization (no caller) |
 | `highs/mip/HighsDomainChange.h` | 22 | 2 | domain change can refer to a row (complementarity row branching) |
 | `highs/mip/HighsFeasibilityJump.cpp` | 5 | 0 | skips feasibility jump when complementarity pairs exist |
 | `highs/mip/HighsImplications.cpp` | 95 | 18 | debug-solution check of probing implications; row entries skipped when harvesting implications; best variable bounds from plain LP value and dual vectors; cuts carry their sense |
@@ -319,12 +317,6 @@ path.  The exceptions, kept by the check:
 | `highs/util/HighsUtils.h` | 5 | 83 | termIsZero declaration; removed the value-distribution, scatter-data, percentage and matrix-sparsity analysis; removed getNorm2 (no caller) |
 | `highs/util/stringutil.cpp` | 110 | 17 | speedup of the free-format MPS reader: character-set table scanning |
 | `highs/util/stringutil.h` | 4 | 20 | first_word helper for single-pass scanning; removed joinString and the text table's numColumns and sortRows (no caller) |
-
-## Files written for Beers
-
-Beers files that live in this block, because they are generic utilities.
-
-- `highs/util/HighsCondVarWait.h`: a generic utility beside upstream's parallel code (a condition-variable wait ThreadSanitizer can follow); included by forked and Beers files
 
 ## Files from v1.16.0
 

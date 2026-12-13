@@ -9,7 +9,7 @@ the interface is `core/bilevel_heuristic.h`; the example is
 
 ## 1. Where we are
 
-One `HighsMipHeuristicHook` (`KktReformulation::HeurHookAdapter`) → `KktHeuristics::run_heuristics`,
+One `MipHeuristicHook` (`KktReformulation::HeurHookAdapter`) → `KktHeuristics::run_heuristics`,
 a hard-wired switch over four call points:
 
 | Call point | Built-in flow today | Budget |

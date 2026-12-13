@@ -5,8 +5,8 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#ifndef HIGHS_CUT_SENSE_H_
-#define HIGHS_CUT_SENSE_H_
+#ifndef BEERS_MIP_CUT_SENSE_H_
+#define BEERS_MIP_CUT_SENSE_H_
 
 /// The sense in which a separator derived a cut, i.e. how the (inds, vals,
 /// rhs) triple it hands to a cut sink is to be read.
@@ -25,7 +25,7 @@
 /// value, so a new call site cannot inherit the wrong one by omission -- and
 /// each sink does its own normalization internally.  Callers state what they
 /// derived; they never negate by hand.
-enum class HighsCutSense {
+enum class CutSense {
   kGe,  // a'x >= rhs
   kLe,  // a'x <= rhs
 };

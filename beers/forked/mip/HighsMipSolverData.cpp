@@ -33,7 +33,7 @@
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/mip/ComplementarityBranching.h"
 #include "beers/mip/HeuristicCandidate.h"
-#include "mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 #include "beers/mip/MipHeuristicHook.h"
 #include "beers/mip/RepairLp.h"
 #include "mip/HighsPseudocost.h"
@@ -4062,23 +4062,23 @@ void HighsMipSolverData::queryExternalSolution(
   // the kCallbackMipUserSolution user callback remains the external-API
   // channel and fires at every origin when no hook is installed.
   bool is_hook_point = true;
-  HighsMipHeuristicCallPoint call_point;
+  MipHeuristicCallPoint call_point;
   switch (external_solution_query_origin) {
     case kExternalMipSolutionQueryOriginRootFirstLp:
-      call_point = HighsMipHeuristicCallPoint::kFirstRootLp;
+      call_point = MipHeuristicCallPoint::kFirstRootLp;
       break;
     case kExternalMipSolutionQueryOriginRootSepaRound:
-      call_point = HighsMipHeuristicCallPoint::kRootSepaRound;
+      call_point = MipHeuristicCallPoint::kRootSepaRound;
       break;
     case kExternalMipSolutionQueryOriginEvaluateRootNode4:
-      call_point = HighsMipHeuristicCallPoint::kRootDone;
+      call_point = MipHeuristicCallPoint::kRootDone;
       break;
     case kExternalMipSolutionQueryOriginDive:
-      call_point = HighsMipHeuristicCallPoint::kNode;
+      call_point = MipHeuristicCallPoint::kNode;
       break;
     default:
       is_hook_point = false;
-      call_point = HighsMipHeuristicCallPoint::kRootDone;  // unused
+      call_point = MipHeuristicCallPoint::kRootDone;  // unused
       break;
   }
   const bool use_hook = callback->mip_heuristic_hook && is_hook_point;
