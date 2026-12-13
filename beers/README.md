@@ -1,5 +1,10 @@
 # `beers` — Beers, the bilevel solver
 
+Beers is a hard fork of [HiGHS](https://github.com/ERGO-Code/HiGHS) 1.15.1: HiGHS's presolve,
+MIP framework, built-in simplex and IPX interior point solver run underneath, extended for
+complementarity. This directory holds what Beers added, and in `forked/` the HiGHS files Beers
+changed most.
+
 This directory is Beers, the LP-LP bilevel solver. Its bodies compile into `libbeers`
 together with the HiGHS code in `../third_party/highs/` (so a change here can break the build
 of every program that links the library, upstream's unit tests included), and the driver is

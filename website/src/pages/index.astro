@@ -1,7 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import Pint from "../components/Pint.astro";
-import { quickStart, readingList } from "../data/site.js";
+import { quickStart, readingList, repoUrl } from "../data/site.js";
 ---
 <Base title="Home" description="Beers, a Bilevel Exact and Extensible Research Solver: complementarity branch-and-bound for linear bilevel problems, derived from HiGHS. No big-M.">
   <section class="page">
@@ -40,6 +40,15 @@ import { quickStart, readingList } from "../data/site.js";
 
 <span class="c">branch:</span>  slack<sub>i</sub> = 0   or   λ<sub>i</sub> = 0</pre>
         </div>
+      </div>
+      </div>
+
+      <div class="problem-block" id="highs">
+      <h2>Brewed from HiGHS</h2>
+      <div class="prose">
+        <p>Beers started as a hard fork of <a href="https://github.com/ERGO-Code/HiGHS">HiGHS</a> 1.15.1, the open-source LP and MIP solver by Julian Hall, Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors. Their presolve, their MIP framework (domain propagation, cuts, the search), the built-in simplex and the IPX interior point solver are still in the kettle, extended so that they understand complementarity.</p>
+        <p>Beers brewed the bilevel layer on top: the KKT reformulation with its complementarity pairs, bilevel presolve, complementarity branching and cuts, the strong-duality rows, the bilevel heuristics, and Beers LP, its own dual simplex, which answers the simplex LPs by default. The HiGHS simplex stays on tap for the literature preset. Single fixes from later HiGHS releases are ported; parts Beers does not use, such as PDLP, the QP solver and the <code>highs</code> executable, are gone. Every change to HiGHS code is recorded in <a href={`${repoUrl}/blob/main/third_party/highs/VENDORED.md`}><code>third_party/highs/VENDORED.md</code></a>.</p>
+        <p>If Beers helps your work, please <a href="/bar-staff/#cite">cite HiGHS too</a>.</p>
       </div>
       </div>
 

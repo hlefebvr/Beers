@@ -7,6 +7,7 @@ export const flowDoc = `${repo}solver_flow.md`;
 const doc = (label, file, anchor = "") => [label, `${repo}${file}${anchor}`];
 
 export const intro = [
+  "The kettle is <a href=\"https://github.com/ERGO-Code/HiGHS\">HiGHS</a>: Beers is a hard fork of HiGHS 1.15.1. Its presolve, MIP search (propagation, cuts, the node queue), built-in simplex and IPX interior point solver run underneath every stage, extended for complementarity. The bilevel parts below (the reformulation and its pairs, bilevel presolve, complementarity branching and cuts, the strong-duality rows, the heuristics and Beers LP) are Beers' own.",
   "Beers replaces the follower's optimality by its KKT conditions. Everything in them is linear except complementarity, and that is not linearized: each condition becomes a pair on the model, and branch-and-bound enforces it. With k pairs the tree has up to 2<sup>k</sup> leaves, so every stage below is judged by how many pairs it settles.",
 ];
 
