@@ -179,7 +179,11 @@ BilevelGreedy::try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0,
             {
               const Real left = time_cap - Real(effort_secs(ticks_run_, t0));
               std::vector<Real> hpr;
-              bool same = hpr_leader(left, hpr)
+              // The HPR LP keeps the leader continuous: its point goes
+              // through the same rounding and clamp as the supplied seed.
+              if (hpr_leader(left, hpr))
+                hpr = leader_seed(hpr);
+              bool same = !hpr.empty()
                 && hpr.size() == seed_relax.size();
               for (size_t v = 0; same && v < hpr.size(); ++v)
                 if (std::fabs(hpr[v] - seed_relax[v]) > Real(1e-9))
@@ -329,18 +333,25 @@ BilevelGreedy::run(const std::vector<Real>& leader0, Real incumbent, Real time_c
           // exists there by construction, and it gets the whole cap.  Why
           // the all-lb corner is not a second seed, and why the cap is not
           // split: docs/measured_negatives.md, "Greedy completion seeds".
-          std::vector<Real> seed_relax(data_.ul_num_primal_vars, Real(0));
-          for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
-            {
-              Real val = (v < Index(leader0.size())) ? leader0[v] : Real(0);
-              if (is_integer_[v]) val = std::round(val);
-              seed_relax[v] = std::min(ub_[v], std::max(lb_[v], val));
-            }
+          const std::vector<Real> seed_relax = leader_seed(leader0);
 
           Attempt a;
           try_ready_seed(seed_relax, t0, time_cap, dbg, a);
           try_hpr_fallback(incumbent, time_cap, t0, dbg, seed_relax, a);
           return finish(a, incumbent, time_cap, t0, dbg);
+        }
+
+std::vector<BilevelGreedy::Real>
+BilevelGreedy::leader_seed(const std::vector<Real>& point) const
+        {
+          std::vector<Real> seed(data_.ul_num_primal_vars, Real(0));
+          for (Index v = 0; v < data_.ul_num_primal_vars; ++v)
+            {
+              Real val = (v < Index(point.size())) ? point[v] : Real(0);
+              if (is_integer_[v]) val = std::round(val);
+              seed[v] = std::min(ub_[v], std::max(lb_[v], val));
+            }
+          return seed;
         }
 
 bool

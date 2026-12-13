@@ -849,6 +849,8 @@ void HighsMipSolverData::init() {
   node_recoveries_ = 0;
   node_pool_separations_ = 0;
   node_refused_cut_rows_ = 0;
+  sdcap_cuts_parallel_ = 0;
+  sdcap_cuts_side_workers_ = 0;
   total_lp_iterations = 0;
   heuristic_lp_iterations = 0;
   sepa_lp_iterations = 0;
@@ -1364,7 +1366,8 @@ void HighsMipSolverData::runSetup() {
                      !capacityGuard;
   if (capacityGuard && numRestarts == 0 && beers::util::beers_verbose())
     std::printf("[sd-capbound-guard] on: presolve without existence-based "
-                "reductions, symmetry detection off\n");
+                "reductions (C5 pair release off), symmetry detection "
+                "off\n");
   numCliqueEntriesAfterPresolve = cliquetable.getNumEntries();
   // A restart whose presolve removed every complementarity pair leaves a
   // pairless MIP: from here on this solve, and the sub-MIPs it starts, plunge
@@ -4014,8 +4017,7 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
     return true;
   }
 
-  if (mipsolver.submip &&
-      total_lp_iterations >= mipsolver.submip_lp_iteration_limit) {
+  if (total_lp_iterations >= mipsolver.submip_lp_iteration_limit) {
     if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
       highsLogDev(options.log_options, HighsLogType::kInfo,
                   "Reached LP iteration limit\n");

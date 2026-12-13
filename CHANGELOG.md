@@ -24,9 +24,38 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   v1.15.1; the test `beers_vendored_split` and a CI step check the records
   against the pristine v1.15.1 tree and that no vendored file includes a
   `beers/` header outside the listed exceptions (#310).
+- The exact strong-duality rows (`bilevel_sd_exact_row`) have one builder
+  for every source of its two conditions: the linking leader variables are
+  binary (declared under `-r mip-lp`, or implied by the structure in either
+  relaxation), and the linked follower duals are bounded (by the bilevel
+  presolve, or by the reachability bound of a gated network). Under
+  `-r mip-lp` this covers instances whose linking leader variables are all
+  declared binary, without a structural certificate. The rows replace only
+  the root strong-duality block: the complementarity pairs stay in every
+  case, so presolve, propagation, probing, restarts and the pair heuristics
+  work as on any pair model, the tree branches on the leader first, and the
+  generic MIP cuts and primal heuristics run as well (not the generic cuts
+  inside sub-MIPs).
+- A user solution whose length is not the column count of the model is
+  declined with a message instead of being read.
 
 ### Changed
 
+- Under the internal `-r mip-lp` the bilevel primal heuristics (completion,
+  rounding, dual vertex search, root and node PADM, user heuristics) run
+  also when the leader has integer columns, each keeping those columns
+  integral; the dual vertex search walks at fixed integer columns instead of
+  refusing every model with one (so it also runs on exact strong-duality
+  models under `-r lp-lp`), and a MIP first block of PADM is bounded and
+  booked by a deterministic work measure and runs without sub-MIPs,
+  probing and solution enumeration (#104).
+- On the network-interdiction instances with an implied-binary leader
+  (`tree-*`, `rndgraph-*`) the exact strong-duality formulation keeps the
+  complementarity pairs, where it dropped them before. At `-j 2` and above
+  these models now run the asynchronous tree.
+- `bilevel_derived_dual_bounds=off` switches the closed-form dual bounds off
+  for every model; it was overridden where the structural certificate of
+  the exact strong-duality rows held.
 - On the upstream ports branch, CI runs for ready pull requests into
   `feat/upstream-1.16-ports`, and CI and the test `beers_split_names` check
   that the rename map is applied (`standalone_split.py names --check`) (#437).
@@ -275,6 +304,29 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- PADM's MIP blocks (`-r mip-lp`, or the exact strong-duality rows) no
+  longer spend budgets sized for LP blocks: the work clamp of a block solve
+  is also its MIP's LP iteration limit, so a block's root LP stops at it; node
+  PADM gives a MIP block no 5x safety margin; and a root run's no-point
+  allowance ends at its first point (#428).
+- At `-j >= 2` the fallback LP of an all-integer-fixed node and the
+  recovery LP now carry their search's worker, so a point they find goes
+  to the worker's buffer instead of the serial acceptance from a worker
+  thread; the audit of the parallel tree next to the SD capacity cut is
+  written out in `sd_capacity_bound.md`, and the `-V` `[async-tree]` line
+  counts the capacity cuts that workers add (#434).
+- A root strong-duality corner row whose coefficient lies below the
+  solver's `small_matrix_value` is now refused unless the drop can be paid
+  for over the column's box; before, `addRow` dropped the coefficient, the
+  row landed without a postsolve index, and the next restart's presolve
+  threw `vector::_M_default_append` (random instance lb02104, `-r mip-lp`,
+  literature preset) (#104).
+- On models with capacity links (`bilevel_sd_capacity_bounds`) the
+  capacity-cut guard also switches off the C5 redundant-pair release
+  (`bilevel_presolve_compl_redundancy`), the one existence-based pair rule
+  without a proof that it keeps an optimum the capacity cuts keep;
+  `beers/docs/sd_capacity_bound.md` classifies every pair feature against
+  the cut and replaces assumption (A6) (#417).
 - On the upstream ports branch, inequality strengthening returns only valid
   rows: it stops at a cover in which a member's coefficient rounds to zero,
   as for a member whose reduced cost is about 1e-9 times the largest one, so

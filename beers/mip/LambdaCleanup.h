@@ -209,11 +209,11 @@ struct LambdaCleanup {
   // Why `built` is false, so a caller can report the ACTUAL cause instead of
   // guessing.  Three of these are reachable on a healthy solve and only one of
   // them is the closure guard: with all three consumers off build() is never
-  // called at all, and an SD-EXACT model has no complementarity pairs to build from.
+  // called at all, and a model whose pairs the presolve all resolved has none to build from.
   enum class BuildStatus {
     kNeverBuilt,      // build() has not run (runSetup not reached yet)
     kDisabled,        // all three consumers off: build() is not called
-    kNoPairs,         // the model carries no pairs -- e.g. bilevel_sd_exact_row fired
+    kNoPairs,         // the model carries no pairs (all resolved in presolve)
     kClosureRefused,  // the size guard tripped, or the float set came out empty
     kOk,
   };

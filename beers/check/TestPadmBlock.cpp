@@ -580,7 +580,7 @@ static void reformulationWarmState(const std::string& stem) {
   using beers::padm_heuristic::PadmReformulation;
   beers::util::InstanceLoader loader(stem + ".mps.gz", stem + ".aux");
   const beers::util::InstanceData data = loader.get_instance_data();
-  PadmReformulation p(data, beers::padm_heuristic::RelaxationMode::LP_LP);
+  PadmReformulation p(data);
   p.configure_models(1, false);
   // The built-in simplex's block clock: a restore must show its refactor
   // (the engine books no factor-build work of its own)
@@ -663,6 +663,78 @@ static void integerBlock() {
     refused = true;
   }
   check(refused, "integrality imposed on a block on its LP");
+}
+
+// The time limit of a MIP block is per solve on the MIP solver's own
+// clock, which starts at zero in every solve: the block's solver object
+// must hold the bare limit, not the limit plus the run clock its earlier
+// solves accumulated (an LP block's offset; on a MIP block it let a solve
+// run past its caller's deadline by the block's whole solve history).
+static void mipTimeLimit() {
+  const Model d = model(30, 20, 7u);
+  PadmBlock::TraceTag tag;
+  PadmBlock block;
+  build(block.model(), d);
+  block.impose_integrality({0, 1, 2, 3, 4});
+  for (int k = 0; k < 3; ++k)
+    check(block.solve(1e6, 0.0, nullptr, tag) ==
+              beers::MIPSolverExitCode::OPTIMAL,
+          "MIP time limit: unlimited solve");
+  check(block.model().getRunTime() > 0, "MIP time limit: no run clock");
+  const double limit = 50.0;
+  check(block.solve(limit, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP time limit: limited solve");
+  const double set = block.model().getOptions().time_limit;
+  check(set <= limit && set > 0.9 * limit,
+        "MIP time limit: the block's MIP solve was given " +
+            std::to_string(set) + " s for a limit of " +
+            std::to_string(limit) + " s (run clock " +
+            std::to_string(block.model().getRunTime()) + " s)");
+  // a limit already spent stops the MIP solve at once
+  check(block.solve(0.0, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::TIME_LIMIT,
+        "MIP time limit: a zero limit did not stop the MIP solve");
+}
+
+// The tick clamp of a MIP block binds inside its LPs: it becomes an LP
+// iteration limit of the block's MIP solve (the clamp over the block's
+// charge per iteration), and every simplex solve of the MIP is capped at the
+// iterations left.  Read only at the MIP solver's limit checks, the clamp
+// let a block's root LP run to its end (neos-934278_50_50: a 407 393
+// iteration root LP in a node PADM block, 4x its clamp).  The limit is
+// lifted after the solve.
+static void mipClampInsideLp() {
+  const Model d = model(240, 180, 5u);
+  std::vector<int> ints;
+  for (int j = 0; j < 40; ++j) ints.push_back(j);
+  PadmBlock::TraceTag tag;
+  PadmBlock free_block, block;
+  build(free_block.model(), d);
+  build(block.model(), d);
+  free_block.impose_integrality(ints);
+  block.impose_integrality(ints);
+  check(free_block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP clamp: unclamped solve");
+  const HighsInt free_iters =
+      free_block.model().getInfo().simplex_iteration_count;
+  // the block's charge per LP iteration at this size: the 42 000 floor
+  const int64_t limit = 10;
+  check(free_iters > 4 * limit,
+        "MIP clamp: the unclamped solve takes only " +
+            std::to_string(free_iters) + " LP iterations");
+  const beers::MIPSolverExitCode code =
+      block.solve(1e6, double(limit) * 42000.0, nullptr, tag);
+  const HighsInt iters = block.model().getInfo().simplex_iteration_count;
+  check(code != beers::MIPSolverExitCode::OPTIMAL && block.clamp_hit(),
+        "MIP clamp: the clamped solve was not stopped at its clamp");
+  check(iters <= limit,
+        "MIP clamp: " + std::to_string(iters) +
+            " LP iterations under a clamp of " + std::to_string(limit));
+  check(block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP clamp: the limit outlived its solve");
 }
 
 // Whether `run` throws an exception whose message carries the refusal of a
@@ -773,6 +845,8 @@ int main(int argc, char** argv) {
       routedBlock(seed, false);
     }
     integerBlock();
+    mipTimeLimit();
+    mipClampInsideLp();
     mipStartCompletion();
     quadraticRefusal(argv[2]);
   } catch (const std::exception& e) {

@@ -229,7 +229,7 @@ the relative parts apply in wall mode only, see above):
 | user dual completion (`user_complete_duals`) | per solve: min(`-t` deadline left, max(1, kHeurWallFactor x budget) + 0.05 s) |
 | user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap; every LP block solve is tick-clamped at 1x the remaining budget since 2026-11-15 (see "Root-PADM work budget") |
-| node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent, 5 without); see "Node-PADM work budget" |
+| node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent or a MIP 1st block, 5 otherwise); see "Node-PADM work budget" |
 | PADM lane (`padm_run_lane`; default on at `-j` >= 2, `bilevel_padm_lanes=on`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
 | greedy follower LP (`BilevelGreedy::solve_time_limit`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
@@ -414,6 +414,11 @@ Three things together:
     On neos-1337307 the node LPs were normal while the PADM 1st block spent
     42 s of 86 s refactorizing in a possibly-singular-basis loop. The
     safety clamp only stops such runaways.
+  - A MIP 1st block (`-r mip-lp` with integer leader columns, or the exact
+    strong-duality rows) gets factor 1 with or without an incumbent (issue
+    #428): a MIP block solve reaches any budget it is given, so a safety
+    margin there is five budgets per run, not a runaway stop
+    ([heuristics.md](heuristics.md), "PADM with MIP blocks").
 - PADM's two block models are raw `Highs` instances (not behind the LP
   interface) that persist across solves and node-PADM runs, so their
   per-solve `time_limit` is offset by `getRunTime()` ("Auxiliary-LP stops"
@@ -499,8 +504,11 @@ budget). Before the fix it ran to the deadline.
   of node-PADM wall for 1 s charged at `-t 120`). PADM counts it since 2026-11-10
   ("PADM block solves: PRICE/CHUZC/CHUZR scan work" above); the other
   tick-stopped auxiliary LPs still read `cumulativeSyntheticTick()` alone.
-- A MIP 1st block (`mip-lp` with certified integrality) still cannot be
-  tick-clamped. In deterministic mode only the global deadline bounds it.
+- A MIP 1st block (`mip-lp` with certified integrality) could not be
+  tick-clamped then. Since issue #104 its clamp is read at the MIP solver's
+  limit checks, and since issue #428 it binds inside the block's LPs as an
+  LP iteration limit ([heuristics.md](heuristics.md), "PADM with MIP
+  blocks").
 
 # Root-PADM work budget inside block solves (2026-11-15)
 
@@ -553,8 +561,9 @@ PADM's 5x without an incumbent) is not used: the root budget is the soft
 pool's remainder, or the larger no-point cap, which is already the
 generosity for a run without a point. A 2x screen on the same seeds stopped
 at 28-29 s of work (47-50 s of wall) with the same incumbent and the same
-300 s gap as 1x. Wall mode is unchanged. A MIP 1st block still cannot be
-clamped.
+300 s gap as 1x. Wall mode is unchanged. A MIP 1st block could not be
+clamped then; it is since issues #104 and #428 ([heuristics.md](heuristics.md),
+"PADM with MIP blocks").
 
 ## Effect
 

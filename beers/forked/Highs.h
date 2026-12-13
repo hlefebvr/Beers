@@ -12,6 +12,7 @@
 #ifndef HIGHS_H_
 #define HIGHS_H_
 
+#include <limits>
 #include <memory>
 #include <sstream>
 
@@ -1222,6 +1223,14 @@ class Highs {
   HighsStatus setBilevelDriverModel(const bool from_driver);
 
   /**
+   * @brief Mark this model as carrying the exact strong-duality rows of a
+   * leader whose linking columns are binary (declared or implied) next to
+   * its complementarity pairs.  See
+   * BilevelAnnotations::sd_exact_rows.
+   */
+  HighsStatus setSdExactRows(const bool sd_exact_rows);
+
+  /**
    * @brief Registers a row-based complementarity pair (row, lam_col): the
    * residual of inequality `row` from one of its own bounds is complementary
    * to dual column `lam_col`.  Branching forces the row active at that bound
@@ -1488,6 +1497,13 @@ class Highs {
   void setPresolveWorkLimit(const double limit) {
     presolve_work_limit_ = limit;
   }
+  // Stop the next MIP solves once their LP iterations reach `limit`, and cap
+  // each of their simplex solves at the iterations left
+  // (HighsMipSolver::submip_lp_iteration_limit); the int64_t maximum (the
+  // default) removes the limit.  No effect on an LP solve.
+  void setMipLpIterationLimit(const int64_t limit) {
+    mip_lp_iteration_limit_ = limit;
+  }
   // Whether an LP solve by an interior point method finishes with the
   // simplex solver (true, the default): the clean-up of the crossover basis
   // after postsolve, the clean-up after an unwelcome interior point status,
@@ -1704,6 +1720,7 @@ class Highs {
   double cumulative_presolve_work_ = 0.0;
   double cumulative_postsolve_work_ = 0.0;
   double presolve_work_limit_ = kHighsInf;
+  int64_t mip_lp_iteration_limit_ = std::numeric_limits<int64_t>::max();
   // setIpmBasisCleanup
   bool ipm_basis_cleanup_ = true;
   HighsPresolveStatus runPresolve(const bool force_lp_presolve,

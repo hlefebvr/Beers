@@ -549,9 +549,8 @@ void LambdaCleanup::build(const HighsMipSolverData& mipdata) {
   const auto& pairs = model.bilevel_.pairs;
   const auto& row_pairs = model.bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) {
-    // Not a refusal: an SD-EXACT model (kkt_reformulation::enable_sd_exact_mode
-    // drops every complementarity) legitimately lands here, and so does any
-    // plain MIP.  Recorded so the user-solution report does not blame the
+    // Not a refusal: a model without pairs (any plain MIP) legitimately
+    // lands here.  Recorded so the user-solution report does not blame the
     // closure guard, which never ran.
     build_status = BuildStatus::kNoPairs;
     return;

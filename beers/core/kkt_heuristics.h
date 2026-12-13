@@ -50,7 +50,7 @@
 #include "beers/mip/MipHeuristicHook.h"
 
 // The complete KktReformulation: KktHeuristics names its (private, friend-
-// accessible) nested types -- HeurCandidate, SdExactLink, ComplKind,
+// accessible) nested types -- HeurCandidate, ComplKind,
 // PadmProblem, ... -- in these declarations, which requires the full type, not
 // a forward declaration.  This is one-directional: kkt_reformulation.hpp no
 // longer includes this header (it forward-declares KktHeuristics for the friend
@@ -105,13 +105,12 @@ namespace beers
       using PadmNodeSolver = KktReformulation::PadmNodeSolver;
       using GreedyHeuristic = KktReformulation::GreedyHeuristic;
       using HeurCandidate = KktReformulation::HeurCandidate;
-      using SdExactLink   = KktReformulation::SdExactLink;
       using CoutSilencer  = KktReformulation::CoutSilencer;
 
 
       // The primal columns the B&B model carries as INTEGER after build --
-      // exactly the structurally certified set (enable_sd_exact_mode's
-      // binarize_linking_vars today, MIP-LP's integer upper level later),
+      // the linking columns enable_sd_exact_mode declared binary
+      // (declare_linking_binary) and MIP-LP's integer upper level,
       // which can be strictly smaller than the source file's integer
       // columns (e.g. only the LINKING leader vars certify, not the whole
       // leader).  model_ is the single source of truth here; reading source
@@ -138,7 +137,7 @@ namespace beers
       //     0-pins; apply_dominated: C1.d dominated ubs), and
       //   * FINITE upper bounds -- derive_and_apply_lambda_bounds' closed
       //     form,
-      //     and add_exact_sd_row's oracle M_v column bound.
+      //     and enable_sd_exact_mode's oracle column bound.
       //     (The stationarity-FBBT ubs -- C3 -- are now committed inside
       //     HPresolve, on the PRESOLVED model, so model_ no longer carries
       //     them and this copy does not see them; step 4 of the presolve
@@ -404,7 +403,7 @@ namespace beers
       // (BEERS_DETERMINISTIC) effort seconds enforced in simplex ticks;
       // `effort_used` receives the effort spent.  Independent of the
       // certifier's pair-based dual repair, which does not run when the
-      // model carries no complementarity pairs (the SD-exact path).
+      // model carries no complementarity pairs.
       // `wall_limit` is the -t deadline's remaining wall time: the
       // completion never starts at or past it, and its wall stop (also the
       // tick mode's safety net) is clamped to it.
@@ -697,6 +696,10 @@ namespace beers
         const std::atomic<bool>* stop = nullptr;  // rescue rebuild stop flag
         bool quiet = false;                 // PADM progress lines off
         bool clamp_every = false;           // Options::clamp_every_solve
+        // >= 0: the effort budget, seconds, once the run holds a point of
+        // its own (Options::point_tick_limit), on a MIP 1st block under
+        // BEERS_DETERMINISTIC; < 0: none
+        Real point_cap = Real(-1);
         bool record_warm = false;           // Options::record_warm_state
         std::string dbg = "padm-root-dbg";  // BEERS_PADM_DEBUG line prefix
       };
@@ -728,7 +731,8 @@ namespace beers
       // solves finish far below it, so they finish exactly as without a
       // clamp; a runaway solve (neos-1337307_0_100: a
       // primal 1st block refactorizing every ~3.4 iterations) is still
-      // stopped.  With an incumbent the clamp is the budget itself (1x).
+      // stopped.  With an incumbent the clamp is the budget itself (1x), and
+      // so it is for a MIP 1st block, which reaches any budget it is given.
       // (measurements: docs/determinism.md, "Node-PADM work budget")
       static constexpr double kNodePadmSafetyClampFactor = 5.0;
 

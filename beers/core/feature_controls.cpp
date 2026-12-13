@@ -212,15 +212,14 @@ namespace beers::core
              "--check-follower-unboundedness --no-check-follower-unboundedness"),
       on_off("bilevel_derived_dual_bounds", &F::bilevel_derived_dual_bounds,
              "Closed-form multiplier upper bounds for singleton "
-             "leader-coupled follower rows (always applied where the exact "
-             "strong-duality row fires)",
+             "leader-coupled follower rows",
              "HBS_LAMBDA_DERIVED"),
       on_off("bilevel_strategy_value_cuts", &F::bilevel_strategy_value_cuts,
              "Strategy-value root cuts on the consensus interdiction family",
              "HBS_STRATEGY_CUTS"),
       on_off("bilevel_sd_exact_row", &F::bilevel_sd_exact_row,
-             "Exact strong-duality row with a binarized leader where the "
-             "structural certificate holds",
+             "Exact strong-duality rows where the linking leader columns are "
+             "binary and the coupled follower duals are bounded",
              "HBS_SD_EXACT"),
       on_off("bilevel_sd_capacity_bounds", &F::bilevel_sd_capacity_bounds,
              "Lazy capacity-bound tightening of the exact strong-duality "
@@ -344,7 +343,8 @@ namespace beers::core
              "HBS_PAIR_RESTART"),
       on_off("bilevel_mixed_pair_restarts", &F::bilevel_mixed_pair_restarts,
              "Restart on a large tree improvement of the incumbent on "
-             "pair models with integer columns (-r mip-lp, serial tree), "
+             "pair models with integer columns (-r mip-lp, or exact "
+             "strong-duality rows), "
              "while under 0.1 of the tree weight is pruned (cap chosen on "
              "the issue #87 panel)",
              ""),
@@ -353,7 +353,8 @@ namespace beers::core
              "Sub-MIP of the whole model under a guessed objective bound "
              "halfway between the dual bound and the cutoff, on the solve's "
              "LP work schedule, and the restart its point asks for (pair "
-             "models with integer columns, -r mip-lp)",
+             "models with integer columns: -r mip-lp, or exact "
+             "strong-duality rows)",
              ""),
       on_off("bilevel_candidate_one_opt", &F::bilevel_candidate_one_opt,
              "Before a candidate point is offered, move every costed integer "

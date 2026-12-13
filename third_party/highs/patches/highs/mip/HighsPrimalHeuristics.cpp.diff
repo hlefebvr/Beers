@@ -1,6 +1,6 @@
 --- a/highs/mip/HighsPrimalHeuristics.cpp
 +++ b/highs/mip/HighsPrimalHeuristics.cpp
-@@ -32,6 +32,15 @@
+@@ -32,6 +32,24 @@
  #define FP_32BIT_VOLATILE
  #endif
  
@@ -8,7 +8,16 @@
 +// complementarity-feasible point (addIncumbent rejects violators), so every
 +// heuristic is disabled wholesale: the only incumbent source is node
 +// evaluation in the B&B search.
++//
++// Except under the exact strong-duality rows of a leader whose linking
++// columns are binary, declared or implied
++// (BilevelAnnotations::sd_exact_rows): there a point with an integral
++// leader that satisfies the rows satisfies strong duality, hence
++// complementary slackness, so a heuristic's point is complementarity-
++// feasible up to tolerance and the heuristics run as in a plain MIP.
++// addIncumbent still checks every candidate.
 +static bool complementarityPresent(const HighsMipSolver& mipsolver) {
++  if (mipsolver.orig_model_->bilevel_.sd_exact_rows) return false;
 +  return !mipsolver.model_->bilevel_.pairs.empty() ||
 +         !mipsolver.model_->bilevel_.row_pairs.empty();
 +}
@@ -16,7 +25,7 @@
  HighsPrimalHeuristics::HighsPrimalHeuristics(HighsMipSolver& mipsolver)
      : mipsolver(mipsolver),
        successObservations(0.0),
-@@ -75,12 +84,21 @@
+@@ -75,18 +93,30 @@
  }
  
  bool HighsPrimalHeuristics::solveSubMip(
@@ -41,7 +50,16 @@
  
    // set bounds and restore integrality of the lp relaxation copy
    submip.col_lower_ = std::move(colLower);
-@@ -106,10 +124,15 @@
+   submip.col_upper_ = std::move(colUpper);
+   submip.integrality_ = mipsolver.model_->integrality_;
+   submip.offset_ = 0;
++  // The exact-rows signal is read from a solve's original model, and for
++  // the sub-MIP that is this copy of the presolved model.
++  submip.bilevel_.sd_exact_rows = mipsolver.orig_model_->bilevel_.sd_exact_rows;
+ 
+   // set limits
+   submipoptions.mip_max_leaves = maxleaves;
+@@ -106,10 +136,15 @@
    submipoptions.mip_max_stall_nodes = stallnodes;
    submipoptions.mip_pscost_minreliable = 0;
    submipoptions.time_limit -= mipsolver.timer_.read();
@@ -59,7 +77,7 @@
  
      if (curr_abs_gap == kHighsInf) {
        curr_abs_gap = fabs(mipsolver.mipdata_->lower_bound);
-@@ -140,10 +163,23 @@
+@@ -140,10 +175,23 @@
    // Create HighsMipSolver instance for sub-MIP
    HighsMipSolver submipsolver(*mipsolver.callback_, submipoptions, submip,
                                solution, true, mipsolver.submip_level + 1);
@@ -83,7 +101,7 @@
    HighsPseudocostInitialization pscostinit(worker.getPseudocost(), 1);
    submipsolver.pscostinit = &pscostinit;
    submipsolver.clqtableinit = &mipsolver.mipdata_->cliquetable;
-@@ -216,6 +252,16 @@
+@@ -216,6 +264,16 @@
      // (double)mipsolver.orig_model_->a_matrix_.value_.size();
      int64_t adjusted_lp_iterations =
          (size_t)(adjustmentfactor * submipsolver.mipdata_->total_lp_iterations);
@@ -100,7 +118,7 @@
      worker.updateHeurStatsLpIters(
          adjusted_lp_iterations, submipsolver.mipdata_->total_repair_lp,
          submipsolver.mipdata_->total_repair_lp_feasible,
-@@ -226,7 +272,8 @@
+@@ -226,7 +284,8 @@
            int64_t{1}, int64_t(adjustmentfactor * submipsolver.node_count_));
    }
  
@@ -110,7 +128,7 @@
      worker.updateHeurStatsInfeasObservations(fixingRate);
    }
    if (submipsolver.node_count_ <= 1 &&
-@@ -238,7 +285,7 @@
+@@ -238,7 +297,7 @@
      trySolution(submipsolver.solution_, kSolutionSourceSubMip, worker);
    }
  
@@ -119,7 +137,7 @@
      // remember fixing rate as good
      worker.updateHeurStatsSuccessObservations(fixingRate);
    }
-@@ -254,16 +301,27 @@
+@@ -254,16 +313,27 @@
    HighsRandom& randgen =
        mipsolver.mipdata_->parallelLockActive() ? worker.randgen : this->randgen;
  
@@ -153,7 +171,7 @@
      lowFixingRate = std::min(lowFixingRate, 0.9 * successFixingRate);
      highFixingRate = std::max(successFixingRate * 1.1, highFixingRate);
    }
-@@ -295,6 +353,13 @@
+@@ -295,6 +365,13 @@
  
    double getFixingRate() {
      while (nCheckedChanges < localdom.getDomainChangeStack().size()) {
@@ -167,7 +185,7 @@
        HighsInt col = localdom.getDomainChangeStack()[nCheckedChanges++].column;
        if (localdom.variableType(col) == HighsVarType::kContinuous) continue;
        if (localdom.isFixed(col)) fixedCols.insert(col);
-@@ -312,6 +377,7 @@
+@@ -312,6 +389,7 @@
  };
  
  void HighsPrimalHeuristics::rootReducedCost(HighsMipWorker& worker) {
@@ -175,7 +193,7 @@
    std::vector<std::pair<double, HighsDomainChange>> lurkingBounds =
        mipsolver.mipdata_->redcostfixing.getLurkingBounds(
            mipsolver, worker.getGlobalDomain());
-@@ -393,6 +459,7 @@
+@@ -393,6 +471,7 @@
  
  void HighsPrimalHeuristics::RENS(HighsMipWorker& worker,
                                   const std::vector<double>& tmp) {
@@ -183,7 +201,7 @@
    // return if domain is infeasible
    if (worker.getGlobalDomain().infeasible()) return;
  
-@@ -423,9 +490,9 @@
+@@ -423,9 +502,9 @@
    heurlp.setAdjustSymmetricBranchingCol(false);
    heur.setLpRelaxation(&heurlp);
  
@@ -196,7 +214,7 @@
    localdom.clearChangedCols();
    heur.createNewNode();
  
-@@ -436,7 +503,7 @@
+@@ -436,7 +515,7 @@
    bool stop = false;
    // heurlp.setIterationLimit(2 * mipsolver.mipdata_->maxrootlpiters);
    // printf("iterlimit: %" HIGHSINT_FORMAT "\n",
@@ -205,7 +223,7 @@
    HighsInt targetdepth = 1;
    HighsInt nbacktracks = -1;
    HeuristicNeighbourhood neighbourhood(mipsolver, localdom);
-@@ -617,15 +684,24 @@
+@@ -617,15 +696,24 @@
      return;
    }
  
@@ -231,7 +249,7 @@
        localdom.col_lower_, localdom.col_upper_,
        500,  // std::max(50, int(0.05 *
        // (mipsolver.mipdata_->num_leaves))),
-@@ -660,6 +736,7 @@
+@@ -660,6 +748,7 @@
  
  void HighsPrimalHeuristics::RINS(HighsMipWorker& worker,
                                   const std::vector<double>& relaxationsol) {
@@ -239,7 +257,7 @@
    // return if domain is infeasible
    if (worker.getGlobalDomain().infeasible()) return;
  
-@@ -692,9 +769,9 @@
+@@ -692,9 +781,9 @@
    heurlp.setAdjustSymmetricBranchingCol(false);
    heur.setLpRelaxation(&heurlp);
  
@@ -252,7 +270,7 @@
    localdom.clearChangedCols();
    heur.createNewNode();
  
-@@ -928,15 +1005,24 @@
+@@ -928,15 +1017,24 @@
      return;
    }
  
@@ -278,7 +296,7 @@
        localdom.col_lower_, localdom.col_upper_,
        500,  // std::max(50, int(0.05 *
        // (mipsolver.mipdata_->num_leaves))),
-@@ -1011,22 +1097,22 @@
+@@ -1011,22 +1109,22 @@
      HighsLpRelaxation lprelax(mipsolver);
      lprelax.setMipWorker(worker);
      lprelax.setProfiling(mipsolver.profiling_);
@@ -308,7 +326,7 @@
  
      HighsLpRelaxation::Status st = lprelax.resolveLp();
  
-@@ -1042,7 +1128,7 @@
+@@ -1042,7 +1140,7 @@
        }
        return false;
      } else if (lprelax.unscaledPrimalFeasible(st)) {
@@ -317,7 +335,7 @@
        if (!integerFeasible) {
          // there may be fractional integer variables -> try ziRound heuristic
          ziRound(worker, lpsol);
-@@ -1116,6 +1202,7 @@
+@@ -1116,6 +1214,7 @@
  
  void HighsPrimalHeuristics::randomizedRounding(
      HighsMipWorker& worker, const std::vector<double>& relaxationsol) {
@@ -325,7 +343,7 @@
    if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
  
    HighsDomain localdom = worker.getGlobalDomain();
-@@ -1156,26 +1243,25 @@
+@@ -1156,26 +1255,25 @@
      HighsLpRelaxation lprelax(mipsolver);
      lprelax.setMipWorker(worker);
      lprelax.setProfiling(mipsolver.profiling_);
@@ -359,7 +377,7 @@
      }
  
      HighsLpRelaxation::Status st = lprelax.resolveLp();
-@@ -1192,7 +1278,7 @@
+@@ -1192,7 +1290,7 @@
        }
  
      } else if (HighsLpRelaxation::unscaledPrimalFeasible(st)) {
@@ -368,7 +386,7 @@
                     lprelax.getObjective(), kSolutionSourceRandomizedRounding,
                     worker);
      }
-@@ -1203,6 +1289,7 @@
+@@ -1203,6 +1301,7 @@
  
  void HighsPrimalHeuristics::shifting(HighsMipWorker& worker,
                                       const std::vector<double>& relaxationsol) {
@@ -376,7 +394,7 @@
    if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
  
    std::vector<double> current_relax_solution = relaxationsol;
-@@ -1464,6 +1551,7 @@
+@@ -1464,6 +1563,7 @@
  
  void HighsPrimalHeuristics::ziRound(HighsMipWorker& worker,
                                      const std::vector<double>& relaxationsol) {
@@ -384,7 +402,7 @@
    // if (mipsolver.submip) return;
    if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
  
-@@ -1576,6 +1664,7 @@
+@@ -1576,6 +1676,7 @@
  }
  
  void HighsPrimalHeuristics::feasibilityPump(HighsMipWorker& worker) {
@@ -392,7 +410,7 @@
    // LP relaxation instantiation
    HighsLpRelaxation lprelax(worker.getLpRelaxation());
    lprelax.setMipWorker(worker);
-@@ -1592,20 +1681,17 @@
+@@ -1592,20 +1693,17 @@
    std::vector<double> fracintcost;
    std::vector<HighsInt> fracintset;
  
@@ -417,7 +435,7 @@
  
      std::vector<HighsInt> referencepoint;
      referencepoint.reserve(mipsolver.mipdata_->integer_cols.size());
-@@ -1678,7 +1764,8 @@
+@@ -1678,7 +1776,8 @@
          cost[i] = 1.0 + randgen.real(-1e-4, 1e-4);
      }
  
@@ -427,7 +445,7 @@
      int64_t niters = -lprelax.getNumLpIterations();
      status = lprelax.resolveLp();
      niters += lprelax.getNumLpIterations();
-@@ -1688,13 +1775,14 @@
+@@ -1688,13 +1787,14 @@
  
    if (lprelax.getFractionalIntegers().empty() &&
        HighsLpRelaxation::unscaledPrimalFeasible(status)) {
@@ -443,7 +461,7 @@
    if (mipsolver.mipdata_->analyticCenter.size() !=
        static_cast<size_t>(mipsolver.numCol()))
      return;
-@@ -1802,26 +1890,6 @@
+@@ -1802,26 +1902,6 @@
    } else {
      return mipsolver.mipdata_->trySolution(solution, solution_source);
    }
@@ -470,7 +488,7 @@
  }
  
  void HighsPrimalHeuristics::flushStatistics(HighsMipSolver& mipsolver,
-@@ -1853,9 +1921,12 @@
+@@ -1853,9 +1933,12 @@
        mipsolver.termination_status_ == HighsModelStatus::kNotset) {
      mipsolver.termination_status_ = termination_status;
    }

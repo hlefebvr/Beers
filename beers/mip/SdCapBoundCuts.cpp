@@ -88,8 +88,7 @@ void SdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   // which would otherwise UNDERSTATE phi and so remove the optimum:
   //   * presolve subtracts model_->offset_ from the bounds (runSetup), and
   //     a non-zero offset appears as soon as presolve fixes an
-  //     objective-carrying column -- which it does here, since sd_exact_mode
-  //     leaves no complementarity pairs to suppress its dual reductions;
+  //     objective-carrying column;
   //   * the zero-sum certificate only guarantees
   //     leader objective = obj_ratio * phi, for some positive ratio.
   // publish_capbound_links refuses to publish at all when the leader
@@ -188,6 +187,11 @@ void SdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   }
 
   last_Z_ = Z;
+  if (added && mipdata.parallelLockActive()) {
+    mipdata.sdcap_cuts_parallel_ += added;
+    if (mipworker_ != &mipdata.workers[0])
+      mipdata.sdcap_cuts_side_workers_ += added;
+  }
   if (dbg && added)
     std::fprintf(stderr,
                  "[sd-capbound-lazy] Z=%.6g lambda=%.3g -> %d tightened "

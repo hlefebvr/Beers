@@ -298,7 +298,9 @@ namespace beers
   {
   public:
     virtual ~BilevelCandidateSink() = default;
-    /// A full KKT vector (length num_kkt_cols()).
+    /// A full KKT vector (length num_kkt_cols()).  On a model with the
+    /// exact strong-duality rows it includes their product columns, which
+    /// the caller must fill (submit_primal / submit_leader fill them).
     virtual SubmitStatus submit_kkt(const std::vector<double>& full) = 0;
     /// Leader x and follower y; the solver completes the duals (an LP over
     /// the dual block at the fixed primal point, pairs or not) and certifies

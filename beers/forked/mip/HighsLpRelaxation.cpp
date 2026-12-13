@@ -178,11 +178,22 @@ double HighsLpRelaxation::LpRow::getMaxAbsVal(
 // HighsTransformedLp already uses for column bounds (globaldom_.col_lower_).
 // Cut rows are global by construction and keep reading the LP.
 //
-// Inert today (measured 2026-09-09): in complementarity mode HighsSeparation
-// registers only ComplementarityCuts and SdCapBoundCuts, both of
-// which ignore their transLp argument, and the transformed LP is built
-// nowhere else -- so no pinned row currently reaches a pooled cut.  Correct
-// by construction here rather than by that distant registration decision.
+// These two readers are what makes the generic separators' cuts global even
+// though the path and mod-k separators read the LP's own (node-local) row
+// bounds: those reads only choose the aggregation (the path separator's row
+// classification, the mod-k system that picks the weights); every cut is
+// generated from a homogeneous aggregation of rows with their slacks and
+// right-hand side 0, whose slacks HighsTransformedLp substitutes through
+// slackLower/slackUpper (issue #436, sd_capacity_bound.md).
+//
+// Load-bearing on models with the exact strong-duality rows
+// (BilevelAnnotations::sd_exact_rows): there HighsSeparation registers the
+// generic separators next to ComplementarityCuts and SdCapBoundCuts on a
+// pair model, so a row pinned by row-active complementarity branching does
+// reach the transformed LP, and the global reading here is what keeps their
+// pooled cuts globally valid.  Pair models without the mark register only
+// ComplementarityCuts and SdCapBoundCuts, which ignore their transLp
+// argument.
 double HighsLpRelaxation::slackLower(HighsInt row,
                                      const HighsDomain& globaldom) const {
   switch (lprows[row].origin) {
@@ -1575,7 +1586,13 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
 
       return Status::kError;
     case LpStatus::kIterationLimit: {
-      if (!mipsolver.submip && resolve_on_error && allow_recovery_resolve_) {
+      // A budgeted MIP (submip_lp_iteration_limit) stops at its limit: the
+      // simplex solve was capped at the iterations it had left, so the
+      // limit is the budget, not a solve to recover.
+      const bool budgeted = mipsolver.submip_lp_iteration_limit !=
+                            std::numeric_limits<int64_t>::max();
+      if (!mipsolver.submip && !budgeted && resolve_on_error &&
+          allow_recovery_resolve_) {
         // M7: recover from the iteration limit with an interior point solve
         // of the same LP on a second instance of the same kind, then
         // re-solve from its basis.

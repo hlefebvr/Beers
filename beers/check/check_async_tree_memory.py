@@ -34,7 +34,10 @@ WARN = re.compile(r"Open-node storage estimate ([0-9.e+]+) MB \(of it LP "
 
 def run(threads, *options):
     args = [solver, "-i", str(INSTANCE), "-r", "mip-lp", "-j", str(threads),
-            "-t", "120", "-V"]
+            "-t", "120", "-V",
+            # the pair tree is under test, not the exact strong-duality
+            # formulation
+            "-o", "bilevel_sd_exact_row=off"]
     for o in options:
         args += ["-o", o]
     p = subprocess.run(args, env=ENV, text=True, stdout=subprocess.PIPE,

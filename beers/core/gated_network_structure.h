@@ -103,8 +103,8 @@ namespace beers
       // loss sum_{w in R(v)} w_w, and detect() accepts any dl[c] > eps as a
       // node weight.  A plain |R(v)| UNDER-estimates M_v on any instance
       // carrying a weight above 1, and an under-estimated M_v silently cuts
-      // off bilevel-feasible points through the McCormick row in
-      // add_exact_sd_row().
+      // off bilevel-feasible points through the McCormick rows of
+      // KktReformulation::enable_sd_exact_mode().
       //
       // M_v = W(R(v)) is a valid upper bound on h_v at SOME optimal dual
       // solution, for every y in the tree -- for ALL v AT ONCE (the

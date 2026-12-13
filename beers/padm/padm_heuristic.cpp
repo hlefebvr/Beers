@@ -229,7 +229,7 @@ PadmHeuristic::resume(const Options& options)
 	    if (stop_requested())
 	      stop_limit_ = StopLimit::STOP_FLAG;
 	    else if (options.tick_limit() > 0.0
-		     && ticks_used() < options.tick_limit())
+		     && ticks_used() < tick_budget(options))
 	      stop_limit_ = (last_exit_code_ == MIPSolverExitCode::TIME_LIMIT
 			     || last_exit_code_ == MIPSolverExitCode::OPTIMAL
 			     || last_exit_code_ == MIPSolverExitCode::SUBOPTIMAL)
@@ -749,7 +749,7 @@ PadmHeuristic::solve_tick_clamp(const Options& options) const
 	if (options.clamp_every_solve() && options.tick_limit() > 0.0)
 	  {
 	    const double left = std::max(1.0, options.clamp_factor()
-					 * (options.tick_limit() - ticks_used()));
+					 * (tick_budget(options) - ticks_used()));
 	    clamp = clamp > 0.0 ? std::min(clamp, left) : left;
 	  }
 	return clamp;

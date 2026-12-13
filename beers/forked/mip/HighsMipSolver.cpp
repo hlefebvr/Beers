@@ -385,8 +385,9 @@ void HighsMipSolver::run() {
     // The Presolve row of the KKT model block the driver opened: the model as
     // it will actually be solved, plus what presolve cost.  The
     // regular/complementarity split only says something when the model HAS
-    // pairs; the exact-SD form dropped them, so it gets the total alone
-    // rather than a "complementarity 0.00s" that is true by construction.
+    // pairs; a model whose pairs the bilevel presolve all resolved gets the
+    // total alone rather than a "complementarity 0.00s" that is true by
+    // construction.
     const bool has_pairs = !model_->bilevel_.pairs.empty() ||
                            !model_->bilevel_.row_pairs.empty();
     const long long pairs =

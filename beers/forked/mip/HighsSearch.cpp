@@ -1765,6 +1765,14 @@ HighsSearch::NodeResult HighsSearch::branch() {
     //
     // LP relaxation instantiation
     HighsLpRelaxation lpCopy(mipsolver);
+    // The temporary LP belongs to this search's worker, as every other
+    // worker LP: under the parallel lock a candidate it finds goes to the
+    // worker's buffer and a dual proof uses the worker's global domain.
+    // Without a worker, the LP would call the serial addIncumbent from a
+    // worker thread, which writes the master domain while the other
+    // workers run.  Set before loadNodeLp, so that loadModel takes the
+    // worker's global bounds (the master's at -j 1, where they agree).
+    lpCopy.setMipWorker(mipworker);
     loadNodeLp(lpCopy);
     // temporarily use the fresh LP for the HighsSearch class
     std::unique_ptr<beers::NodeRelaxation> outerRelaxation =

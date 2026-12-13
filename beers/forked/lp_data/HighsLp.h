@@ -444,6 +444,26 @@ class HighsLp {
     // pairs to exist.
     bool from_driver = false;
 
+    // Does this model carry the exact strong-duality rows of a leader whose
+    // linking columns are binary (KktReformulation::enable_sd_exact_mode)
+    // NEXT TO its complementarity pairs?  With those rows every point with
+    // an integral leader that satisfies the rows is bilevel feasible, so the
+    // integer program on the rows alone is a complete formulation and the
+    // pairs are implied.  Two decisions that otherwise follow "pairs
+    // present" read this instead: the generic MIP separators are registered
+    // (HighsSeparation) and the stock primal heuristics run
+    // (HighsPrimalHeuristics).  Neither decision is needed for soundness:
+    // a generic cut is valid for the row model, which contains every point
+    // of the pair model, and every incumbent candidate still passes the
+    // complementarity check of addIncumbent.
+    //
+    // It carries no indices, so like from_driver it is not part of empty()
+    // and needs no presolve remap.  Its readers ask the ORIGINAL model
+    // (HighsMipSolver::orig_model_), which no presolve round and no restart
+    // rebuilds; a sub-MIP's original model is the copy solveSubMip builds,
+    // which inherits the mark (HighsPrimalHeuristics::solveSubMip).
+    bool sd_exact_rows = false;
+
     bool from_bilevel_driver() const {
       return from_driver || !pairs.empty() || !row_pairs.empty();
     }
@@ -465,6 +485,7 @@ class HighsLp {
       follower_free_duals.clear();
       prep_time.clear();
       from_driver = false;
+      sd_exact_rows = false;
     }
   };
 

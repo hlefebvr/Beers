@@ -64,6 +64,12 @@ namespace beers
       /// > 0 replaces the wall-clock stop with a deterministic work budget
       /// (cumulative synthetic ticks across both ADM solvers).
       double       tick_limit()                   const { return tick_limit_; }
+      /// > 0: once the run holds a point of its own, its tick budget falls
+      /// to min(tick_limit(), this) (PadmHeuristic::tick_budget).  The root
+      /// run of a MIP 1st block started without a point sets it to the
+      /// budget a run with a point gets: the no-point allowance buys a first
+      /// point, not the improvement rounds after it.
+      double       point_tick_limit()             const { return point_tick_limit_; }
       /// > 0 arms a PROGRESS probe: if the run has not completed a single ADM
       /// alternation once this many ticks are spent, it never will within any
       /// budget we would grant, so abort instead of spending the rest.
@@ -141,6 +147,7 @@ namespace beers
       { max_inner_iteration_ = max_inner_iter; return *this; }
 
       Options& tick_limit(double v) { tick_limit_ = v; return *this; }
+      Options& point_tick_limit(double v) { point_tick_limit_ = v; return *this; }
 
       /// > 0 aborts the run if NO ADM alternation has completed by the time
       /// this many ticks are spent.  See probe_tick_limit().
@@ -222,6 +229,7 @@ namespace beers
 	max_inner_iteration_	       = IntValue(100);
 	time_limit_		       = std::chrono::seconds(300);
 	tick_limit_		       = 0.0;
+	point_tick_limit_	       = 0.0;
 	probe_tick_limit_	       = 0.0;
 	penalty_param_		       = Real(1);
 	penalty_param_update_factor_  = Real(2);
@@ -250,6 +258,7 @@ namespace beers
       /// Time limit
       TimeDuration time_limit_;
       double       tick_limit_ = 0.0;
+      double       point_tick_limit_ = 0.0;
       double       probe_tick_limit_ = 0.0;
 
       /// Tolerance for the error in the strong duality equation.

@@ -1765,7 +1765,13 @@ bool TreeSearchDriver::run() {
     // and deadlocking the pause.  Today nothing under the parallel lock
     // spawns (parallel simplex is disabled upstream, the clique for_each is
     // lock-gated, sub-MIPs run one worker); this guard turns a future
-    // violation into an assert instead of a hang.
+    // violation into an assert instead of a hang.  The pause itself runs
+    // with the lock off and may spawn nested tasks (the clique table's
+    // for_each, for one).  That is fine: the main thread's taskWait on such
+    // a nested group pops only tasks above the group's deque head, never an
+    // older, still queued worker-loop task; an idle thread may steal such a
+    // task during the pause, and that worker increments `running`, sees
+    // `pausing` and parks before it touches shared state.
     static thread_local bool in_worker_loop = false;
     // A worker task the scheduler did not hand over at its spawn (the push
     // found no thread on the sleeper stack: the thread had just started or
@@ -1886,6 +1892,10 @@ bool TreeSearchDriver::run() {
         std::cout << "[async-tree] workers=" << k
                   << " steals=" << st.steals.load()
                   << " pauses=" << st.pauses.load() << mem
+                  << " capcuts-parallel="
+                  << mipdata_->sdcap_cuts_parallel_.load()
+                  << " capcuts-side-workers="
+                  << mipdata_->sdcap_cuts_side_workers_.load()
                   << " armed-at-node=" << async_armed_at_node
                   << " (min-open " << async_min_open << ")" << tail << "\n";
       }

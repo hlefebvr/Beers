@@ -8,7 +8,11 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on a model with complementarity pairs
 (with integer columns too since 2026-11-27, when the interim serial-tree rule
 for them was deleted, see "Tree restarts in the asynchronous tree" below);
-models without pairs keep upstream's barrier loop.  Until 2026-11-30
+models whose presolved form has no pairs keep upstream's barrier loop
+(since 2026-12-10 the exact strong-duality rows keep the pairs, so the
+models they binarize run the asynchronous tree too; a bilevel model
+reaches the barrier loop only when the presolve resolves every pair and
+integer columns remain).  Until 2026-11-30
 `-o mip_search_simulate_concurrency=true` also sent pair models
 through the barrier loop (with a 2 s / 5000-node deferred ramp, a worker cap
 of threads + 1 and 15-node plunges once the cut-use detector confirmed
@@ -40,7 +44,11 @@ and propagation over globally valid cuts.  A queued node is bounds plus
 branch marks *relative to the donor's copy*; installed against a copy that
 differs by such facts it decodes to a subproblem that is larger or smaller
 by a region containing no improving solution -- wasted work at worst, never
-a lost optimum.  Pauses re-equalise the copies.
+a lost optimum.  Pauses re-equalise the copies.  Next to the SD capacity
+cut, whose bound holds only at a representative follower dual, the same
+invariant carries over: every channel between workers is listed and proven
+in [sd_capacity_bound.md](sd_capacity_bound.md), "The parallel tree next to
+the capacity cut (#434)".
 
 **Frontier gate.** The workers spawn only once the serial search has
 opened 8 nodes per thread; until then the
@@ -205,8 +213,28 @@ last round before the loop exits (a limit, or the queue running empty).
 A limit reached during a replay ends it (`discarded`), and a restart
 discards the queue (other column space).  `-V` prints `[node-hook] deferred
 node points: buffered= evicted= replayed= discarded= unreplayed= syncs=
-max-per-sync=` (`buffered` = the sum of the other four); ctests
-`beers_node_hook_parallel_async` and `beers_node_hook_parallel_barrier`.
+max-per-sync=` (`buffered` = the sum of the other four); ctest
+`beers_node_hook_parallel_async`.
+
+*The barrier loop's replay.*  The loop is chosen from the pairs of the
+PRESOLVED model (`TreeSearchDriver`), and the hook is installed whether or
+not pairs remain.  A bilevel model that uses it needs all of: at least two
+threads, a node heuristic installed, integer columns, and no pair left
+after presolve.  From 2026-12-10 (the exact strong-duality rows keep the
+pairs) until issue #104 no bilevel model of the test instances had that
+shape: under `-r mip-lp` a leader with integer columns got no node
+heuristic.  Since issue #104 it does, and a leader with integer columns
+over a lower level that the bilevel presolve resolves completely reaches
+the loop.  The case uses a constructed model,
+`synthetic/synth_barrier_mkp`: 70 binary leader columns in five correlated
+knapsack rows over a follower without rows (a scan of the 434 curated
+instances under `-r mip-lp`, 8 s each, found no pair-free presolved model
+with a tree small enough for a test).  ctest
+`beers_node_hook_parallel_barrier` runs it at `-j 2` with the root
+heuristics off (root PADM's MIP first block is the whole leader problem
+there and closes the root) under a 2000-node limit and requires the
+barrier loop, at least three syncs and at least 32 replayed points, with
+a `-j 1` control (measured: 6 syncs, 82 replayed).
 
 What the hook sees: the node point of whichever worker hit the cadence, up
 to one pause interval old (its node may have branched or been pruned since:
@@ -243,8 +271,10 @@ Until this date the asynchronous tree had neither, outside the stock vote
 of its single-worker pre-phase.
 
 *What the asynchronous tree lacked, per relaxation.*  Under `-r lp-lp` every
-model with pairs is pure-pair (a model the exact SD row binarizes has no
-pairs left and runs the barrier loop, restarts included): the stock vote and
+model with pairs is pure-pair (until 2026-12-10 a model the exact SD row
+binarized had no pairs left and ran the barrier loop, restarts included;
+it now keeps its pairs and is a model with integer columns in the
+asynchronous tree): the stock vote and
 the root restarts never fire there, and the incumbent trigger is the only
 restart the asynchronous tree lacked.  In the 434-instance `-j 1` run of
 2026-11-19 (`pr61-434-300`) it fired on 7 instances, 6 of them at the time

@@ -441,7 +441,7 @@ namespace beers
                                          bool quiet) const
       {
         std::unique_ptr<PadmProblem> p(
-          new PadmProblem(r_.data_, RelaxationMode::LP_LP));
+          new PadmProblem(r_.data_));
         // Output stays OFF regardless of -V.  -V is the HOST solve's
         // verbosity; PADM's two block LPs are internal machinery re-solved
         // once per ADM iteration, so forwarding it printed a full HiGHS
@@ -2099,6 +2099,8 @@ namespace beers
             return false;
           }
         P.stop_obj = dvs_stop_obj();
+        // int_row_viol is printed only on the log line below
+        P.count_row_viol = root_primal_config().log;
         dvs_budget_mode(P, data_out);
         HeuristicManager::HeurRunning live_mark(r_.heur_, "DVS");
         const bool seeded = z_obj < 1e300;
@@ -2141,7 +2143,8 @@ namespace beers
                     "lp_iters=%lld ftran=%d t_best=%.3f t_dstart=%.3f "
                     "t_startlp=%.3f cap=%.1f presolve=%d t_lp=%.3f t_move=%.3f "
                     "t_ftran=%.3f hits=%lld ticks=%.4g eff=%.3f time=%.3f "
-                    "root_eff=%.3f max_dry=%.3f\n",
+                    "root_eff=%.3f max_dry=%.3f int_fixed=%d "
+                    "int_row_viol=%d\n",
                     tag, src, st.start_obj, st.best_obj,
                     st.result, st.start_gap, st.min_gap, st.feas_lps,
                     st.feas_moves, st.t_feas, st.iters, st.moves, st.improving,
@@ -2150,7 +2153,8 @@ namespace beers
                     int(P.start_presolve), st.t_lp, st.t_move, st.t_ftran,
                     st.cache_hits, st.ticks, st.effort, double(dc.secs),
                     double(data_out->synthetic_ticks)
-                      / double(det_ticks_per_sec()), st.max_dry);
+                      / double(det_ticks_per_sec()), st.max_dry,
+                    st.int_fixed, st.int_row_viol);
           }
         r_.heur_.record_heur_result(
           {row, dc.found, dc.found ? dc.obj : Real(0), dc.secs});
@@ -2165,7 +2169,7 @@ namespace beers
                               const char* tag, const char* row)
       {
         const RootPrimalConfig& rpc = root_primal_config();
-        if (!r_.heur_.features_.bilevel_dvs_seeded || r_.sd_exact_mode())
+        if (!r_.heur_.features_.bilevel_dvs_seeded)
           return;
         // dvs_max_nnz: the seeded walk is DEAD on big models, so do not
         // pay its start LP there.  Measured over rpb-lean-434 and
@@ -2241,8 +2245,6 @@ namespace beers
                                 double cap, bool presolve, bool ipm,
                                 const char* row, const RealVector* from)
       {
-        if (r_.sd_exact_mode())
-          return;
         const RealVector& seed = from ? *from : r_.heur_.heur_root_seed_;
         if (Dimension(seed.size()) != ::beers::util::hgs_num_vars(r_.model_))
           return;
@@ -2819,11 +2821,15 @@ namespace beers
         r_.heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
 
         Real time_cap = r_.heur_.padm_opts_.time_limit;
+        // the budget of this run without the no-point override (below)
+        Real point_cap = Real(-1);
         if (time_cap <= Real(0))
           {
             time_cap = r_.heur_.heur_pool_ > Real(0)
               ? r_.heur_.heur_pool_left()
               : Real(0.1) * r_.heur_.padm_opts_.bnb_time_limit;
+            if (min_cap > time_cap)
+              point_cap = r_.heur_.heur_budget(time_cap, Real(1), data_out);
             // `min_cap` is the caller's "no point exists yet" override: the
             // completions may have spent the whole soft pool without
             // producing anything, and a PADM run floored at 1 s is not an
@@ -2859,6 +2865,11 @@ namespace beers
         // only a solve that crosses it is cut, where the run was over
         // budget anyway.  (docs/determinism.md, "Root-PADM work budget")
         spec.clamp_every = det_effort();
+        // With MIP blocks the no-point override buys a first point, not the
+        // improvement rounds after it (docs/heuristics.md, "PADM with MIP
+        // blocks"): once the run holds a point its budget falls to what a
+        // run with a point in hand gets.
+        spec.point_cap = point_cap;
 
         const auto padm_t0 = std::chrono::steady_clock::now();
 
@@ -2960,6 +2971,10 @@ namespace beers
           padm_root_options(spec.time_cap, spec.wall_cap, spec.penalty0);
         padm_options.quiet(spec.quiet).clamp_every_solve(spec.clamp_every)
           .record_warm_state(spec.record_warm);
+        if (det_effort() && spec.point_cap >= Real(0)
+            && slot->first_block_is_mip())
+          padm_options.point_tick_limit(
+            std::max(1.0, double(spec.point_cap) * det_ticks_per_sec()));
         const auto padm_attempt = [&](PadmSolver& p) {
           p.set_external_incumbent(pass_best);
           if (spec.seed_first)
@@ -3521,12 +3536,16 @@ namespace beers
             //    LP is a penalty subproblem, not the node relaxation, so its
             //    being hard says nothing about the tree: only the safety
             //    clamp kNodePadmSafetyClampFactor x the remaining budget,
-            //    which normal block solves never reach.
+            //    which normal LP block solves never reach.  A MIP 1st block
+            //    reaches any budget it is given (one solve took 37 s without
+            //    a point on neos-950242_0_100 under -r mip-lp), so it gets
+            //    factor 1 too (docs/heuristics.md, "PADM with MIP blocks").
             // (docs/determinism.md, "Node-PADM work budget")
             const double padm_budget_ticks = det_effort()
               ? double(padm_budget_secs) * det_ticks_per_sec() : 0.0;
             const double padm_clamp_factor =
-              have_ub ? 1.0 : kNodePadmSafetyClampFactor;
+              have_ub || r_.heur_.padm_problem_->first_block_is_mip()
+                ? 1.0 : kNodePadmSafetyClampFactor;
             padm_options
               .time_limit(det_effort()
                 ? std::max(Real(0), r_.heur_.wall_left(data_out))
@@ -3713,22 +3732,17 @@ namespace beers
         for (Index k = 0; k < n_duals; ++k)
           sol[r_.first_dual_var_idx_ + k] = duals[k];
 
-        // bilevel_sd_exact_row fired: there are no complementarity slack columns to
-        // fill (add_complementarity_pairs()'s sd_exact_mode_ early-out), so
-        // instead fill the u_v McCormick columns directly from the incoming
-        // xy/duals -- no LP solve, no side model (see add_exact_sd_row()).
-        if (r_.sd_exact_mode_)
-          {
-            for (Index r = 0; r < (Index) r_.sd_exact_links_by_row_.size(); ++r)
-              {
-                const SdExactLink& link = r_.sd_exact_links_by_row_[r];
-                if (link.u_col < 0) continue;
-                sol[link.u_col] = std::max(Real(0), duals[r] - link.M * xy[link.x_col]);
-              }
-          }
-        // else: no slack columns exist (bound pairs sit on y directly) and
-        // the model carries no z auxiliaries (the static lin_sd block is
-        // deleted), so the primal and dual copies above are the whole point.
+        // bilevel_sd_exact_row fired: fill the product columns of the exact
+        // rows directly from the incoming xy/duals -- no LP solve, no side
+        // model.  The list is empty otherwise.
+        for (const auto& pr : r_.sd_exact_products_)
+          sol[pr.col] = (duals[pr.row] - pr.lo)
+                        * (pr.complemented ? Real(1) - xy[pr.x_col]
+                                           : xy[pr.x_col]);
+        // No other auxiliary column exists: bound pairs sit on y directly
+        // and the model carries no z auxiliaries (the static lin_sd block is
+        // deleted), so the primal and dual copies above and the products are
+        // the whole point.
 
         return sol;
       }
@@ -4129,10 +4143,9 @@ namespace beers
             xy.insert(xy.end(), y.begin(), y.end());
             // The duals are COMPLETED here, by an LP at the fixed primal
             // point (user_complete_duals), not left to the certifier's dual
-            // repair: that one is pair-based and does not run on a model
-            // without complementarity pairs (the SD-exact path), where every
-            // zero-dual submission would be refused.  The completed vector
-            // still goes through the full certification.
+            // repair, so a primal-only submission does not depend on that
+            // repair finding duals from zeros.  The completed vector still
+            // goes through the full certification.
             // The -t deadline binds in both modes: in det mode the tick
             // account alone would let the completion start (or run) past it.
             const double deadline = ctx_.deadline_left();

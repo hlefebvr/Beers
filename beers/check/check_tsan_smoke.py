@@ -88,6 +88,10 @@ def run(beers, root, solver):
     cmd = [solver or beers,
            "-i", str(Path(root) / "benchmark-interdiction/K5050W12.KNP"),
            "-r", "mip-lp", "-j", "4", "--parallel-tree",
+           # the parallel pair tree is under test: with the exact
+           # strong-duality rows of the declared-binary leader the run
+           # ends at the root
+           "-o", "bilevel_sd_exact_row=off",
            "-o", "mip_max_nodes=8000"]
     failed, p, _ = judge(cmd)
     if failed:

@@ -185,8 +185,9 @@ namespace beers
        *          the follower objective (dl) -- see report_structure()'s
        *          docstring for the full derivation. Factored out of
        *          report_structure() (which only printed it) so it can also
-       *          gate KktReformulation::enable_sd_exact_mode() (bilevel_sd_exact_row):
-       *          dropping complementarity is only sound when the leader's
+       *          gate the implied binarity of the linking leader columns
+       *          (sd_exact::linking_binarity, bilevel_sd_exact_row): a
+       *          binary optimum exists only when the leader's
        *          own objective actually correlates with minimizing the
        *          follower's value, which is exactly this certificate --
        *          the inter-fire structural fingerprint alone (LL rows only)

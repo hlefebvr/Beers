@@ -288,6 +288,22 @@ if(BUILD_BEERS)
     _beers_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "")
   endmacro()
 
+  # The bilevel primal heuristics that run under -r mip-lp with integer
+  # leader columns since issue #104.  A case that tests a tree mechanism
+  # under -r mip-lp switches them off (their early incumbents close the
+  # tree it needs), which gives the solve it had before; the C++ drivers
+  # use the same set (TestUtil.hpp, kMipLpTreeHeuristicsOff).
+  # BEERS_MIPLP_TREE_HEUR_OFF_O: as -o pairs; ..._SA: as --solver-arg pairs
+  # of check_kkt_bounds.py.
+  set(BEERS_MIPLP_TREE_HEUR_OFF_O)
+  set(BEERS_MIPLP_TREE_HEUR_OFF_SA)
+  foreach(_o bilevel_greedy=off bilevel_padm_root=off bilevel_padm_node=off
+             bilevel_dvs_seeded=off bilevel_dvs_root_lp=off
+             bilevel_dvs_no_point=off)
+    list(APPEND BEERS_MIPLP_TREE_HEUR_OFF_O -o ${_o})
+    list(APPEND BEERS_MIPLP_TREE_HEUR_OFF_SA --solver-arg=-o --solver-arg=${_o})
+  endforeach()
+
   macro(add_beers_test_pscost TEST_NAME INSTANCE_RELPATH TIME_LIMIT)
     _beers_test("${TEST_NAME}" "${INSTANCE_RELPATH}" ${TIME_LIMIT} "_pscost" --branching-rule pseudocost)
   endmacro()
@@ -417,32 +433,70 @@ if(BUILD_BEERS)
     # (K5050W12.KNP gets an aggregated row; an instance with a single
     # overestimator type per link has none, its corner being the exact
     # projection.)
+    # The tests of the pair tree under -r mip-lp below run with
+    # bilevel_sd_exact_row=off: on these instances every linking leader column
+    # is declared binary and every linked follower dual is bounded, so the
+    # default adds the exact strong-duality rows.  The tree then closes at or
+    # near the root, before the mechanism under test is reached.
     _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 10
               "_miplp_sd_restart"
               --relaxation mip-lp --threads 1
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
               --require "^  SD root block .*aggregated row derived.*[1-9] corner rows? appended"
               --require "^.pair-restart. #1 "
               --require "^  Solution status +feasible")
-    # The mip-lp heuristic gate (KktReformulation::setup_root_heuristics,
-    # issue #104; heuristics.md): a leader without integer columns makes the
-    # mip-lp model the lp-lp model, so the root heuristics run (h80x6320d has
-    # a continuous leader); with integer leader columns they stay off
-    # (bmilplib_110_10, the matched control: its lp-lp run has the table).
+    # The bilevel heuristics under -r mip-lp (issue #104; heuristics.md,
+    # "mip-lp heuristics"): they run whether or not the leader has integer
+    # columns.  h80x6320d has a continuous leader (the mip-lp model is the
+    # lp-lp model); the cases below it each prove one engine's incumbent on
+    # a leader with integer columns, under -V, whose line names the count.
     _beers_test(beers_h80x6320d_0_100 "benchmark-mixed-integer/h80x6320d_0_100" 20
               "_miplp_heuristics_on"
               --relaxation mip-lp --threads 1 --solver-arg=-V
               --require "^  Relaxation +mip-lp$"
-              --require "^[[]heuristics[]] enabled under mip-lp: the leader has no integer columns$"
+              --require "^[[]heuristics[]] enabled under mip-lp: 0 integer leader columns$"
               --require "^  Heuristics +objective"
-              --require "^ +[*]? +Completion +[0-9]"
-              --forbid  "disabled [(]mip-lp with")
-    _beers_test(beers_bmilplib_110_10 "benchmark-mixed-integer/bmilplib_110_10" 15
-              "_miplp_heuristics_off"
+              --require "^ +[*]? +Completion +[0-9]")
+    # The completion: on T1-6-2 (50 integer leader columns) its point from
+    # the root LP leader, rounded, is the optimum and the injected one.
+    _beers_test(beers_T1-6-2 "benchmark-pure-integer/T1-6-2" 30
+              "_miplp_heuristic_completion"
               --relaxation mip-lp --threads 1 --solver-arg=-V
-              --require "^  Relaxation +mip-lp$"
-              --require "^[[]padm-root[]] disabled [(]mip-lp with 110 integer leader columns[)]$"
-              --forbid  "^  Heuristics +objective"
-              --forbid  "enabled under mip-lp")
+              --require-optimal --reference-optimum -134.666666667
+              --require "^[[]heuristics[]] enabled under mip-lp: 50 integer leader columns$"
+              --require "^ +[*] +Completion +-134[.]666")
+    # PADM: on K5050W12.KNP (50 integer leader columns) its first block is a
+    # MIP, and its point is the optimum 4 562 and the injected one.
+    _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 30
+              "_miplp_heuristic_padm"
+              --relaxation mip-lp --threads 1 --solver-arg=-V
+              --require-optimal --reference-optimum 4562
+              --require "^[[]heuristics[]] enabled under mip-lp: 50 integer leader columns$"
+              --require "^ +[*] +PADM +4562 ")
+    # The dual vertex search: on bmilplib_410_8 (410 integer leader columns,
+    # which the root-LP lane walks fixed: int_fixed=410) the lane's point is
+    # the injected one.  The completion and PADM are off, so the case shows
+    # this engine's own point (PADM's beats it with both on).
+    _beers_test(beers_bmilplib_410_8 "benchmark-mixed-integer/bmilplib_410_8" 60
+              "_miplp_heuristic_dvs"
+              --relaxation mip-lp --threads 1 --solver-arg=-V
+              --solver-arg=-o --solver-arg=mip_max_nodes=1
+              --solver-arg=-o --solver-arg=bilevel_greedy=off
+              --solver-arg=-o --solver-arg=bilevel_padm_root=off
+              --solver-arg=-o --solver-arg=bilevel_padm_node=off
+              --require "^[[]heuristics[]] enabled under mip-lp: 410 integer leader columns$"
+              --require "^[[]dvs-rootlp[]] .* int_fixed=410 int_row_viol=[0-9]+$"
+              --require "^ +[*] +DVS [(]root LP[)] +-?[0-9]")
+    # The integer-column walk also runs on an exact strong-duality model
+    # under -r lp-lp (binarized linking columns): the search refused every
+    # model with an integer column before issue #104.  The seeded walk starts
+    # from the completion's point (21) with its 24 binary columns fixed, finds
+    # its start vertex's pinned LP feasible there (start=21) and pivots on the
+    # follower's dual polyhedron (205 moves measured).
+    _beers_test(beers_tree-25_1-3-3_001 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
+              "_dvs_integer_walk"
+              --threads 1 --solver-arg=-V --require-optimal --reference-optimum 13
+              --require "^[[]dvs-seeded[]] src=[^ ]+ src_obj=21 start=21 .* moves=[1-9][0-9]* .* int_fixed=24 int_row_viol=0$")
     # Incumbent restarts of pair models with integer columns
     # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
     # interKP-400-100-4-3 at seed 1 the second stock restart's rebuild is
@@ -469,6 +523,8 @@ if(BUILD_BEERS)
     _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 300
               "_miplp_restart_policy"
               --relaxation mip-lp --threads 1
+              ${BEERS_MIPLP_TREE_HEUR_OFF_SA}
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
               --solver-arg=--seed --solver-arg=1
               --solver-arg=-o --solver-arg=mip_max_nodes=60000
               --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), [0-9]+ of 801 open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff"
@@ -476,6 +532,7 @@ if(BUILD_BEERS)
     _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 300
               "_miplp_restart_policy_off"
               --relaxation mip-lp --threads 1
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
               --solver-arg=--seed --solver-arg=1
               --solver-arg=-o --solver-arg=mip_max_nodes=60000
               --solver-arg=-o --solver-arg=bilevel_mixed_pair_restarts=off
@@ -490,10 +547,14 @@ if(BUILD_BEERS)
     # that the first round kept free sides on a nonzero number of columns,
     # and that no restart keeps any.  It checks the rule only: it does not
     # reach the leaf closure that the rule protects (a rejected leaf point
-    # beyond a bound the restart's presolve relied on).
+    # beyond a bound the restart's presolve relied on).  Like the other pair
+    # tree cases under -r mip-lp it runs with bilevel_sd_exact_row=off: with
+    # the exact rows the root takes about 12 s and the tree reaches a few
+    # hundred nodes in 20 s, far from the first restart at node 2 226.
     _beers_test(beers_interKP-400-100-4-3 "benchmark-interdiction/interKP-400-100-4-3" 20
               "_miplp_restart_free_sides"
               --relaxation mip-lp --threads 1
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
               --solver-arg=--seed --solver-arg=0
               --require "^[[]lp-free-sides[]] restart #1: LP columns with a free side kept: 0 [(]first round: [1-9][0-9]*[)]$"
               --forbid  "^[[]lp-free-sides[]] restart #[0-9]+: LP columns with a free side kept: [1-9]")
@@ -544,7 +605,9 @@ if(BUILD_BEERS)
     # does: a handed point leaves the probe pass nothing to resolve.
     _beers_test(beers_weish11.dat-50 "benchmark-interdiction/weish11.dat-50" 60
               "_miplp_incumbent_check_probe"
-              --relaxation mip-lp --threads 1 --require-optimal
+              --relaxation mip-lp --threads 1
+              ${BEERS_MIPLP_TREE_HEUR_OFF_SA} --require-optimal
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
               --reference-optimum 595.905882353
               --solver-arg=--seed --solver-arg=7
               --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
@@ -582,6 +645,7 @@ if(BUILD_BEERS)
       setup,tree 1 60000 4562 --require-optimal
       -o bilevel_guessed_cutoff_submip=off
       -o bilevel_root_heuristics=off -o mip_heuristic_effort=0
+      -o bilevel_sd_exact_row=off
       "^\\[test\\] point 1 offered after setup"
       "^\\[test\\] point 2 offered at the top of a tree round, incumbent 6471$"
       "^\\[pair-restart\\] incumbent trigger at node [0-9]+: 6471 -> 4562 ")
@@ -603,7 +667,9 @@ if(BUILD_BEERS)
     # and its controls show the call schedule at every seed.
     _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 120
               "_miplp_guessed_cutoff"
-              --relaxation mip-lp --threads 1 --require-optimal
+              --relaxation mip-lp --threads 1
+              ${BEERS_MIPLP_TREE_HEUR_OFF_SA} --require-optimal
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
               --reference-optimum 4755
               --solver-arg=--seed --solver-arg=6
               --solver-arg=-o --solver-arg=mip_max_nodes=50000
@@ -632,9 +698,21 @@ if(BUILD_BEERS)
       setup 0 100000000 759.423076923 --require-incumbent --echo
       --stop-after 2 "^\\[guessed-cutoff\\] at work"
       -o mip_allow_restart=false
+      -o bilevel_sd_exact_row=off
       "^\\[test\\] point 1 offered after setup")
   set_tests_properties(beers_weish13.dat-50_miplp_guessed_cutoff_refuted
     PROPERTIES TIMEOUT 300)
+  # A user point of another width is declined, not read: weish13.dat-50 gets
+  # the exact strong-duality rows of its declared-binary leader, so its KKT
+  # model has product columns that the stored point (written for the pair
+  # model) lacks.
+  add_test(NAME beers_weish13.dat-50_miplp_user_point_other_width
+    COMMAND beers-test-injected-incumbent
+      "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/weish13.dat-50"
+      "${BEERS_CHECK_POINTS}/weish13.dat-50_optimum.sol"
+      setup 0 1 759.423076923 --other-width
+      "^\\[test\\] point 1 offered after setup"
+      "User solution has [0-9]+ entries, the model has [0-9]+ columns: ignored$")
   # Its controls: with bilevel_guessed_cutoff_submip off, and under the
   # literature preset (which sets it off), the same run makes no call up to
   # 100 000 LP iterations (--stop-at-lp-iterations; the run must get
@@ -654,6 +732,7 @@ if(BUILD_BEERS)
         setup 0 100000000 759.423076923 --require-incumbent
         --stop-at-lp-iterations 100000 ${_ctl_args}
         -o mip_allow_restart=false
+        -o bilevel_sd_exact_row=off
         "^\\[test\\] point 1 offered after setup"
         "!guessed-cutoff")
   endforeach()
@@ -671,7 +750,7 @@ if(BUILD_BEERS)
     COMMAND beers-test-injected-incumbent
       "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/general20-20-20-20-20-2"
       "${BEERS_CHECK_POINTS}/general20-20-20-20-20-2_two_relaxed_rows.sol"
-      tree 0 100000 99941 --require-optimal
+      tree 0 100000 99941 --require-optimal ${BEERS_MIPLP_TREE_HEUR_OFF_O}
       "^\\[test\\] point 1 offered"
       "^\\[one-opt\\] objective 199941 -> 99941 at node ")
   foreach(_ctl off literature)
@@ -726,7 +805,9 @@ if(BUILD_BEERS)
       beers_miblp_20_20_50_0110_15_5_miplp_restarts
       beers_K5050W12.KNP_miplp_sd_restart
       beers_h80x6320d_0_100_miplp_heuristics_on
-      beers_bmilplib_110_10_miplp_heuristics_off
+      beers_T1-6-2_miplp_heuristic_completion
+      beers_K5050W12.KNP_miplp_heuristic_padm
+      beers_bmilplib_410_8_miplp_heuristic_dvs
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
     # Fractional bounds on integer leader columns (issue #165).  UL row
@@ -1032,6 +1113,7 @@ if(BUILD_BEERS)
                 "benchmark-mixed-integer/exp-1-500-5-5_0_100" 10
                 "_miplp_restart_pools_s${_seed}"
                 --relaxation mip-lp --threads 1
+                ${BEERS_MIPLP_TREE_HEUR_OFF_SA}
                 --solver-arg=--seed --solver-arg=${_seed}
                 --require "(?s)^.pair-restart. #1 .*. [1-9][0-9]* corner rows? appended "
                 --require "^.pair-restart. #2 "
@@ -1112,12 +1194,19 @@ if(BUILD_BEERS)
     # the canonical point, at least 30 needed).  general20-20-10-20-20-4
     # (generalized interdiction) has an incumbent, no free column and 19
     # coupled follower rows, but 20 pair duals without a finite bound: the bounded-dual condition alone keeps the
-    # rule off.  The runs stop on a node limit, not on the clock.
+    # rule off.  The runs stop on a node limit, not on the clock.  The
+    # mip-lp case runs with the exact strong-duality rows off and the bilevel
+    # heuristics of issue #104 off: OR10x500 has a declared-binary leader, so
+    # the exact rows would be built, and both they (through the sub-MIP
+    # heuristic they admit, which finds a point at the root) and the bilevel
+    # heuristics give an incumbent before the first pair branching, which
+    # removes the no-incumbent premise.
     add_test(
       NAME beers_branching_point_auto_no_incumbent
       COMMAND $<TARGET_FILE:beers>
               -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
               -r mip-lp -t 120 -j 1 -V -o mip_max_nodes=500
+              -o bilevel_sd_exact_row=off ${BEERS_MIPLP_TREE_HEUR_OFF_O}
     )
     set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
       ENVIRONMENT "BEERS_ALLOW_MIP_LP=1"
@@ -1163,6 +1252,7 @@ if(BUILD_BEERS)
       COMMAND $<TARGET_FILE:beers>
               -i "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/OR10x500-0.50_6.dat-0"
               -r mip-lp -t 120 -j 2 -o mip_max_nodes=5000
+              -o bilevel_sd_exact_row=off
     )
     set_tests_properties(beers_node_queue_self_check_async PROPERTIES
       ENVIRONMENT "BEERS_NODE_STACK_CHECK=1;BEERS_ALLOW_MIP_LP=1"
@@ -1559,6 +1649,11 @@ if(BUILD_BEERS)
     # cannot fail it.  PROCESSORS 2 tells ctest -j that its -j 2 run keeps two
     # threads busy; it schedules, it does not reserve CPUs against other
     # processes.
+    # The barrier loop runs a model whose PRESOLVED form has no pairs:
+    # synth_barrier_mkp under -r mip-lp, a binary leader over a follower the
+    # bilevel presolve resolves; since issue #104 such a leader gets the node
+    # heuristics, so the hook is installed (parallel_tree_search.md, "The
+    # node-heuristic hook").
     foreach(_mode IN ITEMS async barrier)
       add_test(NAME "beers_node_hook_parallel_${_mode}"
                COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_node_hook_parallel.py"
@@ -1708,8 +1803,8 @@ if(BUILD_BEERS)
   # _sdoff arms only switch off bilevel_sd_exact_row; the -R root aggregation
   # is controlled separately by bilevel_sd_root_block.)
   # (beers/core/dual_bound_provider.hpp's DualBoundProvider
-  # interface, wired into beers/core/kkt_reformulation.hpp's
-  # setup_lazy_sd_projected / add_exact_sd_row). Both flags run through the
+  # interface, wired into KktReformulation::enable_sd_exact_mode through
+  # the LambdaBoundOracle). Both flags run through the
   # single beers binary -- no separate reference solver.
   # ---------------------------------------------------------------------------
 
@@ -1749,19 +1844,401 @@ if(BUILD_BEERS)
               "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 30 ""
               --require-optimal)
 
+    # The capacity cut in the parallel tree (sd_capacity_bound.md, "The
+    # parallel tree next to the capacity cut (#434)").  rndgraph-50_1-3-3_012
+    # publishes capacity links and, at two threads, opens the frontier gate
+    # (16 open nodes) in its serial pre-phase, which is deterministic, so the
+    # asynchronous tree runs on every run.  Optimum 69/7, both relaxations.
+    # The [async-tree] line (BEERS_VERBOSE) counts the capacity cuts added
+    # under the parallel lock and those added by a worker other than worker 0
+    # (the main thread); a positive side-worker count shows that a worker
+    # separated a capacity cut with its own incumbent bound, the step the
+    # proof's channel "capacity cuts in a worker" argues about (47 of 94 on
+    # this instance, seeds 0-4).  The _capoff control switches the capacity
+    # bound off: the same line must report zero, so the count is not
+    # vacuously positive.
+    foreach(_capj2_relax lp-lp mip-lp)
+      string(REPLACE "-" "" _capj2_tag "${_capj2_relax}")
+      _beers_test(beers_sd_capbound_async_j2_rndgraph50_012
+                "benchmark-network-interdiction/rndgraph-50_1-3-3_012" 120
+                "_${_capj2_tag}"
+                --relaxation ${_capj2_relax} --threads 2 --require-optimal
+                --reference-optimum 9.857142857142858
+                --solver-arg=-V
+                --require "^.sd-capbound-guard. on: "
+                --require "^.async-tree. workers=2 .* capcuts-parallel=[1-9][0-9]* capcuts-side-workers=[1-9][0-9]* armed-at-node=")
+      set_tests_properties(
+        beers_sd_capbound_async_j2_rndgraph50_012_${_capj2_tag}
+        PROPERTIES ENVIRONMENT "BEERS_VERBOSE=1;BEERS_ALLOW_MIP_LP=1")
+    endforeach()
+    _beers_test(beers_sd_capbound_async_j2_rndgraph50_012
+              "benchmark-network-interdiction/rndgraph-50_1-3-3_012" 120
+              "_capoff"
+              --threads 2 --require-optimal
+              --reference-optimum 9.857142857142858
+              --solver-arg=-V
+              --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
+              --forbid "^.sd-capbound-guard. on: "
+              --require "^.async-tree. workers=2 .* capcuts-parallel=0 capcuts-side-workers=0 armed-at-node=")
+    set_tests_properties(beers_sd_capbound_async_j2_rndgraph50_012_capoff
+      PROPERTIES ENVIRONMENT "BEERS_VERBOSE=1")
+
+    # The provider combination "implied binarity + reachability bound": the
+    # structural certificate makes the linking columns of tree-25 binary and
+    # the reachability bound boxes the capacity-row duals (the closed form
+    # alone does not).  The rows are built from one product per capacity row,
+    # the pairs stay registered (the Model row counts them), and the root
+    # strong-duality block is not installed.  Optimum 13.  Under -r mip-lp
+    # the same instance takes its binarity from the declared types.  The _off
+    # control is the pair model with the root block.
+    _beers_test(beers_tree25 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
+              "_lplp_sd_exact_implied_binary"
+              --threads 1 --require-optimal --reference-optimum 13
+              --require "^Detected implied-binary leader with bounded follower duals: adding the exact strong-duality rows [(]24 linking vars, 24 products, complementarity kept[)]$"
+              --require "^  Model +[0-9]+ rows, [0-9]+ cols, [0-9]+ nonzeros, [1-9][0-9]* compl. pairs "
+              --forbid "^  SD root block ")
+    _beers_test(beers_tree25 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
+              "_miplp_sd_exact_declared_binary_reachability"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum 13
+              --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]24 linking vars, 24 products, complementarity kept[)]$"
+              --require "^  Model +[0-9]+ rows, [0-9]+ cols, [0-9]+ nonzeros, [1-9][0-9]* compl. pairs "
+              --forbid "^  SD root block ")
+    _beers_test(beers_tree25 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
+              "_lplp_sd_exact_off"
+              --threads 1 --reference-optimum 13
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
+              --forbid "^Detected (implied|declared)-binary leader"
+              --require "^  SD root block ")
+    set_tests_properties(
+      beers_tree25_miplp_sd_exact_declared_binary_reachability
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+    # bilevel_derived_dual_bounds=off removes the closed form only.  On tree-25
+    # the reachability bound boxes every coupled dual by itself, so the rows
+    # are still built from implied binarity, optimum 13.
+    _beers_test(beers_tree25 "benchmark-network-interdiction/tree-25_1-3-3_001" 30
+              "_lplp_sd_exact_implied_binary_no_closed_form"
+              --threads 1 --require-optimal --reference-optimum 13
+              --solver-arg=-o --solver-arg=bilevel_derived_dual_bounds=off
+              --require "^Detected implied-binary leader with bounded follower duals: adding the exact strong-duality rows [(]24 linking vars, 24 products, complementarity kept[)]$")
+
+    # The reachability bound without network coverage, binarity from the
+    # declared types (-r mip-lp).  Two instances of the second review of
+    # PR #370 (generator gen6.py, seeds 206 and 375): a gated network whose
+    # capped nodes include arc tails, plus a follower block OUTSIDE the
+    # network (a column z_1 with follower objective, rows with leader entries
+    # and rhs != 0) and leader objective terms on y, so the network is not
+    # the whole lower level and the instance is not zero-sum.  The closed
+    # form bounds only the capacity rows of nodes that are never a tail (and
+    # the z_1 rows); the capacity-row duals of the tail nodes are boxed by
+    # the reachability bound alone (a = V2, V3, V4; b = V1, V3, V4).  The
+    # reference optima 5 and 3.5 are independent of the solver: brute force
+    # over the binary leader points with a follower LP and an optimistic
+    # leader LP on the follower-optimal face per point (scipy linprog).
+    # These tests fail if the reachability provider asked for coverage
+    # again: those duals would have no finite box, the rows would not be
+    # built and the "Detected" line would be missing (checked by mutation:
+    # with the reachability source registered only under coverage, the runs
+    # print "[sd-exact] not built: the dual of follower row lower_3 (#3)"
+    # (V2) and "... lower_2 (#2)" (V1) "... has the box [0, inf]" under -V
+    # and fall back to the pair tree).  On b the closed form is needed as
+    # well: with bilevel_derived_dual_bounds=off the dual of X0 has no box.
+    # The _off controls reach the same optima through the pair tree.
+    foreach(_reach_id a b)
+      if(_reach_id STREQUAL "a")
+        set(_reach_opt 5)
+        set(_reach_products 4)
+      else()
+        set(_reach_opt 3.5)
+        set(_reach_products 7)
+      endif()
+      _beers_test(beers_synth_sd_reach_declared_${_reach_id}
+                "synthetic/synth_sd_reach_declared_${_reach_id}" 30
+                "_miplp_sd_exact_declared_binary"
+                --relaxation mip-lp --threads 1 --require-optimal
+                --reference-optimum ${_reach_opt}
+                --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]4 linking vars, ${_reach_products} products, complementarity kept[)]$"
+                --forbid "^  SD root block ")
+      _beers_test(beers_synth_sd_reach_declared_${_reach_id}
+                "synthetic/synth_sd_reach_declared_${_reach_id}" 30
+                "_miplp_sd_exact_declared_binary_off"
+                --relaxation mip-lp --threads 1 --require-optimal
+                --reference-optimum ${_reach_opt}
+                --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
+                --forbid "^Detected declared-binary leader")
+      set_tests_properties(
+        beers_synth_sd_reach_declared_${_reach_id}_miplp_sd_exact_declared_binary
+        beers_synth_sd_reach_declared_${_reach_id}_miplp_sd_exact_declared_binary_off
+        PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+    endforeach()
+
+    # Implied binarity needs a network that is the whole lower level
+    # (sd_exact::linking_binarity).  Four variants of one gated network with
+    # continuous linking columns y_1, y_2, y_5, leader row y_1+y_2+y_5 <= 2 and
+    # follower value 8 - 2 (y_1+y_2+y_5) (the optima follow by hand from that):
+    #   _free            no further row: the certificate holds, the rows are
+    #                    built, optimum 4 at two interdictions.  Under -r mip-lp
+    #                    the linking columns are declared continuous, so the
+    #                    same implied source answers there.
+    #   _llrow           a FOLLOWER row y_1+y_2+y_5 <= 1.5 outside the network.
+    #                    Follower feasibility now depends on the leader point,
+    #                    the leader's feasible set is no integral polytope, and
+    #                    the optimum 5 is fractional.  The builder that asked
+    #                    for coverage only for the reachability bound declared
+    #                    the columns binary here and returned 6.
+    #   _llrow_declared  the same with y declared binary: under -r lp-lp the
+    #                    leader is relaxed (optimum 5, no rows); under -r mip-lp
+    #                    the declared types answer and 6 is the optimum.
+    #   _ulrow           the row as a LEADER row: the integral-polytope
+    #                    certificate refuses it, optimum 5.
+    _beers_test(beers_synth_sdcover_free "synthetic/synth_sdcover_free" 30
+              "_lplp_sd_exact_implied_binary"
+              --threads 1 --require-optimal --reference-optimum 4
+              --require "^Detected implied-binary leader with bounded follower duals: adding the exact strong-duality rows [(]3 linking vars, 3 products, complementarity kept[)]$")
+    _beers_test(beers_synth_sdcover_free "synthetic/synth_sdcover_free" 30
+              "_miplp_sd_exact_implied_binary"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum 4
+              --require "^Detected implied-binary leader with bounded follower duals: adding the exact strong-duality rows [(]3 linking vars, 3 products, complementarity kept[)]$")
+    foreach(_cov_mode lp-lp mip-lp)
+      string(REPLACE "-" "" _cov_tag "${_cov_mode}")
+      _beers_test(beers_synth_sdcover_llrow "synthetic/synth_sdcover_llrow" 30
+                "_${_cov_tag}_sd_exact_refused"
+                --relaxation ${_cov_mode} --threads 1 --require-optimal
+                --reference-optimum 5
+                --forbid "^Detected (implied|declared)-binary leader")
+      _beers_test(beers_synth_sdcover_ulrow "synthetic/synth_sdcover_ulrow" 30
+                "_${_cov_tag}_sd_exact_refused"
+                --relaxation ${_cov_mode} --threads 1 --require-optimal
+                --reference-optimum 5
+                --forbid "^Detected (implied|declared)-binary leader")
+    endforeach()
+    _beers_test(beers_synth_sdcover_llrow_declared
+              "synthetic/synth_sdcover_llrow_declared" 30
+              "_lplp_sd_exact_refused"
+              --threads 1 --require-optimal --reference-optimum 5
+              --forbid "^Detected (implied|declared)-binary leader")
+    _beers_test(beers_synth_sdcover_llrow_declared
+              "synthetic/synth_sdcover_llrow_declared" 30
+              "_miplp_sd_exact_declared_binary"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum 6
+              --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]3 linking vars, 3 products, complementarity kept[)]$")
+    set_tests_properties(
+      beers_synth_sdcover_free_miplp_sd_exact_implied_binary
+      beers_synth_sdcover_llrow_miplp_sd_exact_refused
+      beers_synth_sdcover_ulrow_miplp_sd_exact_refused
+      beers_synth_sdcover_llrow_declared_miplp_sd_exact_declared_binary
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+    # The two other legs of the coverage predicate
+    # (sd_exact::gated_network_covers_lower_level), each broken alone on
+    # synth_sdcover_free with y declared binary and a follower column
+    # z_1 in [0, 2] outside the network:
+    #   _objleg  z_1 carries follower objective 1 (and leader objective 1, so
+    #            the instance stays zero-sum) and sits in no row: the follower
+    #            takes z_1 = 2, optimum 4 + 2 = 6.
+    #   _rhsleg  z_1 has no objective and one follower row z_1 <= 1 without
+    #            leader entry: optimum 4.
+    # These legs are the capacity bound's (step (iv)), not the implied
+    # binarity's.  Under -r lp-lp the shared predicate still refuses the
+    # implied source (the -V line names the reason); under -r mip-lp the
+    # declared types build the rows and the capacity links are not published.
+    # The -V control on synth_sdcover_free publishes them.
+    foreach(_leg objleg rhsleg)
+      if(_leg STREQUAL "objleg")
+        set(_leg_opt 6)
+      else()
+        set(_leg_opt 4)
+      endif()
+      _beers_test(beers_synth_sdcover_${_leg} "synthetic/synth_sdcover_${_leg}" 30
+                "_lplp_sd_exact_refused"
+                --threads 1 --require-optimal --reference-optimum ${_leg_opt}
+                --solver-arg=-V
+                --forbid "^Detected (implied|declared)-binary leader"
+                --require "^[[]sd-exact[]] not built: linking column y_1 [(]#0[)] is not declared binary, and the implied source refuses: the network is not the whole lower level$")
+      _beers_test(beers_synth_sdcover_${_leg} "synthetic/synth_sdcover_${_leg}" 30
+                "_miplp_sd_exact_declared_binary_no_links"
+                --relaxation mip-lp --threads 1 --require-optimal
+                --reference-optimum ${_leg_opt} --solver-arg=-V
+                --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]3 linking vars, 3 products, complementarity kept[)]$"
+                --forbid "^[[]sd-capbound-lazy[]] published")
+      set_tests_properties(
+        beers_synth_sdcover_${_leg}_miplp_sd_exact_declared_binary_no_links
+        PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+    endforeach()
+    _beers_test(beers_synth_sdcover_free "synthetic/synth_sdcover_free" 30
+              "_miplp_sd_exact_capacity_links"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum 4 --solver-arg=-V
+              --require "^[[]sd-capbound-lazy[]] published 3 links")
+    set_tests_properties(
+      beers_synth_sdcover_free_miplp_sd_exact_capacity_links
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+
+    # The exact rows next to the pairs on the structural class, where the
+    # pair-free form used to run the barrier loop: rndgraph-50_1-3-3_002
+    # (implied binarity, reachability bound, 49 capacity links, optimum 9).
+    #   _j2       two workers run the asynchronous tree, with the lazy
+    #             capacity cuts.  Some runs restart, some do not (the trigger
+    #             depends on worker timing); the optimum must hold either way.
+    #   _restart  one thread at seed 0 restarts once from the tree (seed 2
+    #             until PADM's MIP first blocks lost their sub-MIPs, probing
+    #             and enumeration, issue #104; seeds 0, 8 and 9 restart and
+    #             separate after it now), so the capacity links and the product columns
+    #             go through the restart presolve's column remap.  The run
+    #             must separate capacity cuts AFTER the restart:
+    #             BEERS_SD_CAPBOUND_DEBUG prints the remap of the links per
+    #             presolve ("gen 2" = after the first restart of this solve; a
+    #             sub-MIP's own presolve prints "gen 1") and each separation
+    #             round with cuts, both on stderr, so their order is the
+    #             order of events.  The pattern asks for links surviving the
+    #             gen-2 remap and then a round with cuts before any other
+    #             remap line.
+    _beers_test(beers_rndgraph50 "benchmark-network-interdiction/rndgraph-50_1-3-3_002" 60
+              "_lplp_sd_exact_implied_binary_j2"
+              --threads 2 --require-optimal --reference-optimum 9
+              --require "^Detected implied-binary leader with bounded follower duals"
+              --require "^  Tree search +parallel, asynchronous, 2 workers"
+              --require "^ +[1-9][0-9]* SD capacity bound [(]")
+    _beers_test(beers_rndgraph50 "benchmark-network-interdiction/rndgraph-50_1-3-3_002" 60
+              "_lplp_sd_exact_implied_binary_restart"
+              --threads 1 --require-optimal --reference-optimum 9
+              --solver-arg=--seed --solver-arg=0
+              --require "^Detected implied-binary leader with bounded follower duals"
+              --require "^.pair-restart. #1 "
+              --require "^ +[1-9][0-9]* SD capacity bound [(]"
+              --require "^[[]sd-capbound-remap[]] [1-9][0-9]*/[0-9]+ links survive presolve .*, gen 2,.*$(?s:.)(?:(?![[]sd-capbound-remap[]]).*$(?s:.))*?[[]sd-capbound-lazy[]] Z=.* -> [1-9][0-9]* tightened")
+    set_tests_properties(
+      beers_rndgraph50_lplp_sd_exact_implied_binary_j2
+      PROPERTIES PROCESSORS 2)
+    set_tests_properties(
+      beers_rndgraph50_lplp_sd_exact_implied_binary_restart
+      PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_DEBUG=1")
+
+    # The exact formulation from declared types and the closed form alone
+    # (KktReformulation::enable_sd_exact_mode), under -r mip-lp only: every
+    # linking leader column of K5050W12.KNP is declared binary and the closed
+    # form bounds every linked follower dual, so the exact rows are built from
+    # one product column per leader entry.  The pairs stay registered.  4562 is
+    # the -r mip-lp optimum, which the pair tree reaches too (the _off
+    # control, about 9 500 nodes against 1).  Under -r lp-lp the leader is
+    # relaxed and the gate must not fire.  general20-20-10-20-20-4 is the
+    # refusal: its leader is declared binary, but its linked duals have no
+    # upper bound.
+    _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 30
+              "_miplp_sd_exact_declared_binary"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum 4562
+              --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]50 linking vars, 50 products, complementarity kept[)]$"
+              --forbid "^  SD root block ")
+    _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 30
+              "_miplp_sd_exact_declared_binary_off"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum 4562
+              --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
+              --forbid "^Detected declared-binary leader"
+              --require "^  SD root block ")
+    _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 30
+              "_lplp_sd_exact_declared_binary_not_used"
+              --threads 1
+              --forbid "^Detected declared-binary leader"
+              --require "^  SD root block ")
+    # bilevel_derived_dual_bounds=off on the same instance: the closed form is
+    # its only source of dual boxes, so the rows are not built (the -V line
+    # names the first unboxed dual and the switch) and the pair tree with the
+    # root block reaches the same optimum.
+    _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 60
+              "_miplp_sd_exact_declared_binary_no_closed_form"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum 4562 --solver-arg=-V
+              --solver-arg=-o --solver-arg=bilevel_derived_dual_bounds=off
+              --forbid "^Detected declared-binary leader"
+              --require "^[[]sd-exact[]] not built: the dual of follower row .* has the box [[]0, inf[]] [(]bilevel_derived_dual_bounds=off: no closed form[)]$"
+              --require "^  SD root block ")
+    set_tests_properties(
+      beers_K5050W12.KNP_miplp_sd_exact_declared_binary_no_closed_form
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+    _beers_test(beers_general20-20-10-20-20-4
+              "benchmark-interdiction/general20-20-10-20-20-4" 30
+              "_miplp_sd_exact_declared_binary_refused"
+              --relaxation mip-lp --threads 1
+              --forbid "^Detected declared-binary leader"
+              --require "^  SD root block ")
+    set_tests_properties(
+      beers_K5050W12.KNP_miplp_sd_exact_declared_binary
+      beers_K5050W12.KNP_miplp_sd_exact_declared_binary_off
+      beers_general20-20-10-20-20-4_miplp_sd_exact_declared_binary_refused
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+    # The same gate on two small synthetic instances whose leader entries in
+    # the follower rows have BOTH signs (so both McCormick sides of the
+    # product columns are built) and whose follower has an equality row
+    # without leader entries (a free dual next to the exact rows).  The
+    # reference optima -15.5 and -14 are independent of the solver: brute
+    # force over the binary leader points, a follower LP and a leader LP on
+    # the follower-optimal face per point (scipy linprog; generator and
+    # enumeration of the PR #332 review, seeds 0 and 24).  The _off controls
+    # reach the same values through the pair tree.
+    # synth_sd_exact_general_int is mixed_b with the box of the linking
+    # column x0 widened to [0, 2]: an integer linking column that is not
+    # binary refuses the gate.
+    foreach(_syn_id a b)
+      if(_syn_id STREQUAL "a")
+        set(_syn_opt -15.5)
+        set(_syn_products 5)
+      else()
+        set(_syn_opt -14)
+        set(_syn_products 4)
+      endif()
+      _beers_test(beers_synth_sd_exact_mixed_${_syn_id}
+                "synthetic/synth_sd_exact_mixed_${_syn_id}" 30
+                "_miplp_sd_exact_declared_binary"
+                --relaxation mip-lp --threads 1 --require-optimal
+                --reference-optimum ${_syn_opt}
+                --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(][0-9]+ linking vars, ${_syn_products} products, complementarity kept[)]$")
+      _beers_test(beers_synth_sd_exact_mixed_${_syn_id}
+                "synthetic/synth_sd_exact_mixed_${_syn_id}" 30
+                "_miplp_sd_exact_declared_binary_off"
+                --relaxation mip-lp --threads 1 --require-optimal
+                --reference-optimum ${_syn_opt}
+                --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
+                --forbid "^Detected declared-binary leader")
+      set_tests_properties(
+        beers_synth_sd_exact_mixed_${_syn_id}_miplp_sd_exact_declared_binary
+        beers_synth_sd_exact_mixed_${_syn_id}_miplp_sd_exact_declared_binary_off
+        PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+    endforeach()
+    _beers_test(beers_synth_sd_exact_general_int
+              "synthetic/synth_sd_exact_general_int" 30
+              "_miplp_sd_exact_declared_binary_refused"
+              --relaxation mip-lp --threads 1
+              --forbid "^Detected declared-binary leader")
+    # The exact rows next to the pairs in the parallel tree: interdiction45-3
+    # leaves the root in this mode (about 110 nodes at one thread), so two
+    # workers run the generic separators and the stock heuristics on a pair
+    # model.  558.691176471 is the value every earlier form of the mode and
+    # the pair tree's incumbent agree on.
+    _beers_test(beers_interdiction45-3 "benchmark-interdiction/interdiction45-3" 60
+              "_miplp_sd_exact_declared_binary_j2"
+              --relaxation mip-lp --threads 2 --require-optimal
+              --reference-optimum 558.691176471
+              --require "^Detected declared-binary leader with bounded follower duals"
+              --require "^  Nodes +([2-9]|[0-9][0-9]+)$")
+    set_tests_properties(
+      beers_synth_sd_exact_general_int_miplp_sd_exact_declared_binary_refused
+      beers_interdiction45-3_miplp_sd_exact_declared_binary_j2
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
+
     # The capacity-cut composition guard (HPresolve::capacityGuard, issue #182,
     # docs/sd_capacity_bound.md): on tree-25 the capacity links are published,
-    # so the guard is active: symmetry detection does not run (runSetup side),
-    # and presolve keeps the dual-block columns the guard protects, which pins
-    # the presolved size at 131 rows / 219 cols (HPresolve side; the unguarded
-    # presolve, bilevel_sd_capacity_bounds=off, gives 128 / 213 on this
-    # instance; both with the default bilevel_strategy_value_cuts=off, whose
-    # 21 cut rows give 152 / 219 when switched on).  The optimum is 13.  A
-    # presolve change elsewhere can move the pinned size; re-derive it then,
-    # with the guard's effect, before updating it.
+    # so the guard is active and says so.  The optimum is 13.
     # Control: the same instance with bilevel_sd_capacity_bounds=off publishes
-    # no links, so the guard stays off and symmetry detection runs and finds
-    # generators (11 with the default options).
+    # no links, so the guard stays off.
+    # (While the exact row replaced the pairs, the two runs also differed in
+    # the presolved size and in symmetry detection.  With the pairs next to
+    # the rows the complementarity ban already switches the same reductions
+    # and symmetry detection off, so both runs presolve to 152 rows / 222
+    # cols and neither finds generators; the guard line is what is left to
+    # tell them apart.)
     add_test(
       NAME beers_sd_capacity_guard_tree25
       COMMAND $<TARGET_FILE:beers>
@@ -1769,7 +2246,7 @@ if(BUILD_BEERS)
               -r lp-lp -t 60 -j 1 -V
     )
     set_tests_properties(beers_sd_capacity_guard_tree25 PROPERTIES
-      PASS_REGULAR_EXPRESSION "Presolve +131 rows, 219 cols.*\\[sd-capbound-guard\\] on.*Status +Optimal\n +Primal bound +13\n"
+      PASS_REGULAR_EXPRESSION "\\[sd-capbound-guard\\] on.*Status +Optimal\n +Primal bound +13\n"
       FAIL_REGULAR_EXPRESSION "Found [0-9]+ generator")
     add_test(
       NAME beers_sd_capacity_guard_tree25_nolinks
@@ -1779,8 +2256,101 @@ if(BUILD_BEERS)
               -o bilevel_sd_capacity_bounds=off
     )
     set_tests_properties(beers_sd_capacity_guard_tree25_nolinks PROPERTIES
-      PASS_REGULAR_EXPRESSION "Found [0-9]+ generator.*Status +Optimal\n +Primal bound +13\n"
+      PASS_REGULAR_EXPRESSION "Status +Optimal\n +Primal bound +13\n"
       FAIL_REGULAR_EXPRESSION "sd-capbound-guard")
+    # An effect of the guard on the presolved size: synth_sd_capguard (gated
+    # network g0023 of the PR #370 brute-force panel, generator gen2.py seed
+    # 23; brute-force optimum 1 over the binary leader points) presolves to
+    # 23 rows / 43 cols with the guard and to 22 rows / 41 cols without the
+    # links (bilevel_sd_capacity_bounds=off), same optimum.
+    _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
+              "_lplp_guard_on"
+              --threads 1 --require-optimal --reference-optimum 1
+              --solver-arg=-V
+              --require "^[[]sd-capbound-guard[]] on"
+              --require "^  Presolve +23 rows, 43 cols, ")
+    _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
+              "_lplp_guard_off"
+              --threads 1 --require-optimal --reference-optimum 1
+              --solver-arg=-V
+              --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
+              --forbid "sd-capbound-guard"
+              --require "^  Presolve +22 rows, 41 cols, ")
+    # The C5 redundant-pair release is off under the capacity guard (issue
+    # #417): with the capacity links no presolve report (BEERS_PRESOLVE_TIMING,
+    # on stderr) shows a C5 call, and in the matched control without them the
+    # main presolve calls it.  The instance starts no sub-MIP that reaches
+    # the release, so every report of the guarded run reads 0 calls.
+    _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
+              "_lplp_c5_guarded"
+              --threads 1 --require-optimal --reference-optimum 1
+              --solver-arg=-V
+              --require "C5 pair release off"
+              --require "^[[]c5-timing[]] redundancy [0-9.]+s [(]0 calls"
+              --forbid "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9]")
+    set_tests_properties(beers_synth_sd_capguard_lplp_c5_guarded PROPERTIES
+      ENVIRONMENT "BEERS_PRESOLVE_TIMING=1")
+    _beers_test(beers_synth_sd_capguard "synthetic/synth_sd_capguard" 30
+              "_lplp_c5_runs"
+              --threads 1 --require-optimal --reference-optimum 1
+              --solver-arg=-V
+              --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
+              --forbid "sd-capbound-guard"
+              --require "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9][0-9]* calls")
+    set_tests_properties(beers_synth_sd_capguard_lplp_c5_runs PROPERTIES
+      ENVIRONMENT "BEERS_PRESOLVE_TIMING=1")
+    # The same guard in a restart presolve, where C5 would release a pair:
+    # synth_sd_capguard_c5 (gated network of the issue #417 brute-force panel,
+    # generator gen7.py seed 448, gen2.py's network plus a decoupled follower
+    # side block; brute-force optimum 1.5) restarts once under mip-lp, and the
+    # restart presolve of the build without the C5 guard released one pair
+    # next to the capacity links.  Guarded, no presolve report shows a C5
+    # call (so none a release; the build without the guard reports 8 calls in
+    # the initial and 27 calls with 1 release in the restart presolve); the
+    # control without the links (no restart there) still calls C5.  Both run
+    # with the mip-lp heuristics off (BEERS_MIPLP_TREE_HEUR_OFF): with them
+    # the root proves the optimum before the restart under test.
+    _beers_test(beers_synth_sd_capguard_c5 "synthetic/synth_sd_capguard_c5" 30
+              "_miplp_guarded"
+              --relaxation mip-lp ${BEERS_MIPLP_TREE_HEUR_OFF_SA}
+              --threads 1 --require-optimal --reference-optimum 1.5
+              --solver-arg=-V
+              --require "C5 pair release off"
+              --require "^[[]pair-restart[]] #1 "
+              --require "^[[]c5-timing[]] redundancy [0-9.]+s [(]0 calls"
+              --forbid "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9]"
+              --forbid ", [1-9][0-9]* releases[)]")
+    set_tests_properties(beers_synth_sd_capguard_c5_miplp_guarded PROPERTIES
+      ENVIRONMENT "BEERS_PRESOLVE_TIMING=1;BEERS_ALLOW_MIP_LP=1")
+    _beers_test(beers_synth_sd_capguard_c5 "synthetic/synth_sd_capguard_c5" 30
+              "_miplp_runs"
+              --relaxation mip-lp ${BEERS_MIPLP_TREE_HEUR_OFF_SA}
+              --threads 1 --require-optimal --reference-optimum 1.5
+              --solver-arg=-V
+              --solver-arg=-o --solver-arg=bilevel_sd_capacity_bounds=off
+              --forbid "sd-capbound-guard"
+              --require "^[[]c5-timing[]] redundancy [0-9.]+s [(][1-9][0-9]* calls")
+    set_tests_properties(beers_synth_sd_capguard_c5_miplp_runs PROPERTIES
+      ENVIRONMENT "BEERS_PRESOLVE_TIMING=1;BEERS_ALLOW_MIP_LP=1")
+
+    # A root SD corner row with a coefficient below the solver's
+    # small_matrix_value (synth_sd_rowwise_lb02104, the random instance
+    # lb02104, under -r mip-lp with the literature preset): the family-3
+    # corner keeps a 4.4e-16 coefficient whose drop it cannot pay for over
+    # the column's box, so the delivery refuses the row instead of letting
+    # addRow drop the coefficient (sdRootDeliverRow).  Before, addRow dropped
+    # it, the row landed uncounted, and the stock restart that follows the
+    # root PADM incumbent threw in its presolve (vector::_M_default_append).
+    # The run must restart and prove the reference optimum 67/5.
+    _beers_test(beers_synth_sd_rowwise_lb02104 "synthetic/synth_sd_rowwise_lb02104" 30
+              "_miplp_literature_tiny_coefficient"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum 13.4
+              --solver-arg=--preset --solver-arg=literature --solver-arg=-V
+              --require "REFUSED an SD corner row [(]family 3, 4 nonzeros[)]: a coefficient below the delivery threshold"
+              --require "inactive integer columns, restarting")
+    set_tests_properties(beers_synth_sd_rowwise_lb02104_miplp_literature_tiny_coefficient
+      PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
     # The probe route (M11): the complementarity probe's warm re-solves
     # (its private LP copy past the first, native solve) on Beers LP,
@@ -1833,13 +2403,17 @@ if(BUILD_BEERS)
     # MIP: its root re-solves run on the engine and hand the basis over to
     # the integer tree) and tree-25_1-3-3_001 (binarized leader, RINS / RENS
     # sub-MIPs: their roots' re-solves).
+    # (bilevel_sd_exact_row=off on hp1.dat-100: with the exact strong-duality
+    # rows of its declared-binary leader the run ends at the root, before the
+    # hand-over under test.)
     # (hp1.dat-100, not interdiction55-10: from the cold route's root vertex
     # the root of interdiction55-10 separates no cut and has no re-solve.)
     add_test(NAME beers_lp_root_resolves_integer_hp1.dat-100
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
               --solver "$<TARGET_FILE:beers>"
               --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/hp1.dat-100"
-              -r mip-lp --time-limit 60 --integer-root)
+              -r mip-lp --time-limit 60 --integer-root
+              -o bilevel_sd_exact_row=off ${BEERS_MIPLP_TREE_HEUR_OFF_O})
     add_test(NAME beers_lp_root_resolves_submip_tree-25_1-3-3_001
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_root_route.py"
               --solver "$<TARGET_FILE:beers>"
@@ -1978,14 +2552,14 @@ if(BUILD_BEERS)
     # interdiction55-10 under -r mip-lp branches on its binary leader with
     # strong-branching trials; bmilplib_110_10 under -r mip-lp restarts twice
     # (the main tree's workspace is reloaded after each restart);
-    # tree-25_1-3-3_001 (binarized leader, no pairs) runs RINS / RENS
+    # tree-25_1-3-3_001 (binarized leader, exact rows) runs RINS / RENS
     # sub-MIPs whose trees take the route; rndgraph-25_1-3-3_002 the same at
     # three threads in wall-clock mode, sub-MIPs on worker threads.
     add_test(NAME beers_lp_mip_trees_interdiction55-10
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
               --solver "$<TARGET_FILE:beers>"
               --instance "${BEERS_INSTANCE_ROOT}/benchmark-interdiction/interdiction55-10"
-              -r mip-lp --time-limit 60 --trials)
+              -r mip-lp --time-limit 60 --trials ${BEERS_MIPLP_TREE_HEUR_OFF_O})
     add_test(NAME beers_lp_mip_trees_restart_bmilplib_110_10
       COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_mip_trees.py"
               --solver "$<TARGET_FILE:beers>"
@@ -2012,7 +2586,7 @@ if(BUILD_BEERS)
     # root: its node LPs carry the search's work deadline, and its LP copies
     # take the engine's table of the root LP from the shared slot;
     # bmilplib_110_10 under -r mip-lp runs the same search on a model with
-    # integer columns; rndgraph-25_1-3-3_002 (binarized leader, no pairs)
+    # integer columns; rndgraph-25_1-3-3_002 (binarized leader, exact rows)
     # runs the dives of the stock neighbourhood heuristics, at three threads
     # in wall-clock mode on worker threads with their own LP copies.
     add_test(NAME beers_lp_dives_bmilplib_110_10
@@ -2042,12 +2616,13 @@ if(BUILD_BEERS)
 
     # PADM's block solvers take the simplex solver controls of their host
     # (check_padm_blocks.py).  rndgraph-50_1-3-3_012 has a binarized leader,
-    # so PADM's first block is a MIP with LPs of its own (20 root and 11 dive
-    # LPs).  rndgraph-25_1-3-3_002 had them until feasibility jump minimised
+    # so PADM's first block is a MIP with LPs of its own (since issue #104,
+    # which runs MIP blocks without sub-MIPs, probing and enumeration, mostly
+    # its cold solves).  rndgraph-25_1-3-3_002 had them until feasibility jump minimised
     # the objective (upstream HiGHS #3310); its block MIPs now close before
     # the root LP, as do those of tree-25_1-3-3_001.  The default run
     # must show them attempted by the engine in the LP routes block (`padm
-    # block LPs`, none refused, dives among them); with
+    # block LPs`, none refused); with
     # bilevel_simplex_solver=highs the run has no LP routes block.  The second
     # block is a continuous LP: the default run must show the `padm block`
     # row with every request attempted by the engine, and with
@@ -2347,20 +2922,34 @@ if(BUILD_BEERS)
 
     # Joint validity of the representative dual bounds (#182,
     # docs/sd_capacity_bound.md): a gated network with weights 1-3 where the
-    # exact SD row, the reachability bound, the closed form (2 rows), the C1.d
+    # exact SD rows, the reachability bound, the closed form (2 rows), the C1.d
     # pins (7) and the lazy capacity cuts all fire on one model.  Optimum 0.5
-    # by brute force over every leader point.  The _capmut0.5 control halves
-    # the capacity bound (BEERS_SD_CAPBOUND_MUT, deliberately unsound) and must
-    # exit 0 with the proven but wrong optimum 2/3, so the case actually
-    # reaches the capacity cut.  It asserts that value rather than WILL_FAIL,
-    # so a crash or a script error does not pass as the expected failure.
+    # by brute force over every leader point.  The _capcuts case requires that
+    # capacity cuts are separated at all.  The _capmut0.1 control scales
+    # the capacity bound to a tenth (BEERS_SD_CAPBOUND_MUT, deliberately
+    # unsound) and must exit 0 with the proven but wrong optimum 1, so the
+    # case actually reaches the capacity cut.  It asserts that value rather
+    # than WILL_FAIL, so a crash or a script error does not pass as the
+    # expected failure.
+    # The control is deterministic, but it is ONE instance: a wrong cut shows
+    # only when it removes the optimum before an incumbent holds it.  On this
+    # instance the factors 0.2, 0.1 and 0.05 give 1 and 0.25 and above give
+    # the correct 0.5.  A change of the incumbent's timing can move that
+    # threshold; the control then fails (red), it does not pass silently.
+    # The broad instrument for the cut's validity is the brute-force panel of
+    # gated networks (docs/sd_capacity_bound.md, "Evidence"): under the factor
+    # 0.5 it returned a wrong optimum on 23 of 164 instances with the
+    # heuristics on and on 10 of 164 with them off.
     add_beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30)
-    _beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30 "_capmut0.5"
+    _beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30 "_capcuts"
+                --require-optimal --reference-optimum 0.5
+                --require "^ +[1-9][0-9]* SD capacity bound [(]")
+    _beers_test(beers_synth_sdjoint "synthetic/synth_sdjoint" 30 "_capmut0.1"
                 --require-optimal --expect-exit 0
-                --reference-optimum 0.666666666667)
+                --reference-optimum 1)
     set_tests_properties(
-      beers_synth_sdjoint_capmut0.5
-      PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.5")
+      beers_synth_sdjoint_capmut0.1
+      PROPERTIES ENVIRONMENT "BEERS_SD_CAPBOUND_MUT=0.1")
   endif()
 
   # ---------------------------------------------------------------------------
@@ -2596,7 +3185,7 @@ if(BUILD_BEERS)
     add_beers_user_heur(bogus   "${BEERS_UH_GEN}")   # rejected point moves nothing
     add_beers_user_heur(det     "${BEERS_UH_MIBLP}") # tick-budgeted services: load-independent
     add_beers_user_heur(flooddet "${BEERS_UH_HP1}")  # det mode: per-call certification limit
-    add_beers_user_heur(primal  "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion w/o pairs (SD-exact)
+    add_beers_user_heur(primal  "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # dual completion on an SD-exact model
     add_beers_user_heur(primaldeadline "${BEERS_INSTANCE_ROOT}/benchmark-network-interdiction/tree-25_1-3-3_001") # completion refused past -t
     add_beers_user_heur(respopt "${BEERS_UH_GEN}")  # kOk responses = follower optimum (independent LP)
     add_test(NAME beers_user_heur_respopt_hp1
@@ -2612,6 +3201,10 @@ if(BUILD_BEERS)
     add_beers_user_heur(cap     "${BEERS_UH_GEN}")   # per-call cap, should_stop
     add_beers_user_heur(throw   "${BEERS_UH_GEN}")   # isolation + disable
     add_beers_user_heur(accept  "${BEERS_UH_MIBLP}") # injected point, Src letter
+    # the same under -r mip-lp, integer leader (issue #104)
+    add_beers_user_heur(accept_miplp "${BEERS_UH_MIBLP}")
+    set_tests_properties(beers_user_heur_accept_miplp PROPERTIES
+      ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
     add_beers_user_heur(reject  "${BEERS_UH_GEN}")   # not follower-optimal -> refused
     add_beers_user_heur(invalid "${BEERS_UH_GEN}")   # sizes / NaN -> kInvalid
     # The det case and beers_node_padm_load_independent load every core with
