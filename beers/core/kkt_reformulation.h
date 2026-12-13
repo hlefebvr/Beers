@@ -611,8 +611,7 @@ namespace beers
       bool hpr_model_is_sane();
 
       // Relaxes the integrality the mode drops (lp-lp: both levels, mip-lp:
-      // the follower) and records in leader_integer_cols_ how many leader
-      // columns stay integer.
+      // the follower).
       void relax_all_vars();
 
       // ---------------------------------------------------------------------
@@ -799,12 +798,6 @@ namespace beers
       print_heuristics_summary() const;
 
       RelaxationMode relaxation_mode_;
-      // Leader columns relax_all_vars left integer: 0 under lp-lp, the
-      // leader's integer and binary columns under mip-lp.  Counted before
-      // enable_sd_exact_mode, whose binarization is the same in both modes.
-      // Reported by setup_root_heuristics under -V; no engine is gated on
-      // it (issue #104).
-      Index leader_integer_cols_ = 0;
 
 
     }; // class KktReformulation
