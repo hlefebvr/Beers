@@ -158,7 +158,7 @@
  
    for (HighsInt i = start; i != end; ++i) {
      unlink(i, cliqueid);
-@@ -834,6 +809,17 @@
+@@ -834,6 +809,24 @@
    cliques[cliqueid].start = -1;
    cliques[cliqueid].end = -1;
    numEntries -= len;
@@ -173,10 +173,27 @@
 +        break;
 +      }
 +  removeClique(cliqueid);
++}
++
++// True when the solve has a time limit and its clock has passed it.  Clique
++// extraction then gives up; the solve stops at its next limit check.
++static bool pastTimeLimit(const HighsMipSolver& mipsolver) {
++  return mipsolver.options_mip_->time_limit < kHighsInf &&
++         mipsolver.timer_.read() >= mipsolver.options_mip_->time_limit;
  }
  
  void HighsCliqueTable::extractCliques(
-@@ -1007,7 +993,8 @@
+@@ -861,6 +854,9 @@
+       HighsInt bincol = inds[perm[i]];
+       HighsCDouble impliedub = static_cast<HighsCDouble>(rhs) - vals[perm[i]];
+       if (implics.tooManyVarBounds()) break;
++      // The loop costs nbin times (ntotal - nbin): 37 s on a KKT row of
++      // bab2_0_100 with 61 000 binaries and 41 000 continuous columns.
++      if (pastTimeLimit(mipsolver)) return;
+       for (HighsInt j = nbin; j != ntotal; ++j) {
+         HighsInt col = inds[perm[j]];
+         if (globaldom.isFixed(col)) continue;
+@@ -1007,7 +1003,8 @@
  
  void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
                                         std::vector<CliqueVar>& clqVars,
@@ -186,7 +203,7 @@
    randgen.shuffle(clqVars.data(), clqVars.size());
  
    pdqsort_branchless(clqVars.begin(), clqVars.end(),
-@@ -1020,37 +1007,235 @@
+@@ -1020,37 +1017,235 @@
    neighbourhoodInds.reserve(clqVars.size());
  
    HighsInt numClqVars = clqVars.size();
@@ -451,7 +468,7 @@
  }
  
  bool HighsCliqueTable::foundCover(HighsDomain& globaldom, CliqueVar v1,
-@@ -1079,6 +1264,7 @@
+@@ -1079,6 +1274,7 @@
                                               const HighsInt* inds,
                                               const double* vals, HighsInt len,
                                               double rhs) {
@@ -459,7 +476,7 @@
    if (isFull()) return;
  
    HighsImplications& implics = mipsolver.mipdata_->implications;
-@@ -1093,10 +1279,12 @@
+@@ -1093,10 +1289,12 @@
  
      if (vals[i] > 0) {
        if (globaldom.col_lower_[inds[i]] == -kHighsInf) return;
@@ -474,7 +491,7 @@
      }
    }
  
-@@ -1107,16 +1295,18 @@
+@@ -1107,16 +1305,18 @@
    for (HighsInt i = 0; i != len; ++i) {
      if (mipsolver.isColContinuous(inds[i])) continue;
  
@@ -498,7 +515,7 @@
        globaldom.changeBound(HighsBoundType::kLower, inds[i], boundVal,
                              HighsDomain::Reason::unspecified());
        if (globaldom.infeasible()) return;
-@@ -1147,10 +1337,11 @@
+@@ -1147,10 +1347,11 @@
          if (globaldom.isFixed(col)) continue;
  
          if (vals[perm[j]] > 0) {
@@ -514,7 +531,7 @@
            if (mipsolver.isColIntegral(col))
              implcolub = std::floor(implcolub + mipsolver.mipdata_->feastol);
  
-@@ -1173,10 +1364,11 @@
+@@ -1173,10 +1374,11 @@
              implics.addVUB(col, bincol, coef, constant);
            }
          } else {
@@ -530,7 +547,7 @@
            if (mipsolver.isColIntegral(col))
              implcollb = std::ceil(implcollb - mipsolver.mipdata_->feastol);
  
-@@ -1283,9 +1475,7 @@
+@@ -1283,9 +1485,8 @@
      HighsInt start = mipsolver.mipdata_->ARstart_[i];
      HighsInt end = mipsolver.mipdata_->ARstart_[i + 1];
  
@@ -538,10 +555,11 @@
 -        mipsolver.orig_model_->num_row_)
 -      break;
 +    if (mipsolver.mipdata_->postSolveStack.isCutRow(i)) break;
++    if (pastTimeLimit(mipsolver)) return;
  
      // catch set packing and partitioning constraints that already have the form
      // of a clique without transformations and add those cliques with the rows
-@@ -1519,7 +1709,8 @@
+@@ -1519,7 +1720,8 @@
        // may be found by probing and will be deleted upon rebuild anyways
        vHashLists.for_each([&](HighsInt cliqueid) {
          cliques[cliqueid].numZeroFixed += 1;
@@ -551,7 +569,7 @@
        });
        continue;
      }
-@@ -1534,7 +1725,7 @@
+@@ -1534,7 +1736,7 @@
  
        cliques[cliqueid].numZeroFixed += 1;
        if (cliques[cliqueid].numActive() <= 1) {
@@ -560,7 +578,7 @@
        } else if (cliques[cliqueid].numZeroFixed >=
                   std::max(
                       HighsInt{10},
-@@ -1574,6 +1765,10 @@
+@@ -1574,6 +1776,10 @@
  
    while (!globaldom.infeasible() && start != end) {
      for (HighsInt k = start; k != end; ++k) {
@@ -571,7 +589,7 @@
        HighsInt col = domchgstack[k].column;
        if (!globaldom.isFixed(col)) continue;
        if (globaldom.col_lower_[col] != 1.0 && globaldom.col_lower_[col] != 0.0)
-@@ -1697,8 +1892,8 @@
+@@ -1697,8 +1903,8 @@
  
      rhs = std::floor(rhs + 0.5);
  

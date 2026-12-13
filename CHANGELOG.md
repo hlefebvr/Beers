@@ -272,6 +272,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- On the upstream ports branch, presolve ends at the time limit in two
+  phases that ran past it: inequality strengthening renormalizes a cover's
+  remaining violation before dividing by it, so the quotient is exact and
+  a cover cannot get zero coefficients, which kept the loop running with a
+  step of zero (a restart presolve of `cvs16r128-89_50_50`), and clique
+  extraction from the rows stops at the time limit (`bab2_0_100` spent
+  300 s there under `-t 120`, #429) (#430).
 - Beers LP shifts the wrong signs that follow a basis repair instead of
   starting dual phase 1, which pivoted the removed column back into the
   singular basis and alternated with the next repair; on the root LP of
