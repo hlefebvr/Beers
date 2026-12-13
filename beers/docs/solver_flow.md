@@ -329,7 +329,7 @@ Once the incumbent has improved by a quarter of the gap the tree started with, t
 
 At most twice per solve, and not once half of the tree has been pruned (`bilevel_pair_restarts`). The stock restart triggers stay off on pure-pair models.
 
-On pair models with integer columns (`-r mip-lp`) the stock triggers stay on, and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`), in the serial tree and in the parallel tree (4.10). The point of a guessed-cutoff sub-MIP call (4.6) that closes a quarter of the gap at its call asks for one restart of its own, on the same terms.
+On pair models with integer columns (`-r mip-lp`, or `-r lp-lp` with the exact strong-duality rows of 1.6) the stock triggers stay on, and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`), in the serial tree and in the parallel tree (4.10). The point of a guessed-cutoff sub-MIP call (4.6) that closes a quarter of the gap at its call asks for one restart of its own, on the same terms.
 
 Once a rebuild has come back unchanged, both restarts go ahead only when the better incumbent's cutoff decides something: a tenth of the open pairs resolved, in the global domain or by one complementarity probe pass under the cutoff, or a tenth of the integer columns fixed, or the global domain moved past the model's bounds on a tenth of the columns. Otherwise the tree stays and keeps the pass's column decisions, and a pass that proves the incumbent optimal ends the solve ([restart_policy.md](restart_policy.md)).
 
