@@ -292,7 +292,8 @@ if (!submip && std::getenv("BEERS_FACE_CANON_STATS")) {
 // is default-ON this would otherwise write to stdout on every solve of a
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour
 // change for library consumers and for anything parsing solver output.
-if (!submip && options_mip_->bilevel_dual_cleanup &&
+if (!submip && options_mip_->output_flag &&
+    options_mip_->bilevel_dual_cleanup &&
     std::getenv("BEERS_LAMBDA_CLEANUP_STATS")) {
   const auto& lc = mipdata_->lambda_cleanup_;
   // repair_attempts_ in the gate too: the user-solution repair can fire at

@@ -1,5 +1,5 @@
 // A MIP solve with output_flag=false writes nothing to std::cout, also
-// under BEERS_VERBOSE (issue #445).
+// under BEERS_VERBOSE and BEERS_NODE_PROFILE (issue #445).
 //
 // The root heuristic pass silences std::cout (CoutSilencer points it at an
 // ostringstream) while its PADM lanes solve MIP blocks on their own
@@ -11,9 +11,13 @@
 // it out does not: a silenced solve does not touch std::cout.
 //
 // Control: the same MIP with output_flag=true prints the [root-timing]
-// block to std::cout, so the capture and the BEERS_VERBOSE switch are live.
+// block and the [node-profile] summary to std::cout, so the capture and
+// both switches are live.
 // Then the silenced solve once on this thread and twice at once on two
 // threads (the lane shape): the capture stays empty.
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
@@ -27,35 +31,51 @@ namespace {
 
 using beers_test::check;
 
-// max sum c_j x_j over a knapsack row and a cover row, x integer in [0, 3].
-// Small, but with a root LP that is fractional, so the solve evaluates a
-// root node.
-HighsLp knapsack() {
-  const HighsInt n = 12;
+// A small market-split model (Cornuejols-Dawande): two rows
+// sum_j a_ij x_j + u_i - v_i = b_i over 14 binaries, minimise sum (u_i + v_i).
+// Cuts do not close it at the root, so the solve branches and the node
+// profile has nodes to report.
+HighsLp marketSplit() {
+  const HighsInt n = 14, m = 2;
   HighsLp lp;
-  lp.num_col_ = n;
-  lp.num_row_ = 2;
-  lp.sense_ = ObjSense::kMaximize;
+  lp.num_col_ = n + 2 * m;
+  lp.num_row_ = m;
   lp.a_matrix_.format_ = MatrixFormat::kRowwise;
-  lp.a_matrix_.num_col_ = n;
-  lp.a_matrix_.num_row_ = 2;
+  lp.a_matrix_.num_col_ = lp.num_col_;
+  lp.a_matrix_.num_row_ = m;
   lp.a_matrix_.start_ = {0};
   for (HighsInt j = 0; j < n; ++j) {
-    lp.col_cost_.push_back(double(7 + (5 * j) % 11));
+    lp.col_cost_.push_back(0.0);
     lp.col_lower_.push_back(0.0);
-    lp.col_upper_.push_back(3.0);
+    lp.col_upper_.push_back(1.0);
     lp.integrality_.push_back(HighsVarType::kInteger);
-    lp.a_matrix_.index_.push_back(j);
-    lp.a_matrix_.value_.push_back(double(5 + (3 * j) % 13));
   }
-  lp.a_matrix_.start_.push_back(n);
-  for (HighsInt j = 0; j < n; j += 2) {
-    lp.a_matrix_.index_.push_back(j);
+  for (HighsInt k = 0; k < 2 * m; ++k) {
+    lp.col_cost_.push_back(1.0);
+    lp.col_lower_.push_back(0.0);
+    lp.col_upper_.push_back(kHighsInf);
+    lp.integrality_.push_back(HighsVarType::kContinuous);
+  }
+  uint64_t state = 445;
+  for (HighsInt i = 0; i < m; ++i) {
+    double sum = 0.0;
+    for (HighsInt j = 0; j < n; ++j) {
+      state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+      const double a = double((state >> 33) % 100);
+      if (a == 0.0) continue;
+      lp.a_matrix_.index_.push_back(j);
+      lp.a_matrix_.value_.push_back(a);
+      sum += a;
+    }
+    lp.a_matrix_.index_.push_back(n + 2 * i);
     lp.a_matrix_.value_.push_back(1.0);
+    lp.a_matrix_.index_.push_back(n + 2 * i + 1);
+    lp.a_matrix_.value_.push_back(-1.0);
+    lp.a_matrix_.start_.push_back((HighsInt)lp.a_matrix_.index_.size());
+    const double b = std::floor(sum / 2.0);
+    lp.row_lower_.push_back(b);
+    lp.row_upper_.push_back(b);
   }
-  lp.a_matrix_.start_.push_back((HighsInt)lp.a_matrix_.index_.size());
-  lp.row_lower_ = {-kHighsInf, -kHighsInf};
-  lp.row_upper_ = {101.5, 7.5};
   lp.a_matrix_.ensureColwise();
   return lp;
 }
@@ -65,7 +85,8 @@ bool solve(bool output) {
   h.setOptionValue("output_flag", output);
   h.setOptionValue("threads", 1);
   h.setOptionValue("presolve", "off");
-  if (h.passModel(knapsack()) != HighsStatus::kOk) return false;
+  h.setOptionValue("mip_heuristic_effort", 0.0);
+  if (h.passModel(marketSplit()) != HighsStatus::kOk) return false;
   return h.run() == HighsStatus::kOk &&
          h.getModelStatus() == HighsModelStatus::kOptimal;
 }
@@ -74,6 +95,7 @@ bool solve(bool output) {
 
 int main() {
   setenv("BEERS_VERBOSE", "1", 1);
+  setenv("BEERS_NODE_PROFILE", "1", 1);
   std::ostringstream sink;
   std::streambuf* const old = std::cout.rdbuf(sink.rdbuf());
 
@@ -101,6 +123,9 @@ int main() {
   check(loud.find("[root-timing]") != std::string::npos,
         "control: output_flag=true prints the [root-timing] block to "
         "std::cout under BEERS_VERBOSE");
+  check(loud.find("[node-profile]") != std::string::npos,
+        "control: output_flag=true prints the [node-profile] summary to "
+        "std::cout under BEERS_NODE_PROFILE");
   check(quiet.empty(),
         "output_flag=false writes nothing to std::cout; got:\n" + quiet);
   check(lanes.empty(),
