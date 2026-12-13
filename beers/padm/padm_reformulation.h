@@ -51,7 +51,7 @@ namespace beers
   {
     /**
      *  @brief  Relaxation mode for integer/binary variables.
-     *          - NONE: no relaxation (default).
+     *          - NONE: no relaxation.
      *          - MIP_LP: relax lower-level integer/binary to continuous (mip-lp).
      *          - LP_LP: relax both levels' integer/binary to continuous (lp-lp).
      */

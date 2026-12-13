@@ -4126,10 +4126,9 @@ namespace beers
             xy.insert(xy.end(), y.begin(), y.end());
             // The duals are COMPLETED here, by an LP at the fixed primal
             // point (user_complete_duals), not left to the certifier's dual
-            // repair: that one is pair-based and does not run on a model
-            // without complementarity pairs (the SD-exact path), where every
-            // zero-dual submission would be refused.  The completed vector
-            // still goes through the full certification.
+            // repair, so a primal-only submission does not depend on that
+            // repair finding duals from zeros.  The completed vector still
+            // goes through the full certification.
             // The -t deadline binds in both modes: in det mode the tick
             // account alone would let the completion start (or run) past it.
             const double deadline = ctx_.deadline_left();

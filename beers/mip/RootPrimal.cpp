@@ -189,8 +189,9 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // is not deterministic.
   //
   // Scope (guessedCutoffApplies): bilevel_guessed_cutoff_submip on, a main
-  // MIP with integer columns and pairs, so pure pair models (lp-lp) never run
-  // it; the literature preset turns the option off.  The restart its point
+  // MIP with integer columns and pairs, so a pair model without integer
+  // columns (lp-lp without exact strong-duality rows) never runs it; the
+  // literature preset turns the option off.  The restart its point
   // asks for is checked where the incumbent trigger is, independently of
   // bilevel_mixed_pair_restarts.
   constexpr int64_t kFirstWork = 50000;
