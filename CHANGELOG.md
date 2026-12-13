@@ -334,6 +334,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- A MIP solve with `output_flag=false` no longer prints the `-V`
+  `[root-timing]` block (or the `BEERS_NODE_PROFILE` summary) to
+  `std::cout`. At `-j >= 2` under `BEERS_VERBOSE`, the PADM lanes printed it
+  from their MIP blocks on two threads at once while the root pass held
+  `std::cout` on a string buffer, which corrupted the heap (#445).
 - PADM's MIP blocks (`-r mip-lp`, or the exact strong-duality rows) no
   longer spend budgets sized for LP blocks: the work clamp of a block solve
   is also its MIP's LP iteration limit, so a block's root LP stops at it; node
