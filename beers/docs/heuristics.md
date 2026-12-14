@@ -546,47 +546,66 @@ separator's GF(k) solve, which counts no ticks). Candidates that also cut the or
 budgets were measured and not shipped ([measured_negatives.md](measured_negatives.md),
 "PADM budgets for MIP blocks").
 
-### Repeated block solves (issue #448)
+### Partial minimum without the confirming alternation (issue #448)
 
-Between two solves of a PADM block within a run only its costs change (and, in an improvement
-round or a node run, the objective cut's right-hand side); between runs the instance can also
-have its column bounds restricted (`restrict_primal_columns`, `restrict_dual_columns`). The
-1st block's costs are the leader's objective minus the
-penalty times the 2nd block's duals, so at one penalty they change only when the duals do: a
-1st-block solution that leaves the 2nd block's duals where they were makes the next 1st-block
-solve the same MIP as the last one. The penalty update needs exactly that: an iterate counts as
-a partial minimum (and the penalty doubles) only when two alternations at one penalty end at the
-same point, so every penalty level whose first alternation lands on a stable point repeats one
-MIP block solve. On a census of 14 instances (`-r mip-lp`, seed 0) 4 to 14 of the 11 to 30 MIP
-block solves of a root run were such repeats.
+PADM declares a partial minimum, and updates the penalty (or, on a bilevel feasible point,
+starts an improvement round or ends), when two alternations at one penalty end at the same
+point (`eval_partial_minimum`, distance at most `partial_minimum_tol_` in both blocks). That
+needs a confirming alternation. The 1st block's costs are the leader's objective minus the
+penalty times the 2nd block's duals, and nothing else edits a block or the penalty inside a run
+except where the loop acts on an iterate. Once the costs the 1st block would get from the 2nd
+block's point now are exactly the costs it was just solved with, its next model is its last
+one, and the confirming alternation would solve both blocks on the models they were just
+solved on and return what is known. On a census of 14 `-r mip-lp` instances 4 to 14 of the 11 to 30 MIP block solves of a
+root run were such confirmations.
 
-A MIP block now remembers that its model has not changed since a solve that ended optimal
-(`PadmBlock::mip_unchanged_`): an edit that changes nothing (the same costs, bound or
-right-hand side) is not passed to the solver object, which so keeps that solve's solution, and
-the next solve returns it without solving (`[padm-subsolve] block=1st mip repeat` under
-`BEERS_PADM_SUBSOLVE_TRACE`) and charges no work. An edit that changes the model, a solver
-option, a new MIP start, a basis install and a direct access to the solver object end the
-memory. LP blocks are untouched.
+After a pass in which both blocks were solved (certified) and the loop did not act, the loop
+now checks that equality (`PadmReformulation::first_costs_repeat`, the next costs built as
+`update_1st` builds them and compared exactly: within a tolerance the next model differs by
+the penalty times the dual change, up to a penalty of 1e6, and the loop solves it as before).
+Costs rather than the 2nd block's point: a change in duals that do not enter the 1st block's
+costs leaves its model as it is (mitre-0.500000 under `-r mip-lp`: 4 such confirmations in its
+root run, which a test on the 2nd block's point missed, re-solving the MIP and taking another
+path). If it holds, the loop runs the checks it runs before an alternation
+(`terminator_`: maximum iterations, stop, tick and wall limits), counts the confirming
+alternation as made (iteration and inner iteration, one more unimproved objective, the partial
+minimum) without solving it, and acts on the partial minimum at once
+(`confirmations_skipped`). The rule is symmetric in effect: when the 1st block's point does
+not change, the 2nd block is solved on its last model (a cheap warm re-solve), returns its last
+point, and the same check fires in that pass. So one side unchanged means the partial minimum
+is declared in that pass. One code path for LP and MIP blocks, root and node PADM, the lanes,
+both relaxations and both modes. An improvement round edits the cut and resets the penalty to
+its initial value; it is the loop acting, after which the next pass builds a new 1st model.
+A counted confirmation solves nothing and charges no work, so the run reaches its budgets (the
+no-point allowance, the pool, the clamp per block solve, the node pool) later.
+`BEERS_PADM_DEBUG` prints the count at the end of the `[padm-root-dbg]` and `[padm-node-dbg]`
+lines.
 
-A re-solve of the same MIP starts from another MIP start (the previous iterate) and can return
-another of the block's optima, so the run is not guaranteed to be the one that solves the
-repeat again. On the #448 panel it was: the two trees that change (below) change through the
-work the run charges, which reaches its budgets (the no-point allowance, the pool, the clamp
-per block solve, the node pool) later.
+It replaces the MIP block memory of #460 (a MIP block returned its last solution when its
+model was unchanged). Inside a run the memory fired exactly when the 1st block's costs repeated,
+which is what the rule tests one step earlier, so the rule saves the same solves and the memory
+is gone.
 
-**Measured** (`-r mip-lp -t 300 -j 1`, seed 0, the 89-instance panel of #428 and #447, base
-fd1a5f1736): 59 of 89 solved in both arms, no flip; 57 of the 59 keep their trees. The two
-others change through the charge, not through the returned solution: bmilplib_460_1's root run
-ends on its tick budget after 9 alternations in the base and reaches 11, and with them a point,
-inside it now; general30-20-20-20-20-3's node PADM runs see another remaining budget
-(`budget_ticks`) from the second run on (388 715 -> 292 769 nodes, 52.1 -> 37.8 s). Of the 30
-runs unsolved in both arms one ends at another primal bound (tbfp-network_0_100 67.42 ->
-64.42). Root PADM charged 1126 -> 965 effort seconds, node PADM 718 -> 677. Wall time from
-paired runs (both arms of an instance at the same time, one core each) on an otherwise idle
-machine, on the 59: 0.941 (shift 10), bmilplib 0.770 (170.4 -> 136.5 s over its nine
-instances), xuLarge 0.954, general 0.969, interKP 0.981; root PADM wall 358 -> 289 s. Under
-`-r lp-lp` 30 of 30 instances keep status, nodes, LP iterations and objective (6 of them
-exact-row networks with a MIP 1st block).
+**Measured.** The effect against the base before #460 is that of #460 (`-r mip-lp -t 300 -j 1`,
+seed 0, the 89-instance panel of #428 and #447, base fd1a5f1736): 59 of 89 solved in both arms,
+no flip, 57 of 59 on their trees (bmilplib_460_1 reaches a point inside its tick budget,
+general30-20-20-20-20-3's node PADM runs see another remaining budget); root PADM charged 1126
+-> 965 effort seconds, node PADM 718 -> 677; wall time from paired runs on an otherwise idle
+machine 0.941 (shift 10), bmilplib 0.770, xuLarge 0.954.
+
+Against ports 4f14495eab, which had the memory of #460 (seed 0): `-r mip-lp -t 300 -j 1`, the
+same panel run deterministically on one machine: 59 of 89 solved in both arms, all 59 on the
+same tree, the same root and node PADM charge (965 and 677 effort seconds), the same primal
+bound on all 30 unsolved runs. Paired wall times on an otherwise idle machine, on the 60
+instances solved there in both arms (neos-686190_0_100 finishes inside 300 s on the idle
+machine, not on the loaded one, hence 60 against 59): 1.000 (shift 10), bmilplib 1.001,
+xuLarge 1.002, 60 of 60 on the same tree. `-r lp-lp -t 120`, 24 instances without exact rows
+and the 72 exact-row networks: all 96 solved and identical (status, nodes, LP iterations,
+objective); the rule fired in 83 of them (877 confirmations), LP blocks included, without
+moving a tree. Literature preset, `-r lp-lp -t 120`, 31 instances (satellites1-25 and
+synth_sd_rowwise_lb02104 among them): the 19 solved runs keep their trees; the other 12 end on
+the time limit, where the node count reached moves with the wall time (one of the 12 is
+identical); the rule fired in 19 runs, 7 of them among the 12.
 
 ## Zero registrations change nothing
 
