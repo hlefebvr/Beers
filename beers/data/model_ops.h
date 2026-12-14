@@ -35,7 +35,6 @@
 #include <unistd.h>
 
 #include <beers/data/default_exception.hpp>
-#include <beers/data/hgs_options.hpp>
 #include <beers/data/solver_parameters.hpp>
 #include <beers/data/mip_solver_exit_codes.hpp>
 

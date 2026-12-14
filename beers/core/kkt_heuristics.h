@@ -73,7 +73,8 @@ namespace beers
     // stays declared on the Reformulation, so the split moves CODE, not
     // data.  A plain class holding a fat reference to the complete
     // KktReformulation (compare HighsPrimalHeuristics / HighsMipSolverData&):
-    // the bodies, in kkt_heuristics.cpp, see the complete owner type.
+    // the bodies, in the kkt_heuristics*.cpp files, see the complete owner
+    // type.
     //
     // LIFETIME RULE: instances are EPHEMERAL temporaries built by the
     // forwarders.  Any lambda in these bodies that captures [this] captures
@@ -877,12 +878,13 @@ namespace beers
       print_heuristics_table();
 
       /// Mechanism name for a heuristic's internal tag, for the log only
-      /// (kkt_heuristics.cpp).  The tags themselves are an interface: knobs,
+      /// (kkt_heuristics_report.cpp).  The tags themselves are an interface: knobs,
       /// docs and benchmark scripts key on them.
       static std::string display_heur_name(const std::string& tag);
 
       /// MipSolutionSource for a candidate's tag, so an accepted point shows
-      /// its lane's letter in the tree table (kkt_heuristics.cpp).
+      /// its lane's letter in the tree table
+      /// (kkt_heuristics_report.cpp).
       static int source_for_tag(const std::string& tag);
 
       // Heuristics fire-count summary, printed right after HiGHS's solving
@@ -980,7 +982,7 @@ namespace beers
       void run_padm(const HighsCallbackOutput* seed, const char* tag,
                     const char* row, bool alt_seed = false);
       // PADM again from the leader-lifted root point when the run from the
-      // root point missed the root bound (kkt_heuristics.cpp).
+      // root point missed the root bound (kkt_heuristics_root_pass.cpp).
       void run_padm_lifted();
       // The alternate-seed re-run of the two SEED-DEPENDENT producers,
       // on the primary pass's starting pool state.

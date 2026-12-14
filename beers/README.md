@@ -62,9 +62,6 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
         ▼
   Highs::run()  ──►  the fork's MIP stack
     complementarity presolve / branching / cuts / heuristics
-        │
-        ▼
-  SolutionHandler                          data/solution_handler.h
 ```
 
 ---
@@ -107,10 +104,9 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `model_ops.h` | Free functions over a fork-native `Highs`/`HighsLp` — the layer that replaced the old wrapper facade. |
 | `aux_lp.h` | The auxiliary LPs, each on its own solver object (`BeersObjectLp`, `beers/lp_iface/`): the preset (`aux_lp_settings`, `make_aux_lp`), the block LPs of PADM (`make_lp_from`), the `hgs_*` edit mirrors and the LP outcome mapping; see [simplex_interface.md, LPs on their solver objects](docs/simplex_interface.md#lps-on-their-solver-objects). |
 | `ll_row_view.hpp` | Shared per-follower-row view of the `C` (leader) and `D` (follower) blocks. |
-| `solution_handler.h` | Solution extraction, reporting, and writing. |
 | `model_sanity_checker.hpp` | Structural checks on the built model. |
 | `sparse_matrix.hpp` · `sparse_vector.hpp` · `variable_vector.hpp` | Small container types used by the builder. |
-| `hgs_options.hpp` · `solver_parameters.hpp` | Option structs and parameter names. |
+| `solver_parameters.hpp` | Parameter names. |
 | `dual_column_facts.hpp` | The per-dual-column facts table (bounds, each upper bound's validity class and source) that the bilevel presolve fills and the dual block is created from. |
 | `file_handling.hpp` · `default_exception.hpp` · `pbc.hpp` · `mip_solver_exit_codes.hpp` | Paths, exceptions, contract macros, normalized exit codes. |
 
@@ -128,8 +124,8 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 
 > **Attribution.** All of `padm/` carries Martin Schmidt as `@author`, and
 > `padm_heuristic.cpp` returns `"(c) Martin Schmidt, Thomas Kleinert"` as its citation
-> string. He is credited in 22 files in this tree in total — `padm/` and much of `data/`,
-> including `instance_loader`, `model_builder`, `solution_handler` and the container types.
+> string. He is credited in 20 files in this tree in total — `padm/` and much of `data/`,
+> including `instance_loader`, `model_builder` and the container types.
 > `AUTHORS` and `LICENSE.txt` name him with Thomas Kleinert and Henri Lefebvre;
 > `third_party/highs/AUTHORS` lists upstream's five authors.
 

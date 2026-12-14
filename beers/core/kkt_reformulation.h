@@ -48,11 +48,9 @@
 #include <beers/data/ll_row_view.hpp>
 #include <beers/data/model_builder.h>
 #include <beers/data/model_sanity_checker.hpp>
-#include <beers/data/solution_handler.h>
 #include <beers/data/solver_parameters.hpp>
 #include <beers/data/default_exception.hpp>
 #include <beers/data/model_ops.h>
-#include <beers/data/hgs_options.hpp>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>
 #include <beers/data/variable_vector.hpp>
@@ -522,8 +520,6 @@ namespace beers
       // detection classified that as "plain LP" and appended a second,
       // contradictory synthesized report after the real one.
       bool model_is_mip() const;
-
-    public:
 
     private:
 

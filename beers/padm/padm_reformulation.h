@@ -31,7 +31,6 @@
 #include <beers/data/model_builder.h>
 #include <beers/data/model_sanity_checker.hpp>
 #include <beers/data/model_ops.h>
-#include <beers/data/hgs_options.hpp>
 #include <beers/data/solver_parameters.hpp>
 
 #include <beers/data/instance_data.h>
@@ -75,8 +74,6 @@ namespace beers
       /// solve at iteration 0 with model status kNotset, which becomes
       /// HighsStatus::kError and throws out of hgs_check.  See solve_1st.
       static constexpr Real kMinSolveSecs = 1e-4;
-
-      using SolverOptions = beers::util::HGSOptions;
 
       using RealVector   = std::vector<Real>;
       using IndexVector  = std::vector<Index>;

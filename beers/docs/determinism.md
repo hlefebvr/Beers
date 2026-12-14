@@ -269,7 +269,7 @@ work):
   left of the soft root pool, which is drawn down in WALL seconds by the
   engines ahead of PADM, so the cap carries their wall time -- the accepted
   cost of the 2026-09-19 decision recorded at `charge_heur_spent` in
-  `kkt_heuristics.cpp`;
+  `heuristic_manager.h`;
 - the PADM lane cap, `heur_pool_` = max(2, 0.05 x `bnb_time_limit`)
   (`BEERS_HEUR_POOL_FRAC`; the lane launch): the pass-entry pool, never drawn
   down, whose load-dependent digits come from the wall-reduced

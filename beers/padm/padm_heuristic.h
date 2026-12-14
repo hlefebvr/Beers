@@ -63,7 +63,6 @@ namespace beers
       using Index          = typename Problem::Index;
       using Dimension      = typename Problem::Dimension;
       using Count          = typename Problem::Count;
-      using SolverOptions = typename Problem::SolverOptions;
 
       using Options = beers::padm_heuristic::Options;
 

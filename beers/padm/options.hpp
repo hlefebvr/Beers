@@ -14,7 +14,6 @@
 // ----------------------------------------------------------------------------
 
 #include <beers/padm/time_traits.hpp>
-#include <beers/data/hgs_options.hpp>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -36,7 +35,6 @@ namespace beers
       using Real     	   = double;
       using IntValue       = int;
       using Count    	   = int;
-      using SolverOptions = beers::util::HGSOptions;
 
       using TimeTraits   = beers::TimeTraits;
       using TimeDuration = typename TimeTraits::TimeDuration;
