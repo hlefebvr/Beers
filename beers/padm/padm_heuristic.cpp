@@ -176,9 +176,9 @@ PadmHeuristic::resume(const Options& options)
 	      {
 		// The 1st block's next costs are its last ones, so the next 1st
 		// model is this one (nothing else edits a block or the penalty
-		// inside a run, except where the loop acts): the next alternation would solve both blocks on the
-		// models they were just solved on, return the same points and see
-		// the partial minimum.  Count it as made, after the checks the
+		// inside a run, except where the loop acts): the next alternation
+		// would solve both blocks on the models they were just solved on,
+		// return the same points and see the partial minimum.  Count it as made, after the checks the
 		// loop runs before an alternation, with the evaluation it would
 		// have produced (the same objective: one more unimproved
 		// iteration), and act on the partial minimum now.

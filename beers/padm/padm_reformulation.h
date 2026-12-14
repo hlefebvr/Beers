@@ -155,7 +155,6 @@ namespace beers
       void
       seed_2nd_solution(const RealVector& duals);
 
-
       /**
        *  @brief  Adopt the host KKT model's DUAL COLUMN BOUNDS.
        *
