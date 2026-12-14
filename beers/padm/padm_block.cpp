@@ -186,6 +186,7 @@ Highs&
 PadmBlock::model()
 {
   require(!lp_);
+  mip_unchanged_ = false;  // a caller may edit the model directly
   return model_;
 }
 
@@ -263,6 +264,7 @@ PadmBlock::impose_integrality(const std::vector<Index>& cols)
       model_.setOptionValue("presolve_rule_off", rule_off);
     }
   mip_ = mip_ || !cols.empty();
+  mip_unchanged_ = false;  // another model
 }
 
 PadmBlock::Index
@@ -296,6 +298,7 @@ PadmBlock::ub(Index col) const
 void
 PadmBlock::set_lb(Index col, Real value)
 {
+  if (mip_ && !mip_edit_changes(lb(col) != value)) return;
   if (lp_) ::beers::util::aux_lp_set_lb(*lp_, col, value);
   else ::beers::util::hgs_lb(model_, col, value);
 }
@@ -303,6 +306,7 @@ PadmBlock::set_lb(Index col, Real value)
 void
 PadmBlock::set_ub(Index col, Real value)
 {
+  if (mip_ && !mip_edit_changes(ub(col) != value)) return;
   if (lp_) ::beers::util::aux_lp_set_ub(*lp_, col, value);
   else ::beers::util::hgs_ub(model_, col, value);
 }
@@ -310,6 +314,9 @@ PadmBlock::set_ub(Index col, Real value)
 void
 PadmBlock::set_bounds(Index col, Real lower, Real upper)
 {
+  if (mip_
+      && !mip_edit_changes(lb(col) != lower || ub(col) != upper))
+    return;
   if (lp_)
     {
       if (lp_->highs().changeColsBounds(1, &col, &lower, &upper) ==
@@ -325,6 +332,14 @@ PadmBlock::set_bounds(Index col, Real lower, Real upper)
 void
 PadmBlock::set_costs(const RealVector& costs)
 {
+  if (mip_ && !lp_)
+    {
+      const std::vector<double>& now = model_.getLp().col_cost_;
+      const size_t n = std::min(costs.size(), now.size());
+      if (!mip_edit_changes(!std::equal(costs.begin(), costs.begin() + n,
+                                        now.begin())))
+        return;
+    }
   if (lp_) ::beers::util::aux_lp_set_costs(*lp_, costs);
   else ::beers::util::hgs_obj_coeffs(model_, costs);
 }
@@ -333,6 +348,7 @@ void
 PadmBlock::add_constr(const std::vector<Index>& idxs, const RealVector& coeffs,
                       char sense, Real rhs, const std::string& name)
 {
+  mip_unchanged_ = false;
   if (lp_)
     ::beers::util::aux_lp_add_constr(*lp_, int(coeffs.size()), idxs.data(),
                                      coeffs.data(), sense, rhs);
@@ -344,6 +360,11 @@ PadmBlock::add_constr(const std::vector<Index>& idxs, const RealVector& coeffs,
 void
 PadmBlock::set_rhs(Index row, Real rhs)
 {
+  if (mip_ && !lp_)
+    {
+      if (!mip_edit_changes(::beers::util::hgs_rhs(model_, row) != rhs))
+        return;
+    }
   if (lp_) ::beers::util::aux_lp_set_rhs(*lp_, row, rhs);
   else ::beers::util::hgs_rhs(model_, row, rhs);
 }
@@ -353,6 +374,7 @@ PadmBlock::set_threads(int threads)
 {
   ::beers::util::hgs_param(model_, util::SolverIntParam::NUM_THREADS, threads,
                            false);
+  mip_unchanged_ = false;  // a solver option: see set_control
   if (!lp_) return;
   lp_->setOption("threads", HighsInt(threads));
   padm_block_detail::thread_policy(lp_settings_, threads);
@@ -375,6 +397,8 @@ PadmBlock::set_control(const std::string& name, const std::string& value)
 {
   const bool ok = model_.setOptionValue(name, value) == HighsStatus::kOk;
   if (ok && lp_) lp_->setOption(name, value);
+  // another option may make the next solve end elsewhere
+  if (ok) mip_unchanged_ = false;
   return ok;
 }
 
@@ -382,6 +406,9 @@ void
 PadmBlock::use_primal_simplex()
 {
   ::beers::util::hgs_param(model_, util::SolverIntParam::LP_METHOD, 1, false);
+  // a solver option (see set_control); called before every run, it
+  // changes the option only the first time
+  if (!primal_simplex_) mip_unchanged_ = false;
   primal_simplex_ = true;
   if (!lp_) return;
   lp_settings_.method = LpMethod::kPrimalSimplex;
@@ -406,6 +433,23 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
                        const std::atomic<bool>* stop, const TraceTag& tag)
 {
   Highs& m = model_;
+  // The same MIP as the last solve, which ended optimal: its solution is
+  // the answer again.  Between two PADM alternations at one penalty the
+  // 1st block's costs change only through the 2nd block's duals, so a
+  // 1st-block solution that leaves those duals where they were makes the
+  // next 1st-block solve repeat the last one (docs/heuristics.md, "PADM
+  // with MIP blocks").
+  if (mip_ && mip_unchanged_
+      && m.getModelStatus() == HighsModelStatus::kOptimal
+      && m.getSolution().value_valid)
+    {
+      clamp_hit_ = false;
+      if (padm_block_detail::subsolve_trace())
+        std::fprintf(stderr, "[padm-subsolve] block=%s mip repeat\n",
+                     tag.block);
+      return MIPSolverExitCode::OPTIMAL;
+    }
+  mip_unchanged_ = false;
   const auto wall_entry = std::chrono::steady_clock::now();
   // An LP solve reads time_limit against the model's CUMULATIVE run clock
   // (determinism.md, #27), and this model persists across solves and
@@ -599,7 +643,10 @@ PadmBlock::solve_model(Real time_limit, double tick_clamp,
   const MIPSolverExitCode code =
     ::beers::util::hgs_status_or(m, MIPSolverExitCode::NUMERIC);
   if (mip_ && code == MIPSolverExitCode::OPTIMAL)
-    mip_start_ = m.getSolution().col_value;
+    {
+      mip_start_ = m.getSolution().col_value;
+      mip_unchanged_ = true;
+    }
   return code;
 }
 
@@ -747,6 +794,7 @@ PadmBlock::set_basis(LpBasis basis)
     return false;
   basis.row_status.resize(nrow, LpBasisStatus::kBasic);
   if (lp_) return lp_->setBasis(basis) == LpReturn::kOk;
+  mip_unchanged_ = false;
   HighsBasis native;
   BeersObjectLp::toHighsBasis(basis, native);
   return model_.setBasis(native) == HighsStatus::kOk;

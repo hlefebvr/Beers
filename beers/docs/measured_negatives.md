@@ -21,6 +21,61 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Cheaper and fewer PADM MIP block solves (2026-12-14, issue #448)
+
+Issue #448 asked for the cost of root PADM on MIP blocks under `-r mip-lp` (1831 s over the 434
+against 167 s before #420; bmilplib 4.06x, xuLarge 1.21x). A census of the block solves
+(`-r mip-lp -t 300 -j 1`, seed 0, 14 instances, a temporary per-solve split of the block MIP's
+wall time) found where a block solve goes: presolve 23-58 % (bmilplib 23-49 %, xuLarge500-4
+54 %), separation 23-44 % (cvs16r128-89_50_50 78 %, 56 % of it mod-k), the root LP 2-6 %, the
+tree 2-23 %; 2 to 15 root restarts per block solve, each a presolve and a root again
+(xuLarge500-4 15.1, bmilplib_310_10 8.3). The charge per LP iteration books 0.49-0.84 of the
+wall time on bmilplib and xuLarge and 1.5-2.0 on interKP, lseu and mine-90-10. Between two
+solves of a block only the costs change (and the objective cut's right-hand side in an
+improvement round); 4 to 14 of 11 to 30 block solves of a run repeat the previous solve
+exactly, which the repeat removal ships for ([heuristics.md](heuristics.md), "Repeated block
+solves").
+A run needs 9 to 11 alternations for its first point (penalty 16 or 32 at that point, from 1 in
+doublings, two alternations per penalty); the improvement round after it starts again at 1.
+
+Measured and not shipped:
+
+- **Switch generic MIP machinery off in the block** (seed 0, 16 instances, before the repeat
+  removal; one binary, the option set in the block): no restarts (`mip_allow_restart=false`)
+  0.899 of the wall time, no presolve 0.866, no generic separators 0.848. Each changes which of
+  a block's optima the solve returns, and with it the run: interKP-500-100-3-1 goes from 1 node
+  to 17 (no restarts) and 108 (no separators, 69.7 -> 78.0 s), bmilplib_460_1 and _110_1 change
+  their trees, mine-90-10_50_50 ends its PADM run after one block solve without presolve. The
+  saving per solve (10-15 %) is smaller than the repeat removal's and comes with a different
+  basin on every instance; not shipped.
+- **Count presolve, restarts and separation in the work charge.** Not built: the MIP presolve
+  inside a block solve counts no work (only the LP presolve of `Highs::run` does), and the
+  separators count none, so it needs new counters in the MIP solver; and the charge is a fit
+  that already ranges 0.49-2.0 of the wall time. Adding the presolve share would lift the
+  under-charged bmilplib and xuLarge blocks and leave the over-charged ones where they are.
+  Where the budget binds (xuLarge, limit `ticks`) it would shorten PADM; on bmilplib it binds
+  nowhere (limit `none`).
+- **Scale-aware opening penalty, on a seed panel** (the #433 candidate, on top of the repeat
+  removal; one binary, seeds 1-4, 5 instances). Why it cuts alternations: the
+  low open (penalty 1) needs about two alternations per doubling before the strong-duality term
+  binds (first points at penalty 16-32 after 9-11 alternations); the scale-aware value
+  (64 x the upper-level over the lower-level cost scale) starts there. The 89-instance panel
+  at seed 0 (before the repeat removal): 59 of 89 solved in both arms (one flip each way),
+  root PADM charged 1126 -> 933 effort seconds, bmilplib 0.670, but the primal bound at the
+  limit is worse on 9 of the 11 unsolved runs that differ (nw04-0.1 17 352 -> 29 292,
+  air03-0.9 778 028 -> 937 328, neos-686190 7 250 -> 13 739, tbfp-network loses its incumbent).
+  On seeds 1-4 the one lottery instance turns: general30-20-10-20-20-9 is solved on 3 of 4
+  seeds with the scale-aware open against 1 of 4. The losses do not: nw04-0.1 ends at
+  24 122-37 622 instead of 17 166-18 178 on 4 of 4 seeds, air03-0.9 at 874 796-937 328 instead
+  of 715 938-778 028 on 4 of 4, milp_30_30_30_2310_10_29 takes 9.2-15.7 s instead of 2.0 s on 4
+  of 4 (PADM's point lost). The low open lets the 1st block move the leader towards its own
+  objective before the penalty pulls it to a bilevel feasible point; the scale-aware open
+  finds the point next to the root point. Not shipped.
+- **Improvement round from the penalty of the point** (an improvement round opens at the
+  penalty its run's best point was found at instead of 1): first points unchanged, 0.959 of the
+  wall time on 10 instances, trees identical; root PADM 86.9 -> 80.8 s. Too small to carry a
+  rule.
+
 ### Root PADM with a MIP block and a point in hand (2026-12-13, issue #428, PR #447)
 
 The review of #433 proposed to skip a root PADM run whose 1st block is a MIP when the run starts
@@ -81,7 +136,10 @@ are not compared across batches.
   xuLarge500-4 141 -> 57 s), but the basin changes everywhere: general30-20-10-20-20-9, one of
   the instances #420 newly solves, goes from 2.10M nodes (Optimal) to 3.32M (time limit),
   milp_30_30_30_2310_10_29 loses PADM's point (937 -> 12 310 nodes, 3 -> 27 s), nw04-0.1 ends at
-  37 058 instead of 17 352. Rejected: a lottery, not a budget.
+  37 058 instead of 17 352. Rejected: a lottery, not a budget. Re-judged on seeds 1-4 in
+  issue #448 (above): the general30-20-10-20-20-9 loss is the lottery (the scale-aware open
+  solves it on 3 of 4 seeds, the low open on 1), but nw04-0.1, air03-0.9 and
+  milp_30_30_30_2310_10_29 lose on every seed, so the rejection stands.
 - **Stop a MIP-block run after 8 alternations without a point.** bmilplib root PADM falls by
   60 % (bmilplib_360_4 32.6 -> 9.9 effort seconds) with every #420 gain on its tree, but
   milp_30_30_30_2310_10_29 loses its point (found after 9 alternations; 937 -> 12 310 nodes), and
