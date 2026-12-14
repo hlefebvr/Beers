@@ -295,10 +295,10 @@ void HighsMipSolverData::remapComplementarityPairs() {
   // HighsMipSolver::run prints after the Presolve row.  The five-column table
   // below (what was primal- or dual-fixed, what was released unverified) is
   // the -V detail behind that row.
-  compl_col_total_ = (int)orig_pairs.size();
-  compl_col_kept_ = (int)col_kept;
-  compl_row_total_ = (int)orig_row_pairs.size();
-  compl_row_kept_ = (int)row_kept;
+  display_.compl_col_total_ = (int)orig_pairs.size();
+  display_.compl_col_kept_ = (int)col_kept;
+  display_.compl_row_total_ = (int)orig_row_pairs.size();
+  display_.compl_row_kept_ = (int)row_kept;
   if (!mipsolver.submip && (!orig_pairs.empty() || !orig_row_pairs.empty()) &&
       beers::util::beers_verbose())
     highsLogUser(

@@ -188,9 +188,9 @@ void SdCapBoundCuts::separateLpSolution(HighsLpRelaxation& lpRelaxation,
 
   last_Z_ = Z;
   if (added && mipdata.parallelLockActive()) {
-    mipdata.sdcap_cuts_parallel_ += added;
+    mipdata.counters_.sdcap_cuts_parallel_ += added;
     if (mipworker_ != &mipdata.workers[0])
-      mipdata.sdcap_cuts_side_workers_ += added;
+      mipdata.counters_.sdcap_cuts_side_workers_ += added;
   }
   if (dbg && added)
     std::fprintf(stderr,

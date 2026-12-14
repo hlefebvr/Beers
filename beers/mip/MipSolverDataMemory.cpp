@@ -17,7 +17,7 @@
 
 bool HighsMipSolverData::memoryStop() const {
   const HighsOptions& options = *mipsolver.options_mip_;
-  if (memory_stop_.load(std::memory_order_relaxed)) return true;
+  if (limits_.memory_stop_.load(std::memory_order_relaxed)) return true;
 
   // (1) Explicit cap on the open-node storage estimate.  Depends only on the
   // queue contents, so it is deterministic.  Plus the solver
@@ -33,17 +33,17 @@ bool HighsMipSolverData::memoryStop() const {
     for (const HighsMipWorker& w : workers) retained += double(w.getLpRelaxation().retainedBytes());
     double est_mb =
         (nodequeue.estimatedBytes() +
-         double(async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed)) +
+         double(limits_.async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed)) +
          retained) /
         1048576.0;
-    const bool reached = async_memory_reached_.load(std::memory_order_relaxed);
+    const bool reached = limits_.async_memory_reached_.load(std::memory_order_relaxed);
     if (reached)
       est_mb = std::max(
           est_mb,
-          double(async_memory_reached_bytes_.load(std::memory_order_relaxed)) /
+          double(limits_.async_memory_reached_bytes_.load(std::memory_order_relaxed)) /
               1048576.0);
     if (reached || est_mb >= options.bilevel_max_tree_memory) {
-      if (!memory_stop_.exchange(true) &&
+      if (!limits_.memory_stop_.exchange(true) &&
           mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
         highsLogUser(options.log_options, HighsLogType::kWarning,
                      "Open-node storage estimate %g MB (of it LP solver "
@@ -58,14 +58,14 @@ bool HighsMipSolverData::memoryStop() const {
 
   // (2) Live check of the free-memory floor.
   if (!freeMemoryFloorReached()) return false;
-  if (!memory_stop_.exchange(true) &&
+  if (!limits_.memory_stop_.exchange(true) &&
       mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
     highsLogUser(options.log_options, HighsLogType::kWarning,
                  "Available memory %.0f MB is below the floor of %.0f MB "
                  "(this process holds %.0f MB): stopping\n",
-                 floor_available_mb_.load(std::memory_order_relaxed),
-                 floor_mb_.load(std::memory_order_relaxed),
-                 floor_rss_mb_.load(std::memory_order_relaxed));
+                 limits_.floor_available_mb_.load(std::memory_order_relaxed),
+                 limits_.floor_mb_.load(std::memory_order_relaxed),
+                 limits_.floor_rss_mb_.load(std::memory_order_relaxed));
     mipsolver.modelstatus_ = HighsModelStatus::kMemoryStop;
   }
   return true;
@@ -78,15 +78,15 @@ bool HighsMipSolverData::memoryStop() const {
 // kCheckIntervalSeconds of solve time over all callers (the compare-exchange
 // picks the one that reads); a call between readings costs a clock read.
 bool HighsMipSolverData::freeMemoryFloorReached() const {
-  if (floor_reached_.load(std::memory_order_acquire)) return true;
+  if (limits_.floor_reached_.load(std::memory_order_acquire)) return true;
   const double min_free_mb = mipsolver.options_mip_->bilevel_min_free_memory;
   if (min_free_mb == 0.0) return false;
   constexpr double kCheckIntervalSeconds = 0.25;
   constexpr double kMinOwnRssMb = 1024.0;
   const double now = mipsolver.timer_.read();
-  double next = memory_next_check_.load(std::memory_order_relaxed);
+  double next = limits_.memory_next_check_.load(std::memory_order_relaxed);
   if (now < next ||
-      !memory_next_check_.compare_exchange_strong(
+      !limits_.memory_next_check_.compare_exchange_strong(
           next, now + kCheckIntervalSeconds, std::memory_order_relaxed))
     return false;
   const beers::memory_probe::Reading r = beers::memory_probe::read();
@@ -95,10 +95,10 @@ bool HighsMipSolverData::freeMemoryFloorReached() const {
                               ? min_free_mb
                               : std::max(2048.0, 0.03 * r.total_mb);
   if (r.available_mb >= floor_mb || r.rss_mb < kMinOwnRssMb) return false;
-  floor_available_mb_.store(r.available_mb, std::memory_order_relaxed);
-  floor_mb_.store(floor_mb, std::memory_order_relaxed);
-  floor_rss_mb_.store(r.rss_mb, std::memory_order_relaxed);
-  floor_reached_.store(true, std::memory_order_release);
+  limits_.floor_available_mb_.store(r.available_mb, std::memory_order_relaxed);
+  limits_.floor_mb_.store(floor_mb, std::memory_order_relaxed);
+  limits_.floor_rss_mb_.store(r.rss_mb, std::memory_order_relaxed);
+  limits_.floor_reached_.store(true, std::memory_order_release);
   return true;
 }
 
@@ -107,15 +107,15 @@ bool HighsMipSolverData::freeMemoryFloorReached() const {
 // Lock-free (relaxed atomics); the status and the warning are left to the
 // main thread's memoryStop, which this latch makes see the stop too.
 bool HighsMipSolverData::asyncTreeMemoryReached() const {
-  if (!async_queue_tally_live_) return false;
-  if (async_memory_reached_.load(std::memory_order_relaxed)) return true;
+  if (!limits_.async_queue_tally_live_) return false;
+  if (limits_.async_memory_reached_.load(std::memory_order_relaxed)) return true;
   const double limit = mipsolver.options_mip_->bilevel_max_tree_memory;
   if (!(limit < kHighsInf)) return false;
   const int64_t bytes =
-      async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed) +
-      async_retained_bytes_.load(std::memory_order_relaxed);
+      limits_.async_queue_tally_.estimatedBytes.load(std::memory_order_relaxed) +
+      limits_.async_retained_bytes_.load(std::memory_order_relaxed);
   if (double(bytes) / 1048576.0 < limit) return false;
-  async_memory_reached_bytes_.store(bytes, std::memory_order_relaxed);
-  async_memory_reached_.store(true, std::memory_order_relaxed);
+  limits_.async_memory_reached_bytes_.store(bytes, std::memory_order_relaxed);
+  limits_.async_memory_reached_.store(true, std::memory_order_relaxed);
   return true;
 }

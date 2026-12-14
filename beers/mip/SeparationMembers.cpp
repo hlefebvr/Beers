@@ -24,15 +24,15 @@ void HighsSeparation::flushCutStats() {
   // guarded by their own mutex.
   HighsMipSolverData* mipdata = mipworker_.getMipSolver().mipdata_.get();
   if (mipdata == nullptr) return;
-  std::lock_guard<std::mutex> guard(mipdata->sepa_cut_totals_mutex);
+  std::lock_guard<std::mutex> guard(mipdata->counters_.sepa_cut_totals_mutex);
   for (const std::unique_ptr<HighsSeparator>& sep : separators) {
-    auto& total = mipdata->sepa_cut_totals[sep->getName()];
+    auto& total = mipdata->counters_.sepa_cut_totals[sep->getName()];
     total.first += sep->getNumCutsFound();
     total.second += sep->getNumCalls();
     // Sub-family split, for separators that mix cut families (see
     // HighsSeparator::cutBreakdown).
     for (const auto& sub : sep->cutBreakdown())
-      mipdata->sepa_cut_breakdown[sep->getName()][sub.first] += sub.second;
+      mipdata->counters_.sepa_cut_breakdown[sep->getName()][sub.first] += sub.second;
     sep->resetStats();
   }
 }

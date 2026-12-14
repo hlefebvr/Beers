@@ -3096,11 +3096,11 @@ bool HighsDomain::propagate() {
         const bool _inf0 = infeasible_;
         const double _t0 = mipsolver->timer_.read();
         propagateComplementarity();
-        mipsolver->mipdata_->compl_prop_time_ += mipsolver->timer_.read() - _t0;
-        mipsolver->mipdata_->compl_prop_changes_ +=
+        mipsolver->mipdata_->counters_.compl_prop_time_ += mipsolver->timer_.read() - _t0;
+        mipsolver->mipdata_->counters_.compl_prop_changes_ +=
             (int64_t)(domchgstack_.size() - _c0);
-        if (!_inf0 && infeasible_) ++mipsolver->mipdata_->compl_prop_infeas_;
-        ++mipsolver->mipdata_->compl_prop_calls_;
+        if (!_inf0 && infeasible_) ++mipsolver->mipdata_->counters_.compl_prop_infeas_;
+        ++mipsolver->mipdata_->counters_.compl_prop_calls_;
       } else {
         propagateComplementarity();
       }

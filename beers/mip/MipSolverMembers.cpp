@@ -108,9 +108,9 @@ void HighsMipSolver::reportRunBanner() {
 void HighsMipSolver::reportSolveDiagnostics() {
 // Per-worker busy time / idleness (only meaningful when >1 worker ran).
 if (!submip && options_mip_->output_flag &&
-    mipdata_->worker_busy_time_.size() > 1) {
+    mipdata_->counters_.worker_busy_time_.size() > 1) {
   double busiest = 0.0, total = 0.0;
-  for (double b : mipdata_->worker_busy_time_) {
+  for (double b : mipdata_->counters_.worker_busy_time_) {
     busiest = std::max(busiest, b);
     total += b;
   }
@@ -124,8 +124,8 @@ if (!submip && options_mip_->output_flag &&
     // for the default output_flag=true runs.
     std::ostringstream line;
     line << "[worker-profile] busiest=" << busiest << "s";
-    for (size_t i = 0; i < mipdata_->worker_busy_time_.size(); ++i) {
-      const double b = mipdata_->worker_busy_time_[i];
+    for (size_t i = 0; i < mipdata_->counters_.worker_busy_time_.size(); ++i) {
+      const double b = mipdata_->counters_.worker_busy_time_[i];
       line << "  w" << i << "=" << b << "s(idle "
            << (100.0 * (busiest - b) / busiest) << "%)";
     }
@@ -164,27 +164,27 @@ if (!submip) {
 // Raw std::cout as well: a silenced solve (a PADM block MIP, possibly on a
 // lane thread) prints nothing (see reportRootTimingBlock).
 if (!submip && options_mip_->output_flag && std::getenv("BEERS_NODE_PROFILE") &&
-    mipdata_->node_eval_count_) {
-  const double p = mipdata_->node_prop_time_;
-  const double l = mipdata_->node_lp_time_;
-  const int64_t n = mipdata_->node_eval_count_;
-  const int64_t bc = mipdata_->node_prop_boundchg_;
-  const int64_t inf = mipdata_->node_prop_infeas_;
-  const int64_t lpc = mipdata_->node_lp_calls_;
-  const int64_t lpi = mipdata_->node_lp_iters_;
+    mipdata_->counters_.node_eval_count_) {
+  const double p = mipdata_->counters_.node_prop_time_;
+  const double l = mipdata_->counters_.node_lp_time_;
+  const int64_t n = mipdata_->counters_.node_eval_count_;
+  const int64_t bc = mipdata_->counters_.node_prop_boundchg_;
+  const int64_t inf = mipdata_->counters_.node_prop_infeas_;
+  const int64_t lpc = mipdata_->counters_.node_lp_calls_;
+  const int64_t lpi = mipdata_->counters_.node_lp_iters_;
   if (lpc) {
     std::cout << "[node-profile] LP-CALLS=" << lpc << "  " << (1e3 * l / lpc)
               << "ms/call  " << (double(lpi) / lpc) << " iters/call  "
               << (lpi ? 1e3 * l / lpi : 0.0) << "ms/iter  (calls/node="
               << (double(lpc) / n) << ")\n";
-    const auto* h = mipdata_->node_lp_iter_hist_;
+    const auto* h = mipdata_->counters_.node_lp_iter_hist_;
     std::cout << "[node-profile]   iters/call hist: 0=" << (100.0 * h[0] / lpc)
               << "% 1=" << (100.0 * h[1] / lpc) << "% 2=" << (100.0 * h[2] / lpc)
               << "% 3=" << (100.0 * h[3] / lpc) << "% 4-7=" << (100.0 * h[4] / lpc)
               << "% 8-15=" << (100.0 * h[5] / lpc) << "% 16-31="
               << (100.0 * h[6] / lpc) << "% 32+=" << (100.0 * h[7] / lpc) << "%\n";
-    const double fl = mipdata_->node_lp_flush_time_;
-    const double sv = mipdata_->node_lp_solve_time_;
+    const double fl = mipdata_->counters_.node_lp_flush_time_;
+    const double sv = mipdata_->counters_.node_lp_solve_time_;
     const double ex = l - fl - sv;
     std::cout << "[node-profile]   resolveLp split/call: flush="
               << (1e3 * fl / lpc) << "ms  solve(optimizeLp)=" << (1e3 * sv / lpc)
@@ -197,8 +197,8 @@ if (!submip && options_mip_->output_flag && std::getenv("BEERS_NODE_PROFILE") &&
             << (double(bc) / n) << "  infeas-prune="
             << (100.0 * inf / n) << "% of nodes\n";
   {
-    const double et = mipdata_->node_eval_total_time_;
-    const double bt = mipdata_->node_branch_time_;
+    const double et = mipdata_->counters_.node_eval_total_time_;
+    const double bt = mipdata_->counters_.node_branch_time_;
     const double inEvalResidual = et - l - p;  // bookkeeping inside eval
     std::cout << "[node-profile]   RESIDUAL split: eval-total=" << et << "s ("
               << (1e3 * et / n) << "ms/node)  of which lp=" << l
@@ -207,54 +207,54 @@ if (!submip && options_mip_->output_flag && std::getenv("BEERS_NODE_PROFILE") &&
     std::cout << "[node-profile]   RESIDUAL split: branch-total=" << bt
               << "s (" << (1e3 * bt / n)
               << "ms/node, incl strong-branch LPs + child open)\n";
-    const double fl = mipdata_->node_flush_time_;
-    const double pr = mipdata_->node_prelp_other_time_;
+    const double fl = mipdata_->counters_.node_flush_time_;
+    const double pr = mipdata_->counters_.node_prelp_other_time_;
     const double postbk = inEvalResidual - fl - pr;  // storeBasis+estimate+aging+compl-check
     std::cout << "[node-profile]     in-eval-bookkeeping split: flushDomain+objlim="
               << fl << "s (" << (1e3 * fl / n)
               << "ms/node) symmetry+inference=" << pr << "s post-LP(store+estimate+aging+complchk)="
               << postbk << "s (" << (1e3 * postbk / n) << "ms/node)\n";
-    const double cm = mipdata_->node_commit_time_;
-    const double es = mipdata_->node_estimate_time_;
+    const double cm = mipdata_->counters_.node_commit_time_;
+    const double es = mipdata_->counters_.node_estimate_time_;
     std::cout << "[node-profile]       post-LP split: commitSolve(storeBasis+"
                  "performAging)="
               << cm << "s (" << (1e3 * cm / n)
               << "ms/node) estimate+getBasis=" << es << "s ("
               << (1e3 * es / n) << "ms/node) complchk+fracint+other="
               << (postbk - cm - es) << "s\n";
-    const double rc = mipdata_->node_redcost_time_;
+    const double rc = mipdata_->counters_.node_redcost_time_;
     std::cout << "[node-profile]       post-LP redcost-fixing block: time=" << rc
               << "s (" << (1e3 * rc / n) << "ms/node)  yield: boundchg/node="
-              << (double(mipdata_->node_redcost_boundchg_) / n)
-              << "  infeas-prune=" << mipdata_->node_redcost_infeas_
-              << " nodes (" << (100.0 * mipdata_->node_redcost_infeas_ / n)
+              << (double(mipdata_->counters_.node_redcost_boundchg_) / n)
+              << "  infeas-prune=" << mipdata_->counters_.node_redcost_infeas_
+              << " nodes (" << (100.0 * mipdata_->counters_.node_redcost_infeas_ / n)
               << "%)\n";
     // Search-loop driver clocks (serial only): where the wall outside the
     // node LP goes. eval1 = the per-queue-node evaluateNode BEFORE the dive
     // (redundant re-solve of the freshly installed node); theDive = the
     // dive() loop (evaluateNode+branch chain); sepa = node cut separation +
     // storeBasis + basis-consistency; prune/plunge/heur as named.
-    const double dq = mipdata_->drv_queue_time_;
-    const double ds = mipdata_->drv_sepa_time_;
-    const double dp = mipdata_->drv_prune_time_;
-    const double dpl = mipdata_->drv_plunge_time_;
+    const double dq = mipdata_->counters_.drv_queue_time_;
+    const double ds = mipdata_->counters_.drv_sepa_time_;
+    const double dp = mipdata_->counters_.drv_prune_time_;
+    const double dpl = mipdata_->counters_.drv_plunge_time_;
     const double driverSum = dq + ds + dp + dpl;
     std::cout << "[node-profile]   SEARCH-LOOP segments(s): queue-pop/push="
               << dq << " sepa+storeBasis=" << ds << " prune+backtrack=" << dp
               << " backtrackPlunge=" << dpl << "  (sum=" << driverSum << "s, "
               << (1e3 * driverSum / n) << "ms/node)\n";
     std::cout << "[node-profile]     sepa+storeBasis breakdown: separate()="
-              << mipdata_->drv_sepa_separate_time_
+              << mipdata_->counters_.drv_sepa_separate_time_
               << "s storeBasis+consistency="
-              << mipdata_->drv_sepa_basis_time_ << "s\n";
+              << mipdata_->counters_.drv_sepa_basis_time_ << "s\n";
   }
-  const int64_t cc = mipdata_->compl_prop_calls_;
+  const int64_t cc = mipdata_->counters_.compl_prop_calls_;
   if (cc)
     std::cout << "[node-profile]   of which compl-propagate: "
-              << mipdata_->compl_prop_time_ << "s over " << cc
+              << mipdata_->counters_.compl_prop_time_ << "s over " << cc
               << " calls  yield: changes/call="
-              << (double(mipdata_->compl_prop_changes_) / cc)
-              << "  infeas-prune=" << mipdata_->compl_prop_infeas_
+              << (double(mipdata_->counters_.compl_prop_changes_) / cc)
+              << "  infeas-prune=" << mipdata_->counters_.compl_prop_infeas_
               << " calls\n";
 }
 // BEERS_FACE_CANON_STATS: the branching-point strategies' face LPs and what
@@ -582,15 +582,15 @@ void reportRootTimingBlock(const HighsMipSolver& solver,
   const double rt_total = solver.timer_.read() - base.t0;
   // evaluateRootLp time includes the compl redcost/probe calls made within
   // it; subtract them so root-lp shows the pure LP-solve+propagation time.
-  const double rt_lp_phase = mipdata.root_lp_time_ - base.lp0;
-  const double rt_sep = mipdata.root_sep_time_ - base.sep0;
-  const double rt_rc = mipdata.compl_redcost_time_ - base.rc0;
+  const double rt_lp_phase = mipdata.counters_.root_lp_time_ - base.lp0;
+  const double rt_sep = mipdata.counters_.root_sep_time_ - base.sep0;
+  const double rt_rc = mipdata.counters_.compl_redcost_time_ - base.rc0;
   const double rt_pr = mipdata.compl_probe_.total_time - base.pr0;
   const double rt_lp = std::max(0.0, rt_lp_phase - rt_rc - rt_pr);
   // The root heuristics (PADM + greedy) run inside the user-solution
   // callback, which the fork invokes during root evaluation; time them
   // there and break them out here.
-  const double rt_heur = mipdata.user_solution_cb_time_ - base.heur0;
+  const double rt_heur = mipdata.counters_.user_solution_cb_time_ - base.heur0;
   // "other" = trivial/feasibility-jump + root heuristics + propagation +
   // misc, i.e. the residual after the accounted sub-steps. Clamped: the
   // buckets approximate a partition of the root-phase wall time.

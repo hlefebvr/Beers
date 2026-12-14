@@ -139,18 +139,18 @@ const std::vector<double>* HighsSearch::completeLeafLambda(
     double residual;
     if (lc.repairAtFixedPrimal(mipdata, *outcome.point, *completionWorker_,
                                completedLeaf_, residual)) {
-      ++mipdata.node_lambda_completions_;
+      ++mipdata.counters_.node_lambda_completions_;
       bool integerfeasible;
       objective = checkSol(completedLeaf_, integerfeasible);
       return &completedLeaf_;
     }
   }
-  ++mipdata.node_lambda_completion_failures_;
+  ++mipdata.counters_.node_lambda_completion_failures_;
   return nullptr;
 }
 
 HighsSearch::NodeResult HighsSearch::recoverWithJointRelaxation() {
-  ++mipsolver.mipdata_->node_recoveries_;
+  ++mipsolver.mipdata_->counters_.node_recoveries_;
   HighsLpRelaxation lpCopy(mipsolver);
   // The temporary LP belongs to this search's worker, as every other
   // worker LP: under the parallel lock a candidate it finds goes to the

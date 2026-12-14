@@ -1459,7 +1459,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
       root_lp_done_hook_ = nullptr;
     }
     if (_slvprof && node_resolve_active_)
-      mipsolver.mipdata_->node_lp_solve_time_ += mipsolver.timer_.read() - _ts;
+      mipsolver.mipdata_->counters_.node_lp_solve_time_ += mipsolver.timer_.read() - _ts;
   }
   if (!side_thread_mode_ && mipsolver.profiling_->mip_ && !mipsolver.submip &&
       !this->solved_first_lp) {
@@ -1687,7 +1687,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
       const double _tf = _lpsubprof ? mipsolver.timer_.read() : 0.0;
       flushDomain(*domain);
       if (_lpsubprof)
-        mipsolver.mipdata_->node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
+        mipsolver.mipdata_->counters_.node_lp_flush_time_ += mipsolver.timer_.read() - _tf;
     }
     // Mark this as a genuine node re-solve for the duration of run() (only
     // the BEERS_NODE_PROFILE timers read it).  RAII-scoped so a throw out of

@@ -117,9 +117,9 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   // Taken before the AfterSetup external-solution query because the root
   // heuristics (the user-solution callback) may fire at that origin.
   const RootTimingBaseline rt_base{
-      mipdata_->root_lp_time_,       mipdata_->root_sep_time_,
-      mipdata_->compl_redcost_time_, mipdata_->compl_probe_.total_time,
-      mipdata_->user_solution_cb_time_, timer_.read()};
+      mipdata_->counters_.root_lp_time_,       mipdata_->counters_.root_sep_time_,
+      mipdata_->counters_.compl_redcost_time_, mipdata_->compl_probe_.total_time,
+      mipdata_->counters_.user_solution_cb_time_, timer_.read()};
   // Possibly query existence of an external solution
   if (!submip)
     mipdata_->queryExternalSolution(
@@ -337,7 +337,7 @@ void HighsMipSolver::run() {
                                     beers::util::log_secs(
                                         root_timing_presolve)))
             .c_str());
-    if (mipdata_->compl_col_total_ || mipdata_->compl_row_total_) {
+    if (mipdata_->display_.compl_col_total_ || mipdata_->display_.compl_row_total_) {
       // The scratch FBBT pass of the complementarity tighten is skipped on
       // models over its work budget; say so, because every certificate it
       // would have supplied is then missing.  Silent when nothing skipped.
@@ -381,10 +381,10 @@ void HighsMipSolver::run() {
                 std::to_string((long long)fbbt_budget) + " of " +
                 std::to_string((long long)fbbt_calls) + " tighten calls";
       const std::string census =
-          std::to_string(mipdata_->compl_col_total_) + " column (" +
-          std::to_string(mipdata_->compl_col_kept_) + " kept), " +
-          std::to_string(mipdata_->compl_row_total_) + " row (" +
-          std::to_string(mipdata_->compl_row_kept_) + " kept)" + skips +
+          std::to_string(mipdata_->display_.compl_col_total_) + " column (" +
+          std::to_string(mipdata_->display_.compl_col_kept_) + " kept), " +
+          std::to_string(mipdata_->display_.compl_row_total_) + " row (" +
+          std::to_string(mipdata_->display_.compl_row_kept_) + " kept)" + skips +
           beers::util::log_paren(
               beers::util::log_secs(compl_presolve_time));
       highsLogUser(
@@ -512,7 +512,7 @@ restart:
   // its own line as it fires, so the letter is already in the table and
   // repeating it here would restate a solution that is not new.
   mipdata_->printDisplayLine(model_->bilevel_.from_bilevel_driver()
-                                 ? mipdata_->incumbent_source_
+                                 ? mipdata_->display_.incumbent_source_
                                  : kSolutionSourceNone);
 
   // The tree search itself (workers, per-node steps, sync, restarts, both
@@ -661,7 +661,7 @@ void HighsMipSolver::cleanupSolve() {
   const bool root_closed_bilevel_solve =
       mipdata_->num_disp_lines == 0 && model_->bilevel_.from_bilevel_driver();
   mipdata_->printDisplayLine(root_closed_bilevel_solve
-                                 ? mipdata_->incumbent_source_
+                                 ? mipdata_->display_.incumbent_source_
                                  : kSolutionSourceCleanup);
   // Stop the solve clock - which won't be running if presolve
   // determines the model status
@@ -879,19 +879,19 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       // whole breakdown is one -V away.
       const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
                                  profiling_->read(kSolveTime, kSubMipRecord);
-      const double t_heur_node = mipdata_->user_solution_cb_node_time_;
+      const double t_heur_node = mipdata_->counters_.user_solution_cb_node_time_;
       const double t_heur_root =
-          std::max(0.0, mipdata_->user_solution_cb_time_ - t_heur_node);
-      const double t_sep = mipdata_->root_sep_time_;
-      const double t_rc = mipdata_->compl_redcost_time_;
+          std::max(0.0, mipdata_->counters_.user_solution_cb_time_ - t_heur_node);
+      const double t_sep = mipdata_->counters_.root_sep_time_;
+      const double t_rc = mipdata_->counters_.compl_redcost_time_;
       const double t_pr = mipdata_->compl_probe_.total_time;
       // Only the probe / redcost passes that ran INSIDE evaluateRootLp are
       // part of root_lp_time_; subtracting the totals (which include the
       // pass complementarityRootProbe makes from addIncumbent) zeroed this
       // row on probe-heavy instances.
       const double t_lp =
-          std::max(0.0, mipdata_->root_lp_time_ -
-                            mipdata_->compl_redcost_time_in_lp_ -
+          std::max(0.0, mipdata_->counters_.root_lp_time_ -
+                            mipdata_->counters_.compl_redcost_time_in_lp_ -
                             mipdata_->compl_probe_.total_time_in_root_lp);
       const double t_root = t_lp + t_sep + t_heur_root + t_rc + t_pr;
       const double t_bnb = std::max(0.0, solve_total - t_root - t_heur_node);
@@ -934,23 +934,23 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     if (orig_model_->bilevel_.from_bilevel_driver()) {
       const double solve_total = profiling_->read(kSolveTime, kMipRecord) +
                                  profiling_->read(kSolveTime, kSubMipRecord);
-      const double t_heur = mipdata_->user_solution_cb_time_;
+      const double t_heur = mipdata_->counters_.user_solution_cb_time_;
       // Split the user-solution-callback time: the Dive-origin part is
       // node-level heuristic work (fired every K-th open node), NOT root
       // heuristics.  Charge it to its own "node heuristics" line so the "root
       // heuristics" figure reflects only the true end-of-root work.
-      const double t_heur_node = mipdata_->user_solution_cb_node_time_;
+      const double t_heur_node = mipdata_->counters_.user_solution_cb_node_time_;
       const double t_heur_root = std::max(0.0, t_heur - t_heur_node);
-      const double t_sep = mipdata_->root_sep_time_;
-      const double t_rc = mipdata_->compl_redcost_time_;
+      const double t_sep = mipdata_->counters_.root_sep_time_;
+      const double t_rc = mipdata_->counters_.compl_redcost_time_;
       const double t_pr = mipdata_->compl_probe_.total_time;
       // Only the probe / redcost passes that ran INSIDE evaluateRootLp are
       // part of root_lp_time_; subtracting the totals (which include the
       // pass complementarityRootProbe makes from addIncumbent) zeroed this
       // row on probe-heavy instances.
       const double t_lp =
-          std::max(0.0, mipdata_->root_lp_time_ -
-                            mipdata_->compl_redcost_time_in_lp_ -
+          std::max(0.0, mipdata_->counters_.root_lp_time_ -
+                            mipdata_->counters_.compl_redcost_time_in_lp_ -
                             mipdata_->compl_probe_.total_time_in_root_lp);
       const double t_bnb =
           std::max(0.0, solve_total - t_heur - t_sep - t_lp - t_rc - t_pr);
@@ -975,14 +975,14 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
     // Campaign parsers key on "Open nodes" and "Peak memory"; keep both
     // labels and the leading numbers stable.
     HighsNodeQueue::Footprint fp = mipdata_->nodequeue.footprint();
-    const HighsNodeQueue::Footprint& afp = mipdata_->async_frontier_;
+    const HighsNodeQueue::Footprint& afp = mipdata_->counters_.async_frontier_;
     fp.nodes += afp.nodes;
     fp.domchgs += afp.domchgs;
     fp.branchings += afp.branchings;
     fp.keys += afp.keys;
     fp.bytes += afp.bytes;
     const double peak_fp = std::max(mipdata_->nodequeue.peakFootprintBytes(),
-                                    mipdata_->async_peak_footprint_bytes_);
+                                    mipdata_->counters_.async_peak_footprint_bytes_);
     char ob[200];
     std::snprintf(ob, sizeof(ob),
                   "%lld (%lld stored changes, %.1f per node; %lld keys; "
@@ -1014,38 +1014,38 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   // this row a run that rejected every point it found looks as if it found
   // none.  Printed only on pair models and only when something was
   // rejected, so ordinary logs keep their shape.
-  const int64_t leaves_retried = mipdata_->rejected_leaves_retried_;
-  const int64_t leaves_rescued = mipdata_->rejected_leaves_rescued_;
-  const int64_t leaves_branched = mipdata_->rejected_leaves_branched_;
-  const int64_t leaves_pruned = mipdata_->rejected_leaves_pruned_;
+  const int64_t leaves_retried = mipdata_->counters_.rejected_leaves_retried_;
+  const int64_t leaves_rescued = mipdata_->counters_.rejected_leaves_rescued_;
+  const int64_t leaves_branched = mipdata_->counters_.rejected_leaves_branched_;
+  const int64_t leaves_pruned = mipdata_->counters_.rejected_leaves_pruned_;
   const bool pair_model = !orig_model_->bilevel_.pairs.empty() ||
                           !orig_model_->bilevel_.row_pairs.empty();
   if (pair_model &&
-      (mipdata_->num_rejected_points_ || leaves_retried)) {
+      (mipdata_->counters_.num_rejected_points_ || leaves_retried)) {
     char rj[200];
     std::snprintf(rj, sizeof(rj),
                   "%lld (max violation %.3g; leaves %lld re-solved tight, "
                   "%lld accepted, %lld re-branched, %lld pruned)",
-                  (long long)mipdata_->num_rejected_points_,
-                  mipdata_->max_rejected_violation_,
+                  (long long)mipdata_->counters_.num_rejected_points_,
+                  mipdata_->counters_.max_rejected_violation_,
                   (long long)leaves_retried, (long long)leaves_rescued,
                   (long long)leaves_branched, (long long)leaves_pruned);
     row("Rejected points", rj);
-    if (!hasAcceptedIncumbent() && mipdata_->num_rejected_points_)
+    if (!hasAcceptedIncumbent() && mipdata_->counters_.num_rejected_points_)
       highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
                    "No feasible solution accepted, but %lld candidate "
                    "solution(s) were rejected for violating the original "
                    "model by up to %.3g (numerical trouble; see "
                    "'untransformed violations' above)\n",
-                   (long long)mipdata_->num_rejected_points_,
-                   mipdata_->max_rejected_violation_);
+                   (long long)mipdata_->counters_.num_rejected_points_,
+                   mipdata_->counters_.max_rejected_violation_);
   }
   // The search rules of a node relaxation other than the default; never
   // reached by the default, so ordinary logs keep their shape.
-  const int64_t completions = mipdata_->node_lambda_completions_;
-  const int64_t completion_failures = mipdata_->node_lambda_completion_failures_;
-  const int64_t recoveries = mipdata_->node_recoveries_;
-  const int64_t pool_separations = mipdata_->node_pool_separations_;
+  const int64_t completions = mipdata_->counters_.node_lambda_completions_;
+  const int64_t completion_failures = mipdata_->counters_.node_lambda_completion_failures_;
+  const int64_t recoveries = mipdata_->counters_.node_recoveries_;
+  const int64_t pool_separations = mipdata_->counters_.node_pool_separations_;
   if (completions || completion_failures || recoveries || pool_separations) {
     char nr[200];
     std::snprintf(nr, sizeof(nr),
@@ -1053,7 +1053,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                   "%lld pool separations (%lld rows refused)",
                   (long long)completions, (long long)completion_failures,
                   (long long)recoveries, (long long)pool_separations,
-                  (long long)mipdata_->node_refused_cut_rows_.load());
+                  (long long)mipdata_->counters_.node_refused_cut_rows_.load());
     row("Node relaxation", nr);
   }
   row("LP iterations",
@@ -1266,11 +1266,11 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   }
   // Cuts added, per separator family (flushed from the workers in
   // cleanupSolve). Names carry a "Separation: " prefix that we strip here.
-  if (!mipdata_->sepa_cut_totals.empty()) {
+  if (!mipdata_->counters_.sepa_cut_totals.empty()) {
     int64_t total_cuts = 0;
-    for (const auto& e : mipdata_->sepa_cut_totals) total_cuts += e.second.first;
+    for (const auto& e : mipdata_->counters_.sepa_cut_totals) total_cuts += e.second.first;
     row("Cuts", std::to_string((long long)total_cuts));
-    for (const auto& e : mipdata_->sepa_cut_totals) {
+    for (const auto& e : mipdata_->counters_.sepa_cut_totals) {
       std::string name = e.first;
       const std::string pfx = "Separation: ";
       if (name.rfind(pfx, 0) == 0) name = name.substr(pfx.size());
@@ -1283,8 +1283,8 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       // controls -- the complementarity separator's Balas intersection cuts
       // and its bound-product cuts.  Sub-lines are delivery stages and do
       // NOT sum to the total; all-zero rows are skipped.
-      auto sub = mipdata_->sepa_cut_breakdown.find(e.first);
-      if (sub != mipdata_->sepa_cut_breakdown.end())
+      auto sub = mipdata_->counters_.sepa_cut_breakdown.find(e.first);
+      if (sub != mipdata_->counters_.sepa_cut_breakdown.end())
         for (const auto& s : sub->second) {
           if (s.second == 0) continue;
           // One level under the family line, which sits at the value column.

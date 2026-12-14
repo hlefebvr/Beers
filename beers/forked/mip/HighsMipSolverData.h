@@ -112,8 +112,9 @@ enum MipSolutionSource : int {
   // bilevel_heuristic.h).  Its letter is chosen per heuristic
   // (HeuristicSchedule::source_letter, default "E" for external) and travels with the
   // armed point (HighsCallbackInput::user_solution_letter), so the code is
-  // not a constant: see user_source_letter_.  Placed AFTER kSolutionSourceCleanup
-  // so the -V "Src:" key, which lists [0, kSolutionSourceCleanup), is
+  // not a constant: see MipDisplay::user_source_letter_.  Placed AFTER
+  // kSolutionSourceCleanup so the -V "Src:" key, which lists
+  // [0, kSolutionSourceCleanup), is
   // unchanged -- the user letters are not built-in sources.
   kSolutionSourceBilevelUser,
   kSolutionSourceCount
@@ -123,7 +124,14 @@ enum MipSolutionSource : int {
 // used by the tree snapshot of beers/mip/MipSolverDataTreeSnapshot.cpp).
 std::array<char, 22> convertToPrintString(int64_t val);
 
+#include "beers/mip/MipCounters.h"
+#include "beers/mip/MipDisplay.h"
+#include "beers/mip/MipLimits.h"
 #include "beers/mip/MipSolverDataTypes.h"
+
+static_assert(beers::mip::MipDisplay::kNoIncumbentSource ==
+                  kSolutionSourceNone,
+              "MipDisplay starts incumbent_source_ at kSolutionSourceNone");
 
 struct HighsMipSolverData {
   HighsMipSolver& mipsolver;
@@ -133,18 +141,10 @@ struct HighsMipSolverData {
   std::deque<HighsConflictPool> conflictpools;
   std::deque<HighsDomain> domains;
   std::deque<HighsPseudocost> pseudocosts;
-  // Aggregate per-separator cut totals: name -> (cuts added, calls).
-  // Filled by HighsSeparation::flushCutStats (root object + per-worker),
-  // reported in HighsMipSolver::cleanupSolve.  Declared BEFORE workers:
-  // worker destructors flush into these, so they must be destroyed after
-  // the workers deque.
-  std::mutex sepa_cut_totals_mutex;
-  std::map<std::string, std::pair<int64_t, int64_t>> sepa_cut_totals;
-  // Per-separator sub-family breakdown (separator name -> sub-family name ->
-  // count), filled from HighsSeparator::cutBreakdown() by the same flush.
-  // Sub-families do NOT sum to the family total: they report distinct
-  // delivery stages (emitted vs pooled) of the families a separator mixes.
-  std::map<std::string, std::map<std::string, int64_t>> sepa_cut_breakdown;
+  // Beers tallies that are only incremented and reported (see MipCounters).
+  // Declared BEFORE workers: worker destructors flush the separator totals
+  // into it, so it must be destroyed after the workers deque.
+  beers::mip::MipCounters counters_;
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
 
@@ -179,40 +179,9 @@ struct HighsMipSolverData {
   // after a plunge completes and reads 0 for the entire first plunge.
   // Written serially before workers start; workers only read.
   bool root_eval_active_ = false;
-  // The search block's title is printed once per solve, ahead of the first
-  // root row; a restart re-enters the root but does not re-open the block.
-  bool bnb_block_open_ = false;
-  // Last refresh of the terminal footer's tree snapshot (printDisplayLine).
-  double last_footer_time_ = -1e9;
-  // Incumbent (internal space) of the last row of the tree chart's table.
-  double last_plot_ub_ = kHighsInf;
+  // State of the Beers log table and progress display (see MipDisplay).
+  beers::mip::MipDisplay display_;
   void publishTreeSnapshot(int solution_source, int64_t unflushed_nodes);
-  // Follower objective at the current incumbent (bilevel, for the log).
-  double follower_obj_ = 0.0;
-  bool has_follower_obj_ = false;
-  // Source of the incumbent in hand, kept because a bilevel root suppresses
-  // every display line the lanes would have printed: the node-0 row is the
-  // first row that prints, and without this it would carry a blank Src even
-  // though a named lane owns the value it reports.  Last write wins, which
-  // is the winning lane -- addIncumbent only reaches here on ACCEPTANCE, so
-  // the final write is the one that produced the incumbent being displayed.
-  // DELIBERATELY survives a restart, which resets num_disp_lines next to it:
-  // performRestart clears only the reduced-space `incumbent` vector, and the
-  // solution is re-installed from the postsolve stack by assignment rather
-  // than through addIncumbent.  The lane that produced the value still on
-  // display is the one named here; clearing it would blank the letter on
-  // every root point that survives a restart.
-  int incumbent_source_ = kSolutionSourceNone;
-  // Complementarity-presolve census, kept for the KKT model block's row.  It
-  // is computed inside presolve but printed after it, so the block reads
-  // Presolve -> Compl. presolve rather than the order the code runs in.
-  int compl_col_total_ = 0, compl_col_kept_ = 0;
-  int compl_row_total_ = 0, compl_row_kept_ = 0;
-
-  // Per-worker cumulative time (seconds) spent inside processNode, to surface
-  // worker idleness/imbalance in the [worker-profile] summary. Index = worker id;
-  // each worker only writes its own slot (no race). Sized to max workers in run.
-  std::vector<double> worker_busy_time_;
 
   HighsPrimalHeuristics heuristics;
   HighsCliqueTable cliquetable;
@@ -270,9 +239,6 @@ struct HighsMipSolverData {
   // node relaxation point (possiblyQueryExternalSolutionAtNode), nullptr at
   // every other origin and for heuristic dives, which publish getLp()'s.
   const std::vector<double>* usersol_node_point_ = nullptr;
-  // Tree-table letter of the last kSolutionSourceBilevelUser incumbent (a
-  // user bilevel heuristic's own HeuristicSchedule::source_letter).
-  char user_source_letter_ = 'E';
   std::atomic<int64_t> usersol_node_count_{0};
   // Node points the cadence picked while the parallel lock was on.  The
   // heuristic hook is main-thread-only (it reads and writes the shared
@@ -361,25 +327,6 @@ struct HighsMipSolverData {
   // bilevel_mixed_pair_restarts) mixed models alike (pairIncumbentRestartDue
   // caps them at 2); reset in init(), not per restart.
   HighsInt pair_inc_restarts_ = 0;
-  // Cumulative wall time spent in root reduced-cost tightening
-  // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),
-  // reported per root evaluation via the [root-timing] block. The probing
-  // time is tracked in compl_probe_.
-  double compl_redcost_time_ = 0.0;
-  // Cumulative wall time in evaluateRootLp (the root LP-evaluation phase, which
-  // also contains the compl redcost/probe calls -- subtracted out for display)
-  // and in the cut-generation call sepa.separationRound. Both feed the
-  // [root-timing] block.
-  double root_lp_time_ = 0.0;
-  double root_sep_time_ = 0.0;
-  // The part of compl_redcost_time_ / compl_probe_.total_time that was accrued
-  // INSIDE evaluateRootLp, i.e. the part that root_lp_time_ contains.  The
-  // report's pure root-LP figure subtracts exactly this, not the totals:
-  // complementarityRootProbe also runs from addIncumbent, outside the root
-  // LP clock, and subtracting that pass too drove the "(root LP)" row to
-  // 0.00 on probe-heavy instances (neos-848589_0_100: probe 97.9 s, root LP
-  // reported 0.00 while its first display line came at 229 s).
-  double compl_redcost_time_in_lp_ = 0.0;
   // True while evaluateRootLp's clock is running (nesting counter: the root
   // LP loop re-enters through resolveLp).
   int in_root_lp_eval_ = 0;
@@ -403,16 +350,6 @@ struct HighsMipSolverData {
   int64_t addinc_improving_ = 0;
   double addinc_time_ = 0.0;
   double transform_time_ = 0.0;
-  // Cumulative wall time in the MIP user-solution callback (which in the
-  // bilevel wrapper runs the PADM root heuristic); reported as "padm" and
-  // subtracted from "other" in the [root-timing] block.
-  double user_solution_cb_time_ = 0.0;
-  // Of user_solution_cb_time_, the part spent in NODE-origin (Dive) callbacks
-  // -- the node-level PADM/rounding heuristics fired every K-th open node.
-  // The remainder (user_solution_cb_time_ - this) is the true root-heuristic
-  // time.  Keeps the solving report from mislabelling node work as "root
-  // heuristics".
-  double user_solution_cb_node_time_ = 0.0;
   // Effective original-space column boxes for the heuristic hook
   // (computeEffectiveOrigBounds): computed once, at the first kFirstRootLp
   // hook call of the solve; empty when unavailable.
@@ -469,10 +406,6 @@ struct HighsMipSolverData {
   // ticks of repair_lp_'s last optimal cold solve, the yardstick of its warm
   // solves
   double repair_cold_ticks_ = 0.0;
-  // -V counters: repairs that found repair_lp_ without a basis (solved cold
-  // on a rebuilt LP), and warm solves redone cold
-  int64_t repair_no_basis_ = 0;
-  int64_t repair_cold_redo_ = 0;
   void rootLambdaOverlay(const std::vector<double>& sol, const char* origin);
   // the overlay's dispatch at the heuristic hook call points
   void rootLambdaOverlayAtHook(ExternalMipSolutionQueryOrigin origin);
@@ -588,42 +521,15 @@ struct HighsMipSolverData {
   // (root reduced-cost tightenings, queue bounding), waits
   // for the next pause, where the usual serial addIncumbent runs.  Mutable:
   // workers hold a const reference to this object.
-  // Memory stop (checkLimits): sticky once raised; the live reading is
-  // rate-limited to one per memory_check_interval seconds of solve time.
-  mutable std::atomic<bool> memory_stop_{false};
-  mutable std::atomic<double> memory_next_check_{0.0};
+  // The tree memory limit and the free-memory floor with their latches
+  // (see MipLimits).  memoryStop: the sticky stop of checkLimits;
+  // freeMemoryFloorReached: the rate-limited free-memory reading;
+  // asyncTreeMemoryReached: the worker-side half of the tree memory limit
+  // in the asynchronous tree.
+  beers::mip::MipLimits limits_;
   bool memoryStop() const;
-  // The free-memory floor (bilevel_min_free_memory), read by memoryStop and by
-  // every worker of the asynchronous tree at each pass of its loop.  Lock-
-  // free: a reading below the floor latches floor_reached_ with the values
-  // the warning prints; the status and the warning are memoryStop's.
-  mutable std::atomic<bool> floor_reached_{false};
-  mutable std::atomic<double> floor_available_mb_{0.0};
-  mutable std::atomic<double> floor_mb_{0.0};
-  mutable std::atomic<double> floor_rss_mb_{0.0};
   bool freeMemoryFloorReached() const;
-  // The asynchronous tree's worker queues (live and public), which hold its
-  // open nodes instead of `nodequeue`: the tree driver attaches them to
-  // this tally for the loop's duration, so the tree memory limit sees them
-  // while the workers run (asyncTreeMemoryReached, read by
-  // HighsSearch::checkLocalLimits) and at every check of memoryStop.
-  // async_retained_bytes_: the workers' LP solver state the limit adds,
-  // recounted by the main thread at the loop's start and at every pause.
-  // async_memory_reached_: a worker saw the estimate reach the limit; the
-  // next memoryStop raises the stop even when the frontier the workers
-  // dropped at the stop brought the estimate back below it.
-  HighsNodeQueue::SharedTally async_queue_tally_;
-  bool async_queue_tally_live_ = false;
-  std::atomic<int64_t> async_retained_bytes_{0};
-  mutable std::atomic<bool> async_memory_reached_{false};
-  mutable std::atomic<int64_t> async_memory_reached_bytes_{0};
   bool asyncTreeMemoryReached() const;
-  // The open nodes the asynchronous tree left in its worker queues at a
-  // limit stop (the solving report's "Open nodes" line adds them to
-  // `nodequeue`; nodes also counts the stacks the workers dropped at the
-  // stop, which hold no storage), and the largest footprint of its queues.
-  HighsNodeQueue::Footprint async_frontier_;
-  double async_peak_footprint_bytes_ = 0.0;
   mutable std::atomic<double> async_upper_limit_{kHighsInf};
   mutable std::atomic<double> async_optimality_limit_{kHighsInf};
   // Whether the atomics above are in use: only the ASYNCHRONOUS tree search
@@ -646,10 +552,6 @@ struct HighsMipSolverData {
                                                           optimality_limit)) {
     }
   }
-  // Open-node count shown by printDisplayLine while the asynchronous search
-  // owns the nodes (they live in per-worker queues, not in `nodequeue`);
-  // -1 = show nodequeue.numActiveNodes() as usual.
-  int64_t display_open_nodes_override_ = -1;
   // --- Probe by-products beyond fixings (root bound, dual proofs) ---
   // A dual proof harvested from a refuted probe LP: sum vals*x <= rhs, valid
   // for every improving solution (cutoff-conditional, the same class as the
@@ -711,64 +613,6 @@ struct HighsMipSolverData {
   beers::mip::ComplBranchPointSolveState compl_branch_point_;
   beers::mip::ComplBranchPointStats compl_branch_point_stats_;
 
-  // BEERS_NODE_PROFILE diagnostic: cumulative wall time in the per-node entry
-  // FBBT propagation (localdom.propagate() at evaluateNode entry -- the dense
-  // KKT-row propagation) vs the node LP resolve, and the node count. Reported
-  // once at cleanup. Serial only (the solver runs single-threaded).
-  double node_prop_time_ = 0.0;
-  double node_lp_time_ = 0.0;
-  int64_t node_eval_count_ = 0;
-  // Residual decomposition (BEERS_NODE_PROFILE): whole-evaluateNode() wall and
-  // whole-branch() wall. in-eval bookkeeping = eval_total - lp - prop; the
-  // branch wall covers branching-candidate selection + child-node open; the
-  // remainder of tree time is pure search-loop overhead (stack/backtrack).
-  double node_eval_total_time_ = 0.0;
-  double node_branch_time_ = 0.0;
-  // Driver-loop segments (serial, BEERS_NODE_PROFILE): where the ~search-loop
-  // wall outside evaluateNode()/branch() goes.
-  double drv_queue_time_ = 0.0;    // installNode: popBestNode/popBestBound + push
-  double drv_sepa_time_ = 0.0;     // separate + storeBasis + isBasisConsistent
-  double drv_prune_time_ = 0.0;    // currentNodePruned -> backtrack + gdom.propagate
-  double drv_plunge_time_ = 0.0;   // backtrackPlunge + conflict aging
-  double drv_sepa_separate_time_ = 0.0;  // just the sepa_ptr_->separate() call
-  double drv_sepa_basis_time_ = 0.0;     // storeBasis + isBasisConsistent
-  // separating-node counter (freq gate); atomic because every parallel
-  // worker increments it on each separating node
-  // In-eval bookkeeping sub-split (BEERS_NODE_PROFILE): non-LP, non-prop work
-  // inside evaluateNode(). flush = lp->flushDomain + setObjectiveLimit; prelp =
-  // symmetry + pseudocost inference before the LP; post = derived remainder
-  // (storeBasis, computeBestEstimate, performAging, compl-feasibility check).
-  double node_flush_time_ = 0.0;
-  double node_prelp_other_time_ = 0.0;
-  double node_commit_time_ = 0.0;      // NodeRelaxation::commitSolve()
-  double node_estimate_time_ = 0.0;    // start handle + best estimate
-  // Post-LP reduced-cost fixing block (gap branch): degenerate duals +
-  // propagateRedCost + complementarityRedcostTighten + second propagate.
-  double node_redcost_time_ = 0.0;
-  int64_t node_redcost_boundchg_ = 0;
-  int64_t node_redcost_infeas_ = 0;
-  // Direct per-LP-call profiling (BEERS_NODE_PROFILE): number of node LP resolves
-  // and the LP iterations they consumed, to report ms/call, iters/call, ms/iter.
-  int64_t node_lp_calls_ = 0;
-  int64_t node_lp_iters_ = 0;
-  int64_t node_lp_iter_hist_[8] = {0, 0, 0, 0, 0, 0, 0, 0};  // 0,1,2,3,4-7,8-15,16-31,32+
-  // Sub-split of resolveLp wall (BEERS_NODE_PROFILE): flushDomain, the raw
-  // optimizeLp solve, and (by subtraction) post-solve extraction.
-  double node_lp_flush_time_ = 0.0;
-  double node_lp_solve_time_ = 0.0;
-  // Yield of the entry propagation: bound changes it derives, and how often it
-  // detects infeasibility (pruning the node before the LP solve). Low yield +
-  // high time => the dense FBBT is mostly redundant re-derivation.
-  int64_t node_prop_boundchg_ = 0;
-  int64_t node_prop_infeas_ = 0;
-  // Same yield split for the complementarity propagator alone (called inside
-  // propagate()): its time, the bound changes it derives, how often it prunes,
-  // and its call count. Lets us separate the compl-propagate yield from the
-  // generic KKT FBBT yield. BEERS_NODE_PROFILE only.
-  double compl_prop_time_ = 0.0;
-  int64_t compl_prop_changes_ = 0;
-  int64_t compl_prop_infeas_ = 0;
-  int64_t compl_prop_calls_ = 0;
   HighsInt numintegercols;
   HighsInt maxTreeSizeLog2;
 
@@ -790,35 +634,6 @@ struct HighsMipSolverData {
   int64_t total_repair_lp;
   int64_t total_repair_lp_feasible;
   int64_t total_repair_lp_iterations;
-  // Candidate points rejected by the original-space check (after any repair
-  // LP), and the largest violation among them, for the end-of-solve report.
-  int64_t num_rejected_points_ = 0;
-  double max_rejected_violation_ = 0.0;
-  // Leaves whose LP point passed the presolved test but was rejected after
-  // postsolve: re-solved once at a tighter LP tolerance (retried), accepted
-  // after that re-solve (rescued), re-branched on the pairs violated in the
-  // original space, or pruned as before because no such pair was
-  // branchable.
-  std::atomic<int64_t> rejected_leaves_retried_{0};
-  std::atomic<int64_t> rejected_leaves_rescued_{0};
-  std::atomic<int64_t> rejected_leaves_branched_{0};
-  std::atomic<int64_t> rejected_leaves_pruned_{0};
-  // The search rules that only a node relaxation other than the default
-  // reaches (beers/node/node_relaxation.h): leaf points whose lambda the
-  // search completed (or failed to), nodes re-evaluated with a temporary
-  // default relaxation, node separations through the pools alone and the
-  // rows they refused.
-  std::atomic<int64_t> node_lambda_completions_{0};
-  std::atomic<int64_t> node_lambda_completion_failures_{0};
-  std::atomic<int64_t> node_recoveries_{0};
-  std::atomic<int64_t> node_pool_separations_{0};
-  std::atomic<int64_t> node_refused_cut_rows_{0};
-  // Capacity cuts (SdCapBoundCuts) added while the parallel lock is on, in
-  // total and by workers other than worker 0 (the main thread); the -V
-  // [async-tree] line reports them, so a test can see that a worker
-  // separated a capacity cut with its own incumbent bound.
-  std::atomic<int64_t> sdcap_cuts_parallel_{0};
-  std::atomic<int64_t> sdcap_cuts_side_workers_{0};
   std::atomic<int64_t> total_lp_iterations;
   std::atomic<int64_t> heuristic_lp_iterations;
   int64_t sepa_lp_iterations;
@@ -1038,10 +853,6 @@ struct HighsMipSolverData {
   // Remap bilevel_.pairs indices from original to presolved column
   // space after presolve.  Pairs where either side was eliminated are dropped.
   void remapComplementarityPairs();
-  // LP columns whose bounds the LP relaxation leaves looser than the
-  // global domain's at the first model load (HighsLpRelaxation::
-  // keepModelFreeSides), for the restart log line.
-  HighsInt lpFreeSideColsFirstRound_ = 0;
 
   // Map the SD projected-cut template into the presolved column space so the
   // separator can run with presolve on; drops the template if presolve broke

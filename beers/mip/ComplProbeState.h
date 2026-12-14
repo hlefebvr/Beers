@@ -61,8 +61,8 @@ struct ComplProbeState {
   // internal restarts that call runSetup mid-root.
   double total_time = 0.0;
   // The part of total_time that was accrued INSIDE evaluateRootLp, i.e. the
-  // part that root_lp_time_ contains (see compl_redcost_time_in_lp_ on
-  // HighsMipSolverData for the reason).
+  // part that root_lp_time_ contains (see compl_redcost_time_in_lp_ in
+  // beers/mip/MipCounters.h for the reason).
   double total_time_in_root_lp = 0.0;
   // Sides the serial root probe decided, summed over its passes -- the Root
   // block reports the probe next to what it cost (HighsMipSolver::run).

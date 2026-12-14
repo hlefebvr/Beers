@@ -920,16 +920,16 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       if (on) *acc += tmr->read() - t0;
     }
   } _eval_total_timer{_prof_eval, _eval_t0, &mipsolver.timer_,
-                      &mipsolver.mipdata_->node_eval_total_time_};
+                      &mipsolver.mipdata_->counters_.node_eval_total_time_};
   if (node_profile && !inheuristic) {
-    ++mipsolver.mipdata_->node_eval_count_;
+    ++mipsolver.mipdata_->counters_.node_eval_count_;
     const size_t _nchg0 = domchgstack.size();
     const double _t0 = mipsolver.timer_.read();
     localdom.propagate();
-    mipsolver.mipdata_->node_prop_time_ += mipsolver.timer_.read() - _t0;
-    mipsolver.mipdata_->node_prop_boundchg_ +=
+    mipsolver.mipdata_->counters_.node_prop_time_ += mipsolver.timer_.read() - _t0;
+    mipsolver.mipdata_->counters_.node_prop_boundchg_ +=
         (int64_t)(domchgstack.size() - _nchg0);
-    if (localdom.infeasible()) ++mipsolver.mipdata_->node_prop_infeas_;
+    if (localdom.infeasible()) ++mipsolver.mipdata_->counters_.node_prop_infeas_;
   } else {
     localdom.propagate();
   }
@@ -986,14 +986,14 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                               pseudocost);
   } else {
     if (_prof_eval) {
-      mipsolver.mipdata_->node_prelp_other_time_ +=
+      mipsolver.mipdata_->counters_.node_prelp_other_time_ +=
           mipsolver.timer_.read() - _prelp_t0;
     }
     const double _flush_t0 = _prof_eval ? mipsolver.timer_.read() : 0.0;
     syncRelaxation();
     relaxation_->setCutoff(getUpperLimit());
     if (_prof_eval) {
-      mipsolver.mipdata_->node_flush_time_ +=
+      mipsolver.mipdata_->counters_.node_flush_time_ +=
           mipsolver.timer_.read() - _flush_t0;
     }
 
@@ -1055,13 +1055,13 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
       }
     }
     if (node_profile && !inheuristic) {
-      mipsolver.mipdata_->node_lp_time_ += mipsolver.timer_.read() - _lp_t0;
-      mipsolver.mipdata_->node_lp_calls_ += 1;
+      mipsolver.mipdata_->counters_.node_lp_time_ += mipsolver.timer_.read() - _lp_t0;
+      mipsolver.mipdata_->counters_.node_lp_calls_ += 1;
       const int64_t _it = outcome.iterations;
-      mipsolver.mipdata_->node_lp_iters_ += _it;
+      mipsolver.mipdata_->counters_.node_lp_iters_ += _it;
       int _b = _it <= 0 ? 0 : _it == 1 ? 1 : _it == 2 ? 2 : _it == 3 ? 3
                : _it <= 7 ? 4 : _it <= 15 ? 5 : _it <= 31 ? 6 : 7;
-      mipsolver.mipdata_->node_lp_iter_hist_[_b] += 1;
+      mipsolver.mipdata_->counters_.node_lp_iter_hist_[_b] += 1;
     }
     lpiterations += outcome.iterations;
 
@@ -1124,8 +1124,8 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
           mipsolver, pseudocost, outcome.objective, *outcome.fractional);
       currnode.lp_objective = outcome.objective;
       if (_prof_eval) {
-        mipsolver.mipdata_->node_commit_time_ += _sb_t1 - _sb_t0;
-        mipsolver.mipdata_->node_estimate_time_ +=
+        mipsolver.mipdata_->counters_.node_commit_time_ += _sb_t1 - _sb_t0;
+        mipsolver.mipdata_->counters_.node_estimate_time_ +=
             mipsolver.timer_.read() - _sb_t1;
       }
 
@@ -1180,13 +1180,13 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
             if (mipsolver.mipdata_->numComplementarityPairs() == 0)
               rejected = false;
             if (tight_retry && !rejected)
-              ++mipsolver.mipdata_->rejected_leaves_rescued_;
+              ++mipsolver.mipdata_->counters_.rejected_leaves_rescued_;
             if (rejected && !tight_retry) {
               // First rejection at this node: re-solve its LP once at a
               // tighter tolerance.  It either yields a point the
               // original-space check accepts, proves the node infeasible, or
               // is rejected again and branched on below.
-              ++mipsolver.mipdata_->rejected_leaves_retried_;
+              ++mipsolver.mipdata_->counters_.rejected_leaves_retried_;
               tightLeafRetry_ = true;
               return evaluateNode();
             }
@@ -1213,7 +1213,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                                 getFeasTol() *
                                     std::max(1.0, std::fabs(outcome.objective)));
             if (rejected && closable)
-              ++mipsolver.mipdata_->rejected_leaves_pruned_;
+              ++mipsolver.mipdata_->counters_.rejected_leaves_pruned_;
             if (closable) {
               addBoundExceedingConflict();
               result = NodeResult::kBoundExceeding;
@@ -1248,12 +1248,12 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
                 mipworker.getPseudocost(), getUpperLimit(), inheuristic});
             localdom.propagate();
             if (_prof_eval) {
-              mipsolver.mipdata_->node_redcost_time_ +=
+              mipsolver.mipdata_->counters_.node_redcost_time_ +=
                   mipsolver.timer_.read() - _rc_t0;
-              mipsolver.mipdata_->node_redcost_boundchg_ +=
+              mipsolver.mipdata_->counters_.node_redcost_boundchg_ +=
                   (int64_t)(domchgstack.size() - _rc_nchg0);
               if (localdom.infeasible())
-                ++mipsolver.mipdata_->node_redcost_infeas_;
+                ++mipsolver.mipdata_->counters_.node_redcost_infeas_;
             }
             if (localdom.infeasible()) {
               result = NodeResult::kDomainInfeasible;
@@ -1362,7 +1362,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
       if (on) *acc += tmr->read() - t0;
     }
   } _branch_timer{_prof_branch, _branch_t0, &mipsolver.timer_,
-                  &mipsolver.mipdata_->node_branch_time_};
+                  &mipsolver.mipdata_->counters_.node_branch_time_};
 
   assert(nodestack.back().opensubtrees == 2);
   nodestack.back().branchingdecision.column = -1;

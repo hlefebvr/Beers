@@ -83,7 +83,7 @@ void separateCutsForRelaxation(HighsMipWorker& worker, HighsDomain& localdom,
   const CutRowSupport support = relaxation.cutRowSupport();
   if (support != CutRowSupport::kNone && solved(outcome.status) &&
       outcome.point != nullptr) {
-    ++mipdata.node_pool_separations_;
+    ++mipdata.counters_.node_pool_separations_;
     HighsCutSet cuts;
     worker.getCutPool().separate(*outcome.point, localdom, cuts,
                                  mipdata.feastol, mipdata.cutpools);
@@ -91,7 +91,7 @@ void separateCutsForRelaxation(HighsMipWorker& worker, HighsDomain& localdom,
       mipdata.getCutPool().separate(*outcome.point, localdom, cuts,
                                     mipdata.feastol, mipdata.cutpools, true);
     if (support == CutRowSupport::kWithoutDualColumns && !cuts.empty())
-      mipdata.node_refused_cut_rows_ +=
+      mipdata.counters_.node_refused_cut_rows_ +=
           dropRowsOnColumns(cuts,
                             nodeCutDualMask(*mipdata.mipsolver.model_,
                                             mipdata.lambda_cleanup_),

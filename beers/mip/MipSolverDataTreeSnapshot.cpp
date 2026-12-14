@@ -30,12 +30,12 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
       !mipsolver.model_->bilevel_.from_bilevel_driver())
     return;
   const double now = mipsolver.timer_.read();
-  if (now - last_footer_time_ < 0.25 &&
+  if (now - display_.last_footer_time_ < 0.25 &&
       solution_source == kSolutionSourceNone)
     return;
   if (!beers::util::log_tree_view()) return;
   {
-    last_footer_time_ = now;
+    display_.last_footer_time_ = now;
     const int64_t shown_nodes = num_nodes + unflushed_nodes;
     double flb, fub;
     const double fgap = 1e2 * limitsToGap(lower_bound, upper_bound, flb, fub);
@@ -50,9 +50,9 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
     const std::string inc_s =
         upper_bound != kHighsInf
             ? highsFormatToString("incumbent %.10g", sense * fub) +
-                  (has_follower_obj_
+                  (display_.has_follower_obj_
                        ? highsFormatToString(" \u00b7 follower %.10g",
-                                             follower_obj_)
+                                             display_.follower_obj_)
                        : std::string())
             : std::string("no incumbent");
     char b[240] = "";
@@ -72,10 +72,10 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
     // digits, below what the table shows (1e-9 relative).
     const bool improving =
         solution_source != kSolutionSourceNone &&
-        (last_plot_ub_ == kHighsInf ||
+        (display_.last_plot_ub_ == kHighsInf ||
          upper_bound <
-             last_plot_ub_ - 1e-9 * std::max(1.0, std::fabs(last_plot_ub_)));
-    if (improving) last_plot_ub_ = upper_bound;
+             display_.last_plot_ub_ - 1e-9 * std::max(1.0, std::fabs(display_.last_plot_ub_)));
+    if (improving) display_.last_plot_ub_ = upper_bound;
     const std::string src_s =
         improving ? solutionSourceToString(solution_source) : std::string();
     const size_t src_at = src_s.find_first_not_of(' ');
@@ -88,8 +88,8 @@ void HighsMipSolverData::publishTreeSnapshot(const int solution_source,
             : solutionSourceToString(solution_source, false),
         // Under the async tree the open nodes live in the workers' queues:
         // the driver's pause sets the count, as for the tree table.
-        (long long)(display_open_nodes_override_ >= 0
-                        ? display_open_nodes_override_
+        (long long)(display_.display_open_nodes_override_ >= 0
+                        ? display_.display_open_nodes_override_
                         : nodequeue.numActiveNodes()));
   }
 }
