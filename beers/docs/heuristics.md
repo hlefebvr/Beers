@@ -546,6 +546,44 @@ separator's GF(k) solve, which counts no ticks). Candidates that also cut the or
 budgets were measured and not shipped ([measured_negatives.md](measured_negatives.md),
 "PADM budgets for MIP blocks").
 
+### Repeated block solves (issue #448)
+
+Between two solves of a PADM block only its costs change (and, in an improvement round, the
+objective cut's right-hand side). The 1st block's costs are the leader's objective minus the
+penalty times the 2nd block's duals, so at one penalty they change only when the duals do: a
+1st-block solution that leaves the 2nd block's duals where they were makes the next 1st-block
+solve the same MIP as the last one. The penalty update needs exactly that: an iterate counts as
+a partial minimum (and the penalty doubles) only when two alternations at one penalty end at the
+same point, so every penalty level whose first alternation lands on a stable point repeats one
+MIP block solve. On a census of 14 instances (`-r mip-lp`, seed 0) 4 to 14 of the 11 to 30 MIP
+block solves of a root run were such repeats.
+
+A MIP block now remembers that its model has not changed since a solve that ended optimal
+(`PadmBlock::mip_unchanged_`): an edit that changes nothing (the same costs, bound or
+right-hand side) is not passed to the solver object, which so keeps that solve's solution, and
+the next solve returns it without solving (`[padm-subsolve] block=1st mip repeat` under
+`BEERS_PADM_SUBSOLVE_TRACE`) and charges no work. An edit that changes the model, a solver
+option, a new MIP start, a basis install and a direct access to the solver object end the
+memory. LP blocks are untouched.
+
+The run's alternations, penalties and points stay those of a run that solves the repeat again;
+what changes is the work it charges, so its budgets (the no-point allowance, the pool, the
+clamp per block solve, the node pool) are reached later.
+
+**Measured** (`-r mip-lp -t 300 -j 1`, seed 0, the 89-instance panel of #428 and #447, base
+fd1a5f1736): 59 of 89 solved in both arms, no flip; 57 of the 59 keep their trees. The two
+others change through the charge, not through the returned solution: bmilplib_460_1's root run
+ends on its tick budget after 9 alternations in the base and reaches 11, and with them a point,
+inside it now; general30-20-20-20-20-3's node PADM runs see another remaining budget
+(`budget_ticks`) from the second run on (388 715 -> 292 769 nodes, 52.1 -> 37.8 s). Of the 30
+runs unsolved in both arms one ends at another primal bound (tbfp-network_0_100 67.42 ->
+64.42). Root PADM charged 1126 -> 965 effort seconds, node PADM 718 -> 677. Wall time from
+paired runs (both arms of an instance at the same time, one core each) on an otherwise idle
+machine, on the 59: 0.941 (shift 10), bmilplib 0.770 (170.4 -> 136.5 s over its nine
+instances), xuLarge 0.954, general 0.969, interKP 0.981; root PADM wall 358 -> 289 s. Under
+`-r lp-lp` 30 of 30 instances keep status, nodes, LP iterations and objective (6 of them
+exact-row networks with a MIP 1st block).
+
 ## Zero registrations change nothing
 
 Every new path is guarded on a registration (or on the option being off). Checked when this

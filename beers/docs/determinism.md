@@ -888,3 +888,12 @@ factor work and the full work stops the root 1st block) and `beers_padm_work_wal
 without an incumbent: no clamp, same measure, no block solve stops on its
 time limit before that limit elapsed in its own wall time);
 `beers_node_padm_work_budget` checks the same measure in its two clamped runs.
+
+# MIP-block PADM: repeated solves (issue #448, 2026-12-14)
+
+A MIP block solve whose model is unchanged since the block's last optimal solve returns that
+solution and charges no work: nothing was solved ([heuristics](heuristics.md), "Repeated
+block solves"). Whether a solve is repeated is decided on the model's data alone (costs,
+bounds, right-hand sides, options, MIP start), so it is deterministic. The run's alternations
+are the same as before; every budget it reads is reached later or not at all, which is how
+the two trees that change on the #448 panel change.
