@@ -671,7 +671,8 @@ static void integerBlock() {
 // ones, the loop counts the confirming alternation as made instead of
 // solving it.  It must fire with an LP 1st block and,
 // separately, with a MIP 1st block; another penalty or a 2nd-block point
-// that changes the 1st block's costs must not fire it.
+// that changes the 1st block's costs must not fire it, while a change only
+// in duals that do not enter those costs must.
 static void partialMinimumRule(const std::string& stem) {
   using beers::padm_heuristic::PadmHeuristic;
   using beers::padm_heuristic::PadmReformulation;
@@ -712,6 +713,25 @@ static void partialMinimumRule(const std::string& stem) {
         "partial minimum: the same 2nd point and penalty not recognized");
   check(!p.first_costs_repeat(2.0),
         "partial minimum: another penalty fired the rule");
+  // Why costs and not the 2nd point: duals that do not enter the 1st
+  // block's costs (no entry of C in their row; the bound duals) can change
+  // while its model stays the same, and the rule must still fire.
+  std::vector<bool> enters(p.solution_2nd().size(), false);
+  for (int pos = 0; pos < int(data.C.num_nonzeros()); ++pos) {
+    const int k = int(data.C.row(pos)) - int(data.ul_num_primal_constraints);
+    if (k >= 0 && k < int(enters.size())) enters[k] = true;
+  }
+  std::vector<double> uncoupled = p.solution_2nd();
+  int changed = 0;
+  for (std::size_t k = 0; k < uncoupled.size(); ++k)
+    if (!enters[k]) {
+      uncoupled[k] += 1.0;
+      ++changed;
+    }
+  check(changed > 0, "partial minimum: no dual outside the 1st costs to move");
+  p.seed_2nd_solution(uncoupled);
+  check(p.first_costs_repeat(1.0),
+        "partial minimum: duals outside the 1st costs stopped the rule");
   std::vector<double> moved = p.solution_2nd();
   for (double& v : moved) v += 1.0;
   p.seed_2nd_solution(moved);
