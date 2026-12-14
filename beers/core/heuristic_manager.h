@@ -161,6 +161,25 @@ namespace beers { namespace core {
       // The run's feature controls, as configure_root_engines received them.
       FeatureControlFields features_;
       std::unique_ptr<PadmProblem> padm_problem_;  // persistent across invocations
+      // Root PADM on a MIP 1st block is paced by the solve around it
+      // (docs/heuristics.md, "Paced root runs"): its runs together may have
+      // spent at most the solve's own work so far, in synthetic ticks, and a
+      // run that reaches that mark pauses between two alternations.  At most
+      // one run is paused at a time; it waits here with its options and
+      // what is left of its budgets until a later callback, or the next
+      // root PADM call, continues it (KktHeuristics::advance_paced_padm).
+      // Node PADM, which works on the same instance, waits while it does.
+      std::unique_ptr<beers::padm_heuristic::PadmHeuristic> paced_padm_;
+      beers::padm_heuristic::Options paced_padm_options_;
+      double paced_padm_ticks_left_ = 0.0;   // its tick_limit left (0: none)
+      double paced_padm_point_left_ = 0.0;   // its point_tick_limit left
+      double paced_padm_wall_left_ = 0.0;    // wall-clock mode: its cap left
+      double paced_padm_best_ = 1e300;       // best point it has handed over
+      std::string paced_padm_dbg_;           // BEERS_PADM_DEBUG prefix
+      // its newest point while it waits for a callback whose single
+      // injection is free (empty xy: none)
+      RealVector paced_padm_xy_, paced_padm_duals_;
+      double root_padm_ticks_ = 0.0;         // ticks of the paced runs
       // EFFECTIVE KKT bounds: model_'s column bounds intersected with the
       // presolved boxes the MIP core publishes through the hook
       // (HighsCallbackOutput::effective_col_lower/upper), adopted once, at

@@ -79,6 +79,8 @@ PadmHeuristic::resume(const Options& options)
 	// Deterministic counterpart of time_resume_: the work already done by
 	// the two ADM solvers, so ticks_used() measures THIS run only.
 	ticks_resume_ = problem_.synthetic_ticks();
+	iteration_at_resume_ = iteration_;
+	mid_alternation_ = false;
 
 	// generate a feasible start solution for the 2nd problem
 	if (!warmstart_1st_.empty())
@@ -125,6 +127,7 @@ PadmHeuristic::resume(const Options& options)
 	    problem_.update_1st(penalty_parameter_);
 	    TimePoint solver_time_start = std::chrono::steady_clock::now();
 	    MIPSolverExitCode exit_code_1st = problem_.solve_1st(remaining_time(options), solve_tick_clamp(options));
+	    mid_alternation_ = true;
 	    status_code_ = padm_1st_exit_code_to_status_code(exit_code_1st);
 	    // the eps-optimality certificate below reasons about the 1ST model
 	    // only, so remember which solve produced an infeasible status
@@ -165,6 +168,7 @@ PadmHeuristic::resume(const Options& options)
 	    // increase iteration counter
 	    ++iteration_;
 	    ++inner_iteration_;
+	    mid_alternation_ = false;
 	    if (options.record_warm_state() && iteration_ == Count(1))
 	      problem_.save_warm_state();
 
@@ -228,6 +232,10 @@ PadmHeuristic::resume(const Options& options)
 	  {
 	    if (stop_requested())
 	      stop_limit_ = StopLimit::STOP_FLAG;
+	    else if (pause_due(options)
+		     && !(options.tick_limit() > 0.0
+			  && ticks_used() > tick_budget(options)))
+	      stop_limit_ = StopLimit::PAUSE;
 	    else if (options.tick_limit() > 0.0
 		     && ticks_used() < tick_budget(options))
 	      stop_limit_ = (last_exit_code_ == MIPSolverExitCode::TIME_LIMIT
@@ -292,6 +300,19 @@ PadmHeuristic::resume(const Options& options)
 	solution_time_ = time_end_ - time_resume_;
 	total_time_ = time_end_ - time_start_;
 
+      }
+
+void
+PadmHeuristic::continue_run(const Options& options)
+      {
+	// The ADM loop's state (iterate, penalty, counters, incumbent, the
+	// objective cut in the problem) is where the pause left it; only the
+	// first call's warm starts must not be applied again.  The opening
+	// 2nd-block solve of resume() re-solves the dual block for the last
+	// 1st-block iterate, which the pause came right after.
+	warmstart_1st_.clear();
+	warmstart_2nd_.clear();
+	resume(options);
       }
 
 void

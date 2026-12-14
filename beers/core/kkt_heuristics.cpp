@@ -516,6 +516,10 @@ namespace beers
               node_heuristics(data_out, data_in);
               break;
           }
+        // Last, after the call point's own heuristics: a callback takes one
+        // injection, and theirs come first.
+        if (call_point != MipHeuristicCallPoint::kFirstRootLp)
+          continue_paced_padm(data_out, data_in);
       }
 
       bool
@@ -1588,7 +1592,11 @@ namespace beers
       void
       RootHeuristicPass::run_padm_lifted()
       {
-        if (!lifted_ || m_.have_greedy_seed_ || !m_.padm_opts_.root)
+        // A paused root run (HeuristicManager::paced_padm_) holds the
+        // instance; the lifted run is a second attempt at its job and is not
+        // made while it waits.
+        if (!lifted_ || m_.have_greedy_seed_ || !m_.padm_opts_.root
+            || m_.paced_padm_)
           return;
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
         if (stopped_at_bound_ || stop_ || wall_left_now() <= Real(0))
@@ -1794,7 +1802,9 @@ namespace beers
           !data_out_->mip_solution_alt.empty()
           && data_out_->mip_solution_alt.size()
                == data_out_->mip_solution.size();
-        if (have_alt_seed && !stopped_at_bound_ && !stop_
+        // Not while a paused root PADM run holds the instance (see
+        // run_padm_lifted).
+        if (have_alt_seed && !stopped_at_bound_ && !stop_ && !m_.paced_padm_
             && !(stopped_at_bound_ = heur_proves_optimal()))
           {
             HighsCallbackOutput alt = *data_out_;
@@ -2807,6 +2817,31 @@ namespace beers
         for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
           root_primals[v] = data_out->mip_solution[v];
 
+        // One paced run at a time: a second root pass (end of the root
+        // without an incumbent) or the root of a restarted search continues
+        // the paused run instead of starting another one on the same
+        // instance.  A new run would drop the paused one's alternations,
+        // and its stall rescue would replace the instance the paused run
+        // still refers to.  The restart's reductions do not reach the run:
+        // its blocks are built in the original space, so its iterate stays
+        // a point of the model it searches.
+        if (r_.heur_.paced_padm_)
+          {
+            PadmRunResult res = advance_paced_padm(data_out);
+            cand.secs = res.secs;
+            cand.effort = res.effort;
+            r_.heur_.record_heur_result(
+              {row, res.found, res.found ? res.obj : Real(0), res.secs});
+            if (!res.found)
+              return cand;
+            pass_best = std::min(pass_best, res.obj);
+            cand.found = true;
+            cand.obj   = res.obj;
+            cand.xy    = std::move(res.xy);
+            cand.duals = std::move(res.duals);
+            return cand;
+          }
+
         // Penalty policy: the root run OPENS LOW (standalone value 1, better
         // basins) and keeps the scale-aware value as the stall fallback; a
         // user -Q value pins both.  The scale-aware value buys fast
@@ -2877,6 +2912,19 @@ namespace beers
         // instance already, and node runs re-invoke PADM on it, so all
         // later solves warm-start off the existing bases
         ensure_padm_problem();
+        // A MIP 1st block reaches whatever budget it is given, and its
+        // solves cost the same whether the tree is cheap or not: root PADM
+        // runs on it are paced by the solve's own work so far (the
+        // synthetic ticks of presolve, root LP and everything the solve did
+        // before it), so that a tree that is cheap ends before they cost
+        // much, and a hard one lets them run to their budget a little later
+        // (advance_paced_padm; docs/heuristics.md, "Paced root runs").
+        // Ticks are counted in both modes, so wall-clock mode is paced the
+        // same way; there the run's budget stays its wall cap.
+        const bool paced = r_.heur_.padm_problem_->first_block_is_mip();
+        if (paced)
+          spec.pace_ticks = std::max(
+            0.0, double(data_out->synthetic_ticks) - r_.heur_.root_padm_ticks_);
         // greedy-first: a bilevel feasible point already exists, so PADM
         // starts in improvement mode -- seeded at that point and with the
         // 1st model cut below its value.  Folding it into the pass best
@@ -2924,6 +2972,8 @@ namespace beers
           padm_run_core(r_.heur_.padm_problem_, spec, pass_best, padm_t0);
         cand.secs = res.secs;   // also without a point: the no-point cap charges it
         cand.effort = res.effort;
+        if (paced)
+          r_.heur_.root_padm_ticks_ += res.ticks;
         r_.heur_.charge_heur_spent(det_effort() ? res.effort : res.secs);
         if (res.gave_up)
           {
@@ -2962,10 +3012,12 @@ namespace beers
         // rescue's rebuild of the instance.
         double padm_ticks = 0.0;
         double padm_ticks0 = slot->synthetic_ticks();
+        const auto padm_ticks_now = [&]() {
+          return padm_ticks + (slot->synthetic_ticks() - padm_ticks0);
+        };
         const auto padm_effort = [&](Real wall_secs) {
-          const double t = padm_ticks
-            + (slot->synthetic_ticks() - padm_ticks0);
-          return det_effort() ? Real(t / det_ticks_per_sec()) : wall_secs;
+          return det_effort() ? Real(padm_ticks_now() / det_ticks_per_sec())
+                              : wall_secs;
         };
         PadmSolver::Options padm_options =
           padm_root_options(spec.time_cap, spec.wall_cap, spec.penalty0);
@@ -2975,6 +3027,11 @@ namespace beers
             && slot->first_block_is_mip())
           padm_options.point_tick_limit(
             std::max(1.0, double(spec.point_cap) * det_ticks_per_sec()));
+        // A paced run pauses once it has spent its allowance (at least one
+        // alternation in): pause_tick_limit counts from the attempt's start.
+        const double pace_ticks =
+          spec.pace_ticks >= 0.0 ? std::max(1.0, spec.pace_ticks) : 0.0;
+        padm_options.pause_tick_limit(pace_ticks);
         const auto padm_attempt = [&](PadmSolver& p) {
           p.set_external_incumbent(pass_best);
           if (spec.seed_first)
@@ -2994,6 +3051,7 @@ namespace beers
           res.gave_up = true;
           res.secs = since(t0);
           res.effort = padm_effort(res.secs);
+          res.ticks = padm_ticks_now();
           return res;
         };
         try
@@ -3068,6 +3126,9 @@ namespace beers
                       fresh->add_or_update_objective_cut(spec.cut_rhs);
                     padm_ticks += slot->synthetic_ticks() - padm_ticks0;
                     padm_ticks0 = fresh->synthetic_ticks();
+                    if (pace_ticks > 0.0)
+                      padm_options.pause_tick_limit(
+                        std::max(1.0, pace_ticks - padm_ticks));
                     slot = std::move(fresh);
                     padm_up.reset(new PadmSolver(*slot));
                     padm_attempt(*padm_up);
@@ -3099,6 +3160,7 @@ namespace beers
 
         res.secs = since(t0);
         res.effort = padm_effort(res.secs);
+        res.ticks = padm_ticks_now();
         RealVector xy = padm.primal_solution();
         RealVector duals = padm.incumbent_solution_2nd();
         res.wall_cut =
@@ -3106,11 +3168,31 @@ namespace beers
         res.found = padm.best_upper_bound() < Real(1e40)
           && Index(xy.size()) >= r_.data_.num_primal_vars
           && Index(duals.size()) == n_duals;
-        if (!res.found)
-          return res;
-        res.obj   = padm.best_upper_bound();
-        res.xy    = std::move(xy);
-        res.duals = std::move(duals);
+        if (res.found)
+          {
+            res.obj   = padm.best_upper_bound();
+            res.xy    = std::move(xy);
+            res.duals = std::move(duals);
+          }
+        res.paused = padm.stop_limit() == PadmSolver::StopLimit::PAUSE;
+        if (res.paused)
+          {
+            // The run waits for the solve to catch up; the budgets it has
+            // left are the ones it was given, less what this call spent.
+            HeuristicManager& H = r_.heur_;
+            const double used = padm.ticks_used();
+            H.paced_padm_options_ = padm_options;
+            H.paced_padm_ticks_left_ = padm_options.tick_limit() > 0.0
+              ? std::max(1.0, padm_options.tick_limit() - used) : 0.0;
+            H.paced_padm_point_left_ = padm_options.point_tick_limit() > 0.0
+              ? std::max(1.0, padm_options.point_tick_limit() - used) : 0.0;
+            // wall-clock mode: the run's budget is its wall cap
+            H.paced_padm_wall_left_ = det_effort() ? 0.0
+              : std::max(0.0, double(spec.time_cap) - double(res.secs));
+            H.paced_padm_best_ = res.found ? double(res.obj) : 1e300;
+            H.paced_padm_dbg_ = spec.dbg;
+            H.paced_padm_ = std::move(padm_up);
+          }
         return res;
       }
 
@@ -3434,6 +3516,121 @@ namespace beers
         return c;
       }
 
+      KktHeuristics::PadmRunResult
+      KktHeuristics::advance_paced_padm(const HighsCallbackOutput* data_out)
+      {
+        PadmRunResult res;
+        HeuristicManager& H = r_.heur_;
+        if (!H.paced_padm_)
+          return res;
+        // The mark: the solve's work so far, in synthetic ticks.  Up to it
+        // the paused run continues; the pause test runs between
+        // alternations, so a part of the run ends at most one alternation
+        // past it.
+        const double allowance =
+          double(data_out->synthetic_ticks) - H.root_padm_ticks_;
+        if (!(allowance > 0.0))
+          return res;
+        const auto t0 = std::chrono::steady_clock::now();
+        PadmSolver& p = *H.paced_padm_;
+        PadmSolver::Options opts = H.paced_padm_options_;
+        opts.tick_limit(H.paced_padm_ticks_left_)
+          .point_tick_limit(H.paced_padm_point_left_)
+          .pause_tick_limit(std::max(1.0, allowance))
+          .time_limit(std::max(Real(0), det_effort()
+            ? H.wall_left(data_out)
+            : std::min(H.wall_left(data_out), Real(H.paced_padm_wall_left_))));
+        const Real ub = data_out->mip_primal_bound;
+        if (std::fabs(ub) < Real(1e30))
+          p.set_external_incumbent(ub);
+        bool failed = false;
+        try
+          {
+            p.continue_run(opts);
+          }
+        catch (const std::exception&)
+          {
+            failed = true;
+          }
+        const double used = p.ticks_used();
+        res.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        res.ticks = used;
+        res.effort = det_effort() ? Real(used / det_ticks_per_sec()) : res.secs;
+        // charged like the run's first part: root PADM ticks, the run's own
+        // budgets and the heuristic pool
+        H.root_padm_ticks_ += used;
+        if (H.paced_padm_ticks_left_ > 0.0)
+          H.paced_padm_ticks_left_ = std::max(1.0, H.paced_padm_ticks_left_ - used);
+        if (H.paced_padm_point_left_ > 0.0)
+          H.paced_padm_point_left_ = std::max(1.0, H.paced_padm_point_left_ - used);
+        if (!det_effort())
+          H.paced_padm_wall_left_ =
+            std::max(0.0, H.paced_padm_wall_left_ - double(res.secs));
+        H.charge_heur_spent(res.effort);
+        res.paused = !failed && p.stop_limit() == PadmSolver::StopLimit::PAUSE;
+        res.gave_up = failed;
+        if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
+          std::cerr << "[" << H.paced_padm_dbg_ << "] continued at work "
+                    << double(data_out->synthetic_ticks) / det_ticks_per_sec()
+                    << "s: iters=" << p.iteration() << " exit="
+                    << PadmSolver::exit_msg(p.status_code()) << " limit="
+                    << PadmSolver::stop_limit_name(p.stop_limit())
+                    << " ticks_used=" << used << " spent="
+                    << H.root_padm_ticks_ / det_ticks_per_sec() << "s best="
+                    << p.best_upper_bound() << "\n";
+        const Real best = p.best_upper_bound();
+        if (!failed && best < Real(1e40) && best < Real(H.paced_padm_best_))
+          {
+            RealVector xy = p.primal_solution();
+            const RealVector& duals = p.incumbent_solution_2nd();
+            if (Index(xy.size()) >= r_.data_.num_primal_vars
+                && Index(duals.size()) == r_.data_.num_ll_duals())
+              {
+                H.paced_padm_best_ = double(best);
+                res.found = true;
+                res.obj = best;
+                res.xy = std::move(xy);
+                res.duals = duals;
+              }
+          }
+        if (!res.paused)
+          H.paced_padm_.reset();
+        return res;
+      }
+
+      void
+      KktHeuristics::continue_paced_padm(const HighsCallbackOutput* data_out,
+                                         HighsCallbackInput* data_in)
+      {
+        HeuristicManager& H = r_.heur_;
+        PadmRunResult res = advance_paced_padm(data_out);
+        if (res.found)
+          {
+            H.paced_padm_xy_ = std::move(res.xy);
+            H.paced_padm_duals_ = std::move(res.duals);
+          }
+        // Its newest point goes to the tree when the callback's injection
+        // is still free and the tree does not hold a better one; otherwise
+        // it waits for the next callback.
+        const Real ub = data_out->mip_primal_bound;
+        const bool have_ub = std::fabs(ub) < Real(1e30);
+        if (H.paced_padm_xy_.empty())
+          return;
+        if (have_ub && !(Real(H.paced_padm_best_) < ub))
+          {
+            H.paced_padm_xy_.clear();
+            H.paced_padm_duals_.clear();
+            return;
+          }
+        if (data_in->user_has_solution)
+          return;
+        inject_padm_point(H.paced_padm_xy_, H.paced_padm_duals_, data_in,
+                          "[padm-root]");
+        H.paced_padm_xy_.clear();
+        H.paced_padm_duals_.clear();
+      }
+
       void
       KktHeuristics::padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in)
@@ -3445,8 +3642,9 @@ namespace beers
           (!r_.heur_.builtin_root_ || !r_.heur_.padm_opts_.root)
           && !r_.heur_.padm_problem_
           && !r_.heur_.padm_lazy_failed_;
+        // A paused root run holds the shared instance: node PADM waits.
         node_heur_scaffold(
-          r_.heur_.padm_opts_.node_freq > 0
+          r_.heur_.padm_opts_.node_freq > 0 && !r_.heur_.paced_padm_
             && (bool(r_.heur_.padm_problem_) || lazy_build), data_out,
           "[padm-node]", r_.heur_.padm_node_secs_, r_.heur_.padm_node_runs_,
           r_.heur_.padm_node_seen_, r_.heur_.padm_node_backoff_, r_.heur_.padm_node_nonimp_,

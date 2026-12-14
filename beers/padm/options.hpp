@@ -70,6 +70,13 @@ namespace beers
       /// budget a run with a point gets: the no-point allowance buys a first
       /// point, not the improvement rounds after it.
       double       point_tick_limit()             const { return point_tick_limit_; }
+      /// > 0: the run pauses (StopLimit::PAUSE) once this many ticks are
+      /// spent since the resume and at least one ADM alternation of the
+      /// resume has completed; PadmHeuristic::continue_run picks it up
+      /// where it stopped.  Checked between block solves only, so a pause
+      /// never cuts a solve.  The root run of a MIP 1st block is paced this
+      /// way by the work of the solve around it (KktHeuristics).
+      double       pause_tick_limit()             const { return pause_tick_limit_; }
       /// > 0 arms a PROGRESS probe: if the run has not completed a single ADM
       /// alternation once this many ticks are spent, it never will within any
       /// budget we would grant, so abort instead of spending the rest.
@@ -148,6 +155,7 @@ namespace beers
 
       Options& tick_limit(double v) { tick_limit_ = v; return *this; }
       Options& point_tick_limit(double v) { point_tick_limit_ = v; return *this; }
+      Options& pause_tick_limit(double v) { pause_tick_limit_ = v; return *this; }
 
       /// > 0 aborts the run if NO ADM alternation has completed by the time
       /// this many ticks are spent.  See probe_tick_limit().
@@ -230,6 +238,7 @@ namespace beers
 	time_limit_		       = std::chrono::seconds(300);
 	tick_limit_		       = 0.0;
 	point_tick_limit_	       = 0.0;
+	pause_tick_limit_	       = 0.0;
 	probe_tick_limit_	       = 0.0;
 	penalty_param_		       = Real(1);
 	penalty_param_update_factor_  = Real(2);
@@ -259,6 +268,7 @@ namespace beers
       TimeDuration time_limit_;
       double       tick_limit_ = 0.0;
       double       point_tick_limit_ = 0.0;
+      double       pause_tick_limit_ = 0.0;
       double       probe_tick_limit_ = 0.0;
 
       /// Tolerance for the error in the strong duality equation.

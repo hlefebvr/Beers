@@ -114,9 +114,27 @@ namespace beers
       void
       resume(const Options& options); // resume
 
+      /**
+       *  @brief  Continue a run that paused (StopLimit::PAUSE): the ADM loop
+       *          goes on from its last iterate and penalty, without the
+       *          warm starts of the first call.  `options` carries the
+       *          budgets of this part of the run (ticks counted from here).
+       */
+      void
+      continue_run(const Options& options);
+
       /** @name  Getter for scalar data. */
       //@{
       Count         iteration()                 const { return iteration_; }
+      /// The run passed Options::pause_tick_limit() after an alternation of
+      /// this resume: the pause condition, read by the terminator between
+      /// block solves.
+      bool          pause_due(const Options& options) const
+      {
+	return options.pause_tick_limit() > 0.0 && !mid_alternation_
+	  && iteration_ > iteration_at_resume_
+	  && ticks_used() >= options.pause_tick_limit();
+      }
       StatusCode   status_code()               const { return status_code_; }
       Real          rel_strong_duality_error()  const { return rel_strong_duality_error_; }
       Real          best_upper_bound()          const { return best_upper_bound_; }
@@ -152,14 +170,15 @@ namespace beers
       /// while ticks were left, so the result depends on timing.  OTHER: a
       /// sub-solve's non-time stop (iteration limit, cutoff, out of memory,
       /// an interrupt without the stop flag) with ticks left.
-      enum class StopLimit { NONE, TICKS, WALL, STOP_FLAG, OTHER };
+      enum class StopLimit { NONE, TICKS, WALL, STOP_FLAG, OTHER, PAUSE };
       StopLimit     stop_limit()                const { return stop_limit_; }
       static const char* stop_limit_name(StopLimit l)
       {
         return l == StopLimit::TICKS ? "ticks"
              : l == StopLimit::WALL ? "wall"
              : l == StopLimit::STOP_FLAG ? "stop"
-             : l == StopLimit::OTHER ? "other" : "none";
+             : l == StopLimit::OTHER ? "other"
+             : l == StopLimit::PAUSE ? "pause" : "none";
       }
       //@}
 
@@ -407,6 +426,10 @@ namespace beers
       TimePoint time_start_;
       TimePoint time_resume_;
       double       ticks_resume_ = 0.0;
+      Count        iteration_at_resume_ = Count(0);  //< iteration_ at resume()
+      /// Between an alternation's 1st-block solve and its end: a pause is
+      /// taken only between alternations.
+      bool         mid_alternation_ = false;
       TimePoint time_end_;
       TimeDuration initial_solution_time_;
       TimeDuration solution_time_;
@@ -485,6 +508,14 @@ namespace beers
 	    && heuristic.ticks_used() > options.probe_tick_limit())
 	  {
 	    status_code = StatusCode::MAX_ITER_REACHED;
+	    return true;
+	  }
+
+	// A pause (Options::pause_tick_limit): the run stops between block
+	// solves and continue_run takes it up later.
+	if (heuristic.pause_due(options))
+	  {
+	    status_code = StatusCode::TIME_LIMIT_REACHED;
 	    return true;
 	  }
 

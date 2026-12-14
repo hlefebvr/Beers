@@ -701,6 +701,10 @@ namespace beers
         // BEERS_DETERMINISTIC; < 0: none
         Real point_cap = Real(-1);
         bool record_warm = false;           // Options::record_warm_state
+        // >= 0: the run is paced (HeuristicManager::paced_padm_) and may
+        // spend this many ticks before it pauses between two alternations;
+        // < 0: not paced
+        double pace_ticks = -1.0;
         std::string dbg = "padm-root-dbg";  // BEERS_PADM_DEBUG line prefix
       };
       struct PadmRunResult
@@ -713,6 +717,9 @@ namespace beers
         Real effort = Real(0);      // deterministic work (wall otherwise)
         bool wall_cut = false;      // a wall limit, not the tick budget,
                                     // ended the run (StopLimit::WALL)
+        bool paused = false;        // the run paused and waits in
+                                    // HeuristicManager::paced_padm_
+        double ticks = 0.0;         // PADM ticks of the call
       };
       PadmRunResult
       padm_run_core(std::unique_ptr<PadmProblem>& slot, PadmRunSpec spec,
@@ -807,6 +814,22 @@ namespace beers
       void
       padm_run_node(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in);
+
+      // Continue the paused root PADM run of a MIP 1st block
+      // (HeuristicManager::paced_padm_) once the solve's work has passed
+      // what root PADM has spent, up to that mark, and offer its new point
+      // to the tree.  Every callback after the first root LP calls it.
+      void
+      continue_paced_padm(const HighsCallbackOutput* data_out,
+                          HighsCallbackInput* data_in);
+      // One part of the paused run, up to the mark: its accounting (root
+      // PADM ticks, its budgets, the heuristic pool) and, when the run ends
+      // rather than pauses again, its release.  Shared by
+      // continue_paced_padm and padm_run_root, which continues a paused run
+      // instead of starting a second one.  Without a paused run or with the
+      // mark not passed, an empty result.
+      PadmRunResult
+      advance_paced_padm(const HighsCallbackOutput* data_out);
 
       // Shared injection tail: integrality gate, assembly, and the
       // user-solution handoff. Returns true when HiGHS ACCEPTED the
