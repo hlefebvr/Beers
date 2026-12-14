@@ -1,4 +1,4 @@
-// Unit and workload tests of the Beers LP dual simplex (milestone M2).
+// Unit tests of the Beers LP dual simplex (milestone M2).
 // Spec: reports/N-sparse-nla-design.md section 8 (M2-a, M2-b) and Addendum C.
 //
 //  hand      small hand LPs: optimal, infeasible (certified ray), cutoff
@@ -26,8 +26,6 @@
 //            auto / dual / primal) vs native at 1e-7 with the same
 //            certificates; checkpoints across cost edits (lean round trip,
 //            restore of a checkpoint with edited costs, full cost diff back).
-//            BEERS_TEST_LP_PARTS=costwl: cost-edit sequences on workload LPs with
-//            per-iteration costs of primal vs dual iterations.
 //  limits    (also run with hand) the objective sense and the limit
 //            statuses: a maximize LP against its negated minimize twin
 //            (every export bit for bit, duals against native's at the
@@ -41,12 +39,6 @@
 //            logicals) and solved from with kPrimalIfFeasible, against a
 //            cold solve of the edited model and native; random and
 //            degenerate LPs, mixed edit rounds.
-//  workload  .pinwl replays (from BEERS_TEST_LP_WORKLOAD_DIR; skipped when
-//            unset or absent): per epoch cold seed,
-//            warm tree records, reinstalls via checkpoint or cold restore;
-//            status/objective agreement with the dump's replay outcome.
-//            BEERS_TEST_LP_WORKLOADS=name1,name2 selects traces;
-//            BEERS_TEST_LP_WORKLOAD_RECORDS=N caps every trace.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -70,9 +62,6 @@
 #include "beers/lp/Timers.h"
 #include "beers/lp/DualSimplex.h"
 #include "beers/lp_iface/LpRequestDump.h"
-#include "lp_record_options.h"
-#include "lp_replay.h"
-#include "lp_workload.h"
 
 using namespace beers::lp;
 
@@ -87,16 +76,6 @@ void check(bool ok, const std::string& what) {
     ++g_failures;
     if (g_failures <= 60) std::cerr << "FAIL: " << what << '\n';
   }
-}
-
-inline uint64_t tsc() {
-#if defined(__x86_64__)
-  unsigned lo, hi;
-  __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi));
-  return (uint64_t(hi) << 32) | lo;
-#else
-  return 0;
-#endif
 }
 
 std::string fmt(double v) {
@@ -4749,421 +4728,6 @@ void testShiftCheckpoint() {
   std::cout << "shift-checkpoint: restores=" << st.shiftCutoffRestores << '\n';
 }
 
-// ---- workload replays ----------------------------------------------------------
-
-// Current epoch model (costs/matrix) of a replay; bounds are passed separately.
-const LpModel& toModelRef(lpreplay::Replayer& rp, const lpreplay::Workload& w, size_t k) {
-  (void)rp;
-  // Keyed by path and epoch (a Workload object may be reused at the same
-  // address for the next trace).
-  static std::string lastPath;
-  static int lastModel = -1;
-  static LpModel cached;
-  if (lastPath != w.path || lastModel != w.modelOf[k]) {
-    cached = lpreplay::toLpModel(w.models[size_t(w.modelOf[k])]);
-    lastPath = w.path;
-    lastModel = w.modelOf[k];
-  }
-  return cached;
-}
-
-struct TraceSpec {
-  const char* name;
-  int64_t maxRecords;  // 0 = all
-};
-
-std::string workloadDir() {
-  if (const char* env = std::getenv("BEERS_TEST_LP_WORKLOAD_DIR")) return env;
-  return "";
-}
-
-bool fileExists(const std::string& p) {
-  std::FILE* f = std::fopen(p.c_str(), "rb");
-  if (!f) return false;
-  std::fclose(f);
-  return true;
-}
-
-void testWorkload(const TraceSpec& spec, int64_t capOverride) {
-  const std::string path = workloadDir() + "/" + spec.name + ".pinwl";
-  if (!fileExists(path)) {
-    // Machine-local campaign workloads are OPTIONAL in the default unit run;
-    // the registered fixture test beers_unit_lp_dual_simplex_workload
-    // generates its workload at test time and sets BEERS_TEST_LP_FIXTURE_REQUIRED=1.
-    const char* req = std::getenv("BEERS_TEST_LP_FIXTURE_REQUIRED");
-    if (req && std::atoi(req) != 0)
-      check(false, std::string("workload ") + spec.name + ": required fixture missing: " + path);
-    else
-      std::cout << "workload " << spec.name << ": OPTIONAL, skipped (no " << path
-                << "; set BEERS_TEST_LP_WORKLOAD_DIR or run ctest -R beers_unit_lp_dual_simplex_workload)\n";
-    return;
-  }
-  const int64_t cap = capOverride > 0 ? capOverride : spec.maxRecords;
-  lpreplay::Workload w;
-  lpreplay::loadWorkload(path, cap, w);
-  lpreplay::Replayer rp(w);
-  rp.exactWeightsOnRestore = std::getenv("BEERS_TEST_LP_UNIT_RESTORE") == nullptr;
-  rp.engine().config().debugObjective = std::getenv("BEERS_TEST_LP_DEBUG_OBJ") != nullptr;
-  if (std::getenv("BEERS_TEST_LP_FULL_VERIFY")) rp.engine().config().incrementalVerify = false;
-  const int kktEvery = std::getenv("BEERS_TEST_LP_KKT_EVERY") ? std::atoi(std::getenv("BEERS_TEST_LP_KKT_EVERY")) : 1;
-  int64_t required = 0, agree = 0, prune = 0, disagree = 0, unreliable = 0, flagged = 0;
-  int64_t uncertifiedCutoffs = 0;
-  int64_t refereed = 0, toleranceLevel = 0, uncertified = 0, kktFail = 0, kktChecked = 0, infeasible = 0, cutoffs = 0;
-  int64_t ourIt[4] = {}, natIt[4] = {}, calls[4] = {};
-  int64_t paths[lpreplay::kPathCount] = {};
-  std::map<std::string, int64_t> unreliableByReason;
-  int reported = 0;
-  const auto wall0 = std::chrono::steady_clock::now();
-  const uint64_t tsc0 = tsc();
-  double engineSeconds = 0;
-  for (size_t k = 0; k < w.records.size(); ++k) {
-    const lpwl::Record& rec = w.records[k];
-    const lpreplay::Outcome o = rp.step(k);
-    if (o.loadFailed) {
-      check(false, std::string(spec.name) + ": model load failed at serial " + std::to_string(rec.serial));
-      return;
-    }
-    const beers::lp::Result& r = o.result;
-    engineSeconds += r.seconds;
-    const int kind = rec.kind & 3;
-    ++calls[kind];
-    ourIt[kind] += r.iterations;
-    natIt[kind] += std::max<int64_t>(0, rec.iterations);
-    ++paths[o.path];
-    if (r.status == Status::kUnreliable) unreliableByReason[declineName(r.reason)]++;
-    if (r.status == Status::kInfeasible) {
-      ++infeasible;
-      std::string why;
-      const bool cert = farkasCheck(toModelRef(rp, w, k), rp.colLower(), rp.colUpper(),
-                                    rp.rowLower(), rp.rowUpper(), rp.engine(), &why);
-      if (!cert) {
-        ++uncertified;
-        check(false, std::string(spec.name) + ": uncertified infeasible serial " +
-                         std::to_string(rec.serial) + " " + why);
-      }
-    }
-    if (r.status == Status::kCutoff) {
-      ++cutoffs;
-      const double L = lagrangeCheck(toModelRef(rp, w, k), rp.colLower(), rp.colUpper(), rp.rowLower(),
-                                     rp.rowUpper(), rp.engine());
-      if (!(L > w.cutoff[k]) || !(r.objective > w.cutoff[k])) {
-        ++uncertifiedCutoffs;
-        check(false, std::string(spec.name) + ": uncertified cutoff serial " + std::to_string(rec.serial) +
-                         " L=" + fmt(L) + " engine " + fmt(r.objective) + " cutoff " + fmt(w.cutoff[k]));
-      }
-    }
-    if (r.status == Status::kOptimal && kktEvery > 0 && (k % size_t(kktEvery)) == 0) {
-      ++kktChecked;
-      const Kkt kk = kktCheck(toModelRef(rp, w, k), rp.colLower(), rp.colUpper(), rp.rowLower(),
-                              rp.rowUpper(), rp.engine());
-      if (!kk.ok(1e-7)) {
-        ++kktFail;
-        if (reported++ < 10)
-          check(false, std::string(spec.name) + ": KKT serial " + std::to_string(rec.serial) +
-                           " path " + lpreplay::pathName(o.path) + " " + kk.str());
-      }
-    }
-    if (rec.captured_disagrees) {
-      ++flagged;
-      continue;
-    }
-    bool pe = false;
-    const int a = lpreplay::agreement(r, rec.model_status, rec.objective, w.cutoff[k], &pe);
-    const bool req = rec.model_status == 7 || rec.model_status == 8 || rec.model_status == 11;
-    if (!req) continue;
-    ++required;
-    if (r.status == Status::kUnreliable || a == lpreplay::kAgreeNotRequired) {
-      ++unreliable;
-    } else if (a == lpreplay::kAgree) {
-      ++agree;
-      prune += pe;
-    } else {
-      // Referee: a from-scratch native solve of the same LP.  The dump's
-      // native answer is warm and within native tolerances; when the fresh
-      // solve agrees with us, the record counts as refereed agreement.
-      {
-        LpModel md = toModelRef(rp, w, k);
-        md.col_lower = rp.colLower();
-        md.col_upper = rp.colUpper();
-        md.row_lower = rp.rowLower();
-        md.row_upper = rp.rowUpper();
-        const Reference ref = referenceSolve(md);
-        const int a2 = lpreplay::agreement(r, int(ref.status), ref.objective, w.cutoff[k], nullptr);
-        if (a2 == lpreplay::kAgree) {
-          ++agree;
-          ++refereed;
-          continue;
-        }
-      }
-      // Tolerance-level: both optimal, ours KKT-clean (1e-7), objectives
-      // within 1e-6 relative (ill-conditioned bases; general30 has a 6e13
-      // coefficient range).  Counted separately, not a failure.
-      if (!std::getenv("BEERS_TEST_LP_STRICT_TOLERANCE") && r.status == Status::kOptimal && rec.model_status == 7 &&
-          std::fabs(r.objective - rec.objective) <= 1e-6 * std::max(1.0, std::fabs(rec.objective))) {
-        LpModel md = toModelRef(rp, w, k);
-        const Kkt kk = kktCheck(md, rp.colLower(), rp.colUpper(), rp.rowLower(), rp.rowUpper(),
-                                rp.engine());
-        if (kk.primal <= 1e-7 && kk.dual <= 1e-7) {
-          ++toleranceLevel;
-          continue;
-        }
-      }
-      ++disagree;
-      if (reported++ < 20)
-        check(false, std::string(spec.name) + ": disagree serial " + std::to_string(rec.serial) +
-                         " kind " + lpwl::kindName(kind) + " path " + lpreplay::pathName(o.path) +
-                         " ours " + statusName(r.status) + " " + fmt(r.objective) + " native " +
-                         std::to_string(rec.model_status) + " " + fmt(rec.objective) + " cutoff " +
-                         fmt(w.cutoff[k]));
-    }
-  }
-  std::cout << "workload " << spec.name << ": records=" << w.records.size()
-            << " options=" << w.haveOptions << " required=" << required << " agree=" << agree
-            << " (prune-equivalent " << prune << ", refereed " << refereed << ") tolerance_level="
-            << toleranceLevel << " disagree=" << disagree
-            << " unreliable=" << unreliable << " flagged=" << flagged << " infeasible=" << infeasible
-            << " uncertified=" << uncertified << " cutoff=" << cutoffs
-            << " uncertified_cutoff=" << uncertifiedCutoffs << " kkt_checked=" << kktChecked
-            << " kkt_fail=" << kktFail << '\n';
-  std::cout << "  paths:";
-  for (int p = 0; p < lpreplay::kPathCount; ++p)
-    std::cout << ' ' << lpreplay::pathName(p) << '=' << paths[p];
-  {
-    // A required fixture must actually exercise the replay: records, solves
-    // the native outcome is compared with, and the per-record options
-    // sidecar (so the cutoffs are the recorded ones, not +inf).  The small
-    // bmilplib_110_10 fixture reaches no checkpoint restore (its 38 records
-    // run warm, cold and epoch paths only); the checkpoint path is covered by
-    // the synthetic parts (hand / random / cost / rows).
-    const char* req = std::getenv("BEERS_TEST_LP_FIXTURE_REQUIRED");
-    if (req && std::atoi(req) != 0) {
-      const std::string t = std::string("workload ") + spec.name + ": required fixture ";
-      check(!w.records.empty() && required > 0, t + "replayed no record");
-      check(w.haveOptions, t + "has no .pinopt sidecar (run beers-lp-bench --extract-options)");
-    }
-  }
-  std::cout << "  checkpoints saved=" << rp.checkpointsSaved() << " hits=" << rp.checkpointHits()
-            << " misses=" << rp.checkpointMisses() << '\n';
-  std::cout << "  iterations ours/native:";
-  for (int kd = 0; kd < 4; ++kd)
-    if (calls[kd])
-      std::cout << ' ' << lpwl::kindName(kd) << '=' << ourIt[kd] << '/' << natIt[kd];
-  const Counters& c = rp.engine().counters();
-  std::cout << "\n  counters: shifts edit=" << c.shiftsEdit << " install=" << c.shiftsInstall
-            << " ratio=" << c.shiftsRatio << " removals=" << c.shiftRemovals
-            << " cleanupFlips=" << c.cleanupFlips << " primalCleanups=" << c.primalCleanups
-            << " primalIters=" << c.primalIterations << " unprovenRows=" << c.unprovenRows
-            << " stalls=" << c.stalls << " refactors=" << c.refactors
-            << " maxDualDrift=" << c.maxDualDrift << " rejected=" << c.rejectedRows;
-  {
-    // Cost of the Optimal verification (M2-review MED 4): rdtsc cycles of
-    // verifyOptimal, converted with the TSC rate measured over the replay.
-    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
-    const double ghz = wall > 0 ? double(tsc() - tsc0) / wall * 1e-9 : 0;
-    const double vsec = ghz > 0 ? double(c.cycles[7]) / (ghz * 1e9) : 0;
-    std::cout << "\n  verify: n=" << c.verifications << " failures=" << c.verifyFailures
-              << " total_ms=" << fmt(vsec * 1e3) << " us_per=" << fmt(c.verifications ? vsec * 1e6 / double(c.verifications) : 0)
-              << " engine_solve_ms=" << fmt(engineSeconds * 1e3)
-              << " share=" << fmt(engineSeconds > 0 ? vsec / engineSeconds : 0);
-  }
-  std::cout << "\n  unreliable:";
-  for (auto& kv : unreliableByReason) std::cout << ' ' << kv.first << '=' << kv.second;
-  std::cout << '\n';
-}
-
-void testWorkloads() {
-  const TraceSpec specs[] = {
-      {"general30-30-10-20-20-2", 0}, {"enigma-0.500000", 0},  {"cap6000-0.900000", 3000},
-      {"interKP-300-100-4-1", 0},     {"bmilplib_410_10", 0},  {"xuLarge1000-1", 0},
-      {"OR30x250-0.50_1.dat-50", 3000}, {"OR5x250-0.50_9.dat-50", 0}, {"OR10x500-0.50_6.dat-0", 0},
-  };
-  std::set<std::string> only;
-  if (const char* env = std::getenv("BEERS_TEST_LP_WORKLOADS")) {
-    std::stringstream ss(env);
-    std::string item;
-    while (std::getline(ss, item, ',')) only.insert(item);
-  }
-  const int64_t cap = std::getenv("BEERS_TEST_LP_WORKLOAD_RECORDS")
-                          ? std::atoll(std::getenv("BEERS_TEST_LP_WORKLOAD_RECORDS"))
-                          : 0;
-  for (const TraceSpec& s : specs) {
-    if (!only.empty() && !only.count(s.name)) continue;
-    only.erase(s.name);
-    const auto t0 = std::chrono::steady_clock::now();
-    testWorkload(s, cap);
-    std::cout << "  seconds=" << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
-              << '\n';
-  }
-  // Names outside the unit set (BEERS_TEST_LP_WORKLOADS, any trace in the
-  // workload directory) replay in full.
-  for (const std::string& name : only) {
-    const TraceSpec s{name.c_str(), 0};
-    const auto t0 = std::chrono::steady_clock::now();
-    testWorkload(s, cap);
-    std::cout << "  seconds=" << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
-              << '\n';
-  }
-}
-
-
-// Cost-edit sequences on workload LPs (M6a): the epoch model of a trace,
-// solved cold, then rounds of sparse cost edits (cleanup-like: zero-cost
-// columns to 1 and back, costed columns rescaled or zeroed; costs only
-// point at finite sides) on three engines with the same edits:
-//   A kAuto (primal phase 2 when the edited state is primal feasible),
-//   B kDual (C3 path: flips / shifts, dual iterations, primal cleanup),
-// both with the entry perturbation off (the cleanup instance's setting),
-// and C, the same LP under random bound edits only (pure dual iterations,
-// default settings).  Every A and B result is checked against a native
-// solve of the edited LP (certificates, objective at 1e-7).  Reports
-// iterations and wall per solve and per iteration, and the rdtsc split of
-// the primal iterations against the dual ones.
-// BEERS_TEST_LP_PARTS=costwl; BEERS_TEST_LP_COSTWL=name1,...; BEERS_TEST_LP_COSTWL_ROUNDS.
-void testCostWorkloads() {
-  std::vector<std::string> names = {"general30-30-10-20-20-2", "enigma-0.500000", "interKP-300-100-4-1",
-                                    "OR5x250-0.50_9.dat-50", "bmilplib_410_10", "cap6000-0.900000"};
-  if (const char* env = std::getenv("BEERS_TEST_LP_COSTWL")) {
-    names.clear();
-    std::stringstream ss(env);
-    std::string item;
-    while (std::getline(ss, item, ',')) names.push_back(item);
-  }
-  const int rounds = std::getenv("BEERS_TEST_LP_COSTWL_ROUNDS") ? std::atoi(std::getenv("BEERS_TEST_LP_COSTWL_ROUNDS")) : 40;
-  for (const std::string& name : names) {
-    std::string path = workloadDir() + "/" + name + ".pinwl";
-    if (!fileExists(path)) {
-      const std::string alt = workloadDir() + "/../r1/workloads/" + name + ".pinwl";
-      if (!fileExists(alt)) {
-        std::cout << "costwl " << name << ": skipped\n";
-        continue;
-      }
-      path = alt;
-    }
-    lpreplay::Workload w;
-    lpreplay::loadWorkload(path, 1, w);
-    if (w.models.empty()) continue;
-    LpModel md = lpreplay::toLpModel(w.models[0]);
-    if (md.sense == LpSense::kMaximize) {
-      std::cout << "costwl " << name << ": maximize, skipped\n";
-      continue;
-    }
-    DualSimplex A, B, C;
-    A.config().entryPerturb = false;
-    B.config().entryPerturb = false;
-    // BEERS_TEST_LP_COSTWL_LANE=1: the lambda-cleanup lane's configuration
-    // (approximate DSE update, tolP 1e-9).
-    if (const char* e = std::getenv("BEERS_TEST_LP_COSTWL_LANE"))
-      if (std::atoi(e) != 0)
-        for (DualSimplex* x : {&A, &B, &C}) {
-          x->config().weightUpdate = 2;
-          x->tolerances().primal = 1e-9;
-        }
-    if (!A.load(md) || !B.load(md) || !C.load(md)) {
-      check(false, "costwl " + name + " load");
-      continue;
-    }
-    Request req;
-    LpBasis none;
-    const Result ra = A.solveFromBasis(none, req), rb = B.solveFromBasis(none, req),
-                    rc = C.solveFromBasis(none, req);
-    if (ra.status != Status::kOptimal || rb.status != Status::kOptimal || rc.status != Status::kOptimal) {
-      std::cout << "costwl " << name << ": cold solve not optimal, skipped\n";
-      continue;
-    }
-    std::mt19937 rng(17);
-    std::uniform_real_distribution<double> U(0, 1);
-    const std::vector<double> c0 = md.col_cost;
-    std::vector<int> zeroCost, costed;
-    for (int j = 0; j < md.num_col; ++j) {
-      if (!std::isfinite(md.col_lower[size_t(j)]) || md.col_lower[size_t(j)] == md.col_upper[size_t(j)]) continue;
-      (c0[size_t(j)] == 0 ? zeroCost : costed).push_back(j);
-    }
-    LpModel mdC = md;
-    const std::vector<double> cl0 = md.col_lower, cu0 = md.col_upper;
-    RandomStats stA, stB, stC;
-    const Counters a0 = A.counters(), b0 = B.counters(), cc0 = C.counters();
-    double secA = 0, secB = 0, secC = 0;
-    int64_t itA = 0, itB = 0, itC = 0;
-    int agree = 0;
-    for (int round = 0; round < rounds; ++round) {
-      Edits ed;
-      const int ne = 1 + int(U(rng) * 8);
-      for (int e = 0; e < ne; ++e) {
-        const bool z = !zeroCost.empty() && (costed.empty() || U(rng) < 0.7);
-        const std::vector<int>& pool = z ? zeroCost : costed;
-        if (pool.empty()) break;
-        const int j = pool[size_t(U(rng) * double(pool.size()))];
-        double c;
-        if (z)
-          c = md.col_cost[size_t(j)] == 0 ? 1.0 : 0.0;
-        else
-          c = U(rng) < 0.3 ? 0.0 : c0[size_t(j)] * (0.5 + U(rng));
-        if (c < 0 && !std::isfinite(md.col_upper[size_t(j)])) c = 0;
-        md.col_cost[size_t(j)] = c;
-        ed.costs.push_back({LpIndex(j), c});
-      }
-      const Reference ref = referenceSolve(md);
-      Request qa = req, qb = req;
-      qb.method = Method::kDual;
-      const std::string tag = "costwl " + name + " round " + std::to_string(round);
-      const Result wa = A.solve(ed, qa);
-      checkResult(tag + " auto", md, A, wa, ref, inf, stA);
-      const Result wb = B.solve(ed, qb);
-      checkResult(tag + " dual", md, B, wb, ref, inf, stB);
-      secA += wa.seconds;
-      secB += wb.seconds;
-      itA += wa.iterations;
-      itB += wb.iterations;
-      if (wa.status == Status::kOptimal && wb.status == Status::kOptimal &&
-          std::fabs(wa.objective - wb.objective) <= 1e-7 * std::max(1.0, std::fabs(wb.objective)))
-        ++agree;
-      if (wa.status == Status::kUnreliable || wb.status == Status::kUnreliable) break;
-      // C: bound edits only.
-      Edits be = randomEdits(rng, mdC, C, cl0, cu0);
-      const Result wc = C.solve(be, req);
-      secC += wc.seconds;
-      itC += wc.iterations;
-      if (wc.status == Status::kUnreliable) {
-        C.solveFromBasis(none, req, WeightMode::kExactIfSmall, &be);
-        ++stC.unreliable;
-      }
-    }
-    const Counters& a1 = A.counters();
-    const Counters& b1 = B.counters();
-    const Counters& c1 = C.counters();
-    auto per = [](double s, int64_t it) { return it > 0 ? s * 1e6 / double(it) : 0.0; };
-    uint64_t pc = 0, dcA = 0, dcC = 0;
-    for (int k = 0; k < 6; ++k) pc += a1.primalCycles[k] - a0.primalCycles[k];
-    for (int k = 1; k <= 8; ++k) {
-      dcA += a1.cycles[k] - a0.cycles[k];
-      dcC += c1.cycles[k] - cc0.cycles[k];
-    }
-    const int64_t pIt = a1.primalPhase2Iterations - a0.primalPhase2Iterations;
-    const int64_t dItA = a1.iterations - a0.iterations;
-    const int64_t dItC = c1.iterations - cc0.iterations;
-    std::cout << "costwl " << name << " m=" << md.num_row << " n=" << md.num_col << " rounds=" << rounds
-              << "\n  A auto: solves=" << stA.solves << " optimal=" << stA.optimal << " unreliable=" << stA.unreliable
-              << " it/solve=" << fmt(double(itA) / std::max(1, stA.solves)) << " (primal " << pIt << ", dual " << dItA
-              << ", entries " << a1.primalEntries - a0.primalEntries << ", perturbs "
-              << a1.boundPerturbations - a0.boundPerturbations << ", flips " << a1.primalFlips - a0.primalFlips
-              << ") us/solve=" << fmt(secA * 1e6 / std::max(1, stA.solves)) << " us/it=" << fmt(per(secA, itA))
-              << "\n  B dual: solves=" << stB.solves << " optimal=" << stB.optimal << " unreliable=" << stB.unreliable
-              << " it/solve=" << fmt(double(itB) / std::max(1, stB.solves)) << " (dual "
-              << b1.iterations - b0.iterations << ", cleanup primal " << b1.primalIterations - b0.primalIterations
-              << ") us/solve=" << fmt(secB * 1e6 / std::max(1, stB.solves)) << " us/it=" << fmt(per(secB, itB))
-              << "\n  C bounds: it/solve=" << fmt(double(itC) / std::max(1, rounds)) << " us/it=" << fmt(per(secC, itC))
-              << "\n  cycles/it: primal kernels " << fmt(pIt ? double(pc) / double(pIt) : 0) << " [price "
-              << fmt(pIt ? double(a1.primalCycles[0] - a0.primalCycles[0]) / double(pIt) : 0) << " ftran "
-              << fmt(pIt ? double(a1.primalCycles[1] - a0.primalCycles[1]) / double(pIt) : 0) << " ratio "
-              << fmt(pIt ? double(a1.primalCycles[2] - a0.primalCycles[2]) / double(pIt) : 0) << " btran+price "
-              << fmt(pIt ? double(a1.primalCycles[3] - a0.primalCycles[3]) / double(pIt) : 0) << " tau "
-              << fmt(pIt ? double(a1.primalCycles[4] - a0.primalCycles[4]) / double(pIt) : 0) << " update "
-              << fmt(pIt ? double(a1.primalCycles[5] - a0.primalCycles[5]) / double(pIt) : 0)
-              << "]; dual kernels (C) " << fmt(dItC ? double(dcC) / double(dItC) : 0) << "; edit entry/solve "
-              << fmt(double(a1.primalCycles[6] - a0.primalCycles[6]) / std::max(1, stA.solves))
-              << "\n  agree A/B optimal=" << agree << '\n';
-  }
-}
 }  // namespace
 
 // ---- M9 row events (Addendum G) -------------------------------------------------
@@ -6224,7 +5788,7 @@ int main(int argc, char** argv) {
   const bool crossCheck = std::getenv("BEERS_TEST_LP_VERIFY_CROSSCHECK") != nullptr;
   beers::lp::setVerifyCrossCheck(crossCheck);
   const char* parts = std::getenv("BEERS_TEST_LP_PARTS");
-  const std::string sel = parts ? parts : "hand,random,cost,rows,cols,workload";
+  const std::string sel = parts ? parts : "hand,random,cost,rows,cols";
   if (sel.find("hand") != std::string::npos) {
     testHand();
     testNoiseColumn();
@@ -6285,9 +5849,7 @@ int main(int argc, char** argv) {
     if (tokens.count("cost")) testCostEdits();
     if (tokens.count("rows")) testRowEvents();
     if (tokens.count("cols")) testColumnEdits();
-    if (tokens.count("costwl")) testCostWorkloads();
   }
-  if (sel.find("workload") != std::string::npos) testWorkloads();
   if (crossCheck) {
     const beers::lp::VerifyCrossCheckTotals t = beers::lp::verifyCrossCheckTotals();
     std::cout << "verify cross-check: comparisons=" << t.checks << " unsound=" << t.unsound

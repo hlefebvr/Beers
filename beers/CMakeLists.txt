@@ -80,22 +80,6 @@ elseif (UNIX)
       BUILD_WITH_INSTALL_RPATH ON)
 endif()
 
-# Layout-perturbation pad for debugging binary-layout nondeterminism.
-# cmake -DBEERS_PAD=N inserts N bytes of inert .text/.data/.bss into libbeers;
-# solver behavior must be invariant under this knob.  Linked FIRST so the
-# pad shifts the layout of everything after it.
-set(BEERS_PAD 0 CACHE STRING "Inert layout pad size in bytes (debugging aid)")
-target_sources(libbeers PRIVATE ../beers/util/BeersLayoutPad.cpp)
-set_source_files_properties(../beers/util/BeersLayoutPad.cpp PROPERTIES
-  COMPILE_DEFINITIONS "BEERS_PAD=${BEERS_PAD}")
-
-# Link-order perturbation knob (debugging aid, see BEERS_PAD above): reversing
-# the object order changes relative offsets between all symbols.
-option(BEERS_LINK_REVERSE "Reverse object link order (debugging aid)" OFF)
-if(BEERS_LINK_REVERSE)
-  list(REVERSE sources)
-endif()
-
 # Bind libbeers's calls to its own functions at link time.  The node-LP
 # engine and its adapter units call each other across translation units
 # and LTO partitions (IndexedVector::clear, BasisFactor::solveRow, ...);

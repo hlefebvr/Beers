@@ -168,7 +168,19 @@
      add_test(NAME unit-test-build
              COMMAND ${CMAKE_COMMAND}
                      --build ${HIGHS_BINARY_DIR}
-@@ -188,6 +129,37 @@
+@@ -177,6 +118,11 @@
+     set_tests_properties(unit-test-build
+                         PROPERTIES
+                         RESOURCE_LOCK unittestbin)
++    # The build relinks the shared library that every test program loads:
++    # the tests require this fixture, so none starts while it runs.
++    set_tests_properties(unit-test-build
++                        PROPERTIES
++                        FIXTURES_SETUP unit_test_build)
+ 
+     # create a binary running all the tests in the executable
+     add_test(NAME unit_tests_all COMMAND unit_tests --success)
+@@ -188,6 +134,37 @@
      add_test(NAME unit_tests_all COMMAND unit_tests --success)
      set_tests_properties(unit_tests_all PROPERTIES TIMEOUT 10000) 
    endif()
@@ -206,7 +218,7 @@
  
    # An individual test can be added with the command below but the approach
    # above with a single add_test for all the unit tests automatically detects all
-@@ -200,378 +172,32 @@
+@@ -200,378 +177,41 @@
    # Catch2 installation. So add tests manually if there is no build issues.
    # catch_discover_tests(unit_test)
  
@@ -555,7 +567,7 @@
 +  endforeach()
 + endif()
  endif()
--
+ 
 -if (BUILD_EXTRA_UNIT_TESTS AND BUILD_EXTRA_UNIT_ONLY)
 -    # prepare Catch library
 -    set(CATCH_INCLUDE_DIR ${PROJECT_SOURCE_DIR}/extern/catch)
@@ -610,4 +622,11 @@
 -        target_link_libraries(cublas_gpu_start ${CUDA_LIBRARY})
 -    endif()
 -
--endif()
++# Every test in this directory runs a program linked against the library,
++# which unit-test-build may relink.
++get_property(_check_tests DIRECTORY PROPERTY TESTS)
++list(REMOVE_ITEM _check_tests unit-test-build)
++if(_check_tests)
++  set_property(TEST ${_check_tests} APPEND PROPERTY
++               FIXTURES_REQUIRED unit_test_build)
+ endif()

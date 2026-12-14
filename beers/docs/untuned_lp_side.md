@@ -18,7 +18,7 @@ solver alone.
 | (ii) correctness fixes | `callSolveMip` row activities by `calculateRowValuesQuad`; `HEkk::setBasis` asserts accepting `kNonbasic` (debug builds); the time limit inside `HEkkDual::chooseColumn`'s small-pivot retry loop (read only on a retry pass after a rejected pivot: pristine 1.15.1 runs one iteration of about 145 s against a 20 s limit on the presolved root LP of `core2536-691_0_100`, 14526 pivots removed from the pack; an iteration that is not stopped is unchanged) | `Highs.cpp`, `HEkk.cpp`, `HEkkDual.cpp` |
 | debug-level gate | `HSimplexNla::debugCheckData` runs only at `highs_debug_level >= cheap`. Pristine 1.15.1 runs it on every `HEkk::solve`: it deep-copies the LP, compares it with the factor's copy, and when the comparison fails `HEkk::solve` logs "Error in simplex NLA data" and returns an error. With the gate, a solve at `highs_debug_level` 0 (`kHighsDebugLevelNone`, the default in every build type) skips the check and therefore also that error exit; a solve whose check would pass is unchanged | `HSimplexNla.cpp` |
 | scheduler default | `initialize_scheduler` computes its default thread count `(hardware_concurrency() + 1) / 2` once per process and reuses it (pristine calls `hardware_concurrency()` on every call); the header also adds `attached_num_threads()`, which `beers/lp_iface/AuxiliarySolve.h` reads | `parallel/HighsParallel.h` |
-| (iii) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `MemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `BeersLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
+| (iii) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `MemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
 
 **Agreement check.** `beers_untuned_lp_agreement_{run,optimizelp}`
 compiles one LP solve sequence (`beers/check/LpSequenceDriver.cpp`: cold solve,
@@ -65,9 +65,6 @@ option the two tests are not registered.
   `-Bsymbolic-functions` (Linux, GCC or Clang): it binds the library's own
   function calls locally for the engine's cross-unit calls and changes no
   arithmetic ([beers_lp_design.md](beers_lp_design.md)).
-- The engine-only Beers LP fixture cases read a pre-captured fixture directory
-  (CMake `BEERS_LP_FIXTURE_SOURCE`; not registered without it): the node-LP
-  trace that captured them was a tuned-simplex instrument.
 - Tests that store a trajectory store this side's: `beers_user_heur_primal{,deadline}`
   query the follower at the all-zero leader (the rounded root-LP leader
   breaks the interdiction budget row on this side's root vertex); the PADM

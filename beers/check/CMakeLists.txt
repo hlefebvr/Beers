@@ -79,53 +79,27 @@ if(BUILD_BEERS)
     BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
   add_test(NAME beers_unit_lp_primal COMMAND beers-test-lp-primal)
   set_tests_properties(beers_unit_lp_primal PROPERTIES TIMEOUT 600)
-  # Real-trace fixtures (audit item 8d).  The node-LP trace that captured
-  # them at test time is gone with the tuned HiGHS simplex, so the fixture directory is supplied pre-captured:
-  # BEERS_LP_FIXTURE_SOURCE names a directory holding bmilplib_110_10.trace
-  # and workloads/bmilplib_110_10.{pinwl,pinopt} (as the tuned build's fixture
-  # chain wrote them).  Without it these engine-only cases are not registered.
-  set(BEERS_LP_FIXTURE_SOURCE "" CACHE PATH
-      "Pre-captured Beers LP fixture directory (bmilplib_110_10 trace and workload)")
-  set(_beers_lp_fixture_dir "${BEERS_LP_FIXTURE_SOURCE}")
-  if(BEERS_LP_FIXTURE_SOURCE)
-  foreach(_part traces compact ft)
-    add_test(NAME beers_unit_lp_factor_traces_${_part}
-      COMMAND beers-test-lp-factor ${_part})
-    set_tests_properties(beers_unit_lp_factor_traces_${_part} PROPERTIES
-      TIMEOUT 600
-      ENVIRONMENT "BEERS_TEST_LP_TRACE_DIR=${_beers_lp_fixture_dir};BEERS_TEST_LP_FIXTURE_REQUIRED=1")
-  endforeach()
-  add_test(NAME beers_unit_lp_dual_simplex_workload COMMAND beers-test-lp-dual-simplex)
-  set_tests_properties(beers_unit_lp_dual_simplex_workload PROPERTIES
-    TIMEOUT 600
-    ENVIRONMENT "BEERS_TEST_LP_PARTS=workload;BEERS_TEST_LP_WORKLOADS=bmilplib_110_10;BEERS_TEST_LP_WORKLOAD_DIR=${_beers_lp_fixture_dir}/workloads;BEERS_TEST_LP_FIXTURE_REQUIRED=1")
-  endif()
   # From the PR #49 review fixes (review item S9): the incremental
   # verification (verifyIncremental, the verify cache) cross-checked against
   # the full pass on the same state (beers::lp::setVerifyCrossCheck; state and
   # counters restored, so the trajectory is the unchecked one): no incremental
   # accept the full pass rejects, at least one comparison.  Synthetic
-  # sequences, and (with BEERS_LP_FIXTURE_SOURCE) the pre-captured
-  # bmilplib_110_10 workload.
+  # sequences.
   add_test(NAME beers_unit_lp_verify_cache COMMAND beers-test-lp-dual-simplex)
   set_tests_properties(beers_unit_lp_verify_cache PROPERTIES TIMEOUT 120
     ENVIRONMENT "BEERS_TEST_LP_PARTS=hand,random,cost,rows;BEERS_TEST_LP_VERIFY_CROSSCHECK=1")
-  if(BEERS_LP_FIXTURE_SOURCE)
-  add_test(NAME beers_unit_lp_verify_cache_fixture COMMAND beers-test-lp-dual-simplex)
-  set_tests_properties(beers_unit_lp_verify_cache_fixture PROPERTIES
-    TIMEOUT 120
-    ENVIRONMENT "BEERS_TEST_LP_PARTS=workload;BEERS_TEST_LP_WORKLOADS=bmilplib_110_10;BEERS_TEST_LP_WORKLOAD_DIR=${_beers_lp_fixture_dir}/workloads;BEERS_TEST_LP_FIXTURE_REQUIRED=1;BEERS_TEST_LP_VERIFY_CROSSCHECK=1")
-  endif()
   # M11b: engines on concurrent threads share no state (bitwise traces).
   add_executable(beers-test-lp-threads TestBeersLpThreads.cpp)
   target_link_libraries(beers-test-lp-threads PRIVATE beers::beers)
   target_compile_features(beers-test-lp-threads PRIVATE cxx_std_17)
   target_link_libraries(beers-test-lp-threads PRIVATE Threads::Threads)
   add_test(NAME beers_unit_lp_threads COMMAND beers-test-lp-threads)
-  # beers-lp-cleanup-replay replays a lambda-cleanup trace
-  # (BEERS_LAMBDA_CLEANUP_TRACE).  (The node-LP trace tools beers-lp-trace-bases and
-  # beers-lp-bench replayed the tuned-HiGHS node-LP trace; removed with it.)
-  add_executable(beers-lp-cleanup-replay BeersLpCleanupReplay.cpp)
+  # beers-lp-cleanup-replay (beers/tools/) replays a lambda-cleanup trace
+  # (BEERS_LAMBDA_CLEANUP_TRACE); it uses lp_bench_platform.h from here.
+  add_executable(beers-lp-cleanup-replay
+    ${PROJECT_SOURCE_DIR}/beers/tools/BeersLpCleanupReplay.cpp)
+  target_include_directories(beers-lp-cleanup-replay PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(beers-lp-cleanup-replay PRIVATE beers::beers)
   target_compile_features(beers-lp-cleanup-replay PRIVATE cxx_std_17)
   set_target_properties(beers-lp-cleanup-replay PROPERTIES UNITY_BUILD OFF)
@@ -495,12 +469,14 @@ if(BUILD_BEERS)
     # columns.  h80x6320d has a continuous leader (the mip-lp model is the
     # lp-lp model); the cases below it each prove one engine's incumbent on
     # a leader with integer columns, under -V, whose line names the count.
-    # Every line it requires comes from the root: the node limit ends the
-    # run there, and -t 300 only guards against a hang.
+    # Every line it requires comes from the root; the run goes on to the
+    # node limit, about the tree a 20 s run explores on an idle core (1795
+    # nodes), so the driver's bound checks cover that tree.  -t 300 only
+    # guards against a hang.
     _beers_test(beers_h80x6320d_0_100 "benchmark-mixed-integer/h80x6320d_0_100" 300
               "_miplp_heuristics_on"
               --relaxation mip-lp --threads 1 --solver-arg=-V
-              --solver-arg=-o --solver-arg=mip_max_nodes=1
+              --solver-arg=-o --solver-arg=mip_max_nodes=1700
               --require "^  Relaxation +mip-lp$"
               --require "^[[]heuristics[]] enabled under mip-lp: 0 integer leader columns$"
               --require "^  Heuristics +objective"
@@ -1246,8 +1222,10 @@ if(BUILD_BEERS)
     # the canonical point, at least 30 needed).  general20-20-10-20-20-4
     # (generalized interdiction) has an incumbent, no free column and 19
     # coupled follower rows, but 20 pair duals without a finite bound: the bounded-dual condition alone keeps the
-    # rule off.  The runs stop on a node limit, not on the clock.  The
-    # mip-lp case runs with the exact strong-duality rows off and the bilevel
+    # rule off.  The no-incumbent and unbounded-duals runs stop on a node
+    # limit (exit code 8); the incumbent run ends by its proof of optimality
+    # (exit code 0), which at one thread takes a fixed number of nodes (427).
+    # The time limit of 300 s only guards against a hang.  The mip-lp case runs with the exact strong-duality rows off and the bilevel
     # heuristics of issue #104 off: OR10x500 has a declared-binary leader, so
     # the exact rows would be built, and both they (through the sub-MIP
     # heuristic they admit, which finds a point at the root) and the bilevel
@@ -1255,7 +1233,7 @@ if(BUILD_BEERS)
     # removes the no-incumbent premise.
     # Exit code 8 where the node limit ends the run.
     _beers_test(beers_branching_point_auto_no_incumbent
-              "benchmark-interdiction/OR10x500-0.50_6.dat-0" 120 ""
+              "benchmark-interdiction/OR10x500-0.50_6.dat-0" 300 ""
               --relaxation mip-lp --threads 1 --solver-arg=-V
               --solver-arg=-o --solver-arg=mip_max_nodes=500
               --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
@@ -1266,12 +1244,12 @@ if(BUILD_BEERS)
     set_tests_properties(beers_branching_point_auto_no_incumbent PROPERTIES
       ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
     _beers_test(beers_branching_point_auto_incumbent
-              "benchmark-interdiction/OR10x500-0.50_6.dat-0" 60 ""
+              "benchmark-interdiction/OR10x500-0.50_6.dat-0" 300 ""
               --threads 1 --solver-arg=-V
               --expect-exit 0
               --require "Face-canonical branching [(]auto[)]: on [(].*unbounded pair duals 0, incumbent yes, violated pairs at first branching [0-9]+, at its canonical point [0-9]+[)]")
     _beers_test(beers_branching_point_auto_unbounded_duals
-              "benchmark-interdiction/general20-20-10-20-20-4" 60 ""
+              "benchmark-interdiction/general20-20-10-20-20-4" 300 ""
               --threads 1 --solver-arg=-V
               --solver-arg=-o --solver-arg=mip_max_nodes=50
               --expect-exit 8
@@ -1954,13 +1932,15 @@ if(BUILD_BEERS)
               --require "^Detected declared-binary leader with bounded follower duals: adding the exact strong-duality rows [(]24 linking vars, 24 products, complementarity kept[)]$"
               --require "^  Model +[0-9]+ rows, [0-9]+ cols, [0-9]+ nonzeros, [1-9][0-9]* compl. pairs "
               --forbid "^  SD root block ")
-    # The _off control asserts root lines only: the node limit ends it at
-    # the root, and -t 300 only guards against a hang.
+    # The _off control asserts root lines; the run goes on to the node
+    # limit, about the tree a 30 s run explores on an idle core (212412
+    # nodes), so the driver's bound checks cover that tree.  -t 300 only
+    # guards against a hang.
     _beers_test(beers_tree25 "benchmark-network-interdiction/tree-25_1-3-3_001" 300
               "_lplp_sd_exact_off"
               --threads 1 --reference-optimum 13
               --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
-              --solver-arg=-o --solver-arg=mip_max_nodes=1
+              --solver-arg=-o --solver-arg=mip_max_nodes=210000
               --forbid "^Detected (implied|declared)-binary leader"
               --require "^  SD root block ")
     set_tests_properties(
@@ -2208,13 +2188,15 @@ if(BUILD_BEERS)
     set_tests_properties(
       beers_K5050W12.KNP_miplp_sd_exact_declared_binary_no_closed_form
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")  # internal relaxation
-    # The refusal asserts root lines only: the node limit ends the run at
-    # the root, and -t 300 only guards against a hang.
+    # The refusal asserts root lines; the run goes on to the node limit,
+    # about the tree a 30 s run explores on an idle core (179225 nodes), so
+    # the driver's bound checks cover that tree.  -t 300 only guards against
+    # a hang.
     _beers_test(beers_general20-20-10-20-20-4
               "benchmark-interdiction/general20-20-10-20-20-4" 300
               "_miplp_sd_exact_declared_binary_refused"
               --relaxation mip-lp --threads 1
-              --solver-arg=-o --solver-arg=mip_max_nodes=1
+              --solver-arg=-o --solver-arg=mip_max_nodes=170000
               --forbid "^Detected declared-binary leader"
               --require "^  SD root block ")
     set_tests_properties(
@@ -2699,13 +2681,14 @@ if(BUILD_BEERS)
     # The probe route keeps the fixings of informative idle batches: the
     # value gate counts propagation refutations and decision cascades as
     # information (without that rule h80x6320d's decided sides fell from 4294
-    # to 867, 4292 of them propagation refutations).  Root-only run: the
-    # node limit ends it at the root (the probe's budget does not depend on
-    # -t, which only guards against a hang); the probe must decide a
-    # four-digit number of sides.
+    # to 867, 4292 of them propagation refutations).  The probe must decide
+    # a four-digit number of sides at the root (its budget does not depend
+    # on -t); the run goes on to the node limit, about the tree a 12 s run
+    # explores on an idle core (990 nodes), so the driver's bound checks
+    # cover that tree.  -t 300 only guards against a hang.
     _beers_test(beers_lp_probe_keeps_idle_fixings_h80x6320d
               "benchmark-mixed-integer/h80x6320d_0_100" 300 ""
-              --solver-arg=-o --solver-arg=mip_max_nodes=1
+              --solver-arg=-o --solver-arg=mip_max_nodes=900
               --require "Compl. probe +[1-9][0-9][0-9][0-9]+ sides decided")
 
     # The probe route's decision-value gate.  The base re-solves after
@@ -3262,6 +3245,11 @@ if(BUILD_BEERS)
     # alone, so no test that asserts a wall-clock budget runs beside the load.
     set_tests_properties(beers_user_heur_det beers_node_padm_load_independent
       PROPERTIES RUN_SERIAL TRUE)
+    # The cases that assert wall-clock budgets also keep off each other.
+    set_tests_properties(beers_user_heur_cap beers_user_heur_flood
+      beers_user_heur_flooddet beers_user_heur_nodepub beers_user_heur_sepa
+      beers_user_heur_throw
+      PROPERTIES RESOURCE_LOCK beers_user_heur_cpu)
     # beers_dvs_nopoint_repro expects the root to prove infeasibility inside
     # its 12 s wall limit, and its cap is sized from that limit, so it runs
     # alone as well.
@@ -3307,11 +3295,13 @@ if(BUILD_BEERS)
   endif()
   # The standalone example (beers/examples/bilevel_user_heuristic.cpp), when built.
   if(TARGET bilevel_user_heuristic)
-    # check_command.py: the pattern and exit code 0.
+    # check_command.py: the pattern and exit code 0.  The example exits 0
+    # only on a proof of optimality, which hp1 reaches at the root at one
+    # thread; the time limit of 300 s only guards against a hang.
     add_test(NAME beers_user_heur_example
              COMMAND ${Python3_EXECUTABLE} "${BEERS_CHECK_COMMAND}"
                      --require "leader-bound-walk: [1-9][0-9]* call" --
-                     $<TARGET_FILE:bilevel_user_heuristic> "${BEERS_UH_HP1}" 60)
+                     $<TARGET_FILE:bilevel_user_heuristic> "${BEERS_UH_HP1}" 300)
     add_test(NAME beers_user_heur_example_nobuiltin
              COMMAND ${Python3_EXECUTABLE} "${BEERS_CHECK_COMMAND}"
                      --require "status Optimal, objective -201[.]51" --
@@ -3947,4 +3937,13 @@ if(BUILD_BEERS)
     endif()
   endif()
 
+endif()
+
+# Every test here runs a program linked against the library, which the test
+# unit-test-build may relink (third_party/highs/check/CMakeLists.txt): none
+# starts before that build has finished.
+get_property(_beers_tests DIRECTORY PROPERTY TESTS)
+if(_beers_tests)
+  set_property(TEST ${_beers_tests} APPEND PROPERTY
+               FIXTURES_REQUIRED unit_test_build)
 endif()

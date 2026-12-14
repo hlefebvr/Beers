@@ -105,9 +105,7 @@ set(_renamed_flags_unset "")
 foreach(_renamed_flag
     "BUILD_BILEVEL=BUILD_BEERS"
     "HBS_PRISTINE_LP_REFERENCE=BEERS_PRISTINE_LP_REFERENCE"
-    "HBS_PRISTINE_LP_REFERENCE_ARCHIVE=BEERS_PRISTINE_LP_REFERENCE_ARCHIVE"
-    "HBS_PAD=BEERS_PAD"
-    "HBS_LINK_REVERSE=BEERS_LINK_REVERSE")
+    "HBS_PRISTINE_LP_REFERENCE_ARCHIVE=BEERS_PRISTINE_LP_REFERENCE_ARCHIVE")
   string(REPLACE "=" ";" _renamed_flag "${_renamed_flag}")
   list(GET _renamed_flag 0 _old_flag)
   list(GET _renamed_flag 1 _new_flag)
@@ -659,22 +657,6 @@ if(BUILD_TESTING)
   enable_testing()
   add_subdirectory(third_party/highs/check check)
 endif()
-
-if(EXP)
-  add_executable(doctest)
-
-  # target_sources(doctest PRIVATE check/doctest/TestPresolveColumnSingletons.cpp)
-  target_sources(doctest PRIVATE check/doctest/TestPresolveIssue.cpp)
-
-  if(NOT APPLE)
-    # triggers hanging on macOS
-    target_sources(doctest PRIVATE check/doctest/TestGas11.cpp)
-  endif()
-
-  target_include_directories(doctest PRIVATE extern)
-  target_link_libraries(doctest libbeers)
-endif()
-
 
 # Prevent nested directory structure in the archive
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)

@@ -118,6 +118,11 @@ if (NOT FAST_BUILD OR ALL_TESTS)
     set_tests_properties(unit-test-build
                         PROPERTIES
                         RESOURCE_LOCK unittestbin)
+    # The build relinks the shared library that every test program loads:
+    # the tests require this fixture, so none starts while it runs.
+    set_tests_properties(unit-test-build
+                        PROPERTIES
+                        FIXTURES_SETUP unit_test_build)
 
     # create a binary running all the tests in the executable
     add_test(NAME unit_tests_all COMMAND unit_tests --success)
@@ -200,4 +205,13 @@ if(BEERS_PRISTINE_LP_REFERENCE)
    set_tests_properties(beers_untuned_lp_agreement_${_mode} PROPERTIES TIMEOUT 900)
   endforeach()
  endif()
+endif()
+
+# Every test in this directory runs a program linked against the library,
+# which unit-test-build may relink.
+get_property(_check_tests DIRECTORY PROPERTY TESTS)
+list(REMOVE_ITEM _check_tests unit-test-build)
+if(_check_tests)
+  set_property(TEST ${_check_tests} APPEND PROPERTY
+               FIXTURES_REQUIRED unit_test_build)
 endif()

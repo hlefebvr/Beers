@@ -908,7 +908,7 @@ and one merged-blocked bad fix in a single session.
 * **Do not fix numerics by disabling presolve, disabling restarts, or widening
   global tolerances.** A margin-widening attempt fixed one instance and
   introduced a wrong answer on another at pure defaults.
-* **Validation:** `beers/check/ab_compare.py`; NO-VERDICT (both runs
+* **Validation:** `beers/tools/ab_compare.py`; NO-VERDICT (both runs
   time-limited) is NOT agreement; build baselines in a separate worktree and
   `ldd`-verify each binary resolves its own `libhighs.so.1`; ground truth is the
   CPLEX SOS1-KKT validator, because a 197-instance sweep against it found a

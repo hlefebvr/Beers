@@ -4485,7 +4485,7 @@ Pre-existing, and more visible once the root LP stopped consuming the whole budg
 Learned the hard way. Every rule here exists because breaking it produced a false conclusion
 that someone then had to withdraw.
 
-- **Use `beers/check/ab_compare.py`.** It classifies per instance: both `Optimal` → compare
+- **Use `beers/tools/ab_compare.py`.** It classifies per instance: both `Optimal` → compare
   objectives, and a mismatch is real; both time-limited → **no verdict**, never counted as
   agreement; status differs → investigate self-variance before blaming the
   change. Matched-budget timeout bounds/gaps are descriptive progress, not

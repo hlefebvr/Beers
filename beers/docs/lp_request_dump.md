@@ -168,12 +168,6 @@ The hook writes blocks 1-4 before the solve and appends 5 and 255 after it. A
 dump without them (the process stopped, `stop:before`, or a crash in the
 solve) still reads: `outcome=no complete=0` in the replay's dump line.
 
-The predecessor format, the node-LP workload stream (`.pinwl`,
-`beers/check/lp_workload.h`, with its `.pinopt` options sidecar), records a
-whole trace of one LP (model blocks, then per solve bound edits and bases)
-and needs the trace to be meaningful; a request dump is one request, carries
-its own options and outcome, and needs nothing else.
-
 ## 4. Replay: `beers-lp-replay`
 
 ```

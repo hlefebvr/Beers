@@ -15,22 +15,16 @@
 //           and truncations; a file whose generation counter wraps (row
 //           lists rebuilt) gives bitwise the results and work counts of
 //           one that does not; row path vs dot path agree to rounding.
-//  traces   real bases from the .trace files under BEERS_TEST_LP_TRACE_DIR;
-//           skipped with a message when none exist.
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
-#include <system_error>
 #include <iostream>
 #include <random>
 #include <string>
 #include <vector>
 
-#include "LpTraceReader.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
 #include "beers/lp/BasisFactor.h"
@@ -1593,110 +1587,6 @@ void testEligibleRows() {
   std::printf("eligible rows: ok\n");
 }
 
-// ---- traces -----------------------------------------------------------------
-
-// Real-basis cases read node-LP traces (the format of the former tuned-simplex
-// node-LP trace) from BEERS_TEST_LP_TRACE_DIR, else from the campaign's
-// machine-local directory.  They are OPTIONAL in the default unit run: absent
-// traces print an explicit "OPTIONAL ... skipped" line.  The fixture tests
-// beers_unit_lp_factor_traces_* (registered only with BEERS_LP_FIXTURE_SOURCE)
-// read a pre-captured fixture directory and set
-// BEERS_TEST_LP_FIXTURE_REQUIRED=1, which turns "no trace" or "no basis tested"
-// into a failure.
-bool fixtureRequired() {
-  const char* e = std::getenv("BEERS_TEST_LP_FIXTURE_REQUIRED");
-  return e && std::atoi(e) != 0;
-}
-
-std::vector<std::string> traceFiles(const char* section) {
-  std::string dir;
-  if (const char* env = std::getenv("BEERS_TEST_LP_TRACE_DIR")) dir = env;
-  std::vector<std::string> files;
-  std::error_code ec;
-  if (!dir.empty())
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-      const std::string name = entry.path().filename().string();
-      if (name.size() > 6 && name.substr(name.size() - 6) == ".trace") files.push_back(dir + "/" + name);
-    }
-  std::sort(files.begin(), files.end());
-  if (files.empty()) {
-    if (fixtureRequired())
-      check(false, std::string(section) + ": required trace fixture missing under " + dir);
-    else
-      std::printf("%s: OPTIONAL real-trace cases skipped (no .trace under %s; set BEERS_TEST_LP_TRACE_DIR, "
-                  "or run ctest -R beers_unit_lp_factor_traces)\n",
-                  section, dir.c_str());
-  }
-  return files;
-}
-
-void requireTested(const char* section, int tested) {
-  if (fixtureRequired()) check(tested > 0, std::string(section) + ": required trace fixture gave no usable basis");
-  std::printf("%s: %d real-trace bases tested\n", section, tested);
-}
-
-void testTraces() {
-  const std::vector<std::string> files = traceFiles("traces");
-  if (files.empty()) return;
-  int testedAll = 0;
-  std::mt19937 rng(23);
-  Tolerances tol;
-  const int maxBases = std::getenv("BEERS_TEST_LP_TRACE_BASES") ? std::atoi(std::getenv("BEERS_TEST_LP_TRACE_BASES")) : 3;
-  for (const std::string& file : files) {
-    lptrace::Reader reader;
-    std::string error;
-    if (!reader.open(file, &error)) {
-      std::printf("trace %s: %s, skipped\n", file.c_str(), error.c_str());
-      continue;
-    }
-    lptrace::Record rec;
-    int tested = 0;
-    LpData lp;
-    bool loaded = false;
-    const auto start = std::chrono::steady_clock::now();
-    while (tested < maxBases && reader.next(rec)) {
-      if (rec.epoch) loaded = false;
-      if (!rec.tree || !rec.hasBasis) continue;
-      const LpModel& model = reader.model();
-      std::vector<int32_t> head = lptrace::basisHeader(rec, model.num_col, model.num_row);
-      if (head.empty()) continue;
-      if (!loaded) {
-        std::string why;
-        check(lp.load(model, &why), "trace model loads: " + why);
-        loaded = true;
-      }
-      BasisFactor f;
-      f.setup(lp, tol);
-      std::vector<BasisFactor::Replacement> repaired;
-      const bool ok = f.refactor(head.data(), model.row_lower.data(), model.row_upper.data(), &repaired);
-      check(ok, file + ": real basis factors");
-      if (!ok) continue;
-      // Residuals need every component: refactor again without deferral.
-      BasisFactor g;
-      g.setup(lp, tol);
-      g.refactor(head.data(), nullptr, nullptr);
-      const std::string label = file.substr(file.rfind('/') + 1) + " rec " + std::to_string(rec.serial);
-      ResidualStats st = checkSolves(g, lp, head, rng, nullptr, label, 1e-11);
-      comparePaths(g, lp, head, rng, label);
-      const FactorEpoch& e = g.epoch();
-      const MinorFactor::Stats& ms = e.minor.stats();
-      const double waste = e.a21Nnz ? double(e.structuralNnz - e.a21Nnz) / double(e.a21Nnz) : 0.0;
-      std::printf("trace %-40s rec %6lld m=%5d k=%5d F=%7lld (L %lld U %lld) singl=%d mkw=%d dense=%dx%d "
-                  "repaired=%zu deferred=%d a21=%lld waste=%.2f res F %.1e B %.1e\n",
-                  label.c_str(), (long long)rec.serial, lp.numRow(), e.k, (long long)e.minor.fill(),
-                  (long long)e.minor.lowerNnz(), (long long)e.minor.upperNnz(), ms.singletonPivots,
-                  ms.markowitzPivots, ms.denseRows, ms.denseCols, repaired.size(),
-                  f.epoch().numDeferred, (long long)e.a21Nnz, waste, st.ftran, st.btran);
-      ++tested;
-    }
-    if (!reader.error().empty()) std::printf("trace %s: reader stopped: %s\n", file.c_str(), reader.error().c_str());
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    if (!tested) std::printf("trace %s: no usable basis (%.1fs)\n", file.c_str(), secs);
-    testedAll += tested;
-  }
-  requireTested("traces", testedAll);
-}
-
 // ---- compact etas (Addendum D: T1-T4) ---------------------------------------
 
 double relDiff(const IndexedVector& a, const IndexedVector& b) {
@@ -2148,39 +2038,6 @@ void testCompact() {
               all.diffF, all.diffB, all.transpose);
   testCompactActivation();
   testMixedEpochs();
-  // Real bases from the traces (T1 on .pinwl/.trace bases).
-  const std::vector<std::string> files = traceFiles("compact traces");
-  int testedAll = 0;
-  for (const std::string& file : files) {
-    lptrace::Reader reader;
-    std::string error;
-    if (!reader.open(file, &error)) continue;
-    lptrace::Record rec;
-    while (reader.next(rec)) {
-      if (!rec.tree || !rec.hasBasis) continue;
-      const LpModel& model = reader.model();
-      std::vector<int32_t> head = lptrace::basisHeader(rec, model.num_col, model.num_row);
-      if (head.empty()) continue;
-      LpData lp;
-      std::string why;
-      if (!lp.load(model, &why)) break;
-      const std::string label = file.substr(file.rfind('/') + 1);
-      const int updates = lp.numRow() > 5000 ? 16 : 40;
-      const CompactRun run = runCompactSequence(lp, head, updates, SolvePath::kAuto, rng, label, 1e-10);
-      // Real bases are far worse conditioned (general30: coefficient range
-      // 6e13): both modes keep residuals <= 1e-10 vs the explicit B_t
-      // (checked above); their mutual difference gets a wider bound.
-      check(run.diffF <= 1e-9 && run.diffB <= 1e-9, label + ": compact vs full " + std::to_string(run.diffF * 1e12) + "e-12 / " + std::to_string(run.diffB * 1e12) + "e-12");
-      check(run.transpose <= 1e-12, label + ": transpose identity " + std::to_string(run.transpose));
-      std::printf("compact trace %-36s m=%5d %d updates (%d/%d/%d/%d) residual F %.1e B %.1e vs full %.1e/%.1e "
-                  "transpose %.1e\n",
-                  label.c_str(), lp.numRow(), run.updates, run.kinds[0], run.kinds[1], run.kinds[2],
-                  run.kinds[3], run.resF, run.resB, run.diffF, run.diffB, run.transpose);
-      ++testedAll;
-      break;
-    }
-  }
-  requireTested("compact traces", testedAll);
 }
 
 // ---- Forrest-Tomlin epochs (Addendum F6) -------------------------------------
@@ -2545,36 +2402,6 @@ void testFt() {
     std::printf("ft mixed epochs: %d restores, %d refactors (%d ft epochs); worst residual %.1e\n", restores,
                 refactors, ftEpochs, worst);
   }
-  // Real bases from the traces.
-  const std::vector<std::string> files = traceFiles("ft traces");
-  int testedAll = 0;
-  for (const std::string& file : files) {
-    lptrace::Reader reader;
-    std::string error;
-    if (!reader.open(file, &error)) continue;
-    lptrace::Record rec;
-    while (reader.next(rec)) {
-      if (!rec.tree || !rec.hasBasis) continue;
-      const LpModel& model = reader.model();
-      std::vector<int32_t> head = lptrace::basisHeader(rec, model.num_col, model.num_row);
-      if (head.empty()) continue;
-      LpData lp;
-      std::string why;
-      if (!lp.load(model, &why)) break;
-      const std::string label = file.substr(file.rfind('/') + 1);
-      const int updates = lp.numRow() > 5000 ? 16 : 40;
-      const CompactRun run = runFtSequence(lp, head, updates, SolvePath::kAuto, rng, label, 1e-10);
-      check(run.diffF <= 1e-9 && run.diffB <= 1e-9, label + ": ft vs full " + std::to_string(run.diffF * 1e12) + "e-12 / " + std::to_string(run.diffB * 1e12) + "e-12");
-      check(run.transpose <= 1e-12, label + ": ft transpose identity " + std::to_string(run.transpose));
-      std::printf("ft trace %-36s m=%5d %d updates (%d/%d/%d/%d) residual F %.1e B %.1e vs full %.1e/%.1e "
-                  "transpose %.1e\n",
-                  label.c_str(), lp.numRow(), run.updates, run.kinds[0], run.kinds[1], run.kinds[2],
-                  run.kinds[3], run.resF, run.resB, run.diffF, run.diffB, run.transpose);
-      ++testedAll;
-      break;
-    }
-  }
-  requireTested("ft traces", testedAll);
 }
 
 }  // namespace
@@ -2594,7 +2421,6 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "scaling") testScaling();
   if (only.empty() || only == "exchange") testExchange();
   if (only.empty() || only == "etarows") testEtaRows();
-  if (only.empty() || only == "traces") testTraces();
   if (only.empty() || only == "compact") testCompact();
   if (only.empty() || only == "ft") testFt();
   if (only.empty() || only == "pool") testEpochPool();

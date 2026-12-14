@@ -302,9 +302,7 @@ Tests live in [`check`](check), every case named `beers_*`:
   quadratic model; under both simplex solvers (`beers_unit_tests`,
   `beers_unit_tests_beers_lp`), alone and in any order.
 - **Beers LP tests** — `TestBeersLpNodeLp` (routes at the seam, neutral route surface, fallback
-  accounting), `TestBeersLpDualSimplex`, `TestBeersLpFactor`, `TestBeersLpThreads`; the fixture cases
-  read a pre-captured fixture directory (CMake `BEERS_LP_FIXTURE_SOURCE`; not registered
-  without it); the probe tests (`beers_lp_probe_*`) require proven optima and the route's
+  accounting), `TestBeersLpDualSimplex`, `TestBeersLpFactor`, `TestBeersLpThreads`; the probe tests (`beers_lp_probe_*`) require proven optima and the route's
   trace lines. The bench tool `BeersLpCleanupReplay` takes CPU pinning and cycle
   counters from `beers/check/lp_bench_platform.h` (Linux / x86-64 / AArch64 guards).
 - **End-to-end solves** on instances from four benchmark families (interdiction, network
