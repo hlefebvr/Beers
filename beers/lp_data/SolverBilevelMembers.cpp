@@ -14,32 +14,12 @@
 // members.
 #include "Highs.h"
 
-#include <algorithm>
-#include <cassert>
-#include <csignal>
-#include <functional>
-#include <iostream>
-#include <memory>
-#include <sstream>
+#include <cmath>
+#include <vector>
 
-#include "beers/util/env_flag.hpp"
-#include "io/Filereader.h"
-#include "ipm/IpxWrapper.h"
-#include "lp_data/HighsCallbackStruct.h"
-#include "lp_data/HighsInfoDebug.h"
-#include "lp_data/HighsLpSolverObject.h"
-#include "lp_data/HighsSimplex.h"
-#include "lp_data/HighsSolve.h"
-#include "mip/HighsMipSolver.h"
-#include "model/HighsHessianUtils.h"
-#include "parallel/HighsParallel.h"
-#include "simplex/HSimplex.h"
-#include "simplex/HSimplexDebug.h"
-#include "util/HighsSort.h"
 #include "beers/lp_data/BilevelAnnotationDeletion.h"
-#include "lp_data/HighsLpUtils.h"
-#include "lp_data/HighsModelUtils.h"
-#include "util/HighsMatrixUtils.h"
+#include "io/HighsIO.h"
+#include "util/HighsUtils.h"
 
 HighsStatus Highs::setMipHeuristicHook(MipHeuristicHook* hook) {
   this->callback_.mip_heuristic_hook = hook;

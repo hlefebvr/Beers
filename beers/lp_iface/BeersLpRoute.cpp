@@ -19,6 +19,7 @@
 #include <cstring>
 #include <limits>
 
+#include "beers/lp_iface/LpEnginePresets.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 const BeersLpAdapterConfig& BeersLpAdapterConfig::get() {
@@ -445,19 +446,7 @@ bool BeersLpRoutes::BeersLpRoute::workspace() {
       return false;
     }
   }
-  // LPs of models outside the pair-tree route (integer branching, sub-MIP
-  // trees) run without the zero-cost entry perturbation.  It is tuned for
-  // the pair trees' vertex choice; on integer-branching trees it moves the
-  // trees off the reference solver's.  The users of these settings are the
-  // probe re-solves of such models.
-  if (mip_lp) fresh->ds.config().entryPerturb = false;
-  // Pair-tree node LPs take the artificial box as mode 3's phase-1
-  // side (see DualSimplex::phase1ArtificialBox).
-  else
-    fresh->ds.config().phase1ArtificialBox = true;
-  // A decline costs a native re-solve and the engine's next start: the
-  // engine restarts by itself first (DualSimplex::recover).
-  fresh->ds.config().recoverDeclines = true;
+  lp_iface_engine_presets::applyNodeWorkspacePreset(fresh->ds.config(), mip_lp);
   ws = std::move(fresh);
   primal_tolerance_moved = false;
   work.seen = 0;
@@ -1422,17 +1411,15 @@ bool BeersLpRoutes::BeersLpRoute::coldSolve(
       optimal = true;
     } else {
       // An engine of its own for the reduced LP, in the configuration of
-      // an engine that answers alone: certified infeasibility, the
-      // standalone recoveries and entry perturbation.
+      // an engine that answers alone (certified infeasibility, the
+      // standalone recoveries of the dual loop, entry perturbation on every
+      // solve) but without the engine's own restarts before a decline
+      // (Config::recoverDeclines stays off).
       const auto solve_start = std::chrono::steady_clock::now();
       std::unique_ptr<beers::lp::DualSimplex> ds(new beers::lp::DualSimplex);
-      ds->tolerances().primal = defaults.primal_feasibility_tolerance;
-      ds->tolerances().dual = defaults.dual_feasibility_tolerance;
-      ds->config().certifiedInfeasible = true;
-      ds->config().standalone = true;
-      ds->config().entryPerturb = true;
-      ds->config().perturbColdSolves = true;
-      ds->config().seed = uint64_t(uint32_t(defaults.random_seed));
+      lp_iface_engine_presets::applyStandalonePreset(*ds, defaults.primal_feasibility_tolerance,
+                                                     defaults.dual_feasibility_tolerance,
+                                                     uint32_t(defaults.random_seed), false);
       if (!ds->load(model)) {
         note_failure(LpColdStage::kReduced, beers::lp::Decline::kNoModel);
       } else {

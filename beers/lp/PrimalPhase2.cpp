@@ -149,7 +149,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
   const int nm = n_ + m_;
   const int maxIter = 10 * (m_ + 10);
   const double* const colNorm2 = lp_.colNorm2();
-  const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
+  const double impact = kCleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
   // Dantzig pricing without an anti-degeneracy measure: a run of zero
   // steps can circle a primal degenerate vertex until the iteration limit.
   // After kCleanupZeroRun of them in a row the engine's primal phase 2
@@ -188,7 +188,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
       else if (st == kVarFree && std::fabs(dj) > tol)
         viol = std::fabs(dj);
       // The exit's rule for boxed columns: a wrong sign against 0 whose
-      // objective impact |d_j| * range exceeds cleanupImpact, also inside
+      // objective impact |d_j| * range exceeds kCleanupImpact, also inside
       // tolD.
       else if (boxedImpact && boxed &&
                ((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) &&
@@ -474,7 +474,7 @@ int DualSimplex::applyCostEdits(const Edits& edits) {
 
 bool DualSimplex::phase2Violated(int v) const {
   // The dual loop's exit rule: tolD_v on boxed columns (dualFeasible),
-  // unboxedCleanupTol * tolD_v without a finite opposite bound
+  // kUnboxedCleanupTol * tolD_v without a finite opposite bound
   // (unboxedWrongSign).
   const DualState& s = state_;
   const uint8_t st = s.status[size_t(v)];
@@ -800,12 +800,12 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
         if (cRate[c] > 0) {
           pbSide_.push_back(1);
           pbBound_.push_back(lo[v]);
-          lo[v] -= (1 + u) * cfg_.primalPerturbScale * tol;
+          lo[v] -= (1 + u) * kPrimalPerturbScale * tol;
           cT[c] = xv[v] - lo[v];
         } else {
           pbSide_.push_back(2);
           pbBound_.push_back(up[v]);
-          up[v] += (1 + u) * cfg_.primalPerturbScale * tol;
+          up[v] += (1 + u) * kPrimalPerturbScale * tol;
           cT[c] = xv[v] - up[v];
         }
         touchVar(v);
@@ -829,7 +829,7 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
             noteBoundCost(v);
             pbSide_.push_back(1);
             pbBound_.push_back(lo[v]);
-            lo[v] -= (1 + u) * cfg_.primalPerturbScale * tol;
+            lo[v] -= (1 + u) * kPrimalPerturbScale * tol;
             touchVar(v);
             ++counters_.boundPerturbations;
           }
@@ -844,7 +844,7 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
             noteBoundCost(v);
             pbSide_.push_back(2);
             pbBound_.push_back(up[v]);
-            up[v] += (1 + u) * cfg_.primalPerturbScale * tol;
+            up[v] += (1 + u) * kPrimalPerturbScale * tol;
             touchVar(v);
             ++counters_.boundPerturbations;
           }
@@ -1234,19 +1234,14 @@ int DualSimplex::primalPhase2(const Request& req) {
   PrimalLoop L(req);
   L.nm = n_ + m_;
   L.colNorm2 = lp_.colNorm2();
-  L.exactWeights = cfg_.primalExactWeights > 0 ||
-                   (cfg_.primalExactWeights < 0 &&
-                    (cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)) && !tauOff_);
+  L.exactWeights = primalExactWeightsRule();
   if (!pCandComplete_) primalRebuild();
   pCandComplete_ = false;  // maintained only inside this run
   primalClearRejected();
   // Devex reference framework: the nonbasics at the start of this run
   // (weights 1), stamped instead of cleared.
-  if (++pwRun_ == 0) {
-    std::fill(pwStamp_.begin(), pwStamp_.end(), 0u);
-    pwRun_ = 1;
-  }
-  L.maxIter = testIterationCap >= 0 ? testIterationCap : 50 * int64_t(L.nm) + 10000;
+  restampDevexReference();
+  L.maxIter = iterationCap(L.nm);
   for (;;) {
     if (primalChecks(L) == LoopStep::kReturn) break;
     PrimalPivot P;

@@ -344,7 +344,7 @@ class Engine {
   // node's bounds (original units): the variables fixed in this state and
   // not in the node, with at most one finite bound there, whose reduced
   // cost (recomputed from this state's duals) points at an infinite side by
-  // more than phase1ShiftLimit tolD: the edit leaves each to the dual phase
+  // more than kPhase1ShiftLimit tolD: the edit leaves each to the dual phase
   // 1.  false: no state (pending), another generation or row set.
   bool wrongSignedUnfixes(const double* colLower, const double* colUpper, const double* rowLower,
                           const double* rowUpper, int64_t& wrongUnfix) const;

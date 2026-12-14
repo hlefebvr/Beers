@@ -3809,7 +3809,7 @@ B&B indicative, iterations exact):
   the lane gains from the unperturbed vertex too (sp98ic lane iterations
   0.475 vs 1.229 of the perturbed default) -- not kept;
 - **tie ladder scale on the newly unperturbed LPs**
-  (`beers::lp::Config::perturbScaleLarge`): `0` (= 100) nw04 iterations 0.70 (30: 0.885),
+  (`beers::lp::kPerturbScaleLarge`): `0` (= 100) nw04 iterations 0.70 (30: 0.885),
   neos-1337307 1.65 (1.85), but node solves sp97ar / sp98ic / h80x6320d
   +5-17 % and neos-686190 worse; `10` worse everywhere -- 30 stays;
 - **gate 6000** (excludes neos-686190, m = 5500) not run: neos-686190 is

@@ -14,8 +14,14 @@ code as "beers_lp_design.md section N".
 
 The engine has no dependency on any other LP solver: it reads and writes
 only the neutral types of `beers/lp/LpTypes.h` (`LpModel`, `LpBasis`). The
-adapter that owns it decides which solves reach it and answers every other
-solve, and every declined one, with its own solver.
+adapter that owns it decides which solves reach it. A solve no route takes
+goes to the solver object's own solve, whose simplex is this engine under
+the default `bilevel_simplex_solver=beers-lp` and the built-in simplex
+under `bilevel_simplex_solver=highs` (which builds no routes, so no solve
+reaches the engine). A solve that a route declines comes back unanswered
+(status unknown, no solution: `BeersLpRoutes::answerDeclined`), and so does
+a solve that the engine declines inside the object's own solve
+(`BeersSimplex`); no other solver re-solves either.
 
 > **Internal relaxation.** `mip-lp` (`-r mip-lp`) here is internal and experimental: since
 > 2026-11-26 (issue #105) it runs only with `BEERS_ALLOW_MIP_LP=1`
@@ -82,8 +88,8 @@ negated (`LpData`) and solved as that minimisation; the public boundary of
 | row duals, reduced costs (live, bound duals, any state) | out | `colDual`, `rowDual`, `exportColDual(s)`, `exportRowDual(s)` |
 | values, basis, Farkas ray, primal ray, infeasibility measures, tableau queries | out | none: they carry no sign of the sense |
 
-The internal state, checkpoints, `freshReducedCostRatio` and `debugGap`
-stay in the minimisation sense.
+The internal state, checkpoints and `freshReducedCostRatio` stay in the
+minimisation sense.
 
 `LpData` holds the immutable column- and row-wise copies of A, costs and
 bounds, scaled by powers of two (exact): two to four equilibration passes
@@ -627,7 +633,7 @@ Left out, by measurement:
 
 ## 8. Dual phase 1
 
-Wrong-signed reduced costs of unboxed nonbasics beyond phase1ShiftLimit
+Wrong-signed reduced costs of unboxed nonbasics beyond kPhase1ShiftLimit
 tolD are not shifted. The engine runs one of: shifts only (a test setting),
 artificial bounds on the original LP, or the auxiliary problem (boxed and
 fixed variables to [0, 0], free ones boxed); the adaptive mode learns from
@@ -638,7 +644,7 @@ slack basis takes phase 1 at every size: it has no history, its large
 wrong signs are the LP's own costs, and shifting them away runs the dual
 loop on another LP whose shift removal leaves the LP to the primal
 cleanup. For the same reason a solve that meets more than
-phase1SwitchIters large wrong signs at once takes phase 1 whatever the
+kPhase1SwitchIters large wrong signs at once takes phase 1 whatever the
 LP's history: each shifted column that stays nonbasic is dual infeasible
 after the shift removal and costs the cleanup at least one pivot, so the
 count alone predicts a cleanup above the switch level (a warm re-solve

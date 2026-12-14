@@ -91,7 +91,7 @@ bool DualSimplex::finishLoad(int freeColumns) {
   // FTRAN per iteration the node, probe and face LPs pay for it every
   // iteration, while the cleanup lane's approximate weights leave its
   // compact epochs ahead.
-  const bool tauFtran = cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows);
+  const bool tauFtran = exactWeightUpdate();
   factor_.setEtaMode(cfg_.compactEtas == 1                ? EtaMode::kCompact
                      : cfg_.compactEtas == 2 && !tauFtran ? EtaMode::kAuto
                                                           : EtaMode::kFull);
@@ -166,7 +166,7 @@ bool DualSimplex::finishLoad(int freeColumns) {
   magRowScratch_.assign(size_t(n_), 0.0);
   dlRowScratch_.assign(size_t(n_), 0.0L);
   zeroCost_.assign(size_t(n_), 0.0);
-  denseA_ = double(lp_.numNz()) >= cfg_.denseRatio * double(n_ + m_);
+  denseA_ = double(lp_.numNz()) >= kDenseRatio * double(n_ + m_);
   exportBoundDuals_ = false;
   lastDualBound_ = -kLpInf;
   rowNnz_.assign(size_t(m_), 0);
@@ -358,7 +358,7 @@ void DualSimplex::resizeRowArrays() {
   boundY0_.assign(size_t(m_), 0.0);
   boundYRaw_.assign(size_t(m_), 0.0);
   // State that depends on the rows: the dense-A gate and the cost list.
-  denseA_ = double(lp_.numNz()) >= cfg_.denseRatio * double(n_ + m_);
+  denseA_ = double(lp_.numNz()) >= kDenseRatio * double(n_ + m_);
   costNzDirty_ = true;
   exportBoundDuals_ = false;
   lastDualBound_ = -kLpInf;
@@ -493,11 +493,11 @@ void DualSimplex::relayout(const LpData& next, const std::vector<int32_t>& newOf
   buildEligibleFull();
   if (!state_.valid) return;
   DualState& u = state_;
-  // Ghost rows above ghostRefactorShare (10%) of the live rows (and
+  // Ghost rows above kGhostRefactorShare (10%) of the live rows (and
   // above ghostRefactorMin) force a compaction refactor: the epoch's factor
   // still carries them in every solve.
   const bool compact = factor_.hasFactor() && factor_.layoutOk() &&
-                       factor_.ghostRows() > std::max(double(cfg_.ghostRefactorMin), cfg_.ghostRefactorShare * m_);
+                       factor_.ghostRows() > std::max(double(cfg_.ghostRefactorMin), kGhostRefactorShare * m_);
   if (!factor_.hasFactor() || !factor_.layoutOk() || compact) {
     if (compact) ++counters_.compactionRefactors;
     if (!refactorAndRecompute(true)) {

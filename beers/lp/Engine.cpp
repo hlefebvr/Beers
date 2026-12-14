@@ -593,7 +593,7 @@ bool Engine::wrongSignedUnfixes(const double* colLower, const double* colUpper, 
     }
     bits = fixBits_.data();
   }
-  const double lim = ds.config().phase1ShiftLimit;
+  const double lim = kPhase1ShiftLimit;
   wrongUnfix = 0;
   for (size_t w = 0; w < words; ++w) {
     uint64_t u = bits[w];

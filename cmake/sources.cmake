@@ -411,6 +411,7 @@ set(highs_headers
     ../beers/lp_iface/BeersLpRoutes.h
     ../beers/lp_iface/LpRequestDump.h
     ../beers/lp_iface/LpSolverTypes.h
+    ../beers/lp_iface/LpEnginePresets.h
     ../beers/lp_iface/LpRouteTally.h
     ../beers/lp_iface/AuxiliarySolve.h
     ../third_party/highs/highs/mip/feasibilityjump.hh

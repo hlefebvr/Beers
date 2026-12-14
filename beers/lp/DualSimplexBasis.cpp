@@ -125,14 +125,14 @@ void DualSimplex::recomputePrimal() {
     if (s.valid) {
       drift = std::max(drift, std::fabs(nv - s.x[size_t(v)]) / (1 + std::fabs(nv)));
       tolDrift =
-          std::max(tolDrift, std::fabs(nv - s.x[size_t(v)]) / (tolP_[size_t(v)] + cfg_.driftRelative * std::fabs(nv)));
+          std::max(tolDrift, std::fabs(nv - s.x[size_t(v)]) / (tolP_[size_t(v)] + kDriftRelative * std::fabs(nv)));
     }
     s.x[size_t(v)] = nv;
   }
   lastPrimalDrift_ = tolDrift;
   flipCol_.clear();
   counters_.maxDrift = std::max(counters_.maxDrift, drift);
-  if (drift > cfg_.freshPrimalDrift) primalDrifted_ = true;
+  if (drift > kFreshPrimalDrift) primalDrifted_ = true;
 }
 
 void DualSimplex::recomputeDuals(bool measureDrift) {
@@ -190,7 +190,7 @@ void DualSimplex::recomputeDuals(bool measureDrift) {
       if (net && s.status[size_t(j)] != kVarFixed) {
         const double allow = double(cs[j + 1] - cs[j] + 64) * kU * magRow[j];
         const double nd = std::max(0.0, std::fabs(dj - s.d[size_t(j)]) - allow) /
-                          (tolD_[size_t(j)] + cfg_.driftRelative * std::fabs(dj));
+                          (tolD_[size_t(j)] + kDriftRelative * std::fabs(dj));
         netDrift = std::max(netDrift, nd);
         const double rd = std::fabs(dj - s.d[size_t(j)]) / tolD_[size_t(j)];
         if (rd > drift) {
@@ -213,7 +213,7 @@ void DualSimplex::recomputeDuals(bool measureDrift) {
       if (s.status[size_t(j)] != kVarFixed) {
         const double allow = double(cs[j + 1] - cs[j] + 64) * kU * mag;
         const double nd = std::max(0.0, std::fabs(dj - s.d[size_t(j)]) - allow) /
-                          (tolD_[size_t(j)] + cfg_.driftRelative * std::fabs(dj));
+                          (tolD_[size_t(j)] + kDriftRelative * std::fabs(dj));
         netDrift = std::max(netDrift, nd);
         const double rd = std::fabs(dj - s.d[size_t(j)]) / tolD_[size_t(j)];
         if (rd > drift) {
@@ -242,7 +242,7 @@ void DualSimplex::recomputeDuals(bool measureDrift) {
       const double rd = std::fabs(dv - s.d[size_t(v)]) / tolD_[size_t(v)];
       if (net)
         netDrift = std::max(netDrift,
-                            std::fabs(dv - s.d[size_t(v)]) / (tolD_[size_t(v)] + cfg_.driftRelative * std::fabs(dv)));
+                            std::fabs(dv - s.d[size_t(v)]) / (tolD_[size_t(v)] + kDriftRelative * std::fabs(dv)));
       if (rd > drift) {
         drift = rd;
         driftVar = v;
@@ -407,7 +407,7 @@ void DualSimplex::applyColumnDelta(IndexedVector& g) {
 // The adaptive phase-1 choice of a solve that meets many large wrong signs
 // at once.  The shift path leaves every shifted column that stays nonbasic
 // dual infeasible at the shift removal, and each costs the primal cleanup
-// at least a pivot: more than phase1SwitchIters of them predict a cleanup
+// at least a pivot: more than kPhase1SwitchIters of them predict a cleanup
 // above the switch level whatever the LP's earlier solves measured (a
 // warm solve after new costs for every column, where the wrong signs are
 // the LP's own costs, as from the slack basis).
@@ -415,11 +415,11 @@ void DualSimplex::choosePhase1ByCount(const std::vector<int32_t>* cand) {
   if (cfg_.dualPhase1 != 3 || phase1Active_ || solvePhase1Choice_ >= 0) return;
   if (cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows) return;  // phase 1 on every large wrong sign
   const DualState& s = state_;
-  const double limit = cfg_.phase1SwitchIters;
+  const double limit = kPhase1SwitchIters;
   int64_t count = 0;
   auto one = [&](int v) {
     const uint8_t st = s.status[size_t(v)];
-    const double dj = s.d[size_t(v)], tol = cfg_.phase1ShiftLimit * tolD_[size_t(v)];
+    const double dj = s.d[size_t(v)], tol = kPhase1ShiftLimit * tolD_[size_t(v)];
     if (st == kVarLower ? (dj < -tol && !(s.upper[size_t(v)] < kLpInf))
                         : st == kVarUpper ? (dj > tol && !(s.lower[size_t(v)] > -kLpInf))
                                           : (st == kVarFree && std::fabs(dj) > tol))
@@ -520,7 +520,7 @@ void DualSimplex::rebuildEligible() {
   std::vector<uint8_t>& flags = eligFlags_;  // no per-call allocation
   flags.resize(size_t(n_));
   for (int j = 0; j < n_; ++j) flags[size_t(j)] = varEligible(state_.status[size_t(j)]) ? 1 : 0;
-  if (cfg_.eligDiffCost > 0 && denseA_) {
+  if (denseA_) {
     // An install changes few columns' eligibility (a cold restore's
     // basis differs from the current one in a few positions), while the
     // full build rewrites the whole row-wise copy.  Move only the changed
@@ -529,7 +529,7 @@ void DualSimplex::rebuildEligible() {
     // entry, stay below nnz(A).
     const int32_t* const cs = lp_.colStart();
     const int64_t nnz = int64_t(cs[n_]);
-    const int64_t budget = int64_t(double(nnz) / cfg_.eligDiffCost);
+    const int64_t budget = int64_t(double(nnz) / kEligDiffCost);
     int64_t moved = 0;
     eligDiff_.clear();
     for (int j = 0; j < n_ && moved <= budget; ++j)
@@ -567,8 +567,8 @@ bool DualSimplex::exchangeToBasis(const LpBasis& basis) {
     if (s.status[size_t(v)] != kVarBasic) {
       enterList_.push_back(v);
       // Three solves per exchange against a refactor + seed: on small LPs
-      // (m / 16 < exchangeMax) only a few exchanges pay.
-      if (int(enterList_.size()) > std::min(cfg_.exchangeMax, std::max(2, m_ / 16))) {
+      // (m / 16 < kExchangeMax) only a few exchanges pay.
+      if (int(enterList_.size()) > std::min(kExchangeMax, std::max(2, m_ / 16))) {
         return false;
       }
     }

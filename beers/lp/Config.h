@@ -1,6 +1,6 @@
 // Available under the MIT License; see LICENSE.
-// The settings of one DualSimplex: the defaults below, which are the
-// engine's constants, with the few BEERS_LP_* variables of the environment
+// The engine's constants, and the settings of one DualSimplex: the
+// defaults of Config, with the few BEERS_LP_* variables of the environment
 // (Env: BEERS_LP_PERTURB_MAX_ROWS and the diagnostics), parsed once per
 // process into Config::defaults(), which every engine copies at
 // construction (DualSimplex::config()).  The adapter's lanes and the tests
@@ -17,17 +17,165 @@
 
 namespace beers { namespace lp {
 
+// The engine's constants.
+
+// Config::exchangeRestore: the most exchanges an eta restore carries.
+constexpr int kExchangeMax = 16;
+
+// Config::ghostRefactorMin: the ghost-row share of m that triggers the
+// compaction refactor.
+constexpr double kGhostRefactorShare = 0.1;
+
+// Dual drift (|d - d_fresh| at each refactor) is measured net of the
+// recompute's rounding bound and relative (kDriftRelative), logged and
+// handed to the fresh-values rule; it is never a refactor trigger.
+// Net drift is relative to tolD_j + kDriftRelative |d_j|: drift of about
+// 1e-13 relative on large reduced costs is rounding no ratio-test or sign
+// decision can see.
+constexpr double kDriftRelative = 1e-9;
+
+// Config::dualPhase1: mode 3's switch to phase 1 (primal-cleanup EWMA).
+constexpr double kPhase1SwitchIters = 16.0;
+
+// Config::dualPhase1: the largest wrong sign, in tolD_j, that is cost-shifted.
+constexpr double kPhase1ShiftLimit = 100.0;
+
+// Config::dualPhase1: the artificial box distance, times max(1, max_v |x_v|).
+constexpr double kPhase1Box = 1000.0;
+
+// F of the auxiliary phase 1 free box.
+constexpr double kPhase1FreeBound = 1e4;
+
+// On LPs with at least Config::phase1LargeRows rows, when an iteration /
+// time limit cuts a solve's phase 1 (its leftover wrong signs are
+// cost-shifted at the exit), the next warm solve on that state removes
+// every shift and repairs afresh, so phase 1 runs again, as the reference
+// solver re-enters its dual phase 1.  Installs, restores and loads drop the
+// mark (phase1Resume_).
+// The Harris ratio-test tolerance ramps 0.5 -> 0.99 tolD over the first
+// 100 updates after a refactor (a standalone solve keeps 0.5 tolD).
+// Wrong-signed reduced costs created by the entry perturbation (basic
+// perturbed costs move y, hence every d_j) are repaired by cost shifts
+// only, as the reference solver does after its perturbation (it forces
+// phase 2 and never flips a boxed variable there): a flip moved a boxed
+// column across its whole range.
+// Those perturbation-repair shifts land at d = (1 + u) kShiftMarginScale
+// tolD on the feasible side instead of exactly 0, so the repairs do not
+// manufacture exact dual-degenerate ties (shiftTarget).
+constexpr double kShiftMarginScale = 0.1;
+
+// The tie ladder's shift scale, in tolD_j (Config::entryPerturb).
+constexpr double kPerturbScale = 100.0;
+
+// Tie-ladder scale on the LPs the size gate leaves without entry
+// perturbation (m >= Config::perturbMaxRows).  There
+// the ladder is the only perturbation and 100 tolD shifts reorder real
+// reduced costs.
+constexpr double kPerturbScaleLarge = 30;
+
+// Shift removal updates d (nonbasic: own d_j; basic: BTRAN of dc_B +
+// PRICE) instead of recomputing the duals.
+// Objective impact |d_j| * range_j above which a boxed wrong-sign dual is
+// flipped at optimality (relative to max(1, |objective|)).
+constexpr double kCleanupImpact = 1e-9;
+
+// Optimal exit scan of EVERY boxed nonbasic (structurals and logicals)
+// for a wrong-signed reduced cost with impact above kCleanupImpact (flipped,
+// the dual loop finishes).  The verification hands only structurals to the
+// flip cleanup, and primal phase 2 stops at tolD on boxed variables, so a
+// ranged row at a bound with |y_i| < tolD on the wrong side would
+// survive with an objective above the optimum (an unsafe node bound).
+// Runs at every Optimal / zero-pivot exit.
+// After shift removal, unboxed nonbasics wrong-signed beyond this
+// fraction of tolD are repaired by the primal cleanup (their error is
+// unbounded in objective terms).
+constexpr double kUnboxedCleanupTol = 0.01;
+
+// kUnboxedCleanupTolLarge: the same fraction on LPs with at least
+// Config::phase1LargeRows rows.  The phase-1 paths
+// there (auxiliary phase 1 with the free box) can reach a vertex whose only
+// defect is an unboxed row logical wrong-signed inside 0.01 tolD, yet
+// above the optimum; 0.001 sends it to the primal cleanup.
+constexpr double kUnboxedCleanupTolLarge = 0.001;
+
+// Farkas ray conditioning (the check itself is exact for the chosen
+// vector, so these only affect how often a ray is certified):
+// one refinement step of ybar on the basic columns, and ray entries
+// below kFarkasDropRel * max|ybar| (scaled) set to zero.
+constexpr int kFarkasRefineSteps = 1;
+constexpr int kBoundRefineSteps = 1;  // same for y of the Lagrangian bound
+
+// Cutoff trigger: every full check is gated by cutoffScreen() >
+// cutoff + margin; the screen runs every iteration, failed full checks
+// back off geometrically up to kCutoffBackoffCap.
+constexpr double kCutoffScreenMargin = 1e-9;  // relative to 1 + |cutoff|
+constexpr int kCutoffBackoffCap = 32;          // failed full checks
+
+// Install moves only the columns whose eligibility changed when
+// their entries times this cost stay below nnz(A) (else full partition
+// build).
+constexpr double kEligDiffCost = 3.0;
+
+// L(y) tries y from the original basic costs first, then the shifted-cost
+// y.  It cleans y before computing d~: entries below
+// kBoundDropRel * max |y| and entries pointing at an infinite row side
+// are set to 0 (any y gives a valid bound).
+constexpr double kBoundDropRel = 1e-14;
+constexpr double kFarkasDropRel = 1e-12;
+
+// Primal polish before Optimal: basics violating a bound by more
+// than kPolishFraction * tolP are pivoted out (at most 2 rounds per
+// solve).
+constexpr double kPolishFraction = 0.01;
+
+// Fresh x_B and duals before Optimal: when the last
+// measured drift exceeds 1, after 64 iterations without fresh values, or
+// once a refactor recompute measured primal drift above
+// kFreshPrimalDrift (relative) on this LP.  The threshold separates
+// defective drift (1e-4 and above) from rounding (1e-6 and below), which
+// would only cost extra full verifications.
+constexpr double kFreshPrimalDrift = 1e-5;
+
+// Verification-measured objective error sum_i |y_i| |(A x)_i - s_i|
+// over rows at a bound, relative to max(1, |objective|), above which the
+// Optimal exit takes fresh values.
+constexpr double kFreshObjError = 1e-8;
+
+// Full reduced-cost passes (d recompute, L(y), verification) run
+// row-wise over the rows with y_i != 0 when those hold at most this
+// fraction of nnz(A), on dense-A LPs only (kDenseRatio).
+constexpr double kRowwiseDualFraction = 0.3;
+
+// The dense-A passes (row-wise reduced costs, PRICE and Farkas sums,
+// the eligible-partition diff at install, the verification estimate) are
+// used only when nnz(A) >= kDenseRatio (n + m): on sparse LPs
+// their gain is small and their different rounding and partition order
+// only move the pivot path.
+constexpr double kDenseRatio = 32.0;
+
+// Incremental verification of the duals by row-wise delta updates of
+// the verified d_j (work = lengths of the rows whose dual moved) instead
+// of recomputing every column meeting them; a column whose charged
+// update drift exceeds kDeltaDriftFraction * tolD_j is recomputed fresh.
+constexpr double kDeltaDriftFraction = 0.01;
+
+// Config::primalPerturb: the bound shift scale, in tolP_v.
+constexpr double kPrimalPerturbScale = 100.0;
+
+// Config::rayExemptOn: the ray exemption's zero-cost fraction.
+constexpr double kRayZeroFraction = 0.1;
+constexpr int kMaxNoiseRefines = 2;  // refined dual recomputes per solve before exempting
+
 struct Config {
   // Cold restores (solveFromBasis on a live state) whose basic set differs
-  // from the live one by at most exchangeMax exchanges replace the basics
+  // from the live one by at most kExchangeMax exchanges replace the basics
   // through eta updates on the current factor, carrying the DSE weights
   // through the exchanges, instead of refactor + seeding.
   bool exchangeRestore = true;
   // Dual edge weights: exact DSE update (tau FTRAN per iteration) or the
   // Devex-style max rule w_i = max(w_i, (alpha_i / alpha_r)^2 w_r) without
   // the tau FTRAN (the chosen row's weight is recomputed exactly as
-  // ||rho||^2 either way).  0 auto: approximate when m > approxWeightRows
-  // (where weights are seeded as unit), 1 exact, 2 approximate.
+  // ||rho||^2 either way).  1 exact, 2 approximate.
   int weightUpdate = 1;
   // PRICE: at rho density >= 10% (the column-wise regime) take the
   // ascending row-wise pass when its work (eligible lengths of the rho rows
@@ -43,19 +191,14 @@ struct Config {
   // ... tried only when the last export's fixed columns held at least
   // fixedRowwiseTry m nonzeros (tests set 0).
   double fixedRowwiseTry = 4.0;
-  // kExactIfSmall seeds exact DSE weights at every size (exact seeds paid at
-  // every measured size).
-  int approxWeightRows = 2000;
   // Cold restores without exact seeding: a variable basic before and after
   // keeps its current DSE weight (by variable), new basics start at 1,
   // instead of all-unit weights.
   // Exact DSE seeding: 0 automatic (blocked BTRANs when the unit BTRANs
   // run dense, else unit BTRANs; deterministic), 1 blocked, 2 unit.
   int seedMode = 0;
-  int exchangeMax = 16;
   // Compaction refactor after a row deletion once the factor's
-  // ghost rows exceed max(ghostRefactorMin, ghostRefactorShare * m).
-  double ghostRefactorShare = 0.1;
+  // ghost rows exceed max(ghostRefactorMin, kGhostRefactorShare * m).
   int ghostRefactorMin = 8;
   // Eta representation: 0 full (position-indexed PFI etas),
   // 1 compact (structural-only etas keyed by variable), 2 auto (compact
@@ -71,19 +214,12 @@ struct Config {
   // within 10 % of the largest |ahat|; false (a test setter): the largest
   // |ahat|, lowest index on equal values.
   bool tieBreak = true;
-  // Dual drift (|d - d_fresh| at each refactor) is measured net of the
-  // recompute's rounding bound and relative (driftRelative), logged and
-  // handed to the fresh-values rule; it is never a refactor trigger.
-  // Net drift is relative to tolD_j + driftRelative |d_j|: drift of about
-  // 1e-13 relative on large reduced costs is rounding no ratio-test or sign
-  // decision can see.
-  double driftRelative = 1e-9;
   bool driftLog = false;        // BEERS_LP_DRIFT_LOG: one stderr line per refactor
   bool debugObjective = false;  // tests: compare incremental vs exact objective
   int stallWindowMin = 50;
   // Degeneracy (design section 7): after PRICE, each ratio-test
   // candidate whose reduced cost is tied at zero (|d_j| <= tolD_j) and not
-  // yet shifted gets a seeded cost shift xi_j = (1 + u) * perturbScale *
+  // yet shifted gets a seeded cost shift xi_j = (1 + u) * kPerturbScale *
   // tolD_j in its feasible direction (lazy, local perturbation; scale 100
   // = 1e-5 in original units).  Shifts
   // are removed before any Optimal (removeShifts + primal cleanup);
@@ -150,9 +286,9 @@ struct Config {
   int perturbFreeMin = 100;
   // Dual phase 1 for nonbasic variables whose reduced cost
   // demands an infinite side (cold restores of bases from other nodes,
-  // releases): wrong signs up to phase1ShiftLimit * tolD_j are cost-shifted;
+  // releases): wrong signs up to kPhase1ShiftLimit * tolD_j are cost-shifted;
   // larger ones get an ARTIFICIAL finite bound on the demanded side,
-  // at distance M = phase1Box * max(1, max_v |x_v|) (scaled units) from the
+  // at distance M = kPhase1Box * max(1, max_v |x_v|) (scaled units) from the
   // opposite bound (0 for free columns), and the variable moves there (one
   // batched FTRAN).  The basis is then dual feasible for the boxed LP and
   // the ordinary dual simplex (Harris + BFRT) runs on it.  An artificial
@@ -173,7 +309,7 @@ struct Config {
   // original LP: the subproblem approach (Fourer 1994; Koberstein 2005,
   // section 4.2.1, problem 4.7): boxed and fixed [0, 0] (not eligible),
   // lower-only [0, 1], upper-only [-1, 0], free [-F, F] with F =
-  // phase1FreeBound (Koberstein's free-variable weight 1e4, eq. 4.8, which
+  // kPhase1FreeBound (Koberstein's free-variable weight 1e4, eq. 4.8, which
   // favours pivoting free variables into the basis); a free nonbasic with
   // |d| <= tolD stays free; the dual simplex runs on that LP (no cutoff or infeasibility
   // claim: it is feasible at x = 0), minimising the total dual
@@ -187,7 +323,7 @@ struct Config {
   // has to move them after shift removal; a phase-1 run costs a few
   // iterations plus a different phase-2 start.  The engine keeps an EWMA
   // of the primal-cleanup iterations of shift-path solves; above
-  // phase1SwitchIters (after 8 samples) such solves run phase 1 instead,
+  // kPhase1SwitchIters (after 8 samples) such solves run phase 1 instead,
   // except every 16th, which keeps measuring the shift path.  A start
   // from the slack basis takes phase 1 (its wrong signs are the LP's own
   // costs, not the edits the adaptive choice measures).
@@ -200,16 +336,13 @@ struct Config {
   // iterations than the auxiliary problem, the cost shifts and the primal
   // cleanup.  The cleanup lane keeps the auxiliary problem.
   bool phase1ArtificialBox = false;
-  double phase1SwitchIters = 16.0;
-  double phase1ShiftLimit = 100.0;
-  double phase1Box = 1000.0;
   // phase1LargeRows: on LPs with at least this many rows
   // the adaptive mode 3 runs the auxiliary phase 1 (mode 2) on every large
   // wrong sign (0 = off).  The adaptive choice learns from the primal
   // cleanup after shift-path solves, which capped probe sides never reach,
   // so on their own it never switches there.
   // phase1FreeBox: the auxiliary phase 1 boxes every
-  // nonbasic free column to [-F, F] (phase1FreeBound, as problem 4.7 boxes
+  // nonbasic free column to [-F, F] (kPhase1FreeBound, as problem 4.7 boxes
   // every free variable), also those with |d| <= tolD (placed at -F when
   // d >= 0, at F otherwise) (1 = every LP, 2 = LPs with at least
   // phase1LargeRows rows, 0 = off).  The free columns at +-F make the
@@ -220,30 +353,6 @@ struct Config {
   // resume below.
   int phase1LargeRows = 10000;
   int phase1FreeBox = 2;
-  // F of the auxiliary phase 1 free box.
-  double phase1FreeBound = 1e4;
-  // On LPs with at least phase1LargeRows rows, when an iteration / time
-  // limit cuts a solve's phase 1 (its leftover wrong signs are cost-shifted
-  // at the exit), the next warm solve on that state removes every shift and
-  // repairs afresh, so phase 1 runs again, as the reference solver
-  // re-enters its dual phase 1.  Installs, restores and loads drop the mark
-  // (phase1Resume_).
-  // The Harris ratio-test tolerance ramps 0.5 -> 0.99 tolD over the first
-  // 100 updates after a refactor (a standalone solve keeps 0.5 tolD).
-  // Wrong-signed reduced costs created by the entry perturbation (basic
-  // perturbed costs move y, hence every d_j) are repaired by cost shifts
-  // only, as the reference solver does after its perturbation (it forces
-  // phase 2 and never flips a boxed variable there): a flip moved a boxed
-  // column across its whole range.
-  // Those perturbation-repair shifts land at d = (1 + u) shiftMarginScale
-  // tolD on the feasible side instead of exactly 0, so the repairs do not
-  // manufacture exact dual-degenerate ties (shiftTarget).
-  double shiftMarginScale = 0.1;
-  double perturbScale = 100.0;
-  // Tie-ladder scale on the LPs the size gate leaves without entry
-  // perturbation (m >= perturbMaxRows; <= 0 = perturbScale), default 30.  There the ladder is the only perturbation
-  // and 100 tolD shifts reorder real reduced costs.
-  double perturbScaleLarge = 30;
   // tiePerturbedMinInfeas, default 10: no tie ladder in a
   // solve that took the entry perturbation with at least this many primal
   // infeasibilities at entry (node switches, large bound diffs); the ladder
@@ -272,40 +381,9 @@ struct Config {
   // enters and stays basic; skipping the ladder there kept them nonbasic
   // and pinning.  Default 32.
   int tiePinnedMaxFree = 32;
-  // tieBreakLarge: ratio-test tie-break on LPs with at least
-  // tiePinnedMinRows rows (0 = every LP):
-  // -1 as on smaller LPs (tieBreak), 0 the largest |ahat| (lowest index on
-  // equal values), 1 the
-  // seeded hash within 10% (the small-LP default), 2 the fewest
-  // column entries within 10% of the largest |ahat|, hash on equal counts
-  // (a column with few entries tends to give a sparse alpha column).
-  // Default 2, with the pinned gate.
-  int tieBreakLarge = 2;
   // Perturb only after this many zero dual steps (degenerate pivots) in the
   // solve: short solves then never pay the perturbation and its removal.
   int perturbAfterDegenerate = 3;
-  // Shift removal updates d (nonbasic: own d_j; basic: BTRAN of dc_B +
-  // PRICE) instead of recomputing the duals.
-  // Objective impact |d_j| * range_j above which a boxed wrong-sign dual is
-  // flipped at optimality (relative to max(1, |objective|)).
-  double cleanupImpact = 1e-9;
-  // Optimal exit scan of EVERY boxed nonbasic (structurals and logicals)
-  // for a wrong-signed reduced cost with impact above cleanupImpact (flipped,
-  // the dual loop finishes).  The verification hands only structurals to the
-  // flip cleanup, and primal phase 2 stops at tolD on boxed variables, so a
-  // ranged row at a bound with |y_i| < tolD on the wrong side would
-  // survive with an objective above the optimum (an unsafe node bound).
-  // Runs at every Optimal / zero-pivot exit.
-  // After shift removal, unboxed nonbasics wrong-signed beyond this
-  // fraction of tolD are repaired by the primal cleanup (their error is
-  // unbounded in objective terms).
-  double unboxedCleanupTol = 0.01;
-  // unboxedCleanupTolLarge: the same fraction on LPs with at least
-  // phase1LargeRows rows (0 = unboxedCleanupTol).  The phase-1 paths there
-  // (auxiliary phase 1 with the free box) can reach a vertex whose only
-  // defect is an unboxed row logical wrong-signed inside 0.01 tolD, yet
-  // above the optimum; 0.001 sends it to the primal cleanup.
-  double unboxedCleanupTolLarge = 0.001;
   // Infeasibility rule (no environment knob; set by the consumer).  false
   // (node LPs): the native solver's absolute rule -- after the artificial
   // bounds are released and a fresh factor retried, a leaving row with no
@@ -348,31 +426,6 @@ struct Config {
   // its solves at the lane's own primal tolerance and sets it for the
   // re-solve at the standard one.
   bool toleranceClaim = true;
-  // Farkas ray conditioning (the check itself is exact for the chosen
-  // vector, so these only affect how often a ray is certified):
-  // one refinement step of ybar on the basic columns, and ray entries
-  // below farkasDropRel * max|ybar| (scaled) set to zero.
-  int farkasRefineSteps = 1;
-  int boundRefineSteps = 1;  // same for y of the Lagrangian bound
-  // Cutoff claims and limit bounds use L(y) of the LP with every bound
-  // relaxed by tolP (see lagrangianBound); false = the exact-LP bound
-  // (used internally where the exact bound is needed).
-  bool relaxedBound = true;
-  // Cutoff trigger: every full check is gated by cutoffScreen() >
-  // cutoff + margin; the screen runs every iteration, failed full checks
-  // back off geometrically up to cutoffBackoffCap.
-  double cutoffScreenMargin = 1e-9;  // relative to 1 + |cutoff|
-  int cutoffBackoffCap = 32;         // failed full checks
-  // Install moves only the columns whose eligibility changed when
-  // their entries times this cost stay below nnz(A) (else full partition
-  // build); <= 0 always builds.
-  double eligDiffCost = 3.0;
-  // L(y) tries y from the original basic costs first, then the shifted-cost
-  // y.  It cleans y before computing d~: entries below
-  // boundDropRel * max |y| and entries pointing at an infinite row side
-  // are set to 0 (any y gives a valid bound).
-  double boundDropRel = 1e-14;
-  double farkasDropRel = 1e-12;
   // Optimal verification: incremental after a fully verified Optimal;
   // the full pass runs after any refactor / recompute / restore, when the
   // dirty work exceeds kVerifyFullFraction * (2 nnz(A) + n + m) (the full
@@ -381,35 +434,6 @@ struct Config {
   bool incrementalVerify = true;
   // Activations (restore by tag) keep the incremental verification base,
   // marking what differs between the live state and the checkpoint dirty.
-  // Primal polish before Optimal: basics violating a bound by more
-  // than polishFraction * tolP are pivoted out (at most 2 rounds per
-  // solve); 1 disables it.
-  double polishFraction = 0.01;
-  // Fresh x_B and duals before Optimal: when the last
-  // measured drift exceeds 1, after 64 iterations without fresh values, or
-  // once a refactor recompute measured primal drift above
-  // freshPrimalDrift (relative) on this LP.  The threshold separates
-  // defective drift (1e-4 and above) from rounding (1e-6 and below), which
-  // would only cost extra full verifications.
-  double freshPrimalDrift = 1e-5;
-  // Verification-measured objective error sum_i |y_i| |(A x)_i - s_i|
-  // over rows at a bound, relative to max(1, |objective|), above which the
-  // Optimal exit takes fresh values (<= 0 off).
-  double freshObjError = 1e-8;
-  // Full reduced-cost passes (d recompute, L(y), verification) run
-  // row-wise over the rows with y_i != 0 when those hold at most this
-  // fraction of nnz(A) (<= 0 always column-wise).
-  double rowwiseDualFraction = 0.3;
-  // The dense-A passes (row-wise reduced costs, PRICE and Farkas sums,
-  // the eligible-partition diff at install, the verification estimate) are
-  // used only when nnz(A) >= denseRatio (n + m) (0 = always): on sparse LPs their gain is small and their different rounding
-  // and partition order only move the pivot path.
-  double denseRatio = 32.0;
-  // Incremental verification of the duals by row-wise delta updates of
-  // the verified d_j (work = lengths of the rows whose dual moved) instead
-  // of recomputing every column meeting them; a column whose charged
-  // update drift exceeds deltaDriftFraction * tolD_j is recomputed fresh.
-  double deltaDriftFraction = 0.01;
   // Primal phase 2.  Pricing: 1 Devex reference weights (the
   // engine's), 0 Dantzig (|d_j| / tolD_j; a test setter: the fuzz and the
   // captured cost-edit regressions); both over the maintained candidate set.
@@ -417,22 +441,19 @@ struct Config {
   // DSE weight update in primal iterations: exact (one tau FTRAN each, so
   // a following dual solve starts from exact weights) or the max rule (no
   // tau FTRAN, as weightUpdate = 2).  -1 (default) follows the dual
-  // loop's update (exact iff weightUpdate == 1, or 0 with m <=
-  // approxWeightRows): the lambda-cleanup lane runs approximate weights, so
-  // its primal iterations skip the tau FTRAN too; 1 exact, 0 approximate
+  // loop's update (exact iff weightUpdate == 1): the lambda-cleanup lane
+  // runs approximate weights, so its primal iterations skip the tau FTRAN
+  // too; 1 exact, 0 approximate
   // (forced: test setters, as primalPricing).
   int primalExactWeights = -1;
   // Lazy bound perturbation against primal degeneracy: after
   // primalPerturbAfter zero steps in a run, degenerate blockers get their
-  // blocking bound moved outward by (1 + u) primalPerturbScale tolP_v;
+  // blocking bound moved outward by (1 + u) kPrimalPerturbScale tolP_v;
   // removed before every exit of the run (false: a test setter).
   bool primalPerturb = true;
   int primalPerturbAfter = 3;
-  double primalPerturbScale = 100.0;
   // Certify zero-cost unblocked rays as noise (false: a test setter).
   bool rayExemptOn = true;
-  double rayZeroFraction = 0.1;
-  int maxNoiseRefines = 2;  // refined dual recomputes per solve before exempting
 
   FILE* itLog = nullptr;  // BEERS_LP_ITLOG (diagnostic)
 

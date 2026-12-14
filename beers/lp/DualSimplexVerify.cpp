@@ -36,7 +36,7 @@ inline bool dualViolated(uint8_t st, double d, double tol) {
 
 bool DualSimplex::unboxedWrongSign() const {
   // Nonbasic variables without a finite opposite bound whose reduced cost
-  // is wrong-signed beyond unboxedCleanupTol * tolD (within tolD, so
+  // is wrong-signed beyond kUnboxedCleanupTol * tolD (within tolD, so
   // accepted as dual feasible): each is worth objective along its ray, so
   // a tiny wrong-signed y on an infinite side can leave an Optimal above
   // the optimum.
@@ -268,7 +268,7 @@ int DualSimplex::verifyIncremental() {
   // Delta updates: d_j^v -= a_ij (y_i - y_i^v) for the non-fixed columns
   // not recomputed fresh; each update's rounding is charged to the column
   // (2 u (|a_ij| (|y_i| + |y_i^v|) + |d_j|)), and a column whose charged
-  // drift exceeds deltaDriftFraction * tolD_j is recomputed fresh instead.
+  // drift exceeds kDeltaDriftFraction * tolD_j is recomputed fresh instead.
   vDeltaCols_.clear();
   {
     // The arrays through local pointers (the stamp stores are byte
@@ -310,7 +310,7 @@ int DualSimplex::verifyIncremental() {
   }
   vDirtyRows_.clear();
   for (int32_t j : vDeltaCols_) {
-    if (vDErr_[size_t(j)] > cfg_.deltaDriftFraction * tolD_[size_t(j)]) {
+    if (vDErr_[size_t(j)] > kDeltaDriftFraction * tolD_[size_t(j)]) {
       vColStamp_[size_t(j)] = 0;
       addCol(j);  // fresh below
       continue;
@@ -504,7 +504,7 @@ bool DualSimplex::cleanupWrongSign() {
   CycleScope scope_(counters_.extraCycles[kXCleanupWrongSign]);
   DualState& s = state_;
   if (s.wrongSign.empty()) return false;
-  const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
+  const double impact = kCleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
   colRhs_.clear();
   bool flipped = false;
   for (int32_t v : s.wrongSign) {
@@ -543,7 +543,7 @@ bool DualSimplex::collectBoxedWrongSign() {
   const uint64_t t0 = cycles();
   ++counters_.boxedScans;
   DualState& s = state_;
-  const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
+  const double impact = kCleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
   const uint8_t* const st = s.status.data();
   const double* const d = s.d.data();
   const double* const lo = s.lower.data();
@@ -573,7 +573,7 @@ bool DualSimplex::collectBoxedWrongSign() {
 
 void DualSimplex::exitScan(ExitScan& out) const {
   const DualState& s = state_;
-  const double impact = cfg_.cleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
+  const double impact = kCleanupImpact * std::max(1.0, std::fabs(lp_.offset() + s.objective));
   const double f = unboxedTol();
   const uint8_t* const st = s.status.data();
   const double* const d = s.d.data();

@@ -49,6 +49,7 @@
 #include "beers/lp/DualSimplex.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
+#include "beers/lp_iface/LpEnginePresets.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "beers/check/BeersTestLp.h"
 
@@ -457,37 +458,23 @@ void configure(beers::lp::DualSimplex& ds, const LpRequestDumpFile& d, BeersConf
   const double tolD = d.defaults.dual_feasibility_tolerance > 0
                           ? d.defaults.dual_feasibility_tolerance
                           : 1e-7;
-  ds.tolerances().primal = tolP;
-  ds.tolerances().dual = tolD;
-  beers::lp::Config& cfg = ds.config();
+  // The replay keeps the engine's fixed random choices (seed 0).
   switch (c) {
     case BeersConfig::kNode:
-      if (d.request.hints & kLpHintBilevelPairTree)
-        cfg.phase1ArtificialBox = true;
-      else
-        cfg.entryPerturb = false;
-      cfg.recoverDeclines = true;
+      ds.tolerances().primal = tolP;
+      ds.tolerances().dual = tolD;
+      lp_iface_engine_presets::applyNodeWorkspacePreset(ds.config(),
+                                                        !(d.request.hints & kLpHintBilevelPairTree));
       break;
     case BeersConfig::kLane:
-      cfg.certifiedInfeasible = true;
-      cfg.entryPerturb = false;
-      ds.tolerances().primal = std::min(tolP, 1e-9);
-      cfg.weightUpdate = 2;
-      // The lane's restarts before a decline, without the tolerance claim
-      // at its own primal tolerance (BeersLpCleanupLane::solve).
-      cfg.recoverDeclines = true;
-      cfg.toleranceClaim = false;
-      if (d.model.num_row >= 1000) {
-        cfg.entryPerturb = true;
-        cfg.perturbColdSolves = true;
-        cfg.perturbFreeAbort = 0;
-      }
+      lp_iface_engine_presets::applyCleanupLanePreset(ds, tolP, tolD, 0, d.model.num_row >= 1000);
       break;
     default:
-      cfg.certifiedInfeasible = true;
-      cfg.standalone = true;
-      cfg.entryPerturb = o.perturb;
-      cfg.perturbColdSolves = o.perturb;
+      // No restarts before a decline; --beers-perturb off leaves the solve
+      // unperturbed.
+      lp_iface_engine_presets::applyStandalonePreset(ds, tolP, tolD, 0, false);
+      ds.config().entryPerturb = o.perturb;
+      ds.config().perturbColdSolves = o.perturb;
       break;
   }
 }

@@ -146,11 +146,11 @@ void DualSimplex::phase1Ratio(int q, double dir, double slope0, bool perturb, in
     if (lowerSide) {
       pbSide_.push_back(1);
       pbBound_.push_back(s.lower[size_t(v)]);
-      s.lower[size_t(v)] -= (1 + u) * cfg_.primalPerturbScale * tol;
+      s.lower[size_t(v)] -= (1 + u) * kPrimalPerturbScale * tol;
     } else {
       pbSide_.push_back(2);
       pbBound_.push_back(s.upper[size_t(v)]);
-      s.upper[size_t(v)] += (1 + u) * cfg_.primalPerturbScale * tol;
+      s.upper[size_t(v)] += (1 + u) * kPrimalPerturbScale * tol;
     }
     touchVar(v);
     ++counters_.boundPerturbations;
@@ -258,11 +258,9 @@ bool DualSimplex::phase1Certify() {
   const double* const y = rho_.values();
   for (int i = 0; i < m_; ++i) yb[size_t(i)] = y[i];
   rho_.clear();
-  if (cfg_.farkasRefineSteps > 0) {
-    p1Target_.resize(size_t(m_));
-    for (int r = 0; r < m_; ++r) p1Target_[size_t(r)] = double(p1Sign_[size_t(r)]);
-    refineRowSolution(yb.data(), p1Target_.data(), cfg_.farkasRefineSteps);
-  }
+  p1Target_.resize(size_t(m_));
+  for (int r = 0; r < m_; ++r) p1Target_[size_t(r)] = double(p1Sign_[size_t(r)]);
+  refineRowSolution(yb.data(), p1Target_.data(), kFarkasRefineSteps);
   if (farkasCheck(-1, 1.0, p1Sign_.data()) == Farkas::kProven) {
     ++counters_.primalPhase1Infeasible;
     return true;
@@ -327,16 +325,10 @@ int DualSimplex::primalPhase1(const Request& req) {
   const int nm = n_ + m_;
   p1D_.assign(size_t(nm), 0.0);
   const double* const colNorm2 = lp_.colNorm2();
-  const bool exactWeights = cfg_.primalExactWeights > 0 ||
-                            (cfg_.primalExactWeights < 0 &&
-                             (cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)) &&
-                             !tauOff_);
+  const bool exactWeights = primalExactWeightsRule();
   clearRejected();
-  if (++pwRun_ == 0) {
-    std::fill(pwStamp_.begin(), pwStamp_.end(), 0u);
-    pwRun_ = 1;
-  }
-  const int64_t maxIter = testIterationCap >= 0 ? testIterationCap : 50 * int64_t(nm) + 10000;
+  restampDevexReference();
+  const int64_t maxIter = iterationCap(nm);
   int64_t runIt = 0;
   int zeroSteps = 0;
   bool perturbOff = !cfg_.primalPerturb;

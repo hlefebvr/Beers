@@ -96,7 +96,7 @@ double DualSimplex::shiftTarget(int v, uint8_t st) {
   // not manufacture exact dual-degenerate ties.
   if (st == kVarFree) return 0.0;
   const double u = drawUniform(v, 1);
-  const double t = (1 + u) * cfg_.shiftMarginScale * tolD_[size_t(v)];
+  const double t = (1 + u) * kShiftMarginScale * tolD_[size_t(v)];
   return st == kVarLower ? t : -t;
 }
 
@@ -210,7 +210,7 @@ bool DualSimplex::priceRows(const IndexedVector& rho) {
   // row-wise only below 10% of m nonzeros; here the rows are weighted by
   // their eligible lengths (a fairly dense rho may hold few entries of A).
   // Row-wise when they hold at most
-  // rowwiseDualFraction of nnz(A); same values up to summation order.
+  // kRowwiseDualFraction of nnz(A); same values up to summation order.
   if (!(rowwiseFraction() > 0)) return false;
   const int32_t* const rs = elig_.rowStart();
   const int32_t* const re = elig_.eligEnd();
@@ -859,7 +859,7 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   // here on (Request::exactWeightsAfter).
   if (!exactWeightsSolve_ && solveIterations_ >= req.exactWeightsAfter) {
     exactWeightsSolve_ = true;
-    if (!(cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows))) {
+    if (!exactWeightUpdate()) {
       ++counters_.exactWeightSwitches;
       if (solveIterations_ > 0) computeExactWeights();
     }
@@ -944,7 +944,7 @@ DualSimplex::LoopStep DualSimplex::chooseRow(IterLoop& L, Pivot& P) {
 // every candidate finishes the solve as the textbook does,
 // followed by a ratio-tested primal clean-up under the exit's own rule for
 // boxed columns (a wrong sign whose impact |d_j| * range exceeds
-// cleanupImpact, also inside tolD): a bound flip there keeps the point
+// kCleanupImpact, also inside tolD): a bound flip there keeps the point
 // primal feasible, where the exit's plain flips do not.
 // The rounds before it pair a short primal cleanup or bound flips with
 // more dual iterations, and on a dual degenerate vertex with boxed
@@ -1093,7 +1093,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   }
   s.wrongSign.clear();
   // Primal polish: basics still beyond a bound by more than
-  // polishFraction * tolP (within tolP, so accepted by CHUZR; left by
+  // kPolishFraction * tolP (within tolP, so accepted by CHUZR; left by
   // Harris steps of the primal cleanup after shift removal or of the
   // dual ratio test) are pivoted out by more dual iterations at the
   // tight tolerance, so an Optimal point does not buy objective with
@@ -1102,7 +1102,7 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   // cannot be pivoted (no ratio-test candidate, rejected pivot) ends
   // the polish; it never yields an infeasibility claim.
   bool polishCheckClean = false;
-  if (cfg_.polishFraction < 1 && polishRounds_ < 2 && s.shifted.empty()) {
+  if (polishRounds_ < 2 && s.shifted.empty()) {
     bool any = false;
     // After a clean check and a successful verification, only
     // basics changed since (the verification's dirty variables) can be
@@ -1114,14 +1114,14 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
       for (const int32_t v : vDirtyVars_)
         if (s.status[size_t(v)] == kVarBasic &&
             DualState::violation(s.x[size_t(v)], s.lower[size_t(v)], s.upper[size_t(v)],
-                                 cfg_.polishFraction * tolP_[size_t(v)]) > 0) {
+                                 kPolishFraction * tolP_[size_t(v)]) > 0) {
           full = true;
           break;
         }
     }
     if (full)
       for (int r2 = 0; r2 < m_; ++r2) {
-        s.markPosition(r2, cfg_.polishFraction * tolP_[size_t(s.head[size_t(r2)])]);
+        s.markPosition(r2, kPolishFraction * tolP_[size_t(s.head[size_t(r2)])]);
         any |= s.infeasVal[size_t(r2)] > 0;
       }
     polishCheckClean = !any;
@@ -1182,10 +1182,10 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
   // activity from x differs from the bound cost |y_i| |A x - s|_i of
   // objective, within tolP each but large on big-dual rows.  Measured by
   // the verification
-  // (no extra pass): above freshObjError relative, the LP is marked as
+  // (no extra pass): above kFreshObjError relative, the LP is marked as
   // primal-drifting and the Optimal exit takes fresh values (above).
-  if (verified && cfg_.freshObjError > 0 && freshRounds_ < 2 && itersSinceFresh_ > 0 &&
-      verifyObjErr_ > cfg_.freshObjError * std::max(1.0, std::fabs(lp_.offset() + s.objective))) {
+  if (verified && freshRounds_ < 2 && itersSinceFresh_ > 0 &&
+      verifyObjErr_ > kFreshObjError * std::max(1.0, std::fabs(lp_.offset() + s.objective))) {
     primalDrifted_ = true;
     invalidateVerifyBase();
     return LoopStep::kContinue;
@@ -1238,8 +1238,8 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
     return LoopStep::kContinue;
   }
   // The cleanup round caps end the loop, not the wrong signs.  A
-  // boxed nonbasic still wrong-signed with impact above cleanupImpact,
-  // or an unboxed one beyond unboxedCleanupTol * tolD, is objective the
+  // boxed nonbasic still wrong-signed with impact above kCleanupImpact,
+  // or an unboxed one beyond kUnboxedCleanupTol * tolD, is objective the
   // point leaves on the table: after the caps the solve is no Optimal
   // claim: the flips and the dual iterations they cause can cycle
   // through the same pivots until the rounds are used up.
@@ -1338,9 +1338,9 @@ void DualSimplex::tieLadder(Pivot& P) {
     // candidate the ladder does not shift that pins the dual step at zero
     // (tieStepPinned); the shifts are applied only when nothing pins it.
     CycleScope ts_(counters_.extraCycles[kXTiePerturb]);
-    const double tieScale = cfg_.perturbScaleLarge > 0 && cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows
-                                ? cfg_.perturbScaleLarge
-                                : cfg_.perturbScale;
+    const double tieScale = cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows
+                                ? kPerturbScaleLarge
+                                : kPerturbScale;
     const double* const av = alphaRow_.values();
     const int32_t* const ai = alphaRow_.index();
     const double cand = tol_.candidate;
@@ -1424,9 +1424,9 @@ void DualSimplex::tieLadder(Pivot& P) {
   }
   if (ties && !ladderDone) {
     CycleScope ts_(counters_.extraCycles[kXTiePerturb]);
-    const double tieScale = cfg_.perturbScaleLarge > 0 && cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows
-                                ? cfg_.perturbScaleLarge
-                                : cfg_.perturbScale;
+    const double tieScale = cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows
+                                ? kPerturbScaleLarge
+                                : kPerturbScale;
     const double* const av = alphaRow_.values();
     const int32_t* const ai = alphaRow_.index();
     const double cand = tol_.candidate;
@@ -1475,10 +1475,13 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
   in.candidateTol = candTol;
   in.seed = (uint64_t(counters_.iterations) * 0x9e3779b97f4a7c15ull + uint64_t(r)) ^ seedSalt(cfg_.seed);
   in.passSmall = cfg_.standalone;
+  // On LPs with at least tiePinnedMinRows rows (0 = every LP) the fewest
+  // column entries within 10% of the largest |ahat|, hash on equal counts
+  // (a column with few entries tends to give a sparse alpha column);
+  // elsewhere the seeded hash, or the largest |ahat| without tieBreak.
   const bool largeLp = cfg_.tiePinnedMinRows <= 0 || m_ >= cfg_.tiePinnedMinRows;
-  const int tbMode = largeLp && cfg_.tieBreakLarge >= 0 ? cfg_.tieBreakLarge : !cfg_.tieBreak ? 0 : 1;
-  in.tieBreak = tbMode != 0;
-  if (tbMode == 2) {
+  in.tieBreak = largeLp || cfg_.tieBreak;
+  if (largeLp) {
     if (colNnz_.size() != size_t(nm) || colNnzEntries_ != lp_.numNz()) {
       colNnz_.assign(size_t(nm), 1);
       const int32_t* const cs = lp_.colStart();
@@ -1753,9 +1756,7 @@ void DualSimplex::prepareUpdate(Pivot& P) {
   // A solve under Request::exactWeightsAfter keeps the exact update to its
   // end; the dense-tau switch of a cold solve applies to the configured
   // exact update only.
-  const bool exactUpdate =
-      exactWeightsSolve_ ||
-      ((cfg_.weightUpdate == 1 || (cfg_.weightUpdate == 0 && m_ <= cfg_.approxWeightRows)) && !tauOff_);
+  const bool exactUpdate = exactWeightsSolve_ || (exactWeightUpdate() && !tauOff_);
   if (exactUpdate) {
     CycleScope cs_(counters_.cycles[kCycTau]);
     factor_.solveColumn(rho_, tau_, SolveClass::kTau);
@@ -2117,7 +2118,7 @@ Result DualSimplex::iterate(const Request& req, Result res) {
   DualState& s = state_;
   IterLoop L(req, res);
   L.nm = n_ + m_;
-  L.hardCap = testIterationCap >= 0 ? testIterationCap : 50 * int64_t(L.nm) + 10000;
+  L.hardCap = iterationCap(L.nm);
   L.window = std::max(cfg_.stallWindowMin, m_ / 20);
   L.windowObj = s.objective - shiftObjective_;
   cleanupRounds_ = 0;

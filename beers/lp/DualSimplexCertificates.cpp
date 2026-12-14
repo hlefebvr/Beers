@@ -35,13 +35,11 @@ DualSimplex::Farkas DualSimplex::farkasTest(int r, double sign) {
   for (int i = 0; i < m_; ++i) yb[size_t(i)] = sign * y[i];
   rho_.clear();
 
-  if (cfg_.farkasRefineSteps > 0) {
-    // Refinement towards ybar^T B = sign e_r^T reduces BTRAN noise on
-    // basic columns with an infinite side to rounding level.
-    double* const target = yScratch_.data();
-    for (int q = 0; q < m_; ++q) target[q] = q == r ? sign : 0.0;
-    refineRowSolution(yb.data(), target, cfg_.farkasRefineSteps);
-  }
+  // Refinement towards ybar^T B = sign e_r^T reduces BTRAN noise on
+  // basic columns with an infinite side to rounding level.
+  double* const target = yScratch_.data();
+  for (int q = 0; q < m_; ++q) target[q] = q == r ? sign : 0.0;
+  refineRowSolution(yb.data(), target, kFarkasRefineSteps);
   // The standalone step keeps the fixed vector for the tolerance test
   // (toleranceCandidate), which checks it again after the exact rules.
   if (lastResort_ && cfg_.toleranceClaim) tolRayY_.assign(yb.begin(), yb.end());
@@ -146,7 +144,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   //    (|ahat| <= candidate tolerance) that point at an infinite side are
   //    set to 0 (they cannot be certified either way);
   //  - with relativeDrop, the other nonbasic logical entries below
-  //    farkasDropRel * max|ybar| are set to 0 as well.  This drop only
+  //    kFarkasDropRel * max|ybar| are set to 0 as well.  This drop only
   //    conditions the vector; the check does not need it.  It moves z_j =
   //    ybar^T a_j off zero on the basic columns of the dropped rows, by
   //    the dropped multiplier times a_ij; on a basic column with an
@@ -158,7 +156,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   std::vector<double>& yb = rayDense_;
   double ymax = 0;
   for (int i = 0; i < m_; ++i) ymax = std::max(ymax, std::fabs(yb[size_t(i)]));
-  const double yDrop = relativeDrop ? cfg_.farkasDropRel * ymax : 0.0;
+  const double yDrop = relativeDrop ? kFarkasDropRel * ymax : 0.0;
   farkasRelativeDrops_ = false;
   farkasMassVars_.clear();
   for (int i = 0; i < m_; ++i) {
@@ -704,7 +702,7 @@ int DualSimplex::rayCertificate(int q, double dir) {
   // tests do).  0: some kept component is blocked, or A r_x - r_s fails
   // the 1e-9 relative residual check; 1: c^T r < 0 beyond its rounding and
   // tolD_q (verifyUnbounded's improving test); 2: |c^T r| within
-  // max(1e-9 sum |c_j r_j|, rayZeroFraction tolD_q), i.e. d_q = c^T r / dir
+  // max(1e-9 sum |c_j r_j|, kRayZeroFraction tolD_q), i.e. d_q = c^T r / dir
   // is zero up to noise; 0 otherwise as well.
   const DualState& s = state_;
   const int32_t* const cs = lp_.colStart();
@@ -771,7 +769,7 @@ int DualSimplex::rayCertificate(int q, double dir) {
   const double c = double(cr);
   const double tq = tolD_[size_t(q)];
   if (c < 0 && -c > 1e-9 * crAbs && -c > tq) return 1;
-  if (std::fabs(c) <= std::max(1e-9 * crAbs, cfg_.rayZeroFraction * tq)) return 2;
+  if (std::fabs(c) <= std::max(1e-9 * crAbs, kRayZeroFraction * tq)) return 2;
   return 0;
 }
 
@@ -788,16 +786,16 @@ int DualSimplex::noiseRay(int q, double dir) {
   // says d_q is noise of y's forward error (ill-conditioned bases with
   // large y): the duals are recomputed with
   // iterative refinement (1: the caller re-prices; one refinement step
-  // takes such d_q from ~100 tolD to ~1e-9 tolD).  After maxNoiseRefines
+  // takes such d_q from ~100 tolD to ~1e-9 tolD).  After kMaxNoiseRefines
   // refinements in a solve, a d_q within tolD (only the unboxed cleanup
   // threshold of 0.01 tolD flags it) is exempted for the rest of the solve
-  // (2); beyond tolD the refinements continue up to 4 x maxNoiseRefines.
+  // (2); beyond tolD the refinements continue up to 4 x kMaxNoiseRefines.
   // 0: not a zero-cost ray, or out of refinements (the caller's
   // unboundedness / decline path).
   if (!cfg_.rayExemptOn || rayCertificate(q, dir) != 2) return 0;
   const bool within = std::fabs(state_.d[size_t(q)]) <= tolD_[size_t(q)];
-  if (noiseRefines_ >= cfg_.maxNoiseRefines && within) return exemptRay(q, dir) ? 2 : 0;
-  if (noiseRefines_ >= 4 * std::max(1, cfg_.maxNoiseRefines)) return 0;
+  if (noiseRefines_ >= kMaxNoiseRefines && within) return exemptRay(q, dir) ? 2 : 0;
+  if (noiseRefines_ >= 4 * kMaxNoiseRefines) return 0;
   refineDuals();
   return 1;
 }

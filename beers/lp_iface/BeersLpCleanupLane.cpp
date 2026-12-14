@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "beers/lp_iface/LpEnginePresets.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 namespace {
@@ -98,49 +99,11 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       refused_ = true;
       return false;
     }
-    ds->tolerances().primal = options.primal_feasibility_tolerance;
-    ds->tolerances().dual = options.dual_feasibility_tolerance;
-    // The lane keeps the certified infeasibility rule (the node LPs use the
-    // native solver's absolute rule): an Infeasible answer here is
-    // not a node-LP status but a subtree prune (kInfeasiblePrune, on the
-    // feastol-widened rows of the correctness contract), so it must survive
-    // the tolP relaxation; and the lane's unproven declines are rare
-    // (2026-11-15 panel: 8 / 19 per 5 enigma-0.9 runs, none elsewhere), so
-    // the certified rule costs nothing.  The rays it refuses are claimed
-    // by the recovery chain's tolerance claim only in the re-solve at the
-    // standard tolerance (below).
-    ds->config().certifiedInfeasible = true;
-    // A zero-cost perturbation would act on the unweighted lambdas, i.e.
-    // change which point of the optimal face is returned.
-    ds->config().entryPerturb = false;
-    // Primal tolerance 1e-9: at 1e-7 the engine's optimum leaves basic
-    // logicals up to tolP outside their (feastol-widened) rows, and these
-    // LPs are badly conditioned (huge row duals), so the objective could
-    // fall visibly below the true optimum.  Infeasible claims keep the
-    // rounding margin plus the (now 1e-9) relaxation.  DSE weights by the
-    // approximate update (no tau FTRAN), which is cheaper per call.
-    ds->tolerances().primal =
-        std::min(options.primal_feasibility_tolerance, 1e-9);
-    ds->config().weightUpdate = 2;
-    // Entry perturbation: on warm and cold solves and with free
-    // structurals, on cleanup LPs with >= kLanePerturbRows (1000) rows.
-    // The large cleanup LPs (thousands of near-equality rows, mostly
-    // zero-cost lambdas) are dual degenerate in nearly every ratio test;
-    // unperturbed, the dual path crawls.
-    if (num_row >= kLanePerturbRows) {
-      ds->config().entryPerturb = true;
-      ds->config().perturbColdSolves = true;
-      ds->config().perturbFreeAbort = 0;
-    }
-    // A decline leaves the request unanswered and costs the lane's next
-    // cold start: the engine restarts by itself first
-    // (DualSimplex::recover).
-    ds->config().recoverDeclines = true;
-    // No tolerance claim at the lane's own primal tolerance (below the
-    // standard one): such an LP is often feasible at the standard
-    // tolerance.  The re-solve at the standard tolerance below takes it.
-    ds->config().toleranceClaim = false;
-    ds->config().seed = uint64_t(uint32_t(options.random_seed));
+    // Entry perturbation on cleanup LPs with >= kLanePerturbRows (1000)
+    // rows.
+    lp_iface_engine_presets::applyCleanupLanePreset(*ds, options.primal_feasibility_tolerance,
+                                                    options.dual_feasibility_tolerance,
+                                                    uint32_t(options.random_seed), num_row >= kLanePerturbRows);
     // One copy of the standard model per lane engine; solves read the
     // bounds and costs through the views.  The engine's infinity is
     // kLpInfiniteBound, the interface's bound contract.

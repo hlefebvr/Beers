@@ -18,11 +18,11 @@
  *
  * Every auxiliary LP of the MIP layer is an object LP (BeersObjectLp)
  * with LpSettings::threads = LpThreads::kSerial; the object LP applies it
- * at each solve as `threads` = auxiliarySolveThreads() and parallel=off
- * (the former runAuxiliary()).  `threads` matches whatever scheduler the calling thread belongs to at the moment of
- * the solve, and parallel=off keeps the solve itself serial -- what the
- * threads=1 was for.  On a thread with no scheduler (a fresh std::thread)
- * threads=1 creates a private one-thread executor, exactly as before.
+ * at each solve as `threads` = auxiliarySolveThreads() and parallel=off.
+ * `threads` matches whatever scheduler the calling thread belongs to at
+ * the moment of the solve, and parallel=off keeps the solve itself serial.
+ * On a thread with no scheduler (a fresh std::thread) the function returns
+ * 1, and threads=1 creates a private one-thread executor.
  */
 #ifndef BEERS_LP_IFACE_AUXILIARY_SOLVE_H_
 #define BEERS_LP_IFACE_AUXILIARY_SOLVE_H_

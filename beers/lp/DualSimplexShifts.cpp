@@ -24,7 +24,7 @@ namespace beers { namespace lp {
 
 void DualSimplex::repairUnboxed(int v, double dj, int64_t* shiftSource, IndexedVector& g) {
   // dualPhase1 0 (shifts only) is a test setter; the engine runs 3.
-  if (cfg_.dualPhase1 == 0 || phase1Active_ || std::fabs(dj) <= cfg_.phase1ShiftLimit * tolD_[size_t(v)]) {
+  if (cfg_.dualPhase1 == 0 || phase1Active_ || std::fabs(dj) <= kPhase1ShiftLimit * tolD_[size_t(v)]) {
     addShift(v, -dj, shiftSource);
     return;
   }
@@ -46,7 +46,7 @@ void DualSimplex::repairUnboxed(int v, double dj, int64_t* shiftSource, IndexedV
   if (mode == 3 && cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows) mode = 2;
   if (mode == 3) {
     if (solvePhase1Choice_ < 0) {
-      bool p1 = shiftSamples_ >= 8 && shiftCleanupEwma_ > cfg_.phase1SwitchIters;
+      bool p1 = shiftSamples_ >= 8 && shiftCleanupEwma_ > kPhase1SwitchIters;
       if (p1 && (++phase1Choices_ & 15) == 0) p1 = false;  // keep measuring
       solvePhase1Choice_ = p1 ? 1 : 0;
     }
@@ -105,7 +105,7 @@ void DualSimplex::startPhase1() {
     } else if (st == kVarFree && std::fabs(dj) <= tol && !boxFree) {
       continue;  // dual feasible free nonbasic: stays free
     } else {
-      al = -cfg_.phase1FreeBound, au = cfg_.phase1FreeBound;
+      al = -kPhase1FreeBound, au = kPhase1FreeBound;
     }
     s.lower[size_t(v)] = al;
     s.upper[size_t(v)] = au;
@@ -199,14 +199,14 @@ void DualSimplex::endPhase1(bool move) {
 void DualSimplex::placeArtificial(int v, bool wantUpper, IndexedVector& g) {
   DualState& s = state_;
   if (artM_ == 0) {
-    // M from the data of the running solve: phase1Box times the largest
+    // M from the data of the running solve: kPhase1Box times the largest
     // finite value of the current point (scaled units), at least 1.
     double mag = 1;
     for (int u = 0, nm = n_ + m_; u < nm; ++u) {
       const double xu = std::fabs(s.x[size_t(u)]);
       if (xu > mag && xu < kLpInf) mag = xu;
     }
-    artM_ = cfg_.phase1Box * mag;
+    artM_ = kPhase1Box * mag;
   }
   const double xOld = s.x[size_t(v)];
   double xn;
@@ -351,7 +351,7 @@ bool DualSimplex::removeShifts() {
       // A wrong sign within tolD on a column without a finite opposite bound
       // can be worth any objective along its ray (fuzz: 5e-5 relative above
       // the optimum after a tie-perturbation removal): beyond
-      // unboxedCleanupTol * tolD it goes to the primal cleanup.  Boxed ones
+      // kUnboxedCleanupTol * tolD it goes to the primal cleanup.  Boxed ones
       // within tolD go to the flip cleanup (wrongSign).
       const bool boxed = s.upper[size_t(v)] - s.lower[size_t(v)] < kLpInf;
       const double dj = dv[v], tol = tolD_[size_t(v)] * (boxed ? 1.0 : unboxedTol());

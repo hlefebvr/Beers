@@ -253,7 +253,7 @@ this section gives the choice behind each and the number that decided it.
   costs less than 0.7 of the column pass (bitwise).
 - The dense-A passes (row-wise reduced costs, the eligible-partition diff,
   the verification estimate) run only when nnz(A) >= 32 (n + m)
-  (`Config::denseRatio`); on sparse LPs their gain is small and their order
+  (`kDenseRatio`); on sparse LPs their gain is small and their order
   moves pivot paths.
 - **Singleton crash of an LP without costs** (`singletonCrash`): a dual
   start from the slack basis on an LP whose structurals all have zero cost
@@ -279,13 +279,13 @@ this section gives the choice behind each and the number that decided it.
   (`Config::tieBreak`).
 - On LPs with at least 20000 rows (`Config::tiePinnedMinRows`) the tie-break
   takes the fewest column entries within 10 % of the largest |alpha|
-  (`tieBreakLarge` 2), and the tie ladder is skipped in an
+  (`DualSimplex::chooseColumn`), and the tie ladder is skipped in an
   iteration whose step is pinned at zero by at most 32 free columns
   (`tiePinnedGate`, `tiePinnedMaxFree`; 2026-10-21); smaller LPs whose warm
   solves need the ladder lose with the gate.
 - Tie ladder: after 3 zero dual steps (`perturbAfterDegenerate`) tied candidates
   get cost shifts of 100 tolD (30 on LPs past the perturbation size gate,
-  `perturbScaleLarge`); no ladder in a solve that took the entry
+  `kPerturbScaleLarge`); no ladder in a solve that took the entry
   perturbation with at least 10 primal infeasibilities at entry
   (`tiePerturbedMinInfeas`).
 - The 2026-10-21 tie-ladder and dense-path variants are in
@@ -334,13 +334,13 @@ this section gives the choice behind each and the number that decided it.
   replay: +5-10 % us per call below, 2026-10-20).
 - Wrong signs the perturbation creates are repaired by cost shifts only,
   landing at (1 + u) 0.1 tolD on the feasible side
-  (`shiftMarginScale`), never by flipping a boxed column across
+  (`kShiftMarginScale`), never by flipping a boxed column across
   its range (2026-10-19).
 - **Shift removal and primal cleanup**: at optimality every shift is
   removed and d updated; remaining dual infeasibilities go to primal phase
   2 (solves with cost edits) or a Dantzig cleanup. Unboxed nonbasics
   wrong-signed beyond 0.01 tolD are repaired (0.001 on LPs with at least
-  10000 rows, `unboxedCleanupTolLarge`); boxed wrong signs with an
+  10000 rows, `kUnboxedCleanupTolLarge`); boxed wrong signs with an
   objective impact above 1e-9 are flipped at every Optimal exit (the exit
   scan). The Dantzig cleanup has no anti-degeneracy measure: after 50 zero
   steps in a row it hands the reached basis to primal phase 2, whose
@@ -383,7 +383,7 @@ this section gives the choice behind each and the number that decided it.
   node configuration); phase 1 answers it in 3097 iterations, 0.37 s (the
   standard dual simplex from the same basis 3570, 0.58 s; 2026-11-24).
 - The phase-1 side is the auxiliary problem (Fourer 1994; Koberstein,
-  section 4.2.1, free box F = 1e4, `phase1FreeBound`) by default
+  section 4.2.1, free box F = 1e4, `kPhase1FreeBound`) by default
   and the artificial box (M = 1000 max|x|) on the pair-tree node workspace
   below 10000 rows (`phase1ArtificialBox`, set by the adapter): there the
   wrong signs reaching a phase 1 are a few unfixed columns, which the box
@@ -420,11 +420,11 @@ this section gives the choice behind each and the number that decided it.
   full after a refactor, recompute, restore or when the dirty work exceeds
   a fraction of a full pass (engine section 9.1).
 - Polish: basics outside a bound by more than 0.01 tolP are pivoted out
-  (`Config::polishFraction`).
+  (`kPolishFraction`).
 - Fresh x_B and d before Optimal when the measured drift asks for it, after
   64 iterations without fresh values, once a recompute measured primal drift
   above 1e-5 relative, or when the verified objective error exceeds 1e-8
-  relative (`freshObjError`). Drift is never a refactor trigger.
+  relative (`kFreshObjError`). Drift is never a refactor trigger.
 - A second failed Optimal verification in one solve switches the solve to
   refined duals (two refinement steps on every fresh y) instead of
   declining with drift; the unchanged verification decides, a third failure
@@ -433,7 +433,7 @@ this section gives the choice behind each and the number that decided it.
   drift, a fresh engine declined 27 before and none after, with all 92
   objectives within 2e-14 relative of the native solver's.
 - Full reduced-cost passes run row-wise when the rows with y_i != 0 hold at
-  most 0.3 of nnz(A) (`rowwiseDualFraction`).
+  most 0.3 of nnz(A) (`kRowwiseDualFraction`).
 - The O(n + m) scans (exit scan, shift removal, repairs, `dualFeasible`)
   prefilter 64 variables at a time to the wrong-signed candidates (exit scan
   sp98ic 112 -> 20 us, 2026-10-25; bitwise).
@@ -450,7 +450,7 @@ this section gives the choice behind each and the number that decided it.
   study (2026-10-31): B&B 0.987, h80x6320d
   0.897, 0 wrong statuses; claims identical, their last bits differ. The
   c^T x screen runs every iteration; failed full checks back off
-  geometrically up to 32 iterations (`cutoffBackoffCap`).
+  geometrically up to 32 iterations (`kCutoffBackoffCap`).
 - **Unbounded** (primal phase 2 only): a primal feasible point (within
   tolP, fresh, original units) and an unblocked improving ray r (r_q = dir,
   r_B = -dir B^-1 a_q, entries at or below 1e-9 max |B^-1 a_q| dropped),
@@ -460,7 +460,7 @@ this section gives the choice behind each and the number that decided it.
   on both sides). Any sign that cannot be decided, including under
   fast-math, declines. Zero-cost rays whose wrong sign is rounding noise of
   y are exempted within tolD after at most 2 refined recomputes
-  (`rayExemptOn`, `maxNoiseRefines`).
+  (`rayExemptOn`, `kMaxNoiseRefines`).
   - *Exact* (`Result::proof = exact`): no row residue. A float ray rarely
     meets an equality row exactly, so a ray with residues is refined first:
     the residual a_q - B alpha in exact arithmetic, rounded once and solved
@@ -503,7 +503,7 @@ this section gives the choice behind each and the number that decided it.
     crossover). The solver object's own solve answers Unbounded on all four.
 - **Small-pivot exemption** (primal cleanup and primal phase 2): an
   entering column whose wrong sign is within tolD (flagged only by the
-  unboxed rule's tighter threshold, `unboxedCleanupTol`) and whose
+  unboxed rule's tighter threshold, `kUnboxedCleanupTol`) and whose
   direction has no pivot at or above the pivot tolerance 1e-7 (blocked only
   by smaller entries of B^-1 a_q, or unblocked once those are dropped) is
   exempted for the rest of the solve, as a zero-cost ray is, instead of
@@ -1825,7 +1825,7 @@ b_j the bound each z_j pairs with,
     before the claim is reached.
   - *The vector without the relative drop.* Forming the ray sets the
     multipliers of nonbasic logicals below 1e-12 max |ybar| to zero
-    (`Config::farkasDropRel`), on rows with a finite side too. Unlike the
+    (`kFarkasDropRel`), on rows with a finite side too. Unlike the
     other drops, nothing in the check needs it, and it is not free: each
     dropped multiplier moves z_j off zero on the basic columns of its row
     by ybar_i a_ij, and ybar^T B = e_r^T holds there only up to that move.

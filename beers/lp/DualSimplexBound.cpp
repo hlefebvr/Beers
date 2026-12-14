@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <functional>
 #include <cmath>
-#include <cstdio>
 
 #include "beers/lp/Bits.h"
 #include "beers/lp/DualSimplexInternal.h"
@@ -78,7 +77,7 @@ bool DualSimplex::lagrangianBoundFrom(bool baseCosts, double& bound) {
   // only tolerance is that an infinite-side d~_j indistinguishable from
   // zero, |d~_j| <= tau_j = 2 (nnz_j + 2) 2^-53 (|c_j| + sum |y_i a_ij|),
   // is ignored.  The rounding of the sum is subtracted from L.
-  // relaxedBound (default): L is the bound of the LP with every bound
+  // L is the bound of the LP with every bound
   // relaxed by tolP, L - tolP (sum |d~_j| + sum |y_i|): never above the
   // optimum of a tolerance-feasible LP (an LP infeasible only within tolP
   // would otherwise get an arbitrarily large L through huge y_i).
@@ -98,7 +97,7 @@ bool DualSimplex::lagrangianBoundFrom(bool baseCosts, double& bound) {
     for (int i = 0; i < m_; ++i) y[i] = yv[i];
   }
   rho_.clear();
-  if (cfg_.boundRefineSteps > 0 && lagrangianTarget_ < kLpInf) {
+  if (lagrangianTarget_ < kLpInf) {
     // a cutoff check first takes L(y) of the unrefined y (any y is a
     // valid multiplier vector).  Refinement only decided the outcome where
     // that y has no finite bound (an infinite-side d~_j above its rounding
@@ -109,11 +108,9 @@ bool DualSimplex::lagrangianBoundFrom(bool baseCosts, double& bound) {
     ++counters_.cutoffRefines;
     std::copy(boundYRaw_.begin(), boundYRaw_.end(), y);
   }
-  if (cfg_.boundRefineSteps > 0) {
-    double* const target = yScratch_.data();
-    for (int q = 0; q < m_; ++q) target[q] = yc[size_t(s.head[size_t(q)])];
-    refineRowSolution(y, target, cfg_.boundRefineSteps);
-  }
+  double* const target = yScratch_.data();
+  for (int q = 0; q < m_; ++q) target[q] = yc[size_t(s.head[size_t(q)])];
+  refineRowSolution(y, target, kBoundRefineSteps);
   return lagrangianBoundOfY(yc, false, bound);
 }
 
@@ -126,12 +123,12 @@ bool DualSimplex::lagrangianBoundOfY(const double* yc, bool stopAtNoClaim, doubl
     // A different y is still a valid multiplier vector: BTRAN
     // noise on the entries that should vanish (y_i ~ 1e-18 against O(1)
     // entries, on rows whose demanded side is infinite) voids claims after
-    // cold restores.  Entries below boundDropRel * max |y| are
+    // cold restores.  Entries below kBoundDropRel * max |y| are
     // set to 0, and so is any entry pointing at an infinite side of its
     // row (its term would be -inf); d~ is computed from this y below.
     double ymax = 0;
     for (int i = 0; i < m_; ++i) ymax = std::max(ymax, std::fabs(y[i]));
-    const double drop = cfg_.boundDropRel * ymax;
+    const double drop = kBoundDropRel * ymax;
     for (int i = 0; i < m_; ++i) {
       const double yi = y[i];
       if (yi == 0) continue;
@@ -181,7 +178,7 @@ bool DualSimplex::lagrangianBoundOfY(const double* yc, bool stopAtNoClaim, doubl
     }
     L.add(dj * b);
     err += (tau + 2 * kU * std::fabs(dj)) * std::fabs(b);
-    if (cfg_.relaxedBound) err += std::fabs(dj) * tolP_[size_t(j)];
+    err += std::fabs(dj) * tolP_[size_t(j)];
   }
   for (int i = 0; i < m_ && claim; ++i) {
     const double yi = y[i];
@@ -193,7 +190,7 @@ bool DualSimplex::lagrangianBoundOfY(const double* yc, bool stopAtNoClaim, doubl
     }
     L.add(yi * b);
     err += 2 * kU * std::fabs(yi * b);
-    if (cfg_.relaxedBound) err += std::fabs(yi) * tolP_[size_t(n_ + i)];
+    err += std::fabs(yi) * tolP_[size_t(n_ + i)];
   }
   // The rounding of the compensated sum's value itself
   // (at most u |L|) and of the subtraction below are charged too.
@@ -227,7 +224,7 @@ double DualSimplex::cutoffScreen() {
 bool DualSimplex::cutoffTrigger(double cutoff, bool atShiftRemoval) {
   // Screen when the shifted objective is above the cutoff (every
   // iteration); full check only when the screen clears the cutoff; a failed full check
-  // backs the next one off geometrically (1, 2, 4, ... cutoffBackoffCap).
+  // backs the next one off geometrically (1, 2, 4, ... kCutoffBackoffCap).
   if (atShiftRemoval ? solveIterations_ == lastCutoffCheck_ : solveIterations_ < nextCutoffAt_) return false;
   bool full;
   double est = -kLpInf;
@@ -235,7 +232,7 @@ bool DualSimplex::cutoffTrigger(double cutoff, bool atShiftRemoval) {
     PassScope p_(counters_, kPassCutoffScreen);
     ++counters_.cutoffScreens;
     est = cutoffScreen();
-    full = est > cutoff + cfg_.cutoffScreenMargin * (1 + std::fabs(cutoff));
+    full = est > cutoff + kCutoffScreenMargin * (1 + std::fabs(cutoff));
   }
   if (!full) {
     ++counters_.cutoffScreenSkips;
@@ -251,53 +248,8 @@ bool DualSimplex::cutoffTrigger(double cutoff, bool atShiftRemoval) {
     if (claimed) return true;
   }
   nextCutoffAt_ = solveIterations_ + cutoffBackoff_;
-  cutoffBackoff_ = std::min(2 * cutoffBackoff_, cfg_.cutoffBackoffCap);
+  cutoffBackoff_ = std::min(2 * cutoffBackoff_, kCutoffBackoffCap);
   return false;
-}
-
-void DualSimplex::debugGap(FILE* out) {
-  const DualState& s = state_;
-  double L = -kLpInf, Lx = -kLpInf;
-  const bool keepRelaxed = cfg_.relaxedBound;
-  cfg_.relaxedBound = false;
-  lagrangianBoundFrom(true, Lx);
-  cfg_.relaxedBound = keepRelaxed;
-  std::fprintf(out, "gap: unrelaxed L0=%.12g\n", Lx);
-  const bool ok = lagrangianBoundFrom(true, L);
-  double ctx = lp_.offset();
-  for (int v = 0; v < n_ + m_; ++v) ctx += baseCost_[size_t(v)] * s.x[size_t(v)];
-  std::fprintf(out, "gap: ctx=%.12g L0=%.12g ok=%d obj=%.12g shifted=%zu valid=%d\n", ctx, L, int(ok),
-               lp_.offset() + s.objective, s.shifted.size(), int(s.valid));
-  std::vector<std::pair<double, int>> top;
-  for (int v = 0; v < n_ + m_; ++v) {
-    const uint8_t st = s.status[size_t(v)];
-    const double dt = v < n_ ? boundD_[size_t(v)] : boundY_[size_t(v - n_)];
-    const double lo = s.lower[size_t(v)], up = s.upper[size_t(v)], x = s.x[size_t(v)];
-    double charge = 0;
-    if (st == kVarBasic) {
-      charge = std::fabs(dt) * std::max(std::fabs(x - lo), std::fabs(up - x));
-      if (std::isinf(charge)) charge = std::fabs(dt) * 1e30;
-    } else if (dt != 0) {
-      const double b = dt > 0 ? lo : up;
-      charge = std::isinf(b) ? 1e30 * std::fabs(dt) : dt * (x - b);
-    }
-    double pinf = 0;
-    if (x < lo) pinf = lo - x;
-    if (x > up) pinf = x - up;
-    if (charge > 1e-6 || pinf > 0) top.push_back({std::max(charge, pinf), v});
-  }
-  std::sort(top.begin(), top.end(),
-            [](const std::pair<double, int>& a, const std::pair<double, int>& b) { return a.first > b.first; });
-  for (size_t k = 0; k < top.size() && k < 15; ++k) {
-    const int v = top[k].second;
-    const double dt = v < n_ ? boundD_[size_t(v)] : boundY_[size_t(v - n_)];
-    std::fprintf(out,
-                 "  v=%d%s st=%d x=%.9g lo=%.9g up=%.9g d~=%.3e dmaint=%.3e tolD=%.2e tolP=%.2e cost=%.4g base=%.4g "
-                 "scale=%.3g score=%.3e\n",
-                 v, v < n_ ? "" : "(row)", int(s.status[size_t(v)]), s.x[size_t(v)], s.lower[size_t(v)],
-                 s.upper[size_t(v)], dt, s.d[size_t(v)], tolD_[size_t(v)], tolP_[size_t(v)], s.cost[size_t(v)],
-                 baseCost_[size_t(v)], scale_[size_t(v)], top[k].first);
-  }
 }
 
 bool DualSimplex::cutoffPredictedBelow(double screen, double cutoff) {

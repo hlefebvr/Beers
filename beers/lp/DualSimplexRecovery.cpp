@@ -123,6 +123,21 @@ bool DualSimplex::recoverable(Decline reason) {
 // accuracy failure is the path's conditioning).  Step 3 takes every reason
 // that leaves a loaded LP: it is a different path through the LP, not the
 // same one again.
+DualSimplex::StandaloneAttempt::StandaloneAttempt(DualSimplex& ds, bool on)
+    : ds_(ds), on_(on), keepStandalone_(ds.cfg_.standalone), keepPerturb_(ds.cfg_.entryPerturb) {
+  if (!on_) return;
+  ds_.cfg_.standalone = true;
+  ds_.cfg_.entryPerturb = true;
+  ds_.perturbMagValid_ = false;
+}
+
+DualSimplex::StandaloneAttempt::~StandaloneAttempt() {
+  if (!on_) return;
+  ds_.cfg_.standalone = keepStandalone_;
+  ds_.cfg_.entryPerturb = keepPerturb_;
+  ds_.perturbMagValid_ = false;
+}
+
 void DualSimplex::recover(const Request& request, Result& res, bool entry, const LpBasis* given) {
   const Decline first = res.reason;
   if (first == Decline::kNoModel || first == Decline::kBadEdit || !loaded_) return;
@@ -164,22 +179,14 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     }
     const Request r = attemptRequest();
     ++counters_.recoveryTried[step][int(first)];
-    // The perturbation magnitudes depend on the standalone setting.
-    const bool keepStandalone = cfg_.standalone, keepPerturb = cfg_.entryPerturb;
-    if (standalone) {
-      cfg_.standalone = true;
-      cfg_.entryPerturb = true;
-      perturbMagValid_ = false;
-    }
-    lastResort_ = standalone;
-    tolClaim_.valid = false;
-    Result next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
-    lastResort_ = false;
-    tolRayY_.clear();
-    if (standalone) {
-      cfg_.standalone = keepStandalone;
-      cfg_.entryPerturb = keepPerturb;
-      perturbMagValid_ = false;
+    Result next;
+    {
+      const StandaloneAttempt attempt(*this, standalone);
+      lastResort_ = standalone;
+      tolClaim_.valid = false;
+      next = solveFromBasisMin(basis, r, WeightMode::kExactIfSmall, nullptr);
+      lastResort_ = false;
+      tolRayY_.clear();
     }
     used += next.iterations;
     counters_.recoveryIterations[step] += next.iterations;
@@ -223,31 +230,29 @@ void DualSimplex::recover(const Request& request, Result& res, bool entry, const
     }
     LpBasis& basis = recoveryBasis_;
     basisFromStatus(smallPivotStart_.status.data(), basis);
-    const bool keepStandalone = cfg_.standalone, keepPerturb = cfg_.entryPerturb;
-    cfg_.standalone = true;
-    cfg_.entryPerturb = true;
-    perturbMagValid_ = false;
-    factor_.setColumnPivotFloor(true);
-    lastResort_ = true;
-    smallPivotRestart_ = true;
-    ++counters_.smallPivotStarts;
-    restart = 1;
-    Result next = solveFromBasisMin(basis, attemptRequest(), WeightMode::kExactIfSmall, nullptr);
-    used += next.iterations;
-    counters_.recoveryIterations[int(Recovery::kStandalone)] += next.iterations;
-    bool answers = next.status != Status::kUnreliable && !claimable;
-    if (claimable && next.status == Status::kOptimal) {
-      const LpCount before = used;
-      answers = smallPivotRefutes(attemptRequest, next, used);
-      counters_.recoveryIterations[int(Recovery::kStandalone)] += used - before;
+    Result next;
+    bool answers = false;
+    {
+      const StandaloneAttempt attempt(*this, true);
+      factor_.setColumnPivotFloor(true);
+      lastResort_ = true;
+      smallPivotRestart_ = true;
+      ++counters_.smallPivotStarts;
+      restart = 1;
+      next = solveFromBasisMin(basis, attemptRequest(), WeightMode::kExactIfSmall, nullptr);
+      used += next.iterations;
+      counters_.recoveryIterations[int(Recovery::kStandalone)] += next.iterations;
+      answers = next.status != Status::kUnreliable && !claimable;
+      if (claimable && next.status == Status::kOptimal) {
+        const LpCount before = used;
+        answers = smallPivotRefutes(attemptRequest, next, used);
+        counters_.recoveryIterations[int(Recovery::kStandalone)] += used - before;
+      }
+      lastResort_ = false;
+      smallPivotRestart_ = false;
+      tolRayY_.clear();
+      factor_.setColumnPivotFloor(false);
     }
-    lastResort_ = false;
-    smallPivotRestart_ = false;
-    tolRayY_.clear();
-    factor_.setColumnPivotFloor(false);
-    cfg_.standalone = keepStandalone;
-    cfg_.entryPerturb = keepPerturb;
-    perturbMagValid_ = false;
     if (answers) {
       if (next.status != Status::kUnreliable) {
         ++counters_.smallPivotAnswered;

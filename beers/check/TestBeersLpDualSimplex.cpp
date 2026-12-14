@@ -1707,7 +1707,7 @@ void testFarkasMassMove() {
 // entry, thousands of large wrong signs on infinite sides).  The shift
 // path shifted them away, and their removal left the primal cleanup about
 // 2900 dual infeasibilities: two stall declines and the recovery chain,
-// 58094 iterations.  More than phase1SwitchIters large wrong signs in one
+// 58094 iterations.  More than kPhase1SwitchIters large wrong signs in one
 // repair take dual phase 1 at once: Optimal at the solver object's
 // objective in at most 1.5 times its 3570 iterations from the same basis,
 // without a recovery restart.
@@ -3180,7 +3180,7 @@ void testTieLadderGate() {
 }
 
 // The pinned-step ladder gate (tiePinnedGate) with the sparse-column
-// tie-break (tieBreakLarge 2 on every LP: tiePinnedMinRows 0).  Engine a
+// tie-break (the large-LP rule on every LP: tiePinnedMinRows 0).  Engine a
 // runs both, engine b neither; same LPs
 // (cost-free columns and free columns, so the ratio test meets zero-ratio
 // free candidates), same edits.  The gate must fire on a and never on b,

@@ -11,6 +11,7 @@
 #include "Highs.h"
 #include "beers/lp/DualSimplex.h"
 #include "beers/lp_iface/BeersLpRoute.h"
+#include "beers/lp_iface/LpEnginePresets.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "lp_data/HighsLpSolverObject.h"
 #include "lp_data/HighsModelUtils.h"
@@ -293,17 +294,11 @@ bool BeersSimplex::prepare(const HighsLp& lp, const HighsOptions& options,
       options.dual_feasibility_tolerance <= 0)
     return false;
   std::unique_ptr<beers::lp::DualSimplex> ds(new beers::lp::DualSimplex);
-  // The configuration of an engine that answers alone (the cold route's):
-  // certified infeasibility, the standalone recoveries, entry perturbation
-  // on every solve, and the engine's own restarts before a decline.
-  ds->tolerances().primal = options.primal_feasibility_tolerance;
-  ds->tolerances().dual = options.dual_feasibility_tolerance;
-  ds->config().certifiedInfeasible = true;
-  ds->config().standalone = true;
-  ds->config().entryPerturb = true;
-  ds->config().perturbColdSolves = true;
-  ds->config().recoverDeclines = true;
-  ds->config().seed = uint64_t(uint32_t(options.random_seed));
+  // An engine that answers alone, with the engine's own restarts before a
+  // decline.
+  lp_iface_engine_presets::applyStandalonePreset(*ds, options.primal_feasibility_tolerance,
+                                                 options.dual_feasibility_tolerance,
+                                                 uint32_t(options.random_seed), true);
   LpModel model;
   lpModelOf(lp, model);
   if (!ds->load(model)) return false;
