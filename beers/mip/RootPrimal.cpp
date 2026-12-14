@@ -58,8 +58,6 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   if (!firstlp_solved_ || firstlpsol.size() != (size_t)mipsolver.numCol())
     return false;
   const double effort0 = clns_effort_;
-  clns_ladder_budget_ = rpc.clns_time;
-  clns_ladder_t0_ = mipsolver.timer_.read();
   // One Heuristics-table row for the whole ladder, printed below.  The ladder
   // runs AFTER the root chain's table (KktHeuristics::print_heuristics_table)
   // and BEFORE the complementarity probe, so its row goes between them: the

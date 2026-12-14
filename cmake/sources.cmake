@@ -217,9 +217,15 @@ set(highs_sources
     ../beers/forked/mip/HighsMipSolver.cpp
     ../beers/mip/MipSolverMembers.cpp
     ../beers/forked/mip/HighsMipSolverData.cpp
-    ../beers/mip/MipSolverDataMembers.cpp
+    ../beers/mip/MipSolverDataCertify.cpp
+    ../beers/mip/MipSolverDataExternal.cpp
+    ../beers/mip/MipSolverDataMemory.cpp
+    ../beers/mip/MipSolverDataPairs.cpp
     ../beers/mip/MipSolverDataProbe.cpp
     ../beers/mip/MipSolverDataRemap.cpp
+    ../beers/mip/MipSolverDataRestart.cpp
+    ../beers/mip/MipSolverDataRoot.cpp
+    ../beers/mip/MipSolverDataTreeSnapshot.cpp
     ../beers/forked/mip/HighsMipWorker.cpp
     ../beers/mip/MipWorkerMembers.cpp
     ../beers/mip/TreeSearchDriver.cpp

@@ -146,7 +146,9 @@ The complementarity machinery sits in the fork's own MIP-layer units under `mip/
 functions written for Beers of the forked node queue, search, separation, worker, debug solution, MIP
 solver, MIP solver data, domain and LP relaxation are defined in Beers files under `mip/`
 (`NodeQueueMembers.cpp`, `SearchMembers.cpp`, `SeparationMembers.cpp`, `MipWorkerMembers.cpp`, `DebugSolMembers.cpp`,
-`MipSolverMembers.cpp`, `MipSolverDataMembers.cpp`, `MipSolverDataProbe.cpp`,
+`MipSolverMembers.cpp`, `MipSolverDataPairs.cpp`, `MipSolverDataRestart.cpp`,
+`MipSolverDataRoot.cpp`, `MipSolverDataMemory.cpp`, `MipSolverDataExternal.cpp`,
+`MipSolverDataCertify.cpp`, `MipSolverDataTreeSnapshot.cpp`, `MipSolverDataProbe.cpp`,
 `MipSolverDataRemap.cpp`, `RootPrimal.cpp`, `DomainMembers.cpp`, `LpRelaxationMembers.cpp`,
 `LpRelaxationFace.cpp`, `LpRelaxationRootRace.cpp`), and those of the forked presolve and
 postsolve stack under `presolve/` (`ComplementarityPresolve.cpp`, `PostsolveAffineMap.cpp`), and

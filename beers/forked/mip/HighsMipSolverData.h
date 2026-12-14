@@ -119,7 +119,7 @@ enum MipSolutionSource : int {
 };
 
 // A node count as the MIP log prints it (defined in HighsMipSolverData.cpp,
-// used by the tree snapshot of beers/mip/MipSolverDataMembers.cpp).
+// used by the tree snapshot of beers/mip/MipSolverDataTreeSnapshot.cpp).
 std::array<char, 22> convertToPrintString(int64_t val);
 
 #include "beers/mip/MipSolverDataTypes.h"
@@ -421,11 +421,6 @@ struct HighsMipSolverData {
   bool compl_root_probe_running_ = false;
   double clns_time_ = 0.0;  // cumulative wall in complementarityLns
   double clns_effort_ = 0.0;  // cumulative budget units (see complementarityLns)
-  // The running ladder's whole budget and wall start: the hard wall clamp
-  // (kHeurWallFactor times the cap) is taken against the ladder, not against
-  // one rung's leftover (a small leftover made the clamp fire under load).
-  double clns_ladder_budget_ = 0.0;
-  double clns_ladder_t0_ = 0.0;
   // Simplex ticks of the original-space repair LPs (transform), so a
   // heuristic that publishes can charge its certification deterministically.
   double repair_ticks_ = 0.0;

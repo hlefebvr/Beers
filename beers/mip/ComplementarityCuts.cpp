@@ -101,6 +101,7 @@
 
 #include "Highs.h"
 #include "beers/data/env_flag.hpp"
+#include "beers/mip/SeparationHelpers.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"
 #include "mip/HighsCutGeneration.h"
@@ -304,12 +305,6 @@ static CandStat cstat;
 // BEERS_DEPTHSTAT=1 prints, per log2 depth bucket, how many node separation
 // calls happened and how many cuts they accepted.
 // ---------------------------------------------------------------------------
-static int cutDepthBucket(HighsInt d) {
-  if (d <= 0) return 0;
-  int b = 1;
-  while ((HighsInt{1} << b) <= d && b < 12) ++b;
-  return b;
-}
 static const char* const kCutDepthName[13] = {
     "0",      "1",       "2-3",     "4-7",    "8-15", "16-31", "32-63",
     "64-127", "128-255", "256-511", "512-1k", "1k-2k", "2k+"};
@@ -2449,7 +2444,7 @@ void ComplementarityCuts::separateLpSolution(
              : std::min(n_violated, kCandidateMult * effective_limit);
 
   if (cdepth.enabled && !atRoot && !mip.submip)
-    ++cdepth.calls[cutDepthBucket(node_depth)];
+    ++cdepth.calls[depthBucket(node_depth)];
   if (cstat.enabled && !atRoot) {
     if (mip.submip) {
       ++cstat.sub_calls;
@@ -2521,7 +2516,7 @@ void ComplementarityCuts::separateLpSolution(
       cstat.accepted += added;
   }
   if (cdepth.enabled && !atRoot && !mip.submip)
-    cdepth.cuts[cutDepthBucket(node_depth)] +=
+    cdepth.cuts[depthBucket(node_depth)] +=
         (long)(cutsAdded - cstat_added_before);
 }
 

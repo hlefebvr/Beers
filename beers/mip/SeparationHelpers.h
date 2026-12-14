@@ -37,15 +37,18 @@ inline bool genericSeparation(const HighsMipSolver& mipsolver) {
   return !compl_mode || exact_rows;
 }
 
-// TEMPORARY INSTRUMENTATION (BEERS_DEPTHSTAT=1): where in the tree do node
-// separation rounds happen, and where do they actually lift the node LP
-// bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
+// The log2(depth) bucket of the depth statistics (BEERS_DEPTHSTAT=1): of the
+// separation rounds (DepthStat below) and of the node cuts
+// (ComplementarityCuts.cpp).
 inline int depthBucket(HighsInt d) {
   if (d <= 0) return 0;
   int b = 1;
   while ((HighsInt{1} << b) <= d && b < 12) ++b;
   return b;  // 1 -> depth 1, 2 -> 2..3, 3 -> 4..7, ...
 }
+// TEMPORARY INSTRUMENTATION (BEERS_DEPTHSTAT=1): where in the tree do node
+// separation rounds happen, and where do they actually lift the node LP
+// bound?  Bucketed by log2(depth).  Counts main-solve node rounds only.
 struct DepthStat {
   const bool enabled = std::getenv("BEERS_DEPTHSTAT") != nullptr;
   std::atomic<long> rounds[13];
