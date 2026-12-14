@@ -473,11 +473,20 @@ def work_agrees(a, b):
         abs(a['used'] / a['budget'] - b['used'] / b['budget']) <= 1e-3
 
 
+def allowed_cpus():
+    # the CPUs this process may run on (taskset, a cpuset), not every CPU of
+    # the machine; macOS has no affinity call
+    try:
+        return len(os.sched_getaffinity(0))
+    except AttributeError:
+        return os.cpu_count() or 2
+
+
 def load_mode():
     idle_runs, idle_log = solve(NO_INC_ENV, NO_INC_ARGS, 100, 60)
     stop = multiprocessing.Event()
     burners = [multiprocessing.Process(target=burn, args=(stop,), daemon=True)
-               for _ in range(max(2, os.cpu_count() or 2))]
+               for _ in range(max(2, allowed_cpus()))]
     for b in burners:
         b.start()
     try:

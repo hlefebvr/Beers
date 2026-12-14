@@ -67,6 +67,10 @@
 #include <atomic>
 #include <vector>
 
+#ifdef __linux__
+#include <sched.h>
+#endif
+
 #include <beers/core/bilevel_heuristic.h>
 #include <beers/core/kkt_reformulation.h>
 #include <beers/core/solver.h>
@@ -87,6 +91,19 @@ using beers_test::check;
 
 namespace
 {
+  // The CPUs this process may run on (taskset, a cpuset), not every CPU of
+  // the machine; elsewhere than Linux, every CPU.
+  unsigned allowed_cpus()
+  {
+#ifdef __linux__
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) == 0 && CPU_COUNT(&set) > 0)
+      return static_cast<unsigned>(CPU_COUNT(&set));
+#endif
+    return std::max(1u, std::thread::hardware_concurrency());
+  }
+
   const char* status_name(SubmitStatus s)
   {
     switch (s)
@@ -1146,11 +1163,12 @@ namespace
         return 2;
       }
 
-    // UH_LOAD=1: busy threads on every core for the whole solve
+    // UH_LOAD=1: busy threads on every CPU this process may use for the
+    // whole solve
     std::atomic<bool> hog_stop{false};
     std::vector<std::thread> hogs;
     if (std::getenv("UH_LOAD"))
-      for (unsigned t = 0; t < 2 * std::max(1u, std::thread::hardware_concurrency()); ++t)
+      for (unsigned t = 0; t < 2 * allowed_cpus(); ++t)
         hogs.emplace_back([&hog_stop] {
           volatile double z = 1.0;
           while (!hog_stop.load(std::memory_order_relaxed)) z = z * 1.0000001 + 1e-9;
