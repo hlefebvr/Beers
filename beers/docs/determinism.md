@@ -889,10 +889,11 @@ without an incumbent: no clamp, same measure, no block solve stops on its
 time limit before that limit elapsed in its own wall time);
 `beers_node_padm_work_budget` checks the same measure in its two clamped runs.
 
-# PADM: partial minimum without confirming solves (issue #448, 2026-12-14)
+# PADM: partial minimum without the confirming alternation (issue #448, 2026-12-14)
 
-The PADM loop declares a partial minimum without the confirming solves once one block's point
-does not change ([heuristics](heuristics.md), "Partial minimum without confirming solves"). The
-decision reads the blocks' points, the penalty and per-block edit counts, never a clock, so it
-is deterministic. A skipped solve charges no work: every budget the run reads is reached later
-or not at all, which is how trees change.
+The PADM loop declares a partial minimum without the confirming alternation once the 1st
+block's next costs equal its last ones ([heuristics](heuristics.md), "Partial minimum without
+the confirming alternation"). The decision compares the 1st block's costs exactly, built from
+the 2nd block's point and the penalty, never a clock, so it is deterministic. A counted
+confirmation solves nothing and charges no work: every budget the run reads is reached later or
+not at all, which is how trees can change.

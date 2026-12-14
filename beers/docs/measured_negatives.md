@@ -98,7 +98,7 @@ wall time on bmilplib and xuLarge and 1.5-2.0 on interKP, lseu and mine-90-10. B
 solves of a block only the costs change (and the objective cut's right-hand side in an
 improvement round); 4 to 14 of 11 to 30 block solves of a run repeat the previous solve
 exactly; the partial minimum is now declared without them ([heuristics.md](heuristics.md),
-"Partial minimum without confirming solves").
+"Partial minimum without the confirming alternation").
 A run needs 9 to 11 alternations for its first point (penalty 16 or 32 at that point, from 1 in
 doublings, two alternations per penalty); the improvement round after it starts again at 1.
 

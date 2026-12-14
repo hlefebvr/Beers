@@ -565,8 +565,11 @@ now checks that equality (`PadmReformulation::first_costs_repeat`, the next cost
 the penalty times the dual change, up to a penalty of 1e6, and the loop solves it as before).
 Costs rather than the 2nd block's point: a change in duals that do not enter the 1st block's
 costs leaves its model as it is (mitre-0.500000 under `-r mip-lp`: 4 such confirmations in its
-root run, which a test on the 2nd block's point missed, re-solving the MIP and taking another
-path). If it holds, the loop runs the checks it runs before an alternation
+root run; a test on the 2nd block's point missed them, and the re-solves did not only cost work:
+the run took another path, 5 alternations and 1 penalty update instead of 8 and 3, so a re-solve
+of the same MIP from another start returned another point). With a MIP 1st block a real
+confirming solve starts from another MIP start and could return another of several optima; the
+rule takes the last one, as the memory of #460 did. If it holds, the loop runs the checks it runs before an alternation
 (`terminator_`: maximum iterations, stop, tick and wall limits), counts the confirming
 alternation as made (iteration and inner iteration, one more unimproved objective, the partial
 minimum) without solving it, and acts on the partial minimum at once
