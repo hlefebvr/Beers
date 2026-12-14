@@ -21,6 +21,70 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Paced root PADM runs (2026-12-14, issue #448, PR #450)
+
+**Rule tried.** Root PADM runs on a MIP 1st block may together have spent at most the work the
+solve has done so far (synthetic ticks: presolve, root LP and everything after). A run that
+reaches that mark pauses between two alternations and waits; every later callback (root
+separation rounds, end of the root, dives) continues it up to the new mark and offers its
+newest point when the callback's injection is free. The final form kept one paused run (a
+second root pass or a restarted root continues it), charged every part like the first, and
+paced on ticks in both modes; while a run waited, the lifted and alternate-seed runs were not
+made and node PADM (same instance) waited. Code: branch `archive/padm-paced-root-v2`, measured
+at its tip 2d36754ad2 (the pacing code of 7fcf57eecb on the repeat removal of #460).
+
+**Headline** (`-r mip-lp -t 300 -j 1`, seed 0, 89-instance panel of #428 and #447; one paired
+run base fd1a5f1736 against the repeat removal of #460 plus pacing, on an idle machine, the 59
+instances solved in both arms): wall 0.866 (shift 10), bmilplib 0.444, xuLarge 0.846, general
+0.991, interKP 1.005; root PADM charged 431 -> 315 effort seconds, node PADM 304 -> 235; time
+to the first incumbent 2.9 -> 1.6 s. On the 30 runs unsolved in both arms (the same machine,
+against the repeat removal alone) root PADM charged 589 -> 552 effort seconds: on hard
+instances the work is deferred, not saved.
+
+**Where the wall time goes** (paired against the repeat removal alone, block-solve traces;
+seconds, change of total = root PADM + node PADM + rest):
+
+| instance | total | root PADM | node PADM | rest | paced run ended |
+|---|---|---|---|---|---|
+| bmilplib_210_2 | -5.7 | -5.3 | 0 | -0.3 | paused |
+| bmilplib_310_10 | -9.2 | -9.2 (1 alternation instead of 26) | 0 | +0.1 | paused |
+| bmilplib_360_4 | -1.4 | +0.5 | -10.5 | +8.6 | paused, with a point |
+| bmilplib_460_1 | -21.9 | -12.5 | -5.5 | -3.9 | paused |
+| comp21-2idx_0_100 | -11.8 | -12.1 | 0 | +0.3 | paused |
+| xuLarge500-4 | -32.3 | -9.9 | -20.4 | -2.0 | paused |
+| xuLarge500-6 | -25.7 | -15.0 | -10.5 | -0.2 | paused |
+| xuLarge700-9 | +4.1 | +0.2 | +4.3 | -0.5 | finished |
+| general20-30-20-20-20-8 | +7.3 | 0 | +0.2 | +7.1 | finished |
+| general30-30-30-20-20-4 | +21.1 | -0.1 | +0.5 | +20.6 | finished |
+| plusBCPIns_15_9_4 | +11.2 | 0 | 0 | +11.2 | finished |
+| interKP-200-100-3-2 | +3.3 | 0 | -0.1 | +3.3 | finished |
+
+Over the 13 solved runs of that set: total -69 s = root PADM -71, node PADM -42, tree +44. The
+gain comes from runs whose solve ends while the run is paused (its remaining alternations never
+run): 25 of 60 solved panel runs end so (bmilplib, xuLarge500-4/-6, comp21, mine-90-10_50_50,
+milp_30_30_30_2310_10_29, lseu-0.1, ...). About 40 % of it is a side effect: node PADM waits
+while a run is paused, so on those runs it never runs at all. Later slices do not make cheaper
+block solves (wall per block solve xuLarge500-4 2.55 vs 2.59 s, bmilplib_360_4 1.36 vs 1.40 s),
+and the charge per wall second is the same in root and tree slices (0.59 vs 0.64); the charge
+falls less than the wall because the solves not made are charged at 0.59-0.96 of their wall.
+
+**What it cost.** On the 26 solved and 11 unsolved runs that pause and later finish, PADM's
+points arrive later: general20-30-20-20-20-8 and general30-30-30-20-20-4 get their second point
+in the first separation rounds instead of the root table (more nodes on 3 of 4 and 2 of 4 seeds
+1-4, all solved); on K5050W12.KNP PADM no longer contributes (CLNS finds the optimum). Unsolved
+runs, same machine: primal bound better on pg5_34 (-11 527 -> -12 262) and mine-90-10_0_100,
+worse on exp-1-500-5-5 (+7.5 %), nw04-0.1 (17 882 -> 18 934), tbfp-network (64.42 -> 65.42) and
+OR5x500-0.25_2 (+0.09 %). Under `-r lp-lp` the 72 exact-row networks (MIP 1st block) stay solved
+with the same optima, 40 change their trees, time 1.004 (`rndgraph-*` 1.020, `tree-*` 0.939);
+runs restarting from the tree `rndgraph-*` 8 -> 5, and rndgraph-50_1-3-3_002 restarts on none of
+the seeds 0-9 (the test of the capacity-link remap at a tree restart lost its restart). The
+literature preset has no MIP block under `-r lp-lp` and was unchanged (31 instances).
+
+**Why not shipped.** It is a second behaviour for MIP blocks, not a parameter of one: root PADM
+would run as one chain on LP blocks and as a split chain (paused runs, skipped lifted and
+alternate-seed runs, waiting node PADM, lanes unpaced) on MIP blocks. Owner decision: the
+budget question goes to issue #461.
+
 ### Cheaper and fewer PADM MIP block solves (2026-12-14, issue #448)
 
 Issue #448 asked for the cost of root PADM on MIP blocks under `-r mip-lp` (1831 s over the 434
@@ -33,8 +97,8 @@ tree 2-23 %; 2 to 15 root restarts per block solve, each a presolve and a root a
 wall time on bmilplib and xuLarge and 1.5-2.0 on interKP, lseu and mine-90-10. Between two
 solves of a block only the costs change (and the objective cut's right-hand side in an
 improvement round); 4 to 14 of 11 to 30 block solves of a run repeat the previous solve
-exactly, which the repeat removal ships for ([heuristics.md](heuristics.md), "Repeated block
-solves").
+exactly; the partial minimum is now declared without them ([heuristics.md](heuristics.md),
+"Partial minimum without the confirming alternation").
 A run needs 9 to 11 alternations for its first point (penalty 16 or 32 at that point, from 1 in
 doublings, two alternations per penalty); the improvement round after it starts again at 1.
 

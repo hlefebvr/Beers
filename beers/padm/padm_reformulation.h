@@ -259,6 +259,15 @@ namespace beers
       update_1st(Real penalty_param);
 
       /**
+       *  @brief  The 1st block's next costs (built from the 2nd block's
+       *          current point at `penalty_param`) equal, exactly, the
+       *          costs its last update_1st set: the next 1st model is the
+       *          last one.  False before the first update_1st.
+       */
+      bool
+      first_costs_repeat(Real penalty_param);
+
+      /**
        *  @brief  Fix variables in the objective in 2nd model.
        */
       void
@@ -460,6 +469,10 @@ namespace beers
       { return block_1st_.max_primal_infeasibility(); }
 
     private:
+      /// The 1st block's costs at `penalty_param` from the 2nd block's
+      /// current point (update_1st, first_costs_repeat).
+      void costs_1st(Real penalty_param, RealVector& coeffs);
+
 
       /**
        *  @brief  Build the 1st model.
@@ -500,6 +513,7 @@ namespace beers
       RealVector base_coeffs_2nd_; //< Invariant objective part of the 2nd model (b, bounds)
       // per-iteration dense objective scratch buffers (see update_1st/2nd)
       RealVector coeffs_scratch_1st_;
+      RealVector costs_check_1st_;  //< first_costs_repeat's scratch
       RealVector coeffs_scratch_2nd_;
       RealVector seeded_2nd_;      //< Warm-start 2nd-block solution (until first solve_2nd)
       RealVector seeded_1st_;      //< Warm-start 1st-block solution (until first solve_1st)

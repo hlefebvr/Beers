@@ -889,12 +889,11 @@ without an incumbent: no clamp, same measure, no block solve stops on its
 time limit before that limit elapsed in its own wall time);
 `beers_node_padm_work_budget` checks the same measure in its two clamped runs.
 
-# MIP-block PADM: repeated solves (issue #448, 2026-12-14)
+# PADM: partial minimum without the confirming alternation (issue #448, 2026-12-14)
 
-A MIP block solve whose model is unchanged since the block's last optimal solve returns that
-solution and charges no work: nothing was solved ([heuristics](heuristics.md), "Repeated
-block solves"). Whether a solve is repeated is decided on the model's data alone (costs,
-bounds, right-hand sides, options, MIP start), so it is deterministic. A re-solve could
-return another of the block's optima, so the run is not guaranteed to equal one that re-solves;
-on the #448 panel the two trees that change change through the charge: every budget the run
-reads is reached later or not at all.
+The PADM loop declares a partial minimum without the confirming alternation once the 1st
+block's next costs equal its last ones ([heuristics](heuristics.md), "Partial minimum without
+the confirming alternation"). The decision compares the 1st block's costs exactly, built from
+the 2nd block's point and the penalty, never a clock, so it is deterministic. A counted
+confirmation solves nothing and charges no work: every budget the run reads is reached later or
+not at all, which is how trees can change.

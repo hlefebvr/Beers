@@ -41,10 +41,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
-- A PADM MIP block whose model is unchanged since its last optimal solve returns that
-  solution instead of solving again: under `-r mip-lp` 4 to 14 of a root run's 11 to 30 block
-  solves were such repeats (89-instance panel: same 59 solved, 57 trees unchanged, wall time
-  0.941, bmilplib 0.770; #448).
+- PADM declares a partial minimum without the confirming alternation once the 1st block's
+  next costs equal its last ones, one rule for LP and MIP blocks: under `-r mip-lp` 4 to 14 of a root
+  run's 11 to 30 MIP block solves were such confirmations (89-instance panel: same 59 solved,
+  wall time 0.941, bmilplib 0.770; `-r lp-lp` trees unchanged) (#448, #460, #462).
 - Website: the home page and How it's brewed say that Beers is a hard fork of
   HiGHS 1.15.1, what it keeps of HiGHS and what Beers added, with the request
   to cite HiGHS; `AUTHORS` and `beers/README.md` point to HiGHS as well.
