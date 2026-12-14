@@ -713,7 +713,10 @@ void LambdaCleanup::build(const HighsMipSolverData& mipdata) {
 
   built = true;
   build_status = BuildStatus::kOk;
-  if (std::getenv("BEERS_LAMBDA_CLEANUP_DIAG")) {
+  // Raw std::cout: a silenced solve (output_flag=false) prints nothing
+  // (issue #445).
+  if (mipsolver.options_mip_->output_flag &&
+      std::getenv("BEERS_LAMBDA_CLEANUP_DIAG")) {
     size_t fixed_rows = 0, fixed_nnz = 0;
     for (const auto& r : rows) {
       if (!r.fixed_entries.empty()) ++fixed_rows;

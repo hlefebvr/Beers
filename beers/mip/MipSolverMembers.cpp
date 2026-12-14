@@ -161,7 +161,10 @@ if (!submip) {
   for (HighsMipWorker& worker : mipdata_->workers)
     if (worker.sepa_ptr_) worker.sepa_ptr_->flushCutStats();
 }
-if (!submip && std::getenv("BEERS_NODE_PROFILE") && mipdata_->node_eval_count_) {
+// Raw std::cout as well: a silenced solve (a PADM block MIP, possibly on a
+// lane thread) prints nothing (see reportRootTimingBlock).
+if (!submip && options_mip_->output_flag && std::getenv("BEERS_NODE_PROFILE") &&
+    mipdata_->node_eval_count_) {
   const double p = mipdata_->node_prop_time_;
   const double l = mipdata_->node_lp_time_;
   const int64_t n = mipdata_->node_eval_count_;
@@ -289,7 +292,8 @@ if (!submip && std::getenv("BEERS_FACE_CANON_STATS")) {
 // is default-ON this would otherwise write to stdout on every solve of a
 // pair-carrying model, ignoring output_flag/log_options -- a behaviour
 // change for library consumers and for anything parsing solver output.
-if (!submip && options_mip_->bilevel_dual_cleanup &&
+if (!submip && options_mip_->output_flag &&
+    options_mip_->bilevel_dual_cleanup &&
     std::getenv("BEERS_LAMBDA_CLEANUP_STATS")) {
   const auto& lc = mipdata_->lambda_cleanup_;
   // repair_attempts_ in the gate too: the user-solution repair can fire at
@@ -567,7 +571,13 @@ void reportRootTimingBlock(const HighsMipSolver& solver,
                            const double root_timing_presolve,
                            const double root_timing_setup,
                            const RootTimingBaseline& base) {
-  if (solver.submip ||
+  // Honor output_flag, as reportRunBanner does: the block goes to raw
+  // std::cout, and a silenced solve can run off the main thread.  The PADM
+  // lanes solve their MIP blocks (output_flag=false) on their own threads
+  // while the root pass holds CoutSilencer, which points std::cout at an
+  // ostringstream: two blocks written at once grew that buffer from two
+  // threads and corrupted the heap (issue #445).
+  if (solver.submip || !solver.options_mip_->output_flag ||
       !beers::util::beers_env_on("BEERS_VERBOSE", false))
     return;
   const HighsMipSolverData& mipdata = *solver.mipdata_;

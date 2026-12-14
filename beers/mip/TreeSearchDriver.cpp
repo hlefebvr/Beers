@@ -1879,7 +1879,10 @@ bool TreeSearchDriver::run() {
     // says so.  queues-peak: the largest footprint of all worker queues
     // together; live-peak: the largest footprint of one live queue.
     auto reportAsyncTree = [&](const char* tail) {
-      if (!submip && beers::util::beers_env_on("BEERS_VERBOSE", false)) {
+      // A silenced solve (output_flag=false) writes nothing to std::cout
+      // (issue #445).
+      if (!submip && options_mip_->output_flag &&
+          beers::util::beers_env_on("BEERS_VERBOSE", false)) {
         double live_peak = 0;
         for (HighsInt i = 0; i < k; ++i)
           live_peak = std::max(live_peak, W[i].nodequeue.peakFootprintBytes());
