@@ -465,14 +465,40 @@ if(BUILD_BEERS)
               --require-optimal --reference-optimum -134.666666667
               --require "^[[]heuristics[]] enabled under mip-lp: 50 integer leader columns$"
               --require "^ +[*] +Completion +-134[.]666")
-    # PADM: on K5050W12.KNP (50 integer leader columns) its first block is a
-    # MIP, and its point is the optimum 4 562 and the injected one.
-    _beers_test(beers_K5050W12.KNP "benchmark-interdiction/K5050W12.KNP" 30
+    # PADM: on interKP-400-100-4-4 (400 integer leader columns) its first
+    # block is a MIP, and its root point is the optimum 4 755 and the
+    # injected one.  On K5050W12.KNP, the case until issue #448, PADM no
+    # longer contributes: its root run is paced by the solve's work, pauses
+    # after one alternation, and CLNS finds the optimum 4 562 in the first
+    # separation round.
+    _beers_test(beers_interKP-400-100-4-4 "benchmark-interdiction/interKP-400-100-4-4" 30
               "_miplp_heuristic_padm"
               --relaxation mip-lp --threads 1 --solver-arg=-V
-              --require-optimal --reference-optimum 4562
-              --require "^[[]heuristics[]] enabled under mip-lp: 50 integer leader columns$"
-              --require "^ +[*] +PADM +4562 ")
+              --require-optimal --reference-optimum 4755
+              --require "^[[]heuristics[]] enabled under mip-lp: 400 integer leader columns$"
+              --require "^ +[*] +PADM +4755 ")
+    # Root PADM on a MIP 1st block is paced by the solve's work (issue #448;
+    # heuristics.md, "Paced root runs").  _continued: the exact
+    # strong-duality rows make rndgraph-25_1-3-3_002's 1st block a MIP under
+    # -r lp-lp; its root run pauses at the first root LP and a later
+    # callback continues it.  _one_run: on bmilplib_110_10 the end of the
+    # root runs a second root pass while the run waits; the pass continues
+    # the paused run instead of starting a second one, whose stall rescue
+    # could replace the instance the paused run refers to.
+    _beers_test(beers_padm_paced "benchmark-network-interdiction/rndgraph-25_1-3-3_002" 60
+              "_continued"
+              --threads 1 --require-optimal --reference-optimum 15
+              --require "^[[]padm-root-dbg[]] continued at work ")
+    _beers_test(beers_padm_paced "benchmark-mixed-integer/bmilplib_110_10" 60
+              "_one_run"
+              --relaxation mip-lp --threads 1 --require-optimal
+              --reference-optimum -191
+              --require "^[[]padm-root-dbg[]] continued at work "
+              --forbid "^[[]padm-root-dbg[]] iters=(?s:.*)^[[]padm-root-dbg[]] iters=")
+    set_tests_properties(beers_padm_paced_continued PROPERTIES
+      ENVIRONMENT "BEERS_PADM_DEBUG=1")
+    set_tests_properties(beers_padm_paced_one_run PROPERTIES
+      ENVIRONMENT "BEERS_PADM_DEBUG=1;BEERS_ALLOW_MIP_LP=1")
     # The dual vertex search: on bmilplib_410_8 (410 integer leader columns,
     # which the root-LP lane walks fixed: int_fixed=410) the lane's point is
     # the injected one.  The completion and PADM are off, so the case shows
@@ -806,7 +832,7 @@ if(BUILD_BEERS)
       beers_K5050W12.KNP_miplp_sd_restart
       beers_h80x6320d_0_100_miplp_heuristics_on
       beers_T1-6-2_miplp_heuristic_completion
-      beers_K5050W12.KNP_miplp_heuristic_padm
+      beers_interKP-400-100-4-4_miplp_heuristic_padm
       beers_bmilplib_410_8_miplp_heuristic_dvs
       PROPERTIES ENVIRONMENT "BEERS_ALLOW_MIP_LP=1")
 
@@ -2081,19 +2107,18 @@ if(BUILD_BEERS)
     #   _j2       two workers run the asynchronous tree, with the lazy
     #             capacity cuts.  Some runs restart, some do not (the trigger
     #             depends on worker timing); the optimum must hold either way.
-    #   _restart  one thread at seed 0 restarts once from the tree (seed 2
-    #             until PADM's MIP first blocks lost their sub-MIPs, probing
-    #             and enumeration, issue #104; seeds 0, 8 and 9 restart and
-    #             separate after it now), so the capacity links and the product columns
-    #             go through the restart presolve's column remap.  The run
-    #             must separate capacity cuts AFTER the restart:
-    #             BEERS_SD_CAPBOUND_DEBUG prints the remap of the links per
-    #             presolve ("gen 2" = after the first restart of this solve; a
-    #             sub-MIP's own presolve prints "gen 1") and each separation
-    #             round with cuts, both on stderr, so their order is the
-    #             order of events.  The pattern asks for links surviving the
-    #             gen-2 remap and then a round with cuts before any other
-    #             remap line.
+    #   _restart  one thread at seed 0.  Until issue #448 this run restarted
+    #             once from the tree (the incumbent trigger, after the root
+    #             PADM point), so the capacity links and the product columns
+    #             went through the restart presolve's column remap and the
+    #             case asked for capacity cuts separated after it
+    #             (BEERS_SD_CAPBOUND_DEBUG, "gen 2").  With the root PADM run
+    #             paced by the solve's work its point arrives in the tree, no
+    #             seed of 0-9 restarts, and neither does the run with the
+    #             completion on or root PADM off; the case now asks only for
+    #             the optimum and capacity bounds.  The remap of the links at
+    #             a tree restart has no case left (heuristics.md, "Paced root
+    #             runs").
     _beers_test(beers_rndgraph50 "benchmark-network-interdiction/rndgraph-50_1-3-3_002" 60
               "_lplp_sd_exact_implied_binary_j2"
               --threads 2 --require-optimal --reference-optimum 9
@@ -2105,9 +2130,7 @@ if(BUILD_BEERS)
               --threads 1 --require-optimal --reference-optimum 9
               --solver-arg=--seed --solver-arg=0
               --require "^Detected implied-binary leader with bounded follower duals"
-              --require "^.pair-restart. #1 "
-              --require "^ +[1-9][0-9]* SD capacity bound [(]"
-              --require "^[[]sd-capbound-remap[]] [1-9][0-9]*/[0-9]+ links survive presolve .*, gen 2,.*$(?s:.)(?:(?![[]sd-capbound-remap[]]).*$(?s:.))*?[[]sd-capbound-lazy[]] Z=.* -> [1-9][0-9]* tightened")
+              --require "^ +[1-9][0-9]* SD capacity bound [(]")
     set_tests_properties(
       beers_rndgraph50_lplp_sd_exact_implied_binary_j2
       PROPERTIES PROCESSORS 2)
@@ -2341,12 +2364,17 @@ if(BUILD_BEERS)
     # addRow drop the coefficient (sdRootDeliverRow).  Before, addRow dropped
     # it, the row landed uncounted, and the stock restart that follows the
     # root PADM incumbent threw in its presolve (vector::_M_default_append).
-    # The run must restart and prove the reference optimum 67/5.
+    # The run must restart and prove the reference optimum 67/5.  The
+    # restart needs an incumbent at the end of the root: since issue #448
+    # the root PADM run (the literature preset's only root heuristic) is
+    # paced by the solve's work and on this tiny model delivers its point in
+    # the tree, so the case turns the completion on to supply it.
     _beers_test(beers_synth_sd_rowwise_lb02104 "synthetic/synth_sd_rowwise_lb02104" 30
               "_miplp_literature_tiny_coefficient"
               --relaxation mip-lp --threads 1 --require-optimal
               --reference-optimum 13.4
               --solver-arg=--preset --solver-arg=literature --solver-arg=-V
+              --solver-arg=-o --solver-arg=bilevel_greedy=on
               --require "REFUSED an SD corner row [(]family 3, 4 nonzeros[)]: a coefficient below the delivery threshold"
               --require "inactive integer columns, restarting")
     set_tests_properties(beers_synth_sd_rowwise_lb02104_miplp_literature_tiny_coefficient
