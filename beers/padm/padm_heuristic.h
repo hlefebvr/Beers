@@ -141,6 +141,10 @@ namespace beers
 	  : options.tick_limit();
       }
       Count         improvement_rounds()        const { return improvement_rounds_; }
+      /// Confirming alternations counted as made without solving them: the
+      /// 1st block's next model was its last one, so the partial minimum
+      /// was known.
+      Count         confirmations_skipped()     const { return confirmations_skipped_; }
       RealVector   primal_solution()           const
       { return incumbent_solution_.empty() ? solution_1st_prev_ : incumbent_solution_; }
       const RealVector& incumbent_solution_2nd() const { return incumbent_solution_2nd_; }
@@ -289,6 +293,20 @@ namespace beers
       void
       eval_partial_minimum();
 
+      /**
+       *  @brief  The loop's decision on the iterate just evaluated:
+       *          improvement round or end on a feasible point, or a
+       *          penalty update.  False when it changes nothing.
+       */
+      bool
+      act_on_iterate(const Options& options);
+
+      /// The 1st block's next model is its last one (its next costs equal
+      /// its last ones, PadmReformulation::first_costs_repeat) and both last
+      /// answers are certified solves: the confirming alternation would
+      /// return what is known.
+      bool first_model_unchanged() const;
+
 
       /**
        *  @brief  Update the penalty parameter.
@@ -394,6 +412,7 @@ namespace beers
       RealVector incumbent_solution_;	//< Best bilevel feasible solution of the 1st problem
       RealVector incumbent_solution_2nd_; //< Matching 2nd-problem (dual) solution
       RealVector solution_at_penalty_update_; //< 1st solution at the last penalty update
+      Count      confirmations_skipped_ = Count(0);  //< see confirmations_skipped
       RealVector warmstart_2nd_;      //< External dual warm start for the ADM loop
       RealVector warmstart_1st_;      //< External primal warm start (opens with the 2nd problem)
       //@}

@@ -3099,6 +3099,7 @@ namespace beers
                     << " clamp=" << (padm_options.clamp_every_solve()
                                      ? padm_options.clamp_factor() : 0.0)
                     << "x wall=" << since(t0)
+                    << " confirmations_skipped=" << padm.confirmations_skipped()
                     << "\n";
 
         res.secs = since(t0);
@@ -3609,7 +3610,8 @@ namespace beers
                         << " charged=" << padm_secs << "s wall="
                         << std::chrono::duration<double>(
                              std::chrono::steady_clock::now() - padm_t0).count()
-                        << "s\n";
+                        << "s confirmations_skipped="
+                        << padm.confirmations_skipped() << "\n";
 
             if (trace_on)
               std::fprintf(stderr,

@@ -204,10 +204,9 @@ PadmReformulation::set_solver_controls(
       }
 
 void
-PadmReformulation::update_1st(Real penalty_param)
+PadmReformulation::costs_1st(Real penalty_param, RealVector& coeffs)
       {
-	// 1. update the linear coeffs, starting from the invariant part
-	// cu^T x + du^T y (cached on first call)
+	// 1. the invariant part cu^T x + du^T y (cached on first call)
 	if (base_coeffs_1st_.empty())
 	  {
 	    base_coeffs_1st_.assign(block_1st_.num_vars(), 0);
@@ -228,10 +227,9 @@ PadmReformulation::update_1st(Real penalty_param)
 		base_coeffs_1st_[idx] += val;
 	      }
 	  }
-	// member scratch: copies the cached base INTO the existing buffer
-	// instead of allocating a fresh dense vector per ADM iteration
-	coeffs_scratch_1st_ = base_coeffs_1st_;
-	RealVector& coeffs = coeffs_scratch_1st_;
+	// copies the cached base INTO the caller's buffer instead of
+	// allocating a fresh dense vector per ADM iteration
+	coeffs = base_coeffs_1st_;
 
 	/// - (mu*C^T lambda)^T x
 	/// fetch the 2nd solution once instead of one X() call per nonzero
@@ -252,10 +250,25 @@ PadmReformulation::update_1st(Real penalty_param)
 	    Real val = data_.dl.value(pos);
 	    coeffs[idx] -= penalty_param*val;
 	  }
+      }
 
-	// set linear objective coefficents
-	block_1st_.set_costs(coeffs);
+void
+PadmReformulation::update_1st(Real penalty_param)
+      {
+	costs_1st(penalty_param, coeffs_scratch_1st_);
+	block_1st_.set_costs(coeffs_scratch_1st_);
+      }
 
+bool
+PadmReformulation::first_costs_repeat(Real penalty_param)
+      {
+	// The 1st block's last costs are coeffs_scratch_1st_ (update_1st);
+	// the next ones, built the same way from the 2nd block's point now,
+	// are compared exactly.  A 2nd-block change in duals that do not
+	// enter the costs leaves them equal.
+	if (coeffs_scratch_1st_.empty()) return false;
+	costs_1st(penalty_param, costs_check_1st_);
+	return costs_check_1st_ == coeffs_scratch_1st_;
       }
 
 void
