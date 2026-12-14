@@ -27,6 +27,7 @@
 #define BEERS_HAVE_BACKTRACE 1
 #endif
 
+#include "beers/lp_iface/BeersHighsConversions.h"
 #include "beers/lp_iface/BeersLpRoutes.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
@@ -647,10 +648,10 @@ static void dumpBefore(const BeersDumpSource& src, const LpSolveRequest& request
       d.basis.row_status.resize(size_t(num_row));
       for (HighsInt j = 0; j < num_col; ++j)
         d.basis.col_status[size_t(j)] =
-            static_cast<LpBasisStatus>(h.getBasisStatus(j));
+            lp_iface_conversions::lpBasisStatus(h.getBasisStatus(j));
       for (HighsInt i = 0; i < num_row; ++i)
         d.basis.row_status[size_t(i)] =
-            static_cast<LpBasisStatus>(h.getBasisStatus(num_col + i));
+            lp_iface_conversions::lpBasisStatus(h.getBasisStatus(num_col + i));
     }
     captureOptions(h.getOptions(), !src.lp->runEntry(), d);
   }

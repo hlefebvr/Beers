@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "beers/lp_iface/BeersHighsConversions.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/lp_iface/LpSolverTypes.h"
 #include "util/HVector.h"
@@ -268,10 +269,11 @@ class BeersObjectLp {
   void getBasisStatuses(std::vector<LpBasisStatus>& col_status,
                         std::vector<LpBasisStatus>& row_status) const;
   LpBasisStatus colBasisStatus(HighsInt col) const {
-    return static_cast<LpBasisStatus>(lp_.getBasisStatus(col));
+    return lp_iface_conversions::lpBasisStatus(lp_.getBasisStatus(col));
   }
   LpBasisStatus rowBasisStatus(HighsInt row) const {
-    return static_cast<LpBasisStatus>(lp_.getBasisStatus(lp_.getNumCol() + row));
+    return lp_iface_conversions::lpBasisStatus(
+        lp_.getBasisStatus(lp_.getNumCol() + row));
   }
   void keepStart(LpStartTag& tag);
   void releaseStart(const LpStartTag& tag);
@@ -310,12 +312,9 @@ class BeersObjectLp {
 
   static LpReturn lpReturn(HighsStatus status);
   // The neutral model of a continuous HighsLp (kError for any other) and
-  // back; the rvalue form moves the vectors.
+  // back; the rvalue form moves the vectors (BeersHighsConversions.h).
   static LpReturn fromHighsLp(const HighsLp& from, LpModel& to);
-  // The LP's matrix column-wise: the LP's own when it is, else a transpose
-  // into `scratch` with the LP's dimensions (a HighsLp built by hand may
-  // leave the matrix's own num_col_ / num_row_ unset, and the transpose
-  // would then drop every entry).
+  // The LP's matrix column-wise (BeersHighsConversions.h).
   static const HighsSparseMatrix& colwiseMatrix(const HighsLp& lp,
                                                 HighsSparseMatrix& scratch);
   static void toHighsLp(const LpModel& from, HighsLp& to);
@@ -332,7 +331,7 @@ class BeersObjectLp {
   // What an LP on a solver object offers, as the request dump records it.
   static const uint32_t kCapabilities;
   // A HighsBasis as the tree's basis (no payload) and back (any payload
-  // dropped).
+  // dropped): basisFromObject and basisToObject of BeersHighsConversions.h.
   static void fromHighsBasis(const HighsBasis& from, LpBasis& to);
   static void toHighsBasis(const LpBasis& from, HighsBasis& to);
 

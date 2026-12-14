@@ -49,6 +49,7 @@
 #include "beers/lp/DualSimplex.h"
 #include "beers/lp/Env.h"
 #include "beers/lp/Timers.h"
+#include "beers/lp_iface/BeersHighsConversions.h"
 #include "beers/lp_iface/LpEnginePresets.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "beers/check/BeersTestLp.h"
@@ -710,31 +711,19 @@ Outcome runBeers(const LpRequestDumpFile& d, const Options& o, Sequence* seq) {
 
 HighsLp toHighsLp(const LpModel& m) {
   HighsLp lp;
-  lp.num_col_ = m.num_col;
-  lp.num_row_ = m.num_row;
-  lp.sense_ = m.sense == LpSense::kMaximize ? ObjSense::kMaximize : ObjSense::kMinimize;
-  lp.offset_ = m.offset;
-  lp.col_cost_ = m.col_cost;
-  lp.col_lower_ = m.col_lower;
-  lp.col_upper_ = m.col_upper;
-  lp.row_lower_ = m.row_lower;
-  lp.row_upper_ = m.row_upper;
-  lp.a_matrix_.format_ = MatrixFormat::kColwise;
-  lp.a_matrix_.num_col_ = m.num_col;
-  lp.a_matrix_.num_row_ = m.num_row;
-  lp.a_matrix_.start_.assign(m.a_start.begin(), m.a_start.end());
-  lp.a_matrix_.index_.assign(m.a_index.begin(), m.a_index.end());
-  lp.a_matrix_.value_ = m.a_value;
+  lp_iface_conversions::highsLpOf(m, lp);
   return lp;
 }
 
+// Unlike lp_iface_conversions::lpModelOf: an empty start array becomes
+// num_col + 1 zeros, and the matrix arrays are copied without truncation.
 LpModel fromHighsLp(const HighsLp& in) {
   HighsLp lp = in;
   lp.a_matrix_.ensureColwise();
   LpModel m;
   m.num_col = LpIndex(lp.num_col_);
   m.num_row = LpIndex(lp.num_row_);
-  m.sense = lp.sense_ == ObjSense::kMaximize ? LpSense::kMaximize : LpSense::kMinimize;
+  m.sense = lp_iface_conversions::lpSense(lp.sense_);
   m.offset = lp.offset_;
   m.col_cost = lp.col_cost_;
   m.col_lower = lp.col_lower_;
@@ -835,12 +824,7 @@ Outcome runPresolveBeers(const LpRequestDumpFile& d, const Options& o) {
     ds.getRowDuals(sol.row_dual);
     LpBasis b;
     ds.getBasis(b);
-    basis.col_status.resize(b.col_status.size());
-    basis.row_status.resize(b.row_status.size());
-    for (size_t j = 0; j < b.col_status.size(); ++j)
-      basis.col_status[j] = HighsBasisStatus(uint8_t(b.col_status[j]));
-    for (size_t i = 0; i < b.row_status.size(); ++i)
-      basis.row_status[i] = HighsBasisStatus(uint8_t(b.row_status[i]));
+    lp_iface_conversions::basisStatusesToObject(b, basis);
   } else {
     // Presolve left an LP the engine does not load (no rows or no columns):
     // postsolve from the empty solution.

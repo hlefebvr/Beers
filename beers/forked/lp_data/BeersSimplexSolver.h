@@ -1,4 +1,6 @@
-// The simplex solver of a Highs object, as an abstract interface
+// The simplex solver of a Highs object, as an abstract interface: the
+// solve interface BeersSimplexSolver over the retained-state interface
+// BeersSimplexRetainedState
 //
 // A Highs object holds exactly one simplex solver and reaches it only
 // through this interface. The object owns the model, basis, solution,
@@ -295,12 +297,275 @@ enum : int {
   kBeersSimplexOwnBasisNeutralLp = 1,
 };
 
-class BeersSimplexSolver {
+// The retained-state interface of the simplex solver: what an
+// implementation keeps between solves (its basis and factor, edge
+// weights, the saved iterate, the bound, cost and other edits it
+// follows, and the retained states of the engine implementation) and
+// the calls that read or change it. The solve interface
+// (BeersSimplexSolver) extends it; the object holds its simplex solver
+// through that one.
+class BeersSimplexRetainedState {
+ public:
+  BeersSimplexRetainedState() = default;
+  BeersSimplexRetainedState(const BeersSimplexRetainedState&) = delete;
+  BeersSimplexRetainedState& operator=(const BeersSimplexRetainedState&) =
+      delete;
+  virtual ~BeersSimplexRetainedState() = default;
+
+  // Discard all retained data (the next LP may have other dimensions)
+  virtual void clear() = 0;
+  // Keep the retained data allocated but mark it unusable
+  virtual void invalidate() = 0;
+
+  // Model edits. After each edit of its LP that changes columns, rows,
+  // bounds, costs, a coefficient or scaling, the object calls one of
+  // these, once the LP and the object's basis are edited, so lp has
+  // the new dimensions and data. Not notified (the built-in reads them
+  // from the LP when it is moved in for the next solve): objective sense
+  // and offset changes and integrality changes; passHessian clears the
+  // solver through clear(). An implementation keeping an incremental
+  // edit log needs hooks for those first (see simplex_interface.md).
+  //
+  // Index collections name the edited entries. For deletions they are
+  // in the index space before the edit, with dimension_ the old size;
+  // a mask is the deletion mask during the call only (the object
+  // rewrites mask_ to new indices right after it), so copy it, do not
+  // keep a pointer. Added data is the tail of lp; the new matrix entries
+  // are also passed on their own (column-wise for columns, row-wise for
+  // rows), scaled by lp.scale_ when lp.scale_.has_scaling.
+  virtual void onAddCols(const HighsLp& lp, const HighsBasis& basis,
+                         const HighsSparseMatrix& new_cols) = 0;
+  virtual void onAddRows(const HighsLp& lp, const HighsBasis& basis,
+                         const HighsSparseMatrix& new_rows) = 0;
+  virtual void onDeleteCols(const HighsLp& lp,
+                            const HighsIndexCollection& deleted) = 0;
+  virtual void onDeleteRows(const HighsLp& lp,
+                            const HighsIndexCollection& deleted) = 0;
+  // Cost and bound changes. order: when the edit came as a set, that set
+  // in the caller's order (changed holds it sorted), else nullptr.
+  virtual void onChangeCosts(const HighsLp& lp,
+                             const HighsIndexCollection& changed,
+                             const HighsInt* order) = 0;
+  // Bound changes. When the object's basis is valid, its nonbasic
+  // entries in changed already have their status for the new bounds;
+  // otherwise basis is passed unchanged. While the basis is pending the
+  // object leaves it to the implementation (it is that one's to answer
+  // for the new bounds) and basis is the object's previous copy.
+  virtual void onChangeColBounds(const HighsLp& lp, const HighsBasis& basis,
+                                 const HighsIndexCollection& changed,
+                                 const HighsInt* order) = 0;
+  virtual void onChangeRowBounds(const HighsLp& lp, const HighsBasis& basis,
+                                 const HighsIndexCollection& changed,
+                                 const HighsInt* order) = 0;
+  // value is the coefficient as stored in lp (unscaled, unlike the add
+  // hooks' entries; 0 when it was dropped as small). No basis is
+  // passed: when col is basic the object has already marked its basis
+  // alien (basis_.alien, basis_.was_alien), since the basis matrix
+  // changed.
+  virtual void onChangeCoefficient(const HighsLp& lp, HighsInt row,
+                                   HighsInt col, double value) = 0;
+  // A column or row multiplied by scale_value (nonzero; a negative
+  // value swaps the bounds and the basis status at a bound)
+  virtual void onScaleCol(const HighsLp& lp, HighsInt col,
+                          double scale_value) = 0;
+  virtual void onScaleRow(const HighsLp& lp, HighsInt row,
+                          double scale_value) = 0;
+  // The object's basis was replaced (set, read or invalidated)
+  virtual void onNewBasis() = 0;
+  // The object rewrote its LP in place outside the edit hooks above: any
+  // of the bounds, costs, matrix values, objective sense and offset may
+  // differ from what the implementation saw (user objective and bound
+  // scaling and unscaling, infinite-cost handling and its restore,
+  // semi-variable modifications, the fixed
+  // discrete columns of a solution's completion and their restore, the
+  // dual-ray re-solve's costs restored, a sense
+  // or offset change). An implementation keeping a copy of the LP treats
+  // it as stale; the built-in reads the LP at every solve.
+  virtual void onLpRewritten() = 0;
+  // The object rectified crossings below the primal feasibility tolerance
+  // in place (infeasibleBoundsOk): the columns and rows listed, in
+  // ascending order, have new bounds. A bound repair, not a new LP: an
+  // implementation that follows bound edits may treat it as such. The
+  // default is the rewrite notice (the built-in does nothing on either).
+  virtual void onBoundsRepaired(const HighsLp& /*lp*/,
+                                const HighsBasis& /*basis*/,
+                                const std::vector<HighsInt>& /*cols*/,
+                                const std::vector<HighsInt>& /*rows*/) {
+    onLpRewritten();
+  }
+
+  // Basis and factor. formBasisAndFactor takes the object's basis
+  // (solver_object.basis_). When that basis is alien, or not valid but
+  // useful, it only repairs it (rank deficiency and missing basics
+  // completed by logicals, which only_from_known_basis = false allows)
+  // and returns ok without leaving a factor; otherwise it installs the
+  // basis and factors it, and a basis that cannot be factored is an
+  // error. The basic variables are in the order of the factor: j <
+  // num_col a column, num_col + i the logical of row i. The pointer
+  // basicIndex() returns, like that of dualEdgeWeights(), stays valid
+  // until the next solve, factor, edit or clear. The solves use the
+  // factor of the last solve or install, for the LP lp.
+  virtual HighsStatus formBasisAndFactor(HighsLpSolverObject& solver_object,
+                                         bool only_from_known_basis) = 0;
+  virtual bool hasInvert() const = 0;
+  virtual const HighsInt* basicIndex() const = 0;
+  // Whether variable var (column, or num_col + row for a logical) is
+  // nonbasic in the factored basis
+  virtual bool isNonbasic(HighsInt var) const = 0;
+  // vector := B^-1 vector, or B^-T vector when transpose
+  virtual void basisSolve(const HighsLp& lp, HVector& vector,
+                          bool transpose) = 0;
+  // row_ep := value times row `row` of B^-1 (a BTRAN of value * e_row)
+  virtual void basisInverseRow(const HighsLp& lp, HighsInt row, double value,
+                               HVector& row_ep) = 0;
+  // row_ep := the dual ray of the record (dualRayRecord), sparse; only
+  // called when the record holds a ray. The built-in computes it as
+  // basisInverseRow(lp, index, sign, row_ep); an implementation whose ray
+  // is not a row of B^-1 answers its own ray.
+  virtual void dualRaySparse(const HighsLp& lp, HVector& row_ep) = 0;
+  // An estimate of the condition of B (exact: computed with B^-1)
+  virtual double basisCondition(const HighsLp& lp, bool exact,
+                                bool report) const = 0;
+
+  // The saved iterate (basis, factor and edge weights) of the
+  // implementation: putIterate saves the current one, getIterate makes
+  // the saved one current and sets basis to it. hasIterateToGet() means
+  // "initialised for a new LP" (the built-in's condition for trying
+  // getIterate), not "an iterate was put"; getIterate reports an error
+  // when there is none.
+  virtual bool hasIterateToGet() const = 0;
+  virtual void putIterate() = 0;
+  virtual HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) = 0;
+  // Warm data of the last solve: dual edge weights in the order of the
+  // basic variables (nullptr when there are none)
+  virtual const double* dualEdgeWeights() const = 0;
+
+  // Consistency checks of the retained data against the object's LP
+  virtual bool retainedDataOk(const HighsLp& lp) const = 0;
+  // false when a retained factor has another number of rows
+  virtual bool factorRowCompatible(HighsInt num_row) const = 0;
+
+  // ---- Retained states ----
+  // The members below default to "none": the built-in keeps no state
+  // beyond its factor.
+  // The tag of the basis the object holds, when it is the one the
+  // implementation's current state exports or the one it last handed
+  // over (held: its own current state, not just a basis it recognises);
+  // the caller is about to keep that basis.
+  virtual bool basisTag(BeersSimplexStartTag& /*tag*/, bool& /*held*/) {
+    return false;
+  }
+  // A basis set from outside with its tag (Highs::setBasis with a tag),
+  // offered before the object checks and installs it (an implementation
+  // with retained states may take it, or hand its state over first);
+  // endBasisOffer once that setBasis is done, accepted or refused.
+  virtual void beginBasisOffer(const BeersSimplexStartTag& /*tag*/,
+                               const HighsBasis& /*basis*/) {}
+  virtual void endBasisOffer() {}
+  // The implementation's own basis form, for callers that keep their bases
+  // in it (Highs::getSimplexOwnBasis, setSimplexOwnBasis): the id of the
+  // form (kBeersSimplexOwnBasisNone: none, every call below declines). The
+  // object never reads a basis in that form, and passes one only to an
+  // implementation whose form id is the one the caller names.
+  virtual int ownBasisForm() const { return kBeersSimplexOwnBasisNone; }
+  // Write the current basis with its tag into `basis`, when a retained
+  // state holds it and the object's basis is pending (as the object's
+  // getBasis and getBasisTag would read it: valid, exact); false: nothing
+  // written. handed_out: the caller keeps the basis, as after getBasisTag
+  // (a retained state may remember it as handed out); otherwise it only
+  // reads the statuses, as from getBasis alone.
+  virtual bool readOwnBasis(void* /*basis*/, bool /*handed_out*/) {
+    return false;
+  }
+  // The status of variable var (column, or num_col + row for a logical)
+  // as the export of the pending basis would write it, read from the
+  // retained state without the export; false: the object exports.
+  virtual bool ownBasisStatus(HighsInt /*var*/,
+                              HighsBasisStatus& /*status*/) const {
+    return false;
+  }
+  // Whether that status is kBasic, read as ownBasisStatus reads it but
+  // without what only a nonbasic status needs (the side of a fixed
+  // variable); false: the object exports.
+  virtual bool ownBasisBasic(HighsInt /*var*/, bool& /*basic*/) const {
+    return false;
+  }
+  // beginBasisOffer for a basis in the own form, which carries its tag:
+  // true when a retained state took it and it is exact, with consistent
+  // what the object's consistency check (isBasisConsistent) says of it, so
+  // the object installs it without copying its statuses; false: converted
+  // holds it as a HighsBasis (as the caller would have passed it), which the
+  // object installs. endBasisOffer follows either way.
+  virtual bool beginOwnBasisOffer(const void* /*basis*/,
+                                  HighsBasis& /*converted*/,
+                                  bool& /*consistent*/) {
+    return false;
+  }
+  // A retained state kept for a later start (the tag's holder set), let
+  // go, and preferred as the next start when the current one is worse
+  virtual void keepStart(BeersSimplexStartTag& /*tag*/) {}
+  virtual void releaseStart(const BeersSimplexStartTag& /*tag*/) {}
+  virtual void preferStart(const BeersSimplexStartTag& /*tag*/) {}
+  // The bytes the retained states hold; safe to read from another thread
+  // (a relaxed read of a counter the owning thread updates)
+  virtual size_t retainedBytes() const { return 0; }
+  // The saved-iterate slot of the retained states: the state that
+  // answered the last request with these hints is kept for getIterate
+  // (kOk); kWarning: none held, nothing saved. retainedIterateSaved: a
+  // retained state is saved (by this call or by putIterate).
+  virtual HighsStatus putRetainedIterate(uint32_t /*hints*/) {
+    return HighsStatus::kWarning;
+  }
+  virtual bool retainedIterateSaved() const { return false; }
+  // A clone of source's object takes this one's immutable LP data where
+  // it is still the same LP
+  virtual void shareFrom(BeersSimplexRetainedState& /*source*/) {}
+  // Every retained state goes (the object's owner cleared the solver, set
+  // options from outside); the current answer stays readable
+  virtual void dropRetainedStates() {}
+  // Pending parts the implementation answers from a state that follows
+  // the edits itself (its answer after an edit is that state's, at the
+  // LP's new dimensions): the object leaves them pending across a
+  // dimension-changing or coefficient edit instead of exporting them
+  // first, and leaves its own copy of them as it is (stale, at the old
+  // dimensions until it reads them again).
+  virtual uint8_t partsKeptAcrossEdits() const { return 0; }
+  // Whether putIterate has an iterate to put (the object refuses
+  // otherwise)
+  virtual bool hasIterateToPut() const { return hasInvert(); }
+  // Services an implementation may answer from its retained state in the
+  // object's conventions (true, with status the call's outcome); false:
+  // the object computes them from basisSolve as for the built-in.
+  // row_vector / col_vector are dense; an index list (num_nz, indices
+  // non-null) names the nonzeros.
+  virtual bool basisInverseRowDense(const HighsLp& /*lp*/, HighsInt /*row*/,
+                                    double* /*row_vector*/,
+                                    HighsStatus& /*status*/) {
+    return false;
+  }
+  virtual bool reducedRow(const HighsLp& /*lp*/, HighsInt /*row*/,
+                          const double* /*basis_inverse_row*/,
+                          double* /*row_vector*/, HighsInt* /*num_nz*/,
+                          HighsInt* /*indices*/, HighsStatus& /*status*/) {
+    return false;
+  }
+  virtual bool reducedColumn(const HighsLp& /*lp*/, HighsInt /*col*/,
+                             double* /*col_vector*/, HighsInt* /*num_nz*/,
+                             HighsInt* /*indices*/, HighsStatus& /*status*/) {
+    return false;
+  }
+};
+
+// The solve interface of the simplex solver: the solves, the answer
+// and its lazy export, the ray records, work clocks and statistics of
+// the last solves, and the implementation's own paths, over the
+// retained-state interface it extends.
+class BeersSimplexSolver : public BeersSimplexRetainedState {
  public:
   BeersSimplexSolver() = default;
   BeersSimplexSolver(const BeersSimplexSolver&) = delete;
   BeersSimplexSolver& operator=(const BeersSimplexSolver&) = delete;
-  virtual ~BeersSimplexSolver() = default;
+  ~BeersSimplexSolver() override = default;
 
   // Solve solver_object.lp_. On return the object's model_status_,
   // basis_, solution_ and highs_info_ are set as the built-in simplex
@@ -449,125 +714,11 @@ class BeersSimplexSolver {
   virtual void exportParts(uint8_t parts, HighsSolution& solution,
                            HighsBasis& basis) = 0;
 
-  // Discard all retained data (the next LP may have other dimensions)
-  virtual void clear() = 0;
-  // Keep the retained data allocated but mark it unusable
-  virtual void invalidate() = 0;
   // Name of the LP the next solve works on, for logging
   virtual void setLpName(const std::string& name) = 0;
   // The factor pivot threshold the last solve ended with; false when
   // the last solve did not set one
   virtual bool pivotThresholdAfterSolve(double& threshold) const = 0;
-
-  // Model edits. After each edit of its LP that changes columns, rows,
-  // bounds, costs, a coefficient or scaling, the object calls one of
-  // these, once the LP and the object's basis are edited, so lp has
-  // the new dimensions and data. Not notified (the built-in reads them
-  // from the LP when it is moved in for the next solve): objective sense
-  // and offset changes and integrality changes; passHessian clears the
-  // solver through clear(). An implementation keeping an incremental
-  // edit log needs hooks for those first (see simplex_interface.md).
-  //
-  // Index collections name the edited entries. For deletions they are
-  // in the index space before the edit, with dimension_ the old size;
-  // a mask is the deletion mask during the call only (the object
-  // rewrites mask_ to new indices right after it), so copy it, do not
-  // keep a pointer. Added data is the tail of lp; the new matrix entries
-  // are also passed on their own (column-wise for columns, row-wise for
-  // rows), scaled by lp.scale_ when lp.scale_.has_scaling.
-  virtual void onAddCols(const HighsLp& lp, const HighsBasis& basis,
-                         const HighsSparseMatrix& new_cols) = 0;
-  virtual void onAddRows(const HighsLp& lp, const HighsBasis& basis,
-                         const HighsSparseMatrix& new_rows) = 0;
-  virtual void onDeleteCols(const HighsLp& lp,
-                            const HighsIndexCollection& deleted) = 0;
-  virtual void onDeleteRows(const HighsLp& lp,
-                            const HighsIndexCollection& deleted) = 0;
-  // Cost and bound changes. order: when the edit came as a set, that set
-  // in the caller's order (changed holds it sorted), else nullptr.
-  virtual void onChangeCosts(const HighsLp& lp,
-                             const HighsIndexCollection& changed,
-                             const HighsInt* order) = 0;
-  // Bound changes. When the object's basis is valid, its nonbasic
-  // entries in changed already have their status for the new bounds;
-  // otherwise basis is passed unchanged. While the basis is pending the
-  // object leaves it to the implementation (it is that one's to answer
-  // for the new bounds) and basis is the object's previous copy.
-  virtual void onChangeColBounds(const HighsLp& lp, const HighsBasis& basis,
-                                 const HighsIndexCollection& changed,
-                                 const HighsInt* order) = 0;
-  virtual void onChangeRowBounds(const HighsLp& lp, const HighsBasis& basis,
-                                 const HighsIndexCollection& changed,
-                                 const HighsInt* order) = 0;
-  // value is the coefficient as stored in lp (unscaled, unlike the add
-  // hooks' entries; 0 when it was dropped as small). No basis is
-  // passed: when col is basic the object has already marked its basis
-  // alien (basis_.alien, basis_.was_alien), since the basis matrix
-  // changed.
-  virtual void onChangeCoefficient(const HighsLp& lp, HighsInt row,
-                                   HighsInt col, double value) = 0;
-  // A column or row multiplied by scale_value (nonzero; a negative
-  // value swaps the bounds and the basis status at a bound)
-  virtual void onScaleCol(const HighsLp& lp, HighsInt col,
-                          double scale_value) = 0;
-  virtual void onScaleRow(const HighsLp& lp, HighsInt row,
-                          double scale_value) = 0;
-  // The object's basis was replaced (set, read or invalidated)
-  virtual void onNewBasis() = 0;
-  // The object rewrote its LP in place outside the edit hooks above: any
-  // of the bounds, costs, matrix values, objective sense and offset may
-  // differ from what the implementation saw (user objective and bound
-  // scaling and unscaling, infinite-cost handling and its restore,
-  // semi-variable modifications, the fixed
-  // discrete columns of a solution's completion and their restore, the
-  // dual-ray re-solve's costs restored, a sense
-  // or offset change). An implementation keeping a copy of the LP treats
-  // it as stale; the built-in reads the LP at every solve.
-  virtual void onLpRewritten() = 0;
-  // The object rectified crossings below the primal feasibility tolerance
-  // in place (infeasibleBoundsOk): the columns and rows listed, in
-  // ascending order, have new bounds. A bound repair, not a new LP: an
-  // implementation that follows bound edits may treat it as such. The
-  // default is the rewrite notice (the built-in does nothing on either).
-  virtual void onBoundsRepaired(const HighsLp& /*lp*/,
-                                const HighsBasis& /*basis*/,
-                                const std::vector<HighsInt>& /*cols*/,
-                                const std::vector<HighsInt>& /*rows*/) {
-    onLpRewritten();
-  }
-
-  // Basis and factor. formBasisAndFactor takes the object's basis
-  // (solver_object.basis_). When that basis is alien, or not valid but
-  // useful, it only repairs it (rank deficiency and missing basics
-  // completed by logicals, which only_from_known_basis = false allows)
-  // and returns ok without leaving a factor; otherwise it installs the
-  // basis and factors it, and a basis that cannot be factored is an
-  // error. The basic variables are in the order of the factor: j <
-  // num_col a column, num_col + i the logical of row i. The pointer
-  // basicIndex() returns, like that of dualEdgeWeights(), stays valid
-  // until the next solve, factor, edit or clear. The solves use the
-  // factor of the last solve or install, for the LP lp.
-  virtual HighsStatus formBasisAndFactor(HighsLpSolverObject& solver_object,
-                                         bool only_from_known_basis) = 0;
-  virtual bool hasInvert() const = 0;
-  virtual const HighsInt* basicIndex() const = 0;
-  // Whether variable var (column, or num_col + row for a logical) is
-  // nonbasic in the factored basis
-  virtual bool isNonbasic(HighsInt var) const = 0;
-  // vector := B^-1 vector, or B^-T vector when transpose
-  virtual void basisSolve(const HighsLp& lp, HVector& vector,
-                          bool transpose) = 0;
-  // row_ep := value times row `row` of B^-1 (a BTRAN of value * e_row)
-  virtual void basisInverseRow(const HighsLp& lp, HighsInt row, double value,
-                               HVector& row_ep) = 0;
-  // row_ep := the dual ray of the record (dualRayRecord), sparse; only
-  // called when the record holds a ray. The built-in computes it as
-  // basisInverseRow(lp, index, sign, row_ep); an implementation whose ray
-  // is not a row of B^-1 answers its own ray.
-  virtual void dualRaySparse(const HighsLp& lp, HVector& row_ep) = 0;
-  // An estimate of the condition of B (exact: computed with B^-1)
-  virtual double basisCondition(const HighsLp& lp, bool exact,
-                                bool report) const = 0;
 
   // Ray records of the last solve: index (kNoRayIndex: none), sign and,
   // once computed by the object, the ray's values. They are returned as
@@ -579,19 +730,6 @@ class BeersSimplexSolver {
   virtual HighsRayRecord& primalRayRecord() = 0;
   virtual void clearRayRecords() = 0;
 
-  // The saved iterate (basis, factor and edge weights) of the
-  // implementation: putIterate saves the current one, getIterate makes
-  // the saved one current and sets basis to it. hasIterateToGet() means
-  // "initialised for a new LP" (the built-in's condition for trying
-  // getIterate), not "an iterate was put"; getIterate reports an error
-  // when there is none.
-  virtual bool hasIterateToGet() const = 0;
-  virtual void putIterate() = 0;
-  virtual HighsStatus getIterate(HighsLp& lp, HighsBasis& basis) = 0;
-  // Warm data of the last solve: dual edge weights in the order of the
-  // basic variables (nullptr when there are none)
-  virtual const double* dualEdgeWeights() const = 0;
-
   // Work clocks (cumulative over the object's life) and statistics
   // (HighsSimplexStats is the built-in's structure)
   virtual double cumulativeSyntheticTick() const = 0;
@@ -600,19 +738,17 @@ class BeersSimplexSolver {
   virtual const HighsSimplexStats& stats() const = 0;
   virtual void reportStats(FILE* file) const = 0;
 
-  // Consistency checks of the retained data against the object's LP
-  virtual bool retainedDataOk(const HighsLp& lp) const = 0;
-  // false when a retained factor has another number of rows
-  virtual bool factorRowCompatible(HighsInt num_row) const = 0;
-
-  // ---- Retained states and the implementation's own paths ----
-  // The members below default to "none": the built-in keeps no state
-  // beyond its factor and answers every request by the skeleton.
+  // ---- The implementation's own paths ----
+  // The members below default to "none": the built-in answers every
+  // request by the skeleton.
   //
   // The object's members, handed once right after construction. An
   // implementation may read them at any time; it writes them only inside
-  // its own calls (resolve, exportParts, the edit hooks, onNewBasis,
-  // formBasisAndFactor, getIterate and the calls below) and only to put
+  // its own calls (resolve, exportParts, the calls below, and those of
+  // BeersSimplexRetainedState: the edit hooks, onNewBasis,
+  // formBasisAndFactor, getIterate, the basis tag and offer calls,
+  // readOwnBasis, putRetainedIterate, shareFrom and dropRetainedStates) and
+  // only to put
   // its own state in place of the object's: the basis (statuses with
   // valid, useful, alien = false) or a solution part (its vectors and
   // validity flags), clearing the part's pending bit, or the pending bit
@@ -643,115 +779,8 @@ class BeersSimplexSolver {
   virtual std::vector<double>* mutableAnswerVector(int /*which*/) {
     return nullptr;
   }
-  // The tag of the basis the object holds, when it is the one the
-  // implementation's current state exports or the one it last handed
-  // over (held: its own current state, not just a basis it recognises);
-  // the caller is about to keep that basis.
-  virtual bool basisTag(BeersSimplexStartTag& /*tag*/, bool& /*held*/) {
-    return false;
-  }
-  // A basis set from outside with its tag (Highs::setBasis with a tag),
-  // offered before the object checks and installs it (an implementation
-  // with retained states may take it, or hand its state over first);
-  // endBasisOffer once that setBasis is done, accepted or refused.
-  virtual void beginBasisOffer(const BeersSimplexStartTag& /*tag*/,
-                               const HighsBasis& /*basis*/) {}
-  virtual void endBasisOffer() {}
-  // The implementation's own basis form, for callers that keep their bases
-  // in it (Highs::getSimplexOwnBasis, setSimplexOwnBasis): the id of the
-  // form (kBeersSimplexOwnBasisNone: none, every call below declines). The
-  // object never reads a basis in that form, and passes one only to an
-  // implementation whose form id is the one the caller names.
-  virtual int ownBasisForm() const { return kBeersSimplexOwnBasisNone; }
-  // Write the current basis with its tag into `basis`, when a retained
-  // state holds it and the object's basis is pending (as the object's
-  // getBasis and getBasisTag would read it: valid, exact); false: nothing
-  // written. handed_out: the caller keeps the basis, as after getBasisTag
-  // (a retained state may remember it as handed out); otherwise it only
-  // reads the statuses, as from getBasis alone.
-  virtual bool readOwnBasis(void* /*basis*/, bool /*handed_out*/) {
-    return false;
-  }
-  // The status of variable var (column, or num_col + row for a logical)
-  // as the export of the pending basis would write it, read from the
-  // retained state without the export; false: the object exports.
-  virtual bool ownBasisStatus(HighsInt /*var*/,
-                              HighsBasisStatus& /*status*/) const {
-    return false;
-  }
-  // Whether that status is kBasic, read as ownBasisStatus reads it but
-  // without what only a nonbasic status needs (the side of a fixed
-  // variable); false: the object exports.
-  virtual bool ownBasisBasic(HighsInt /*var*/, bool& /*basic*/) const {
-    return false;
-  }
-  // beginBasisOffer for a basis in the own form, which carries its tag:
-  // true when a retained state took it and it is exact, with consistent
-  // what the object's consistency check (isBasisConsistent) says of it, so
-  // the object installs it without copying its statuses; false: converted
-  // holds it as a HighsBasis (as the caller would have passed it), which the
-  // object installs. endBasisOffer follows either way.
-  virtual bool beginOwnBasisOffer(const void* /*basis*/,
-                                  HighsBasis& /*converted*/,
-                                  bool& /*consistent*/) {
-    return false;
-  }
-  // A retained state kept for a later start (the tag's holder set), let
-  // go, and preferred as the next start when the current one is worse
-  virtual void keepStart(BeersSimplexStartTag& /*tag*/) {}
-  virtual void releaseStart(const BeersSimplexStartTag& /*tag*/) {}
-  virtual void preferStart(const BeersSimplexStartTag& /*tag*/) {}
-  // The bytes the retained states hold; safe to read from another thread
-  // (a relaxed read of a counter the owning thread updates)
-  virtual size_t retainedBytes() const { return 0; }
-  // The saved-iterate slot of the retained states: the state that
-  // answered the last request with these hints is kept for getIterate
-  // (kOk); kWarning: none held, nothing saved. retainedIterateSaved: a
-  // retained state is saved (by this call or by putIterate).
-  virtual HighsStatus putRetainedIterate(uint32_t /*hints*/) {
-    return HighsStatus::kWarning;
-  }
-  virtual bool retainedIterateSaved() const { return false; }
   // The duals of the current answer are computed when first read
   virtual void deferDualExport() {}
-  // A clone of source's object takes this one's immutable LP data where
-  // it is still the same LP
-  virtual void shareFrom(BeersSimplexSolver& /*source*/) {}
-  // Every retained state goes (the object's owner cleared the solver, set
-  // options from outside); the current answer stays readable
-  virtual void dropRetainedStates() {}
-  // Pending parts the implementation answers from a state that follows
-  // the edits itself (its answer after an edit is that state's, at the
-  // LP's new dimensions): the object leaves them pending across a
-  // dimension-changing or coefficient edit instead of exporting them
-  // first, and leaves its own copy of them as it is (stale, at the old
-  // dimensions until it reads them again).
-  virtual uint8_t partsKeptAcrossEdits() const { return 0; }
-  // Whether putIterate has an iterate to put (the object refuses
-  // otherwise)
-  virtual bool hasIterateToPut() const { return hasInvert(); }
-  // Services an implementation may answer from its retained state in the
-  // object's conventions (true, with status the call's outcome); false:
-  // the object computes them from basisSolve as for the built-in.
-  // row_vector / col_vector are dense; an index list (num_nz, indices
-  // non-null) names the nonzeros.
-  virtual bool basisInverseRowDense(const HighsLp& /*lp*/, HighsInt /*row*/,
-                                    double* /*row_vector*/,
-                                    HighsStatus& /*status*/) {
-    return false;
-  }
-  virtual bool reducedRow(const HighsLp& /*lp*/, HighsInt /*row*/,
-                          const double* /*basis_inverse_row*/,
-                          double* /*row_vector*/, HighsInt* /*num_nz*/,
-                          HighsInt* /*indices*/, HighsStatus& /*status*/) {
-    return false;
-  }
-  virtual bool reducedColumn(const HighsLp& /*lp*/, HighsInt /*col*/,
-                             double* /*col_vector*/, HighsInt* /*num_nz*/,
-                             HighsInt* /*indices*/, HighsStatus& /*status*/) {
-    return false;
-  }
-
 };
 
 // The factory of the engine implementation (BeersSimplex), which the

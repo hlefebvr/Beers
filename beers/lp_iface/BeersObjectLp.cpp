@@ -16,6 +16,7 @@
 #include <type_traits>
 
 #include "beers/util/feature_controls.h"
+#include "beers/lp_iface/BeersHighsConversions.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "beers/lp_iface/LpRouteTally.h"
@@ -199,112 +200,30 @@ const uint32_t BeersObjectLp::kCapabilities =
 // ---- Model and basis conversions --------------------------------------------------
 
 void BeersObjectLp::toHighsBasis(const LpBasis& from, HighsBasis& to) {
-  to.valid = from.valid;
-  to.alien = !from.exact;
-  // was_alien only feeds a developer log line in Highs::setBasis; an exact
-  // basis from getBasis() after a solve has was_alien = false.
-  to.was_alien = !from.exact;
-  to.col_status.resize(from.col_status.size());
-  for (size_t j = 0; j < from.col_status.size(); j++)
-    to.col_status[j] = static_cast<HighsBasisStatus>(from.col_status[j]);
-  to.row_status.resize(from.row_status.size());
-  for (size_t i = 0; i < from.row_status.size(); i++)
-    to.row_status[i] = static_cast<HighsBasisStatus>(from.row_status[i]);
+  lp_iface_conversions::basisToObject(from, to);
 }
 void BeersObjectLp::fromHighsBasis(const HighsBasis& from, LpBasis& to) {
-  to.valid = from.valid;
-  to.exact = !from.alien;
-  to.col_status.resize(from.col_status.size());
-  for (size_t j = 0; j < from.col_status.size(); j++)
-    to.col_status[j] = static_cast<LpBasisStatus>(from.col_status[j]);
-  to.row_status.resize(from.row_status.size());
-  for (size_t i = 0; i < from.row_status.size(); i++)
-    to.row_status[i] = static_cast<LpBasisStatus>(from.row_status[i]);
-  to.payload_source = BeersLpSource::kNone;
-  to.payload_values.clear();
-  to.payload_tags[0] = to.payload_tags[1] = -1;
+  lp_iface_conversions::basisFromObject(from, to);
 }
-
 
 const HighsSparseMatrix& BeersObjectLp::colwiseMatrix(
     const HighsLp& lp, HighsSparseMatrix& scratch) {
-  if (lp.a_matrix_.isColwise()) return lp.a_matrix_;
-  scratch = lp.a_matrix_;
-  // The LP's dimensions, as Highs::passModel takes them (the follower
-  // recession check's row-wise LP leaves the matrix's own unset).
-  scratch.num_col_ = lp.num_col_;
-  scratch.num_row_ = lp.num_row_;
-  scratch.ensureColwise();
-  return scratch;
+  return lp_iface_conversions::colwiseMatrix(lp, scratch);
 }
 
 LpReturn BeersObjectLp::fromHighsLp(const HighsLp& from, LpModel& to) {
   for (size_t j = 0; j < from.integrality_.size(); j++)
     if (from.integrality_[j] != HighsVarType::kContinuous) return LpReturn::kError;
-  HighsSparseMatrix colwise;
-  const HighsSparseMatrix* matrix = &colwiseMatrix(from, colwise);
-  to.num_col = from.num_col_;
-  to.num_row = from.num_row_;
-  to.sense = from.sense_ == ObjSense::kMaximize ? LpSense::kMaximize
-                                                : LpSense::kMinimize;
-  to.offset = from.offset_;
-  to.col_cost = from.col_cost_;
-  to.col_lower = from.col_lower_;
-  to.col_upper = from.col_upper_;
-  to.row_lower = from.row_lower_;
-  to.row_upper = from.row_upper_;
-  to.a_start.assign(matrix->start_.begin(), matrix->start_.end());
-  if (to.a_start.empty()) to.a_start.assign(1, 0);
-  to.a_index.assign(matrix->index_.begin(), matrix->index_.end());
-  to.a_value = matrix->value_;
-  // The solver object may keep entries past start_[num_col] after a column
-  // deletion; the model holds exactly the matrix's entries
-  // (LpModel::consistent).
-  const size_t nnz = size_t(to.a_start.back());
-  if (to.a_index.size() > nnz) to.a_index.resize(nnz);
-  if (to.a_value.size() > nnz) to.a_value.resize(nnz);
+  lp_iface_conversions::lpModelOf(from, to);
   return LpReturn::kOk;
 }
 
 void BeersObjectLp::toHighsLp(const LpModel& from, HighsLp& to) {
-  to.clear();
-  to.num_col_ = from.num_col;
-  to.num_row_ = from.num_row;
-  to.sense_ = from.sense == LpSense::kMaximize ? ObjSense::kMaximize
-                                               : ObjSense::kMinimize;
-  to.offset_ = from.offset;
-  to.col_cost_ = from.col_cost;
-  to.col_lower_ = from.col_lower;
-  to.col_upper_ = from.col_upper;
-  to.row_lower_ = from.row_lower;
-  to.row_upper_ = from.row_upper;
-  to.a_matrix_.format_ = MatrixFormat::kColwise;
-  to.a_matrix_.num_col_ = from.num_col;
-  to.a_matrix_.num_row_ = from.num_row;
-  to.a_matrix_.start_.assign(from.a_start.begin(), from.a_start.end());
-  to.a_matrix_.index_.assign(from.a_index.begin(), from.a_index.end());
-  to.a_matrix_.value_ = from.a_value;
+  lp_iface_conversions::highsLpOf(from, to);
 }
 
 void BeersObjectLp::toHighsLp(LpModel&& from, HighsLp& to) {
-  to.clear();
-  to.num_col_ = from.num_col;
-  to.num_row_ = from.num_row;
-  to.sense_ = from.sense == LpSense::kMaximize ? ObjSense::kMaximize
-                                               : ObjSense::kMinimize;
-  to.offset_ = from.offset;
-  to.col_cost_.swap(from.col_cost);
-  to.col_lower_.swap(from.col_lower);
-  to.col_upper_.swap(from.col_upper);
-  to.row_lower_.swap(from.row_lower);
-  to.row_upper_.swap(from.row_upper);
-  to.a_matrix_.format_ = MatrixFormat::kColwise;
-  to.a_matrix_.num_col_ = from.num_col;
-  to.a_matrix_.num_row_ = from.num_row;
-  to.a_matrix_.start_.swap(from.a_start);
-  to.a_matrix_.index_.swap(from.a_index);
-  to.a_matrix_.value_.swap(from.a_value);
-  from.clear();
+  lp_iface_conversions::highsLpOf(std::move(from), to);
 }
 
 BeersObjectLp::BeersObjectLp(Highs& lp) : lp_(lp) {
@@ -1155,9 +1074,9 @@ void BeersObjectLp::getBasisStatuses(std::vector<LpBasisStatus>& col_status,
   col_status.resize(num_col);
   row_status.resize(num_row);
   for (HighsInt col = 0; col < num_col; col++)
-    col_status[col] = static_cast<LpBasisStatus>(basis.col_status[col]);
+    col_status[col] = lp_iface_conversions::lpBasisStatus(basis.col_status[col]);
   for (HighsInt row = 0; row < num_row; row++)
-    row_status[row] = static_cast<LpBasisStatus>(basis.row_status[row]);
+    row_status[row] = lp_iface_conversions::lpBasisStatus(basis.row_status[row]);
 }
 
 void BeersObjectLp::keepStart(LpStartTag& tag) {

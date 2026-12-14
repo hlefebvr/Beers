@@ -99,8 +99,10 @@ Rules of the layering:
   add-time drop threshold through `solveDefaults()`, and book the engine's
   charge on the caller's clock through the host (`chargeEngine`: the
   object LP's `effort()` is the object's work counters, the engine's answers
-  included). The host (`BeersSimplex::Host`) is the only place that
-  translates. The object LP's set-up sets their class where the option
+  included). Between the routes and the object only the host
+  (`BeersSimplex::Host`) translates; the type conversions it and the
+  other non-neutral `lp_iface` units use are those of
+  `lp_iface/BeersHighsConversions.h`. The object LP's set-up sets their class where the option
   `bilevel_simplex_solver` is `beers-lp` (the default; `--simplex highs`
   selects the built-in HiGHS simplex instead).
 - The routes do not have the object repair a basis their

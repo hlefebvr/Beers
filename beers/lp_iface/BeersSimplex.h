@@ -162,7 +162,7 @@ class BeersSimplex : public BeersSimplexSolver {
   HighsStatus putRetainedIterate(uint32_t hints) override;
   bool retainedIterateSaved() const override;
   void deferDualExport() override;
-  void shareFrom(BeersSimplexSolver& source) override;
+  void shareFrom(BeersSimplexRetainedState& source) override;
   void dropRetainedStates() override;
   bool hasIterateToPut() const override;
   uint8_t partsKeptAcrossEdits() const override { return routes_pending_; }

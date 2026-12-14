@@ -1,7 +1,9 @@
 # Simplex interface inside the `Highs` object
 
 A `Highs` object reaches its simplex solver through one abstract class,
-`BeersSimplexSolver` (`beers/forked/lp_data/BeersSimplexSolver.h`). It has two
+`BeersSimplexSolver` (`beers/forked/lp_data/BeersSimplexSolver.h`), the solve
+interface, which extends the retained-state interface
+`BeersSimplexRetainedState` in the same header. It has two
 implementations: the built-in HiGHS simplex (`HighsSimplex`) and the Beers
 LP engine (`BeersSimplex`, `beers/lp_iface/BeersSimplex.{h,cpp}`). The
 object builds the one its `bilevel_simplex_solver` option selects
@@ -19,10 +21,12 @@ there is no LP interface above the object any more.
 
 | class | file | role |
 |---|---|---|
-| `BeersSimplexSolver` | `beers/forked/lp_data/BeersSimplexSolver.h` | abstract interface, non-copyable |
+| `BeersSimplexRetainedState` | `beers/forked/lp_data/BeersSimplexSolver.h` | abstract retained-state interface, non-copyable: what an implementation keeps between solves and the calls on it (`clear`, `invalidate`, the model edit hooks, basis and factor, the saved iterate and the dual edge weights, the retained-data checks, the retained states and own basis form of the engine implementation) |
+| `BeersSimplexSolver` | same | abstract solve interface, non-copyable, extending `BeersSimplexRetainedState` (single inheritance, so a call through either class reaches the same override in one virtual table): the solves, the answer and its lazy export, `setLpName`, the pivot threshold, the ray records, work clocks and statistics, and the implementation's own paths (`bind`, `setClass`, hints, the answer note and vectors, the deferred dual export); the object holds its simplex solver as this class |
 | `BeersSimplexSolveKind` | same | what a solve is for, as the object knows it at the call site |
 | `HighsSimplex` | `beers/forked/lp_data/HighsSimplex.{h,cpp}` | the built-in simplex (`HEkk`, `solveLpSimplex`) behind the interface |
 | `BeersSimplex` | `beers/lp_iface/BeersSimplex.{h,cpp}` | the Beers LP engine (`beers/lp`) behind the interface: the translating adapter between the object's types and the engine's neutral ones |
+| conversions | `beers/lp_iface/BeersHighsConversions.{h,cpp}` | the model, basis, basis-status and sense conversions between the object's types and the neutral ones of `beers/lp/LpTypes.h`, used by `BeersSimplex`, `BeersObjectLp`, the request dump and the replay tool `beers/check/BeersLpReplay.cpp` (its model conversion from the object's LP is its own); its header states the basis-status value correspondence as `static_assert`s |
 | `BeersSimplexFactory` | `beers/forked/lp_data/BeersSimplexSolver.{h,cpp}` | the registration hook through which the object builds a `BeersSimplex` without naming an engine header |
 
 The interface and its types carry the Beers name, while

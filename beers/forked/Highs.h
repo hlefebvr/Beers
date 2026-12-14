@@ -266,7 +266,7 @@ class Highs {
   HighsStatus setBasis(const HighsBasis& basis, const BeersSimplexStartTag& tag);
   /**
    * @brief The current basis, with its tag, in the simplex solver's own
-   * form of the id `form` (BeersSimplexSolver::ownBasisForm,
+   * form of the id `form` (BeersSimplexRetainedState::ownBasisForm,
    * kBeersSimplexOwnBasisNeutralLp), for a caller that keeps its
    * bases in that form: written into `basis` (opaque to the object) when a
    * retained state of the simplex solver holds the basis, without the
