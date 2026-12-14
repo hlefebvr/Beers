@@ -665,6 +665,52 @@ static void integerBlock() {
   check(refused, "integrality imposed on a block on its LP");
 }
 
+// A MIP block whose model is unchanged since its last optimal solve returns
+// that solve's solution without solving again (no work charged); an edit
+// that changes nothing keeps the memory, one that changes the model ends
+// it.
+static void mipRepeat() {
+  const Model d = model(30, 20, 7u);
+  PadmBlock::TraceTag tag;
+  PadmBlock block;
+  build(block.model(), d);
+  const std::vector<double> costs = block.model().getLp().col_cost_;
+  block.impose_integrality({0, 1, 2, 3, 4});
+  check(block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP repeat: first solve");
+  const double work1 = block.work();
+  const std::vector<double> x1 = block.solution();
+  check(work1 > 0.0, "MIP repeat: the first solve charged no work");
+  block.set_costs(costs);       // the same costs: no change
+  block.set_ub(0, block.ub(0));  // the same bound: no change
+  check(block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP repeat: repeated solve");
+  check(block.work() == work1,
+        "MIP repeat: the repeated solve was solved again (work " +
+            std::to_string(block.work()) + " against " +
+            std::to_string(work1) + ")");
+  check(block.solution() == x1, "MIP repeat: another solution returned");
+  std::vector<double> changed = costs;
+  changed[0] -= 1.0;
+  block.set_costs(changed);
+  check(block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP repeat: solve after a cost change");
+  check(block.work() > work1,
+        "MIP repeat: a changed model was not solved again");
+  // a solver option and a new MIP start end the memory too
+  const double work2 = block.work();
+  check(block.set_control("mip_rel_gap", "1e-4"), "MIP repeat: set_control");
+  block.solve(1e6, 0.0, nullptr, tag);
+  check(block.work() > work2, "MIP repeat: a solver option kept the memory");
+  const double work3 = block.work();
+  block.set_mip_start(block.mip_start());
+  block.solve(1e6, 0.0, nullptr, tag);
+  check(block.work() > work3, "MIP repeat: a new MIP start kept the memory");
+}
+
 // The time limit of a MIP block is per solve on the MIP solver's own
 // clock, which starts at zero in every solve: the block's solver object
 // must hold the bare limit, not the limit plus the run clock its earlier
@@ -845,6 +891,7 @@ int main(int argc, char** argv) {
       routedBlock(seed, false);
     }
     integerBlock();
+    mipRepeat();
     mipTimeLimit();
     mipClampInsideLp();
     mipStartCompletion();
