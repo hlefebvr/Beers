@@ -41,6 +41,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The Beers LP dual simplex unit `beers/lp/DualSimplex.cpp` is split into files of the same class
+  by concern (model, basis, shifts, verification, recovery, checkpoints, bound, certificates,
+  exports, `PrimalPhase2.cpp`); the dual loop and its inlined steps stay in `DualSimplex.cpp`,
+  function bodies are unchanged and trees identical (#464).
+||||||| c15b2e2fb8
 - The heuristic driver `beers/core/kkt_heuristics.cpp` is split into one source
   file per concern (dispatch, bounds, root pass, DVS, node schedule, candidates,
   PADM, greedy, report, user heuristics) with unchanged function bodies; the

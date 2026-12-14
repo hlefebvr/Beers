@@ -174,6 +174,15 @@ set(highs_sources
     ../beers/lp/BasisFactorFt.cpp
     ../beers/lp/BasisFactorLayout.cpp
     ../beers/lp/DualSimplex.cpp
+    ../beers/lp/DualSimplexBasis.cpp
+    ../beers/lp/DualSimplexBound.cpp
+    ../beers/lp/DualSimplexCertificates.cpp
+    ../beers/lp/DualSimplexCheckpoint.cpp
+    ../beers/lp/DualSimplexExports.cpp
+    ../beers/lp/DualSimplexModel.cpp
+    ../beers/lp/DualSimplexRecovery.cpp
+    ../beers/lp/DualSimplexShifts.cpp
+    ../beers/lp/DualSimplexVerify.cpp
     ../beers/lp/DualState.cpp
     ../beers/lp/EtaFile.cpp
     ../beers/lp/IndexedVector.cpp
@@ -182,6 +191,7 @@ set(highs_sources
     ../beers/lp/MinorFactor.cpp
     ../beers/lp/MinorUpdate.cpp
     ../beers/lp/PrimalPhase1.cpp
+    ../beers/lp/PrimalPhase2.cpp
     ../beers/lp/Config.cpp
     ../beers/lp/Engine.cpp
     ../beers/lp/Env.cpp
