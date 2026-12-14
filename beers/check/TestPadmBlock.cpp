@@ -700,6 +700,35 @@ static void mipRepeat() {
         "MIP repeat: solve after a cost change");
   check(block.work() > work1,
         "MIP repeat: a changed model was not solved again");
+  // the objective cut's right-hand side and a column's bounds: the same
+  // value keeps the memory, another ends it
+  const double work_cut0 = block.work();
+  std::vector<int> cut_idx;
+  std::vector<double> cut_val;
+  for (int j = 0; j < d.n; ++j) {
+    cut_idx.push_back(j);
+    cut_val.push_back(changed[j]);
+  }
+  double cut_rhs = 0.0;
+  for (int j = 0; j < d.n; ++j) cut_rhs += changed[j] * block.solution()[j];
+  cut_rhs += 1.0;  // not binding: the solution stays optimal
+  block.add_constr(cut_idx, cut_val, '<', cut_rhs, "cut");
+  block.solve(1e6, 0.0, nullptr, tag);
+  const double work_cut1 = block.work();
+  check(work_cut1 > work_cut0, "MIP repeat: an added row kept the memory");
+  const int cut_row = block.num_constrs() - 1;
+  block.set_rhs(cut_row, cut_rhs);
+  block.set_bounds(1, block.lb(1), block.ub(1));
+  block.solve(1e6, 0.0, nullptr, tag);
+  check(block.work() == work_cut1,
+        "MIP repeat: the same rhs or bounds ended the memory");
+  block.set_rhs(cut_row, cut_rhs + 1.0);
+  block.solve(1e6, 0.0, nullptr, tag);
+  const double work_cut2 = block.work();
+  check(work_cut2 > work_cut1, "MIP repeat: another rhs kept the memory");
+  block.set_bounds(1, block.lb(1), block.ub(1) + 1.0);
+  block.solve(1e6, 0.0, nullptr, tag);
+  check(block.work() > work_cut2, "MIP repeat: other bounds kept the memory");
   // a solver option and a new MIP start end the memory too
   const double work2 = block.work();
   check(block.set_control("mip_rel_gap", "1e-4"), "MIP repeat: set_control");
