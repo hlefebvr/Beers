@@ -3685,7 +3685,8 @@ if(BUILD_BEERS)
   # Beers LP engine behind the simplex interface and its services, the warm
   # re-solve entry of the built-in simplex, auxiliary solves on threads,
   # presolve with complementarity pairs, the refusal of a quadratic
-  # model and the verbosity of repeated solves in one process.  The runner pins the simplex solver to the built-in
+  # model, the node cadence of a replacement heuristic hook and the
+  # verbosity of repeated solves in one process.  The runner pins the simplex solver to the built-in
   # (BeersTestMain.cpp); the second test runs the cases
   # against the Beers LP engine, without the two that check the built-in's
   # own re-solve ([highs_simplex_resolve]).  Each test has a working
@@ -3699,6 +3700,7 @@ if(BUILD_BEERS)
     TestBeersSimplexNeutral.cpp
     TestBeersSimplexServices.cpp
     TestComplementarityPresolve.cpp
+    TestHeuristicHookCadence.cpp
     TestSimplexResolve.cpp
     TestSquareHessian.cpp
     TestVerbosity.cpp

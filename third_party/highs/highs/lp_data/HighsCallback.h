@@ -29,8 +29,7 @@ enum ExternalMipSolutionQueryOrigin {
   kExternalMipSolutionQueryOriginEvaluateRootNode3,
   kExternalMipSolutionQueryOriginEvaluateRootNode4,
   // fork addition: fired from inside the dive loop every K-th evaluated
-  // open node (MipHeuristicHook::nodeCallFrequency), publishing the node
-  // LP point
+  // open node (K = mip_node_query_frequency), publishing the node LP point
   kExternalMipSolutionQueryOriginDive,
   // fork additions: the solver-driven heuristic call points (see
   // beers/mip/MipHeuristicHook.h).  RootFirstLp publishes the PLAIN root
@@ -187,6 +186,13 @@ struct HighsCallback {
   // here, and deliberately NOT reset by clear(): clear() runs inside
   // setCallback, which an installer may never call.
   MipHeuristicHook* mip_heuristic_hook = nullptr;
+  // Fork addition: the node query frequency K -- the MIP core publishes the
+  // node LP point at every K-th evaluated open node (to the hook's kNode
+  // call point, or to the kCallbackMipUserSolution callback without a
+  // hook); 0 publishes none.  Set through Highs::setMipNodeQueryFrequency,
+  // independent of which hook is installed, read when a MIP solve is set
+  // up; sub-MIPs share this object.  Not reset by clear(), like the hook.
+  int64_t mip_node_query_frequency = 0;
   Highs* highs = nullptr;
   std::vector<bool> active;
   HighsCallbackOutput data_out;

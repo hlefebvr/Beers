@@ -42,8 +42,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 ### Changed
 
 - No environment variable carries data between layers of the solver: the
-  heuristic hook's node cadence is a query on `MipHeuristicHook` instead of
-  `BEERS_USERSOL_NODE_FREQ`, and the verbosity is set once per solve from
+  node cadence of the heuristic hook is a setting of the solver object,
+  `Highs::setMipNodeQueryFrequency`, instead of `BEERS_USERSOL_NODE_FREQ`
+  (#470, #472), and the verbosity is set once per solve from
   `Options::verbose` (or `BEERS_VERBOSE` for a library caller) and read through
   `beers_verbose()`, so two solves of one process each keep their own (#470).
 - The Beers LP dual simplex unit `beers/lp/DualSimplex.cpp` is split into files of the same class
@@ -380,6 +381,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- A heuristic hook installed in place of the bilevel adapter receives node calls
+  at the cadence the solve sets, and `MipHeuristicHook` keeps `runHeuristics` as
+  its only member; `BEERS_USERSOL_NODE_FREQ` and `HIGHS_USERSOL_NODE_FREQ` stop
+  the run as names that are not a setting (#472).
 - A MIP solve with `output_flag=false` no longer prints the `-V`
   `[root-timing]` block or `[async-tree]` line, the `BEERS_NODE_PROFILE`
   summary or the `[lambda-cleanup]` diagnostics to `std::cout`. At

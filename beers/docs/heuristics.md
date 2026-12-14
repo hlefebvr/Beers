@@ -45,7 +45,7 @@ solver.solve(options);
 | `kNode` | at published node LP points, after node PADM, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
 
 **Node cadence.** The MIP publishes a node LP point every K-th evaluated open node
-(the heuristic hook's node cadence, `MipHeuristicHook::nodeCallFrequency`). *Built-in cadence:* when the built-in node engines are on
+(the node query frequency, `Highs::setMipNodeQueryFrequency`). *Built-in cadence:* when the built-in node engines are on
 (`padm_node_freq` > 0 with PADM or node rounding on), K = `padm_node_freq` and `node_freq`
 counts those publications -- the heuristic fires on every `node_freq`-th one. *User cadence:*
 otherwise the kNode user heuristics own it: K = the smallest `node_freq` among them, and
@@ -57,7 +57,7 @@ workers; the workers defer their points and the main thread replays them at the 
 the newest 16 points (fewer when 16 would exceed 2^22 doubles); an evicted or never-replayed
 point does not count toward `node_freq`
 ([parallel_tree_search.md](parallel_tree_search.md), "The node-heuristic hook"). The cadence belongs to the
-solve: `setup_root_heuristics` sets it on the hook the solve installs.
+solve: `setup_root_heuristics` sets it on the KKT model, whichever hook is installed there.
 
 **Node budget.** A user heuristic's node runs have their own cumulative pool (5 % of the B&B
 budget, as node PADM) and their own backoff. They are **not** charged to or gated by the
@@ -192,7 +192,9 @@ The banner shows a `Root heuristics  built-in off` row.
 ## Coexistence
 
 `Highs::setMipHeuristicHook` on the KKT model replaces the bilevel adapter: built-in and user
-heuristics then all go silent -- the registry is the supported path. The
+heuristics then all go silent -- the registry is the supported path. The replacement receives
+the kNode call at the node query frequency `setup_root_heuristics` set on the model (see
+"Node cadence" above); it implements `runHeuristics` only. The
 `kCallbackMipUserSolution` callback is unchanged (bypassed at the hook's call points while the
 adapter is installed). User heuristics run in both relaxations, as the built-ins do: under the
 internal `mip-lp` (`BEERS_ALLOW_MIP_LP=1`, [solver_options.md](solver_options.md)) the KKT

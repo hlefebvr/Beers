@@ -55,7 +55,7 @@ using namespace beers::mip;
 using std::fabs;
 
 // One-time summary of the parallel configuration (before the restart loop).
-// Raw tuning dump: -V only (BEERS_VERBOSE). The default view gets the wrapper's
+// Raw tuning dump: -V only (beers_verbose()). The default view gets the wrapper's
 // structured banner instead.
 void HighsMipSolver::reportRunBanner() {
   // Honor output_flag: this dump goes to raw std::cout (it predates the

@@ -193,12 +193,25 @@ static void test_retired() {
             retired.find("would be") == std::string::npos,
         "a retired name is not reported by its option alone: " + retired);
 
+  // The node query frequency under either environment name stops the run
+  // as a name that is not a setting, without pointing to another name.
+  for (const char* name : {"BEERS_USERSOL_NODE_FREQ", "HIGHS_USERSOL_NODE_FREQ"}) {
+    setenv(name, "50", 1);
+    const std::string m = core::retired_environment_error();
+    unsetenv(name);
+    check(m.find(std::string(name) + " is not a setting") != std::string::npos &&
+              m.find("would be") == std::string::npos,
+          std::string(name) + ": not reported as a name that is not a setting: " +
+              m);
+  }
+  check(core::renamed_environment_name("HIGHS_USERSOL_NODE_FREQ").empty(),
+        "HIGHS_USERSOL_NODE_FREQ is given a new spelling");
+
   // Any other name under an old prefix gives its BEERS_ spelling.
   const char* const kRenamed[][2] = {
       {"HBS_DETERMINISTIC", "BEERS_DETERMINISTIC"},
       {"HBS_PIN_TIMERS", "BEERS_LP_TIMERS"},
       {"HIGHS_COMPL_CUT_CHECK_SOL", "BEERS_COMPL_CUT_CHECK_SOL"},
-      {"HIGHS_USERSOL_NODE_FREQ", "BEERS_USERSOL_NODE_FREQ"},
       {"PADM_DUAL_RESOLVE", "BEERS_PADM_DUAL_RESOLVE"},
       {"PADM_SOLVER_LOG", "BEERS_PADM_SOLVER_LOG"}};
   for (const auto& r : kRenamed) {

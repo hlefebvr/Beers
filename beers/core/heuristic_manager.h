@@ -563,7 +563,7 @@ namespace beers { namespace core {
       // Any enabled entry whose schedule has this call-point bit.
       bool has_user(unsigned call_point_bits) const;
       // Node publication cadence the user heuristics asked for: 0 when the
-      // built-in node engines set the hook's node cadence (then node_freq
+      // built-in node engines set the node query frequency (then node_freq
       // counts kNode dispatches), else the min node_freq over the enabled
       // kNode entries (then node_freq counts evaluated open nodes, in steps
       // of this cadence).  Set by setup_root_heuristics.

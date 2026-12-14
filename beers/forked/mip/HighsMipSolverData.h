@@ -259,7 +259,7 @@ struct HighsMipSolverData {
   std::vector<double> firstlpsol;
   std::vector<double> rootlpsol;
   // node cadence for publishing LP points to the heuristic hook
-  // (MipHeuristicHook::nodeCallFrequency, read in runSetup; 0 = off).
+  // (HighsCallback::mip_node_query_frequency, read in runSetup; 0 = off).
   int64_t usersol_node_freq_ = 0;
   // Depth of the node whose LP point the Dive-origin query publishes
   // (possiblyQueryExternalSolutionAtNode), -1 at every other origin; copied

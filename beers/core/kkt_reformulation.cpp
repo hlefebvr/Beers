@@ -1113,8 +1113,8 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
         // bilevel_root_heuristics: the bilevel side reads the manager's flag,
         // the MIP side (CLNS, root overlay) the KKT model's option.
         heur_.builtin_root_ = features_.bilevel_root_heuristics;
-        // no node calls unless a node engine below asks for them
-        heur_hook_.node_call_frequency = 0;
+        // no node queries unless a node engine below asks for them
+        model_.setMipNodeQueryFrequency(0);
         heur_.configure_root_engines(data_, opts, features_);
         // bilevel_root_heuristics=off: no completion engine is
         // ever built (nor the sepa lane that shares it).  PADM stays
@@ -1156,11 +1156,12 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
         install_greedy(opts);
 
         // the MIP core publishes the node LP point at every K-th evaluated
-        // open node, K the hook's node cadence (read in the fork's runSetup)
+        // open node, K the model's node query frequency (read in the fork's
+        // runSetup), whichever hook is installed
         // Node PADM (bilevel_padm_node) does not depend on root PADM: with
         // the root run off it builds its instance at its first node run.
         if (opts.node_freq > 0)
-          heur_hook_.node_call_frequency = opts.node_freq;
+          model_.setMipNodeQueryFrequency(opts.node_freq);
         else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))
           {
             // No built-in node engine publishes node points: the kNode user
@@ -1175,7 +1176,7 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
                   k = k == 0 ? f : std::min(k, f);
                 }
             heur_.user_node_pub_freq_ = std::max(1LL, k);
-            heur_hook_.node_call_frequency = heur_.user_node_pub_freq_;
+            model_.setMipNodeQueryFrequency(heur_.user_node_pub_freq_);
           }
         // First-class invocation: the MIP core drives the heuristics
         // through the MipHeuristicHook at its native call points

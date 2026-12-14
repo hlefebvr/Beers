@@ -1370,6 +1370,15 @@ class Highs {
   HighsStatus setMipHeuristicHook(MipHeuristicHook* hook);
 
   /**
+   * @brief Fork addition: the node query frequency K of MIP solves (0 =
+   * none, the default): the MIP core publishes the node LP point at every
+   * K-th evaluated open node, to the installed heuristic hook's kNode call
+   * point or, without a hook, to the kCallbackMipUserSolution callback.
+   * Read when a MIP solve is set up; a negative value is an error.
+   */
+  HighsStatus setMipNodeQueryFrequency(int64_t frequency);
+
+  /**
    * @brief Start callback of given type
    */
   HighsStatus startCallback(const int callback_type);

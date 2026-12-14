@@ -28,9 +28,14 @@ test programs 36 more; each has a row in this file.
 | verbosity of a library solve | 1 | `BEERS_VERBOSE` (the executable takes `-V` instead) |
 | read by test programs only | 36 | `BEERS_SDTEST_*` (5, `beers-test-sd-bound`), `BEERS_TEST_LP_*` (31, the Beers LP unit tests and replays) |
 
-**Retired names.** 180 names stop the run at startup (exit 1): the 41 in the
-Replaces column of the feature-control table and the 139 listed after it, 4
-of them `BEERS_*`.  Any other name under an old prefix stops it too
+**Retired names.** 188 names stop the run at startup (exit 1): the 42 in the
+Replaces column of the feature-control table and the 146 listed after it, 10
+of them `BEERS_*`.  The check runs in three places: at the start of the
+`beers` executable, in `Solver::solve` (which throws), and in a `Highs` MIP
+solve of a model with complementarity pairs (a solve error).  A library
+caller's environment is checked only there: a `Highs` object solving a
+model without pairs, a sub-MIP and anything outside a solve are not
+checked, as for every other retired name.  Any other name under an old prefix stops it too
 ([Feature controls](#feature-controls)).
 
 ## How to read this file (2026-09-10 rewrite)
@@ -478,14 +483,17 @@ the presets' settings against it; `beers_unit_feature_controls_options`,
 | `bilevel_parallel_root_probe` | bool | on | – | -- | `-j >= 2` in wall mode; LP-backed pass with >= 64 column pairs, not under `-b probe` | new 2026-11-19 | -- | The root probe's pass fanned out round-robin over all threads (private domains and LP copies, coupled through the decision bus); off runs the pass serially at any `-j`. ctest `beers_bmilplib_410_8_j2_parallel_probe` (200 column pairs: the side worker's slice must appear in the `BEERS_PROBE_TRACE` output) and `..._off` (no slice, the reference optimum); `beers_bmilplib_410_8_{lplp,miplp}_j4_probe_side_threads` (no side-worker access to shared MIP state while the side workers' proofs and pre-sniff candidates run; issue #125, [compl_probe.md](compl_probe.md), "Side workers never touch shared MIP state") |
 | `bilevel_cut_use_detector` | bool | on | – | -- | pair models with node separation rounds (`mip_allow_cut_separation_at_nodes`, on by default; the rounds run with node cuts off too, on the global pool's root cuts); it acts with node cuts on (`bilevel_compl_node_cuts`) | new 2026-11-19 | the detector has no cost term: with its signal corrected the latch fires on 5 instances against 16 (`localcut-300`), so node cuts that cost more than they save stay on | The cut-usefulness latch (`HighsSeparation::separationRound`): after 50 node separation rounds it decides once whether at least 15 % of them lifted the bound. "No" (phase 2) stops the node cuts; "yes" (phase 1) changes nothing since 2026-11-30 (it shortened the plunges of the barrier loop on pair models from 100 to 15 nodes, a loop only `mip_search_simulate_concurrency` reached; the asynchronous tree plunges 100 nodes). Off never decides (phase 0): node cuts run to the end. With node cuts off it has no effect; the banner does not say so, because it declares no dependency. ctest `beers_general20-20-10-20-20-4_cut_use_detector_off` (`-C both`) |
 
-**Removed, no replacement.** These 144 variables stop the run (exit 1);
-their value is fixed in the code or their code is deleted, and
+**Removed, no replacement.** These 146 variables stop the run (exit 1);
+their value is fixed in the code or their code is deleted (the two
+`*_USERSOL_NODE_FREQ` names are not a setting: the solver sets the node
+cadence on the KKT model itself, code that drives a solver object sets it
+with `Highs::setMipNodeQueryFrequency`, and their error says so), and
 `git log -S<name>` finds the commit that removed each, with the reason:
 `BEERS_CUTUSE_MINFRAC`, `BEERS_CUTUSE_WINDOW`,
 `BEERS_HEUR_COMPLETION_UNCAPPED`, `BEERS_HEUR_ROUND_BUDGETED`,
 `BEERS_LP_CACHE_MB`, `BEERS_LP_PROBE_GUARD_FLOOR_US`,
 `BEERS_LP_PROBE_GUARD_ITERS`, `BEERS_LP_PROBE_GUARD_RATIO`,
-`BEERS_PADM_DUAL_RESOLVE`, `HBS_CLNS_LADDER`, `HBS_CLNS_NODES`, `HBS_CLNS_TIME`,
+`BEERS_PADM_DUAL_RESOLVE`, `BEERS_USERSOL_NODE_FREQ`, `HBS_CLNS_LADDER`, `HBS_CLNS_NODES`, `HBS_CLNS_TIME`,
 `HBS_COMPL_PROBE_MAXFRUITLESS`, `HBS_COMPL_PROBE_PAIRSAFE`,
 `HBS_COMPL_ROWDIRTY`, `HBS_CUT_ANCHOR_MINSHIFT`, `HBS_CUT_MINSCORE`,
 `HBS_CUT_MINSCORE_DEPTH`, `HBS_CUT_MINSCORE_F0`, `HBS_CUT_MINSCORE_LOW`,
@@ -537,7 +545,7 @@ their value is fixed in the code or their code is deleted, and
 `HIGHS_COMPL_PROBE_MIN_FOLLOWUP`, `HIGHS_COMPL_PROBE_STALL_FRAC`,
 `HIGHS_COMPL_PROBE_STALL_MAX`, `HIGHS_COMPL_PROBE_STALL_MIN`,
 `HIGHS_COMPL_PROBE_TIME`, `HIGHS_COMPL_PROP_DYN`, `HIGHS_COMPL_TILT`,
-`HIGHS_COMPL_TILT_L`.
+`HIGHS_COMPL_TILT_L`, `HIGHS_USERSOL_NODE_FREQ`.
 
 Five names in the Replaces column, `HBS_UL_FBBT`, `HBS_PADM`,
 `HBS_SD_DUAL_SEED`, `HBS_USERSOL_DUAL_REPAIR` and `HBS_PROBE_REDCOST`, were
@@ -554,7 +562,7 @@ node, and that another frequency is set through the C++ API
 
 **Old prefixes.** Until the rename to Beers (2026-11) the solver's
 environment variables were `HBS_*`, the MIP layer's own ones
-`HIGHS_COMPL_*` and `HIGHS_USERSOL_NODE_FREQ`, and PADM's two
+`HIGHS_COMPL_*`, and PADM's two
 `PADM_DUAL_RESOLVE` and `PADM_SOLVER_LOG`; they are `BEERS_*` now
 (`HIGHS_COMPL_X` is `BEERS_COMPL_X`, `PADM_SOLVER_LOG` is
 `BEERS_PADM_SOLVER_LOG`).  No other `PADM_*` name is read, and none is
@@ -1135,10 +1143,10 @@ into a static, it used to pay a `getenv` per node).
 
 **Knobs read by two incompatible parsers:**
 
-* `BEERS_VERBOSE` -- FIXED 2026-09-20: all three MIP-side presence tests now go
-  through `beers_env_on("BEERS_VERBOSE", false)`, matching `instance_data.h`.
-  (Was latent only because the app writes `"1"` under `-V` and `unsetenv`s
-  otherwise.)
+* `BEERS_VERBOSE` -- FIXED 2026-09-20: every read goes through
+  `beers::util::beers_verbose()`, which parses the variable with the shared
+  word parser where it reads it (outside a solve's `VerboseScope`, and once
+  at `Solver::solve` for a library caller); the executable does not read it.
 * `BEERS_SD_ROOT_AGG_DEBUG` -- FIXED 2026-09-20: one `envFrac` read decides
   (`=0`/off silent, `>=2` full row dump), and the two presence tests in
   `HighsMipSolverData.cpp` are `beers_env_on`.

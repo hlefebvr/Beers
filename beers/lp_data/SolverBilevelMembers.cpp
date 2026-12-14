@@ -26,6 +26,16 @@ HighsStatus Highs::setMipHeuristicHook(MipHeuristicHook* hook) {
   return HighsStatus::kOk;
 }
 
+HighsStatus Highs::setMipNodeQueryFrequency(int64_t frequency) {
+  if (frequency < 0) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "setMipNodeQueryFrequency: negative frequency\n");
+    return HighsStatus::kError;
+  }
+  this->callback_.mip_node_query_frequency = frequency;
+  return HighsStatus::kOk;
+}
+
 HighsStatus Highs::addComplementarityPair(HighsInt s_col, HighsInt lam_col,
                                           bool at_upper) {
   if (s_col < 0 || s_col >= model_.lp_.num_col_ ||

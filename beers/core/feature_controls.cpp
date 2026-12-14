@@ -155,6 +155,11 @@ namespace beers::core
       // The pool draw of the root completion: the completion is bounded by
       // the wall deadline and the effort left.
       "BEERS_HEUR_COMPLETION_UNCAPPED",
+      // The node query frequency under its environment names: the solver
+      // sets it on the KKT model (node PADM, the registered node
+      // heuristics), and code that drives a solver object sets it through
+      // Highs::setMipNodeQueryFrequency; it is not an environment setting.
+      "BEERS_USERSOL_NODE_FREQ", "HIGHS_USERSOL_NODE_FREQ",
     };
 
     // What the retired-variable error adds for a variable whose value meant
@@ -676,14 +681,14 @@ namespace beers::core
   renamed_environment_name(const std::string& name)
   {
     // The solver's environment variables were HBS_*, the MIP layer's own
-    // ones HIGHS_COMPL_* and HIGHS_USERSOL_NODE_FREQ, and PADM's two
+    // ones HIGHS_COMPL_* (HIGHS_USERSOL_NODE_FREQ is a removed name, see
+    // removed_environment_names), and PADM's two
     // PADM_DUAL_RESOLVE and PADM_SOLVER_LOG, until Beers; they are BEERS_*
     // now (PADM's keep their PADM_ after the new prefix).  The node-LP
     // engine's HBS_PIN_* ones are BEERS_LP_*.
     if (name.rfind("HBS_PIN_", 0) == 0) return "BEERS_LP_" + name.substr(8);
     if (name.rfind("HBS_", 0) == 0) return "BEERS_" + name.substr(4);
-    if (name.rfind("HIGHS_COMPL_", 0) == 0 ||
-        name == "HIGHS_USERSOL_NODE_FREQ")
+    if (name.rfind("HIGHS_COMPL_", 0) == 0)
       return "BEERS_" + name.substr(6);
     if (name == "PADM_DUAL_RESOLVE" || name == "PADM_SOLVER_LOG")
       return "BEERS_" + name;
@@ -717,8 +722,19 @@ namespace beers::core
       }
     for (const std::string& name : removed_environment_names())
       if (std::getenv(name.c_str()) && reported.insert(name).second)
-        msg += "Error: the environment variable " + name +
-               " was removed and its value is fixed in the code; unset it.\n";
+        {
+          if (name == "BEERS_USERSOL_NODE_FREQ" ||
+              name == "HIGHS_USERSOL_NODE_FREQ")
+            msg += "Error: the environment variable " + name +
+                   " is not a setting: the solver sets the node cadence of "
+                   "its heuristics itself (node PADM, the registered node "
+                   "heuristics), and code that drives a solver object sets "
+                   "it with Highs::setMipNodeQueryFrequency; unset it.\n";
+          else
+            msg += "Error: the environment variable " + name +
+                   " was removed and its value is fixed in the code; unset "
+                   "it.\n";
+        }
     // BEERS_HEUR_POOL_FRAC is read, but a number <= 0 selected the
     // root-work heuristic pool, which was removed.
     if (const char* v = std::getenv("BEERS_HEUR_POOL_FRAC"))

@@ -699,12 +699,6 @@ namespace beers
         runHeuristics(MipHeuristicCallPoint call_point,
                       const HighsCallbackOutput& data_out,
                       HighsCallbackInput& data_in) override;
-        // The kNode cadence in evaluated open nodes (0: no node calls), set
-        // by setup_root_heuristics: node PADM's frequency, else the
-        // user-owned cadence (HeuristicManager::user_node_pub_freq_).
-        int64_t node_call_frequency = 0;
-        int64_t
-        nodeCallFrequency() const override { return node_call_frequency; }
       };
       HeurHookAdapter heur_hook_;
 

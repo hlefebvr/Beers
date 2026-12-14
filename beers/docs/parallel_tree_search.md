@@ -167,7 +167,7 @@ hook call point: the hook saw node points only in the serial pre-phase.
 `enigma-0.500000` (`BEERS_NODE_HEUR_START=0`, `-t 30`): 427 node calls at
 `-j 1`, 1 at `-j 2`; `rndgraph-80_3-3-3_002` (barrier loop): 13 against 0.
 
-Now the cadence (the hook's `nodeCallFrequency`, every K-th evaluated open node)
+Now the cadence (the node query frequency, `Highs::setMipNodeQueryFrequency`, every K-th evaluated open node)
 counts the open nodes of ALL workers, as one tree.  A worker that hits it
 under the lock copies its own node LP point and depth (a heuristic dive: its
 own LP's column values; the serial search publishes the master LP's point

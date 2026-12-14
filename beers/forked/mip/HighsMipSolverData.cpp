@@ -1034,11 +1034,9 @@ void HighsMipSolverData::checkAddSolution() {
 void HighsMipSolverData::runSetup() {
   const HighsLp& model = *mipsolver.model_;
 
-  // node cadence for publishing LP points to the heuristic hook
-  {
-    const MipHeuristicHook* hook = mipsolver.callback_->mip_heuristic_hook;
-    usersol_node_freq_ = hook ? hook->nodeCallFrequency() : 0;
-  }
+  // node cadence for publishing LP points to the heuristic hook or the
+  // user-solution callback (Highs::setMipNodeQueryFrequency)
+  usersol_node_freq_ = mipsolver.callback_->mip_node_query_frequency;
   // A restart re-presolves: points deferred in the old column space are void.
   {
     std::lock_guard<std::mutex> lk(deferred_node_mx_);
@@ -4102,7 +4100,7 @@ void HighsMipSolverData::queryExternalSolution(
     // root LP optimum at the first-root-LP call point, the current LP
     // point at each incumbent-less root separation round, the
     // cut-strengthened root point at the end-of-root origin, and -- with
-    // the hook's node cadence K > 0 -- the node LP point at every K-th
+    // the node query frequency K > 0 -- the node LP point at every K-th
     // evaluated open node (the Dive origin, fired from HighsSearch::dive).
     // undoPrimal replays the whole reduction stack, so the per-node
     // publishing stays off unless requested.

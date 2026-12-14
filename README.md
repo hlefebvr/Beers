@@ -69,13 +69,13 @@ version (from the `beers-vX.Y.Z` and `beers-vX.Y.Z-rcN` git tags, falling back t
 Every feature switch is a solver option named `bilevel_<feature>`, set with `-o name=value`,
 an `--options-file` or a `--preset`; they are documented with their defaults and measured
 evidence in [`beers/docs/solver_options.md`](beers/docs/solver_options.md).
-The solver reads 85 `BEERS_*` environment variables: 65 diagnostics and reports, 14 settings
+The solver reads 84 `BEERS_*` environment variables: 65 diagnostics and reports, 14 settings
 (the determinism controls, heuristic budgets and a few search numbers and one Beers LP size bound), 4 test
-hooks and 2 that the solver sets for itself; the test programs read 36 more. A retired
+hooks and `BEERS_VERBOSE`, the verbosity of a library solve (the executable takes `-V`); the
+test programs read 36 more. A retired
 variable stops the run with an error that names its replacement option or says it was removed,
 and so does any variable under an old name (`HBS_*`, `HIGHS_COMPL_*`,
-`HIGHS_USERSOL_NODE_FREQ`, `PADM_DUAL_RESOLVE`, `PADM_SOLVER_LOG`), naming its `BEERS_`
-spelling; any other misspelled name is silently ignored, so check spelling against that
+`PADM_DUAL_RESOLVE`, `PADM_SOLVER_LOG`), naming its `BEERS_` spelling; any other misspelled name is silently ignored, so check spelling against that
 document when a variable appears to do nothing.
 
 > **Note on the build:** CMake is the only build system; there is no Bazel or Meson build.
