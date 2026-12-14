@@ -647,7 +647,7 @@ PadmHeuristic::first_model_unchanged() const
 	// The 1st block's next model is its last one when its next costs,
 	// built from the 2nd block's point now, are exactly its last costs;
 	// both last answers must be certified solves.
-	return status_code_ == StatusCode::INPROGRESS && !last_solve_uncertified_
+	return !last_solve_uncertified_
 	  && problem_.first_costs_repeat(penalty_parameter_);
       }
 
