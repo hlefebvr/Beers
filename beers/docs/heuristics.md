@@ -588,6 +588,96 @@ instances), xuLarge 0.954, general 0.969, interKP 0.981; root PADM wall 358 -> 2
 `-r lp-lp` 30 of 30 instances keep status, nodes, LP iterations and objective (6 of them
 exact-row networks with a MIP 1st block).
 
+### Paced root runs (issue #448)
+
+What a MIP block solve costs does not depend on the tree after it: a root run needs 9 to 11
+alternations for its first point (the penalty opens at 1 and doubles every two alternations
+until the strong-duality term binds, at 16 or 32), and each alternation is a MIP solve whose
+time goes to presolve (23-58 % of a block solve, repeated at each of its 2 to 15 root
+restarts), separation (23-44 %) and the root LP. bmilplib_310_10 spent 18.9 s in root PADM
+before a tree of 2 s.
+
+A root PADM run whose 1st block is a MIP is therefore paced by the solve around it. Root PADM
+runs together may have spent at most the solve's own work so far, counted in synthetic ticks:
+the presolve, the root LP and everything after (at the first root LP, presolve plus root LP;
+without the root in it the mark would be zero there and every root point would move into the
+tree). A run that reaches the mark pauses between two alternations
+(`Options::pause_tick_limit`, `StopLimit::PAUSE`), never inside a block solve, so a part of a
+run ends at most one alternation past the mark. It waits in the heuristic manager
+(`HeuristicManager::paced_padm_`); every later callback (root separation rounds, the end of
+the root, dives) continues it up to the new mark (`KktHeuristics::advance_paced_padm`,
+`PadmHeuristic::continue_run`: the ADM loop goes on from its last iterate and penalty) and
+offers its newest point to the tree when the callback's single injection is still free;
+otherwise the point waits for the next callback. A cheap tree so ends before PADM costs much,
+and a hard one gives PADM its budget a little later.
+
+- **One run.** At most one run is paused. A later root PADM call (a second root pass at the end
+  of a root without an incumbent, or the root of a restarted search) continues the paused run
+  instead of starting another on the same instance. The run's blocks are built in the original
+  space, so a restart's reductions do not reach it and its iterate stays a point of the model
+  it searches.
+- **Budgets.** The run keeps the budget it started with (the pool left, or the no-point
+  allowance until its first point, and the clamp per block solve); every part of it is
+  charged like the first, to root PADM's ticks, to what is left of its own budget and to the
+  heuristic pool. The no-point allowance is a total over the PADM runs of one root pass; no
+  other run of the pass starts while one waits.
+- **The lifted and alternate-seed runs** are not made while a run waits; they are second
+  attempts at its job. On the 434 they never run on a model with a MIP 1st block (the 2026-12-14
+  campaign logs: 70 alternate-seed runs under `-r lp-lp`, none of them on the ten exact-row
+  networks; none under `-r mip-lp`), so nothing is lost there.
+- **Node PADM**, which works on the same instance, waits while a run is paused.
+- **Both modes.** Ticks are counted in wall-clock mode as well, so the pacing is the same
+  there; the run's budget stays its wall cap.
+- **Not paced: the PADM lanes** at `-j >= 2` (`padm_run_lane`). Each lane is its own instance
+  with its own budget, run on its own thread while the root pass waits for it; pausing them
+  would need one waiting run per lane, continued from callbacks that at `-j >= 2` come from
+  several workers.
+
+`BEERS_PADM_DEBUG` logs each continuation (`[padm-root-dbg] continued at work ...`).
+
+**Measured** (`-r mip-lp -t 300 -j 1`, seed 0, the 89-instance panel of #428 and #447). Wall
+time from one paired run of the base (fd1a5f1736) against the repeat removal with pacing (both
+arms of an instance at the same time, one core each, on an otherwise idle machine), on the 59
+instances solved in both arms:
+
+| | base | repeat removal + pacing |
+|---|---|---|
+| wall, shift 10 | 1.000 | 0.866 |
+| bmilplib (9) / xuLarge (9) / general (9) / interKP (6) | | 0.444 / 0.846 / 0.991 / 1.005 |
+| root PADM charged / wall in the root (effort s, s) | 431 / 350 | 315 / 97 |
+| node PADM charged | 304 | 235 |
+| MIP block wall, root and node | 560 s | 337 s |
+| time to the first incumbent (shifted geometric mean, 1 s) | 2.9 s | 1.6 s |
+
+Where the wall time goes: on these 59 the tree ends before root PADM has spent its budget, so
+the work is not deferred but not spent (root PADM charge -27 %, block wall -40 %; the block
+wall falls more than the charge because the charge per LP iteration books bmilplib and xuLarge
+blocks at about half their wall time, and those are the runs that stop). The root window's wall
+time falls more still (350 -> 97 s), as the rest of a run moves into the tree's callbacks. On
+the hard instances the run reaches its budget later instead: over the whole panel, the 30
+unsolved runs included, root PADM charges 965 effort seconds with the repeat removal alone and
+890 with pacing. The primal-dual integral is no fair measure here: a run that now gets an
+early tree incumbent integrates its gap from that point, where it integrated nothing while it
+waited for PADM's point (xuLarge500-4: first incumbent at 33 s -> 6 s, integral 3.5 -> 33.1).
+
+The ten instances #420 newly solves stay solved; eight keep their trees. general20-30-20-20-20-8
+(101.5 -> 108.6 s) and general30-30-30-20-20-4 (156.2 -> 176.8 s) get PADM's second point in
+the first root separation rounds instead of with the root heuristics, which moves their
+incumbent-triggered restarts; on seeds 1-4 they take more nodes on 3 of 4 and 2 of 4 seeds, and
+stay solved. plusBCPIns_15_9_4 is a lottery under every change (seed 0 2.7 -> 13.9 s and peak
+memory 148 -> 557 MB, seeds 1-4 fewer nodes on 3 of 4). On K5050W12.KNP PADM no longer
+contributes: its run pauses after one alternation and CLNS finds the optimum.
+
+Under `-r lp-lp` a block is a MIP only with the exact strong-duality rows (on the 434: eight
+`rndgraph-*` and two `tree-*` networks); LP blocks are untouched. On the 72 exact-row networks
+(`-t 120`, paired against the repeat removal alone) all stay solved with the same optima and 32
+keep their trees; time 1.004 (shift 10), `rndgraph-*` 1.020, `tree-*` 0.939. Runs that
+restart from the tree: `rndgraph-*` 8 -> 5 (restarts 10 -> 7, stock root restarts 3 -> 1),
+`tree-*` 15 -> 16 (13 -> 14 stock); rndgraph-50_1-3-3_002 restarts on none of the seeds 0-9.
+The literature preset has no exact rows and so no MIP block under `-r lp-lp`: on 31 instances
+(satellites1-25 and lb02104 among them, `-t 120`) every solved run keeps its tree, and no run
+pauses.
+
 ## Zero registrations change nothing
 
 Every new path is guarded on a registration (or on the option being off). Checked when this

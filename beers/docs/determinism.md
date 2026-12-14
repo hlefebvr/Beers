@@ -898,3 +898,15 @@ bounds, right-hand sides, options, MIP start), so it is deterministic. A re-solv
 return another of the block's optima, so the run is not guaranteed to equal one that re-solves;
 on the #448 panel the two trees that change change through the charge: every budget the run
 reads is reached later or not at all.
+
+# MIP-block PADM: paced root runs (issue #448, 2026-12-14)
+
+Root PADM runs on a MIP 1st block may together have spent at most the solve's own work so far
+([heuristics](heuristics.md), "Paced root runs"). Both sides of the comparison are counted
+work: the main solve's synthetic ticks (`HighsCallbackOutput::synthetic_ticks`) and PADM's
+block work, in the same calibrated units. The pause test reads them between two alternations,
+and a paused run is continued at the next callback whose tick count is past what root PADM
+has spent, so where a run pauses and where it continues are functions of counted work: a
+seed's tree is the same on every rerun and on every machine (the #448 panel's trees were
+identical on two machines and two builds). Wall-clock mode paces on the same ticks; its
+run budget stays the wall cap, as before.
