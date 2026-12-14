@@ -8,10 +8,10 @@
 // -----------------------------------------------------------------------------
 
 #include <beers/core/strategy_cuts.h>
-#include <beers/core/det_effort.hpp>
+#include <beers/util/det_effort.hpp>
 
 #include <beers/data/aux_lp.h>
-#include <beers/data/log_layout.hpp>
+#include <beers/util/log_layout.hpp>
 
 namespace beers
 {

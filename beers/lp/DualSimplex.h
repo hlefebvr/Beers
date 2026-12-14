@@ -70,7 +70,7 @@
 #include <functional>
 #include <vector>
 
-#include "beers/lp_iface/LpSolverTypes.h"
+#include "beers/lp/LpTypes.h"
 #include "beers/lp/BasisFactor.h"
 #include "beers/lp/DualState.h"
 #include "beers/lp/ExactSign.h"

@@ -20,7 +20,7 @@
 #include "Highs.h"
 #include "catch.hpp"
 #include "beers/check/BeersTestLp.h"
-#include "beers/mip/AuxiliarySolve.h"
+#include "beers/lp_iface/AuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
 const bool dev_run = false;

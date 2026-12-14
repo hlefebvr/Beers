@@ -22,9 +22,9 @@
 #include <limits>
 #include <cstdlib>
 
-#include <beers/core/det_effort.hpp>
-#include <beers/core/time_traits.hpp>
-#include <beers/data/env_flag.hpp>
+#include <beers/util/det_effort.hpp>
+#include <beers/padm/time_traits.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/data/pbc.hpp>
 #include <beers/data/default_exception.hpp>

@@ -35,7 +35,7 @@
 #include <string>
 #include <vector>
 
-#include "beers/lp_iface/LpSolverTypes.h"
+#include "beers/lp/LpTypes.h"
 #include "beers/lp/IndexedVector.h"
 
 namespace beers { namespace lp {

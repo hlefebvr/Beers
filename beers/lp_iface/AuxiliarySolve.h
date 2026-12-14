@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file beers/mip/AuxiliarySolve.h
+/**@file beers/lp_iface/AuxiliarySolve.h
  * @brief The `threads` value of a serial auxiliary Highs solve.
  *
  * The task scheduler is per thread: the thread that ran the outer solve and
@@ -24,8 +24,8 @@
  * threads=1 was for.  On a thread with no scheduler (a fresh std::thread)
  * threads=1 creates a private one-thread executor, exactly as before.
  */
-#ifndef BEERS_MIP_AUXILIARY_SOLVE_H_
-#define BEERS_MIP_AUXILIARY_SOLVE_H_
+#ifndef BEERS_LP_IFACE_AUXILIARY_SOLVE_H_
+#define BEERS_LP_IFACE_AUXILIARY_SOLVE_H_
 
 #include "parallel/HighsParallel.h"
 #include "util/HighsInt.h"

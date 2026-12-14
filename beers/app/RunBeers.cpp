@@ -22,12 +22,12 @@
 #include <utility>
 #include <vector>
 
-#include <beers/core/feature_controls.h>
+#include <beers/util/feature_controls.h>
 #include <beers/core/kkt_reformulation.h>
 #include <beers/core/solver.h>
 #include <beers/core/status_codes.hpp>
-#include <beers/data/env_flag.hpp>
-#include <beers/data/log_layout.hpp>
+#include <beers/util/env_flag.hpp>
+#include <beers/util/log_layout.hpp>
 #include <beers/data/file_handling.hpp>
 #include <beers/data/default_exception.hpp>
 

@@ -22,7 +22,7 @@
 #include <memory>
 #include <sstream>
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "io/Filereader.h"
 #include "ipm/IpxWrapper.h"
 #include "lp_data/HighsCallbackStruct.h"

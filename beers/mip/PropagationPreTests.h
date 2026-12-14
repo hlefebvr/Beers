@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "lp_data/HConst.h"
 
 namespace beers {

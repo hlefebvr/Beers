@@ -3,7 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "Highs.h"
 #include "beers/core/heuristic_manager.h"
 using beers::core::HeuristicManager;

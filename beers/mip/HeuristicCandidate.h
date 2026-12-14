@@ -12,7 +12,7 @@
 #ifndef BEERS_MIP_HEURISTIC_CANDIDATE_H_
 #define BEERS_MIP_HEURISTIC_CANDIDATE_H_
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "lp_data/HighsCallback.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"

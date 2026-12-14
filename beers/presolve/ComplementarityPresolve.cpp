@@ -27,7 +27,7 @@
 
 #include "../extern/pdqsort/pdqsort.h"
 #include "Highs.h"
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "beers/mip/SdRootAggregate.h"
 #include "io/HighsIO.h"
 #include "lp_data/HConst.h"

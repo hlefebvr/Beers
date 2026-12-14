@@ -21,7 +21,7 @@
 #include <unistd.h>   // environ, for the env-knob report in solve()
 #endif
 
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/core/status_codes.hpp>
 #include <beers/data/pbc.hpp>

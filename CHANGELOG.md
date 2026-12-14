@@ -41,6 +41,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- Eight leaf headers sit in the directory of their users: `env_flag.hpp`,
+  `log_layout.hpp`, `det_effort.hpp` and `feature_controls.h` in `beers/util`,
+  `root_primal.hpp` in `beers/mip`, `time_traits.hpp` in `beers/padm`,
+  `AuxiliarySolve.h` in `beers/lp_iface`, and the engine's model, basis and
+  sparse-vector types in `beers/lp/LpTypes.h`, which `LpSolverTypes.h`
+  includes; `beers/core`, `beers/padm`, `beers/lp` and `beers/app` leave the
+  directory include cycle and `beers/lp` includes nothing outside itself (#465).
 - The members of `HighsMipSolverData` written for Beers are in files named
   after their concern: `MipSolverDataPairs.cpp`, `MipSolverDataRestart.cpp`,
   `MipSolverDataRoot.cpp`, `MipSolverDataMemory.cpp`, `MipSolverDataExternal.cpp`,

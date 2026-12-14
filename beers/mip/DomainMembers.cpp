@@ -21,7 +21,7 @@
 #include <queue>
 
 #include "../extern/pdqsort/pdqsort.h"
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "beers/mip/PropagationPreTests.h"
 #include "mip/HighsConflictPool.h"
 #include "mip/HighsCutPool.h"

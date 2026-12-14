@@ -15,7 +15,7 @@
 #include <beers/core/kkt_heuristics.h>
 
 #include <beers/data/aux_lp.h>
-#include <beers/data/log_layout.hpp>
+#include <beers/util/log_layout.hpp>
 
 // kSolutionSource* -- the lane letters an injected candidate reports with.
 #include "mip/HighsMipSolverData.h"
@@ -40,15 +40,15 @@
 #include <utility>
 #include <vector>
 
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/instance_data.h>
 #include <beers/data/model_ops.h>
 #include <beers/core/bilevel_greedy.h>
 #include <beers/core/bilevel_rounding.h>
 #include <beers/padm/padm_reformulation.h>
 #include <beers/padm/padm_heuristic.h>
-#include "beers/core/det_effort.hpp"
-#include "beers/core/root_primal.hpp"
+#include "beers/util/det_effort.hpp"
+#include "beers/mip/root_primal.hpp"
 
 namespace beers
 {
@@ -3889,7 +3889,7 @@ namespace beers
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
         // A row of the Root block whose value is a small table (shape:
-        // beers/data/log_layout.hpp): the label sits in the block's label
+        // beers/util/log_layout.hpp): the label sits in the block's label
         // column, the per-heuristic rows one level deeper, and the injection
         // marker takes the two columns before them -- it belongs to the row it
         // marks, and as a trailing "used" column it was a header-width of

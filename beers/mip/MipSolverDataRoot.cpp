@@ -9,7 +9,7 @@
 // of the presolved root model and the root LP seeded from the first LP's
 // basis.  The forked beers/forked/mip/HighsMipSolverData.cpp keeps the
 // upstream members.
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "beers/mip/SdRootAggregate.h"
 #include "mip/HighsMipSolverData.h"
 

@@ -25,9 +25,9 @@
 #include <set>
 #include <thread>
 
-#include "beers/core/det_effort.hpp"
-#include "beers/core/feature_controls.h"
-#include "beers/data/env_flag.hpp"
+#include "beers/util/det_effort.hpp"
+#include "beers/util/feature_controls.h"
+#include "beers/util/env_flag.hpp"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "lp_data/HighsSolve.h"
 #include "mip/HighsCutPool.h"

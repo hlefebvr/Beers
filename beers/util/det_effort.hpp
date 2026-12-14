@@ -10,13 +10,13 @@
  *  parallel scheduling deterministic. The global wall deadline can truncate
  *  work. See docs/determinism.md for the precise repeatability scope.
  */
-#ifndef BEERS_CORE_DET_EFFORT_HPP_
-#define BEERS_CORE_DET_EFFORT_HPP_
+#ifndef BEERS_UTIL_DET_EFFORT_HPP_
+#define BEERS_UTIL_DET_EFFORT_HPP_
 
 #include <chrono>
 #include <cstdlib>
 
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 
 namespace beers { namespace core {
 

@@ -14,7 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "beers/mip/ComplementarityPairCheck.h"
 #include "lp_data/HighsLpUtils.h"
 #include "mip/HighsMipSolverData.h"

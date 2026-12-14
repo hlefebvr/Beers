@@ -43,7 +43,7 @@
 #include <beers/core/kkt_reformulation.h>
 #include <beers/core/solver.h>
 #include <beers/data/file_handling.hpp>
-#include <beers/data/log_layout.hpp>
+#include <beers/util/log_layout.hpp>
 
 #include "TestUtil.hpp"
 

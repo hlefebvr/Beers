@@ -15,7 +15,7 @@
 
 #include <vector>
 
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>
 #include <beers/data/variable_vector.hpp>

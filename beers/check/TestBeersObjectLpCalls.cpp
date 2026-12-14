@@ -20,7 +20,7 @@
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "lp_data/HighsSimplex.h"
-#include "beers/mip/AuxiliarySolve.h"
+#include "beers/lp_iface/AuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
 namespace {

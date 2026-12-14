@@ -524,7 +524,7 @@ object hands through as an opaque pointer and never reads:
 | id | form |
 |---|---|
 | `kBeersSimplexOwnBasisNone` (0) | none: every own-form call declines (the built-in) |
-| `kBeersSimplexOwnBasisNeutralLp` (1) | the neutral `LpBasis` of `beers/lp_iface/LpSolverTypes.h`, its tag in the payload fields (the engine implementation) |
+| `kBeersSimplexOwnBasisNeutralLp` (1) | the neutral `LpBasis` of `beers/lp/LpTypes.h`, its tag in the payload fields (the engine implementation) |
 
 A caller names the id of the form its pointer points to
 (`getSimplexOwnBasis(form, basis, handed_out)`, `setSimplexOwnBasis(form,

@@ -51,8 +51,8 @@
 #include <beers/core/bilevel_heuristic.h>
 #include <beers/core/bilevel_rounding.h>
 #include <beers/core/dual_vertex_search.h>
-#include <beers/core/det_effort.hpp>
-#include <beers/data/env_flag.hpp>
+#include <beers/util/det_effort.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/instance_data.h>
 #include <beers/padm/padm_heuristic.h>
 #include <beers/padm/padm_reformulation.h>

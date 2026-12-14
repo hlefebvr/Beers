@@ -148,7 +148,7 @@ A vendored file includes vendored headers and the forked headers of
 `beers/forked/`, never another `beers/` header, literally or through a relative
 path.  The exceptions, kept by the check:
 
-- `check/TestMain.cpp` includes `beers/core/feature_controls.h`
+- `check/TestMain.cpp` includes `beers/util/feature_controls.h`
 
 ## Patched files
 

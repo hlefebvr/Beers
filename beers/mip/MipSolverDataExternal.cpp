@@ -16,7 +16,7 @@
 #include <mutex>
 #include <vector>
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "mip/HighsMipSolverData.h"
 #include "presolve/HighsPostsolveStack.h"
 

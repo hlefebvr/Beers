@@ -100,7 +100,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "beers/mip/SeparationHelpers.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"

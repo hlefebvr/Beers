@@ -169,7 +169,7 @@ between the title and the row:
 [root-race] winner ipx installed: warm re-solve Optimal, 378 iterations; race total 52.26s
 ```
 
-The same live row (`util::LiveRow`, `beers/data/log_layout.hpp`) covers
+The same live row (`util::LiveRow`, `beers/util/log_layout.hpp`) covers
 the other long silent stretches of the Root block, each with the row's own
 label; one row draws at a time, a nested one stays silent:
 

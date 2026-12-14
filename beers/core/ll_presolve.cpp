@@ -9,10 +9,10 @@
 // -----------------------------------------------------------------------------
 
 #include <beers/core/ll_presolve.h>
-#include <beers/core/det_effort.hpp>
+#include <beers/util/det_effort.hpp>
 
-#include <beers/data/env_flag.hpp>
-#include <beers/data/log_layout.hpp>
+#include <beers/util/env_flag.hpp>
+#include <beers/util/log_layout.hpp>
 
 namespace beers
 {
@@ -446,7 +446,7 @@ LLPresolve::print_report() const
       {
         // The "Lower level" part of the Bilevel Presolve block; the caller
         // owns the block title and its wall time (shape:
-        // beers/data/log_layout.hpp).
+        // beers/util/log_layout.hpp).
         namespace lg = ::beers::util;
         auto row = [](const std::string& label, const std::string& value) {
           std::cout << ::beers::util::log_subrow(label, value);

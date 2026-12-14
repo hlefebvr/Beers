@@ -14,7 +14,7 @@
 
 #include <atomic>
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"

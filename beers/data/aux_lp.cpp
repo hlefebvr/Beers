@@ -15,7 +15,7 @@
 #include <string>
 #include <utility>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "beers/lp_iface/BeersObjectLp.h"
 
 #include <beers/data/default_exception.hpp>

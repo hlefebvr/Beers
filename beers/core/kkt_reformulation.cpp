@@ -16,8 +16,8 @@
 #include <beers/core/kkt_reformulation.h>
 
 #include <beers/data/default_exception.hpp>
-#include <beers/data/env_flag.hpp>
-#include <beers/data/log_layout.hpp>
+#include <beers/util/env_flag.hpp>
+#include <beers/util/log_layout.hpp>
 
 #include "mip/CutSafety.h"
 #include "beers/mip/SdRootAggregate.h"

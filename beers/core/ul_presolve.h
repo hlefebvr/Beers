@@ -35,8 +35,8 @@
 #include <string>
 #include <vector>
 
-#include <beers/core/feature_controls.h>
-#include <beers/data/env_flag.hpp>
+#include <beers/util/feature_controls.h>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 

@@ -111,7 +111,7 @@ on the reference machine too and wants its own validation.
 The wall-clock check used to be the `else` branch of the tick check, so a
 tick budget disabled it entirely and PADM could run unbounded in wall time
 (the tick<->seconds constants are calibrated on one machine, see
-core/det_effort.hpp, so a tick budget systematically overshoots wall time
+util/det_effort.hpp, so a tick budget systematically overshoots wall time
 wherever that calibration is optimistic). Two failures came from that:
 
 - neos-3754224-navua_0_100 reported "Time limit reached" at Timing 396.63

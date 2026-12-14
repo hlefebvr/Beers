@@ -19,7 +19,7 @@
 #include <string>
 #include <thread>
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "beers/node/cut_handover.h"
 #include "mip/HighsCliqueTable.h"
 #include "mip/HighsCutPool.h"

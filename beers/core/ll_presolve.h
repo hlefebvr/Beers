@@ -55,9 +55,9 @@
 #include <string>
 #include <vector>
 
-#include <beers/core/feature_controls.h>
+#include <beers/util/feature_controls.h>
 #include <beers/data/dual_column_facts.hpp>
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/ll_row_view.hpp>

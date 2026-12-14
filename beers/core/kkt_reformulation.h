@@ -40,7 +40,7 @@
 #include "beers/mip/MipHeuristicHook.h"
 #pragma clang diagnostic pop
 
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/data/pbc.hpp>
 #include <beers/data/instance_data.h>
@@ -68,7 +68,7 @@
 #include <beers/core/bilevel_rounding.h>
 #include <beers/padm/padm_reformulation.h>
 #include <beers/padm/padm_heuristic.h>
-#include "beers/core/det_effort.hpp"
+#include "beers/util/det_effort.hpp"
 
 namespace beers
 {

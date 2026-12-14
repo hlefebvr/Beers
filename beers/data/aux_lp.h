@@ -12,6 +12,11 @@
 ///
 ///         Design: beers/docs/simplex_interface.md, "LPs on their solver
 ///         objects".
+///
+///         Language standard: the library builds beers/data/ as C++17 and
+///         beers/mip/ as C++11, and beers/mip/LambdaCleanup.cpp includes
+///         this header, so it (and every header it includes) must stay
+///         valid C++11.
 // -----------------------------------------------------------------------------
 
 #ifndef BEERS_DATA_AUX_LP_H

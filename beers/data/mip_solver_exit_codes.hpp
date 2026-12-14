@@ -6,6 +6,10 @@
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
 /// @author  Fränk Plein
+///
+/// Language standard: the library builds beers/data/ as C++17 and beers/mip/
+/// as C++11, and beers/mip/LambdaCleanup.cpp reaches this header through
+/// beers/data/aux_lp.h, so it must stay valid C++11.
 // ------------------------------------------------------------------------------
 
 #ifndef MIP_SOLVER_EXIT_CODES_CCT

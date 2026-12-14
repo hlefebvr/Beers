@@ -15,7 +15,7 @@
 #include <cmath>
 #include <vector>
 
-#include "beers/core/det_effort.hpp"
+#include "beers/util/det_effort.hpp"
 #include "mip/HighsMipSolverData.h"
 
 bool HighsMipSolverData::isPurePairModel() const {

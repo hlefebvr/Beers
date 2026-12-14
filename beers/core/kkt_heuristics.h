@@ -58,7 +58,7 @@
 // cycle the old class template existed to break is gone.
 #include <beers/core/bilevel_heuristic.h>
 #include <beers/core/kkt_reformulation.h>
-#include <beers/core/root_primal.hpp>
+#include <beers/mip/root_primal.hpp>
 #include <beers/padm/padm_heuristic.h>
 
 namespace beers

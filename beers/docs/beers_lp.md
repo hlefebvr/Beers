@@ -90,8 +90,9 @@ Beers LP (beers/lp)      Engine / Workspace, DualSimplex, BasisFactor, ...
 Rules of the layering:
 
 - The engine (`beers/lp/`, namespace `beers::lp`) reads and writes
-  only the neutral types of `LpSolverTypes.h`. It carries no native-solver
-  name in code, comments or its design document.
+  only the neutral types of `beers/lp/LpTypes.h` and includes nothing
+  outside `beers/lp/`. It carries no native-solver name in code, comments
+  or its design document.
 - The routes (`lp_iface/BeersLpRoutes.{h,cpp}` and their private units)
   name no HiGHS type, function or option: they read the object's model
   through the zero-copy views of their host, its tolerances, limits and

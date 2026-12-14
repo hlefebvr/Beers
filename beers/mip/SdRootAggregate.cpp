@@ -5,8 +5,8 @@
 /*                                                                       */
 #include "beers/mip/SdRootAggregate.h"
 
-#include "beers/data/env_flag.hpp"
-#include "beers/data/log_layout.hpp"
+#include "beers/util/env_flag.hpp"
+#include "beers/util/log_layout.hpp"
 #include "beers/lp_iface/BeersObjectLp.h"
 
 #include <algorithm>

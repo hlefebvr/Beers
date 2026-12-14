@@ -120,7 +120,8 @@ target_sources(libbeers PRIVATE ${sources} ${headers} ${win_version_file})
 # CMAKE_CXX_STANDARD).  These translation units used to compile only into the
 # C++17 beers app; now that their bodies live in libbeers, raise just
 # their standard.  Object files of different standards link fine within one
-# compiler/libstdc++.  MSVC selects the standard with /std:, every other
+# compiler/libstdc++.  A header of these directories that a C++11 unit includes
+# says so at its top.  MSVC selects the standard with /std:, every other
 # compiler with -std=.
 set(_bilevel_srcs "")
 foreach(_src ${sources})

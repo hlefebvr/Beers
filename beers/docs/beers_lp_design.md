@@ -13,7 +13,7 @@ the tests are in [beers_lp.md](beers_lp.md); rejected alternatives in
 code as "beers_lp_design.md section N".
 
 The engine has no dependency on any other LP solver: it reads and writes
-only the neutral types of `LpSolverTypes.h` (`LpModel`, `LpBasis`). The
+only the neutral types of `beers/lp/LpTypes.h` (`LpModel`, `LpBasis`). The
 adapter that owns it decides which solves reach it and answers every other
 solve, and every declined one, with its own solver.
 

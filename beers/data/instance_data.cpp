@@ -10,7 +10,7 @@
 
 #include <beers/data/instance_data.h>
 
-#include <beers/data/log_layout.hpp>
+#include <beers/util/log_layout.hpp>
 
 namespace beers
 {
@@ -72,7 +72,7 @@ InstanceData::zero_sum_interdiction_certificate() const
       }
 
 // The per-level dimensions, as the rows of the Instance block (shape:
-// beers/data/log_layout.hpp).  The app prints these right after the parse,
+// beers/util/log_layout.hpp).  The app prints these right after the parse,
 // so a long KKT build cannot delay the load confirmation; the block title and
 // the source file are already on screen by then.
 void

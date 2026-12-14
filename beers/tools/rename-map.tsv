@@ -9,7 +9,7 @@
 #
 # kind	old	new	flags
 # Beers files with a HiGHS-style prefix.
-file	beers/mip/HighsAuxiliarySolve.h	beers/mip/AuxiliarySolve.h
+file	beers/lp_iface/HighsAuxiliarySolve.h	beers/lp_iface/AuxiliarySolve.h
 file	beers/mip/HighsComplementarityBranching.cpp	beers/mip/ComplementarityBranching.cpp
 file	beers/mip/HighsComplementarityBranching.h	beers/mip/ComplementarityBranching.h
 file	beers/mip/HighsComplementarityCuts.cpp	beers/mip/ComplementarityCuts.cpp

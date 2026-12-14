@@ -15,7 +15,7 @@
 #include <cstring>  // For strlen
 #include <vector>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "io/HighsIO.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsStatus.h"

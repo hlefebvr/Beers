@@ -23,7 +23,7 @@
 #include "mip/HighsCutPool.h"
 #include "mip/CutSafety.h"
 #include "mip/HighsMipSolverData.h"
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "beers/mip/PropagationPreTests.h"
 
 #if defined(__GNUC__) || defined(__clang__)

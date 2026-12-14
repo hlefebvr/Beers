@@ -14,7 +14,7 @@
 #include <cstdio>
 #include <utility>
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "mip/HighsDomain.h"
 #include "mip/HighsMipSolverData.h"
 

@@ -22,7 +22,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
-#include "beers/mip/AuxiliarySolve.h"
+#include "beers/lp_iface/AuxiliarySolve.h"
 #pragma clang diagnostic pop
 
 #include <vector>
@@ -592,7 +592,7 @@ namespace beers
         }
       // A serial model (threads=1) solved on a thread whose scheduler has
       // more threads would make run() refuse the solve -- silently for a
-      // silent model (see beers/mip/AuxiliarySolve.h).  The callers left
+      // silent model (see beers/lp_iface/AuxiliarySolve.h).  The callers left
       // are the KKT MIP and the PADM blocks (the auxiliary LPs run on the LP
       // interface, whose LpThreads::kSerial does the same per solve);
       // should a serial one be solved on a scheduler thread, run it

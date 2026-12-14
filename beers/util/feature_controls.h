@@ -21,8 +21,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef BEERS_CORE_FEATURE_CONTROLS_H
-#define BEERS_CORE_FEATURE_CONTROLS_H 1
+#ifndef BEERS_UTIL_FEATURE_CONTROLS_H
+#define BEERS_UTIL_FEATURE_CONTROLS_H 1
 
 #include <string>
 #include <utility>
@@ -245,4 +245,4 @@ namespace beers { namespace core {
   std::string renamed_environment_name(const std::string& name);
 }} // namespace beers::core
 
-#endif // BEERS_CORE_FEATURE_CONTROLS_H
+#endif // BEERS_UTIL_FEATURE_CONTROLS_H

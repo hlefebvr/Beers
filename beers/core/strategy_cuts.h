@@ -29,7 +29,7 @@
 #include <beers/data/instance_data.h>
 #include <beers/data/model_ops.h>
 #include <beers/core/gated_network_structure.h>
-#include <beers/core/feature_controls.h>
+#include <beers/util/feature_controls.h>
 
 namespace beers
 {

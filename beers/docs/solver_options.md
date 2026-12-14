@@ -706,7 +706,7 @@ integer columns ([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104)).
 | `BEERS_STRATCUT_DIAG` | default path, with or without `bilevel_strategy_value_cuts` (it separates the family at the published LP point itself) | never set in any of the 157 recorded runs | print-only | `0`/`1`, default 0 | `[stratcut-diag]`: strategy-value family-cut violation at the root LP and up to 20 node LPs (`kkt_heuristics.cpp`) |
 | `BEERS_PADM_NODE_TRACE` | `bilevel_padm_node` on; every node PADM run | no ctest | print-only | `0`/`1`, default 0 | One `[padm-node-trace]` line per node PADM run on **stderr**: run number, node count and depth, incumbent bound, the start point's objective and complementarity census (pairs, pairs with both sides nonzero, nonzero duals and slacks, dual mass, largest product), budget and starting penalty, then the run's iterations, status, stop limit, penalty updates, best bound, ticks, effort and wall time (`kkt_heuristics.cpp`) |
 
-### Deterministic effort (`beers/core/det_effort.hpp`)
+### Deterministic effort (`beers/util/det_effort.hpp`)
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
@@ -745,7 +745,7 @@ pairs after presolve), so the aggregate cannot move.
 ### Root primal stack: dual-vertex search, complementarity RINS (added 2026-09-25, branch `root-primal`)
 
 Three root primal heuristics, all default
-ON (`beers/core/root_primal.hpp`).  Mechanisms, measurements and the dead ends are in `heuristics.md`
+ON (`beers/mip/root_primal.hpp`).  Mechanisms, measurements and the dead ends are in `heuristics.md`
 ("Root primal stack").  **Budgets:** every budget of the stack is in the
 unit every heuristic budget uses -- EFFORT seconds under
 `BEERS_DETERMINISTIC` (default on at every thread count: backend work at the calibrated tick
@@ -776,7 +776,7 @@ root chain's table, before the complementarity probe.
 controls](#feature-controls); the umbrella `bilevel_root_heuristics` turns
 off the whole root chain): `bilevel_clns=off` is the stack without CLNS,
 `bilevel_dvs_seeded=off` without the seeded walk.  The remaining
-configuration is read in one place, `beers/core/root_primal.hpp`, where
+configuration is read in one place, `beers/mip/root_primal.hpp`, where
 each default IS the shipped value (the "MID" configuration of
 `heuristics.md`, "Runtime budget pass").
 
@@ -1110,7 +1110,7 @@ heuristics retain their individual `node_min_depth` schedule.
 
 ## Appendix A -- parsing traps (reported 2026-09-10; most fixed 2026-09-20)
 
-`beers/data/env_flag.hpp` exists precisely to prevent these.  The
+`beers/util/env_flag.hpp` exists precisely to prevent these.  The
 2026-09-20 pass added `beers_env_double` to the shared
 parser and routed the behaviour-relevant traps through it; entries below are
 annotated FIXED or LEFT accordingly.  The remaining presence-tested knobs are

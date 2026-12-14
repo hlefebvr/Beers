@@ -5,7 +5,7 @@
 ///         so the beers executable and libbeers share it (see
 ///         log_now()).
 // -----------------------------------------------------------------------------
-#include "beers/data/log_layout.hpp"
+#include "beers/util/log_layout.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -22,7 +22,7 @@
 #include <unistd.h>
 #endif
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "beers/util/CondVarWait.h"
 
 namespace beers::util

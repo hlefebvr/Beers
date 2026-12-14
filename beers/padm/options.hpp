@@ -13,7 +13,7 @@
 // class definitions
 // ----------------------------------------------------------------------------
 
-#include <beers/core/time_traits.hpp>
+#include <beers/padm/time_traits.hpp>
 #include <beers/data/hgs_options.hpp>
 
 // ----------------------------------------------------------------------------

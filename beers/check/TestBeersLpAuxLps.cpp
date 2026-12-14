@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "beers/data/aux_lp.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersObjectLp.h"

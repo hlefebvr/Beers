@@ -51,7 +51,7 @@ namespace beers_test
 
   // Does the report carry `label` with `value`?  Whitespace-insensitive by
   // construction: the label column's width is a layout decision
-  // (beers/data/log_layout.hpp) that has changed and may change again, and
+  // (beers/util/log_layout.hpp) that has changed and may change again, and
   // a test asserting the SOLVER's verdict must not fail over a column width.
   inline bool report_says(const std::string& out, const std::string& label,
                           const std::string& value)

@@ -7,7 +7,7 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 // Forked from HiGHS 1.15.1 highs/mip/HighsLpRelaxation.cpp; modified for Beers.
 #include "mip/HighsLpRelaxation.h"
-#include "beers/core/det_effort.hpp"
+#include "beers/util/det_effort.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -17,7 +17,7 @@
 #include <memory>
 #include <thread>
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
@@ -28,7 +28,7 @@
 
 #include "lp_data/HighsSolve.h"  // For useIpm()
 #include "simplex/SimplexConst.h"
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "parallel/HighsParallel.h"
 #include "mip/HighsCutPool.h"

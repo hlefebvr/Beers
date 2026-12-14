@@ -39,11 +39,11 @@
 
 #include <Highs.h>
 
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/data/pbc.hpp>
 #include <beers/data/model_ops.h>
-#include "beers/core/det_effort.hpp"
+#include "beers/util/det_effort.hpp"
 #include "beers/lp_iface/BeersObjectLp.h"
 
 namespace beers

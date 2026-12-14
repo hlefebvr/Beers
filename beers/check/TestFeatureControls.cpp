@@ -1,4 +1,4 @@
-// The feature controls as HiGHS options (beers/core/feature_controls.h):
+// The feature controls as HiGHS options (beers/util/feature_controls.h):
 //
 //   options  every control is an option record bound to its own object's
 //            field: setOptionValue reaches the field, a copy (the form the
@@ -26,7 +26,7 @@
 #include <string>
 
 #include "Highs.h"
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 
 namespace core = beers::core;
 

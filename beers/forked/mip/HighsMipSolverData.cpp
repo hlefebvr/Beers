@@ -25,10 +25,10 @@
 #include <string>
 
 #include "../extern/pdqsort/pdqsort.h"
-#include "beers/core/det_effort.hpp"
-#include "beers/core/root_primal.hpp"
-#include "beers/data/env_flag.hpp"
-#include "beers/data/log_layout.hpp"
+#include "beers/util/det_effort.hpp"
+#include "beers/mip/root_primal.hpp"
+#include "beers/util/env_flag.hpp"
+#include "beers/util/log_layout.hpp"
 #include "lp_data/HighsModelUtils.h"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/mip/ComplementarityBranching.h"

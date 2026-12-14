@@ -6,7 +6,7 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#include <beers/core/feature_controls.h>
+#include <beers/util/feature_controls.h>
 
 #include <algorithm>
 #include <cstdlib>

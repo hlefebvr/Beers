@@ -13,7 +13,7 @@
 #include <cstring>
 #include <numeric>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "beers/node/default_node_relaxation.h"
 #include "lp_data/HConst.h"
 #include "mip/HighsCutGeneration.h"

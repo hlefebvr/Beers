@@ -23,8 +23,8 @@
 #include <map>
 #include <mutex>
 
-#include "beers/data/env_flag.hpp"
-#include "beers/data/log_layout.hpp"
+#include "beers/util/env_flag.hpp"
+#include "beers/util/log_layout.hpp"
 #include "io/HighsIO.h"
 #include "lp_data/HighsOptions.h"
 #include "mip/HighsDomain.h"

@@ -10,12 +10,12 @@
 
 #include <beers/core/solver.h>
 
-#include <beers/core/feature_controls.h>
+#include <beers/util/feature_controls.h>
 
 #include <string>
 #include <utility>
 
-#include <beers/data/log_layout.hpp>
+#include <beers/util/log_layout.hpp>
 #include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsLpRelaxation.h"
 #include "beers/mip/ComplementarityBranching.h"
@@ -564,7 +564,7 @@ void
 Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
       {
         // The Configuration block -- first phase block of the run log (shape:
-        // beers/data/log_layout.hpp).  ONE block, not the former five
+        // beers/util/log_layout.hpp).  ONE block, not the former five
         // sub-headings (Model / Search / Cuts / Heuristics / Overrides):
         // every row is a knob, and five headings for eight rows was the worst
         // offender in a log that mixed four indent levels.

@@ -10,7 +10,7 @@
 
 #include <beers/core/ul_presolve.h>
 
-#include <beers/data/log_layout.hpp>
+#include <beers/util/log_layout.hpp>
 
 namespace beers
 {
@@ -38,7 +38,7 @@ void
 ULPresolve::print_report() const
       {
         // The "Upper level" part of the Bilevel Presolve block; the caller owns
-        // the block title and its wall time (shape: beers/data/log_layout.hpp).
+        // the block title and its wall time (shape: beers/util/log_layout.hpp).
         // A level that reduced nothing says so on its own row instead of
         // opening a sub-block, and a rule that fired nothing prints nothing.
         namespace lg = ::beers::util;

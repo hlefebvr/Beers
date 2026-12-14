@@ -10,7 +10,7 @@
 #include <cassert>
 #include <memory>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "mip/HighsCutGeneration.h"
 #include "mip/HighsCutPool.h"
 #include "mip/HighsDomain.h"

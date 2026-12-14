@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "Highs.h"
 #include "beers/data/aux_lp.h"
 #include "beers/lp_iface/BeersObjectLp.h"

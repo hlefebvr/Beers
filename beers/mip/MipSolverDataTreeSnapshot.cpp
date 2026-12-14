@@ -14,7 +14,7 @@
 #include <cstdio>
 #include <string>
 
-#include "beers/data/log_layout.hpp"
+#include "beers/util/log_layout.hpp"
 #include "mip/HighsMipSolverData.h"
 
 // The terminal footer's tree snapshot (and BEERS_BNB_PLOT's data point), four

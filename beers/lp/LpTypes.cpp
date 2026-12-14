@@ -1,0 +1,61 @@
+// Member functions of the neutral LP value types (LpTypes.h).
+// Available under the MIT License; see LICENSE.
+#include "beers/lp/LpTypes.h"
+
+#include <cstddef>
+
+bool LpModel::consistent() const {
+  if (num_col < 0 || num_row < 0) return false;
+  const size_t nc = static_cast<size_t>(num_col);
+  const size_t nr = static_cast<size_t>(num_row);
+  if (col_cost.size() != nc || col_lower.size() != nc ||
+      col_upper.size() != nc || row_lower.size() != nr ||
+      row_upper.size() != nr || a_start.size() != nc + 1)
+    return false;
+  if (a_start[0] != 0) return false;
+  for (size_t j = 0; j < nc; j++)
+    if (a_start[j + 1] < a_start[j]) return false;
+  const size_t nnz = static_cast<size_t>(a_start[nc]);
+  if (a_index.size() != nnz || a_value.size() != nnz) return false;
+  for (size_t k = 0; k < nnz; k++)
+    if (a_index[k] < 0 || a_index[k] >= num_row) return false;
+  return true;
+}
+
+void LpModel::clear() {
+  num_col = 0;
+  num_row = 0;
+  sense = LpSense::kMinimize;
+  offset = 0.0;
+  col_cost.clear();
+  col_lower.clear();
+  col_upper.clear();
+  row_lower.clear();
+  row_upper.clear();
+  a_start.clear();
+  a_index.clear();
+  a_value.clear();
+}
+
+void LpBasis::clear() {
+  valid = false;
+  exact = false;
+  col_status.clear();
+  row_status.clear();
+  payload_source = BeersLpSource::kNone;
+  payload_values.clear();
+  payload_tags[0] = -1;
+  payload_tags[1] = -1;
+}
+
+void LpSparseVector::setup(LpIndex dimension) {
+  dim = dimension;
+  count = 0;
+  array.assign(dimension, 0.0);
+  index.assign(dimension, 0);
+}
+
+void LpSparseVector::clear() {
+  for (LpIndex k = 0; k < count; k++) array[index[k]] = 0.0;
+  count = 0;
+}

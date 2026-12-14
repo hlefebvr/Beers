@@ -8,8 +8,8 @@
 ///         Every boolean env gate should go through beers_env_on/beers_env_off.
 // -----------------------------------------------------------------------------
 
-#ifndef BILEVEL_DATA_ENV_FLAG_HPP
-#define BILEVEL_DATA_ENV_FLAG_HPP 1
+#ifndef BEERS_UTIL_ENV_FLAG_HPP
+#define BEERS_UTIL_ENV_FLAG_HPP 1
 
 #include <algorithm>
 #include <cctype>
@@ -170,4 +170,4 @@ namespace beers { namespace util {
 
 }}  // namespace beers::util
 
-#endif  // BILEVEL_DATA_ENV_FLAG_HPP
+#endif  // BEERS_UTIL_ENV_FLAG_HPP

@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "catch.hpp"
 
 int main(int argc, char* argv[]) {

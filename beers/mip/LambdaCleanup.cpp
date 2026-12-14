@@ -20,7 +20,7 @@
 #endif
 
 #include "beers/data/aux_lp.h"
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "mip/HighsDomain.h"
 #include "beers/mip/LambdaCleanupTrace.h"

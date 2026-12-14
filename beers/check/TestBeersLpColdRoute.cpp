@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "Highs.h"
 #include "beers/check/BeersLpTestKernel.h"
 #include "beers/lp_iface/BeersLpRoute.h"

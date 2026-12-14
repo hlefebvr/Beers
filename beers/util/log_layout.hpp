@@ -20,8 +20,8 @@
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
-#ifndef BILEVEL_DATA_LOG_LAYOUT_HPP
-#define BILEVEL_DATA_LOG_LAYOUT_HPP 1
+#ifndef BEERS_UTIL_LOG_LAYOUT_HPP
+#define BEERS_UTIL_LOG_LAYOUT_HPP 1
 
 #include <algorithm>
 #include <chrono>
@@ -338,4 +338,4 @@ namespace beers { namespace util {
 
 }}  // namespace beers::util
 
-#endif  // BILEVEL_DATA_LOG_LAYOUT_HPP
+#endif  // BEERS_UTIL_LOG_LAYOUT_HPP

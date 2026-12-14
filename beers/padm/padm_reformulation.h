@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <utility>
 
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 #include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/data/pbc.hpp>
 #include <beers/data/model_builder.h>

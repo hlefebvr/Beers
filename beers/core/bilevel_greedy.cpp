@@ -10,7 +10,7 @@
 // -----------------------------------------------------------------------------
 
 #include <beers/core/bilevel_greedy.h>
-#include <beers/core/det_effort.hpp>
+#include <beers/util/det_effort.hpp>
 
 #include <beers/data/aux_lp.h>
 

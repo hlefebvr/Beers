@@ -17,7 +17,7 @@
 #include <tuple>
 #include <unordered_map>
 
-#include "beers/data/env_flag.hpp"
+#include "beers/util/env_flag.hpp"
 #include "lp_data/HConst.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"

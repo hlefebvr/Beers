@@ -15,11 +15,11 @@
 #include <cmath>
 #include <type_traits>
 
-#include "beers/core/feature_controls.h"
+#include "beers/util/feature_controls.h"
 #include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "beers/lp_iface/LpRouteTally.h"
-#include "beers/mip/AuxiliarySolve.h"
+#include "beers/lp_iface/AuxiliarySolve.h"
 #include "simplex/SimplexConst.h"
 
 namespace {

@@ -13,15 +13,15 @@
  *  Budgets (`*_time`, `*_dry*`, the PADM cap) are budget seconds: EFFORT
  *  seconds under BEERS_DETERMINISTIC (the default), wall seconds otherwise.
  */
-#ifndef BEERS_CORE_ROOT_PRIMAL_HPP_
-#define BEERS_CORE_ROOT_PRIMAL_HPP_
+#ifndef BEERS_MIP_ROOT_PRIMAL_HPP_
+#define BEERS_MIP_ROOT_PRIMAL_HPP_
 
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
-#include <beers/data/env_flag.hpp>
+#include <beers/util/env_flag.hpp>
 
 namespace beers { namespace core {
 
@@ -82,4 +82,4 @@ root_primal_config()
 
 }}  // namespace beers::core
 
-#endif  // BEERS_CORE_ROOT_PRIMAL_HPP_
+#endif  // BEERS_MIP_ROOT_PRIMAL_HPP_

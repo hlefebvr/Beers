@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "beers/lp_iface/LpSolverTypes.h"
+#include "beers/lp/LpTypes.h"
 #include "beers/lp/DualState.h"
 
 namespace beers { namespace lp {
