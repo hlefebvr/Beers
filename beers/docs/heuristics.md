@@ -548,8 +548,10 @@ budgets were measured and not shipped ([measured_negatives.md](measured_negative
 
 ### Repeated block solves (issue #448)
 
-Between two solves of a PADM block only its costs change (and, in an improvement round, the
-objective cut's right-hand side). The 1st block's costs are the leader's objective minus the
+Between two solves of a PADM block within a run only its costs change (and, in an improvement
+round or a node run, the objective cut's right-hand side); between runs the instance can also
+have its column bounds restricted (`restrict_primal_columns`, `restrict_dual_columns`). The
+1st block's costs are the leader's objective minus the
 penalty times the 2nd block's duals, so at one penalty they change only when the duals do: a
 1st-block solution that leaves the 2nd block's duals where they were makes the next 1st-block
 solve the same MIP as the last one. The penalty update needs exactly that: an iterate counts as
@@ -566,9 +568,11 @@ the next solve returns it without solving (`[padm-subsolve] block=1st mip repeat
 option, a new MIP start, a basis install and a direct access to the solver object end the
 memory. LP blocks are untouched.
 
-The run's alternations, penalties and points stay those of a run that solves the repeat again;
-what changes is the work it charges, so its budgets (the no-point allowance, the pool, the
-clamp per block solve, the node pool) are reached later.
+A re-solve of the same MIP starts from another MIP start (the previous iterate) and can return
+another of the block's optima, so the run is not guaranteed to be the one that solves the
+repeat again. On the #448 panel it was: the two trees that change (below) change through the
+work the run charges, which reaches its budgets (the no-point allowance, the pool, the clamp
+per block solve, the node pool) later.
 
 **Measured** (`-r mip-lp -t 300 -j 1`, seed 0, the 89-instance panel of #428 and #447, base
 fd1a5f1736): 59 of 89 solved in both arms, no flip; 57 of the 59 keep their trees. The two

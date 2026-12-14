@@ -894,6 +894,7 @@ time limit before that limit elapsed in its own wall time);
 A MIP block solve whose model is unchanged since the block's last optimal solve returns that
 solution and charges no work: nothing was solved ([heuristics](heuristics.md), "Repeated
 block solves"). Whether a solve is repeated is decided on the model's data alone (costs,
-bounds, right-hand sides, options, MIP start), so it is deterministic. The run's alternations
-are the same as before; every budget it reads is reached later or not at all, which is how
-the two trees that change on the #448 panel change.
+bounds, right-hand sides, options, MIP start), so it is deterministic. A re-solve could
+return another of the block's optima, so the run is not guaranteed to equal one that re-solves;
+on the #448 panel the two trees that change change through the charge: every budget the run
+reads is reached later or not at all.
