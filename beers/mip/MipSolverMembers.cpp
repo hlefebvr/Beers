@@ -62,7 +62,7 @@ void HighsMipSolver::reportRunBanner() {
   // logging plumbing), so a silenced solve must skip it here -- the one
   // gate log_options would otherwise have applied (Appendix A residue).
   if (submip || !options_mip_->output_flag ||
-      !beers::util::beers_env_on("BEERS_VERBOSE", false))
+      !beers::util::beers_verbose())
     return;
   const int nthreads = highs::parallel::num_threads();
   const bool has_pairs = !model_->bilevel_.pairs.empty() ||
@@ -578,7 +578,7 @@ void reportRootTimingBlock(const HighsMipSolver& solver,
   // ostringstream: two blocks written at once grew that buffer from two
   // threads and corrupted the heap (issue #445).
   if (solver.submip || !solver.options_mip_->output_flag ||
-      !beers::util::beers_env_on("BEERS_VERBOSE", false))
+      !beers::util::beers_verbose())
     return;
   const HighsMipSolverData& mipdata = *solver.mipdata_;
   const double rt_total = solver.timer_.read() - base.t0;

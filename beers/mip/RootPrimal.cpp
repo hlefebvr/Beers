@@ -75,7 +75,7 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
     // Universal early exit: the incumbent already closes the root gap
     // by the solver's own criterion (evaluateRootLp's prune test).
     if (lower_bound > optimality_limit) {
-      if (rpc.log)
+      if (::beers::core::root_primal_log())
         printf("[clns] lane=rins result=skip-at-bound unpin=%.2f "
                "ub_before=%.10g lb=%.10g time=0.000\n",
                f, upper_bound, lower_bound);
@@ -244,7 +244,7 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   const int64_t setup =
       int64_t(kSetupItersPerNonzero * double(mipsolver.model_->a_matrix_.numNz()));
   if (setup >= allowance) {
-    if (::beers::core::root_primal_config().log)
+    if (::beers::core::root_primal_log())
       printf("[guessed-cutoff] at work %lld: skipped, setup %lld >= allowance "
              "%lld\n", (long long)work, (long long)setup, (long long)allowance);
     return;
@@ -254,7 +254,7 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   if (tree_stop && tree_stop->load(std::memory_order_relaxed)) return;
   const double guess = lo + kGuessFraction * (limit - lo);
   // The line is flushed, so a reader of the log sees the call while it runs.
-  if (::beers::core::root_primal_config().log) {
+  if (::beers::core::root_primal_log()) {
     printf("[guessed-cutoff] start at work %lld node %lld: allowance %lld "
            "setup %lld guess %.10g\n",
            (long long)work, (long long)num_nodes, (long long)allowance,
@@ -280,7 +280,7 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   guessed_cutoff_last_lb_ = lb + offset;
   if (ub - ub_after >= kIncumbentRestartGapShare * (ub - lb))
     guessed_cutoff_restart_ub_.store(ub_after, std::memory_order_relaxed);
-  if (::beers::core::root_primal_config().log)
+  if (::beers::core::root_primal_log())
     printf("[guessed-cutoff] at work %lld node %lld: allowance %lld setup "
            "%lld sub-MIP LP iterations %lld guess %.10g lb %.10g ub_before "
            "%.10g ub_after %.10g time %.3f%s\n",
@@ -586,7 +586,7 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
                                       ? "overlay-rejected"
                                       : "lp-point-rejected";
   }
-  if (beers::core::root_primal_config().log)
+  if (beers::core::root_primal_log())
     printf("[root-overlay] origin=%s result=%s ub_before=%.10g "
          "ub_after=%.10g lb=%.10g closed=%d ticks=%.4g rticks=%.4g "
          "root_ticks=%.4g time=%.3f\n",
@@ -868,7 +868,7 @@ int HighsPrimalHeuristics::complementarityLns(
   if (improved && ub_before < kHighsInf)
     md.complprobeupperlimit = md.upper_limit;
   // one line per call with the heuristic's own cost
-  if (::beers::core::root_primal_config().log)
+  if (::beers::core::root_primal_log())
     printf(
       "[clns] lane=rins result=%s end=%s unpin=%.2f ub_before=%.10g "
       "ub_after=%.10g pairs=%d pinned=%d skipped=%d free=%d nodes=%lld "

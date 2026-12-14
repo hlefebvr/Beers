@@ -27,6 +27,38 @@
 
 namespace beers::util
 {
+  namespace
+  {
+    // The value of the outermost VerboseScope: -1 while none is open.
+    std::atomic<int>& verbose_state()
+    {
+      static std::atomic<int> state{-1};
+      return state;
+    }
+  }  // namespace
+
+  bool beers_verbose()
+  {
+    const int v = verbose_state().load(std::memory_order_acquire);
+    if (v >= 0) return v != 0;
+    return beers_env_on("BEERS_VERBOSE", false);
+  }
+
+  VerboseScope::VerboseScope(bool verbose, bool or_environment)
+  {
+    int none = -1;
+    owner_ = verbose_state().compare_exchange_strong(
+        none, verbose ? 1 : 0, std::memory_order_acq_rel);
+    if (owner_ && !verbose && or_environment &&
+        beers_env_on("BEERS_VERBOSE", false))
+      verbose_state().store(1, std::memory_order_release);
+  }
+
+  VerboseScope::~VerboseScope()
+  {
+    if (owner_) verbose_state().store(-1, std::memory_order_release);
+  }
+
   double log_now()
   {
     using clock = std::chrono::steady_clock;
@@ -725,8 +757,7 @@ namespace beers::util
 
   bool live_rows_enabled()
   {
-    static const bool on = log_styled() && !beers_verbose();
-    return on;
+    return log_styled() && !beers_verbose();
   }
 
   void log_footer_stage(const std::string& stage)
@@ -746,15 +777,14 @@ namespace beers::util
   // terminal, and as the final table in a piped log.
   bool log_tree_view()
   {
-    static const bool on = !beers_verbose();
-    return on;
+    return !beers_verbose();
   }
 
   bool log_tree_chart()
   {
-    static const bool on =
-        live_rows_enabled() && beers_env_on("BEERS_BNB_PLOT", false);
-    return on;
+    if (!live_rows_enabled()) return false;
+    static const bool plot = beers_env_on("BEERS_BNB_PLOT", false);
+    return plot;
   }
 
   void log_plot_begin()

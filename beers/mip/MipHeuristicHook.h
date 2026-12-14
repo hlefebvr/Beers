@@ -36,6 +36,8 @@
 #ifndef BEERS_MIP_MIP_HEURISTIC_HOOK_H_
 #define BEERS_MIP_MIP_HEURISTIC_HOOK_H_
 
+#include <cstdint>
+
 #include "lp_data/HighsCallback.h"
 
 // The solver-chosen call points, mirroring where evaluateRootNode runs the
@@ -54,7 +56,7 @@ enum class MipHeuristicCallPoint {
   // End of root processing, on the cut-strengthened root point
   // (rootlpsol, plus the alternate seed).  The legacy origin-4 timing.
   kRootDone,
-  // Node LP point, every BEERS_USERSOL_NODE_FREQ-th evaluated open node
+  // Node LP point, every nodeCallFrequency()-th evaluated open node
   // (the legacy Dive-origin timing).
   kNode,
 };
@@ -69,6 +71,11 @@ class MipHeuristicHook {
   virtual void runHeuristics(MipHeuristicCallPoint call_point,
                              const HighsCallbackOutput& data_out,
                              HighsCallbackInput& data_in) = 0;
+  // The cadence of the kNode call point in evaluated open nodes, 0 for no
+  // node calls.  The MIP solver reads it when it sets up a solve
+  // (HighsMipSolverData::runSetup, again at each restart); sub-MIPs share
+  // the hook and read the same value, but never make a node call.
+  virtual int64_t nodeCallFrequency() const = 0;
 };
 
 #endif  // BEERS_MIP_MIP_HEURISTIC_HOOK_H_

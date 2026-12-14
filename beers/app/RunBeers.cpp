@@ -597,13 +597,10 @@ main(int argc, char** argv)
         }
     }
 
-  // Expose -V to the deeper layers (HiGHS MIP core) that have no access to the
-  // Options object -- currently the "Src:" legend gate. Unset otherwise so a
-  // stale environment value cannot leak in.
-  if (verbose)
-    setenv("BEERS_VERBOSE", "1", 1);
-  else
-    unsetenv("BEERS_VERBOSE");
+  // -V decides the run's verbosity, from the configuration banner before the
+  // instance load to the end of the solve; BEERS_VERBOSE in the environment
+  // does not count for the executable.
+  const beers::util::VerboseScope verbose_scope(verbose);
   // The parallel tree (option bilevel_parallel_tree, on by default) runs
   // at -j >= 2; --serial-tree switches it off.  It parallelises the TREE.
   // The parallel root probe and the

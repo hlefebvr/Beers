@@ -282,7 +282,7 @@ namespace beers
         // portfolio is pure cost (the tree closes at the root).
         stopped_at_bound_ = m_.features_.bilevel_root_dual_overlay
           && h_.at_root_bound(double(data_out_->mip_primal_bound));
-        if (stopped_at_bound_ && rpc_.log)
+        if (stopped_at_bound_ && ::beers::core::root_primal_log())
           std::fprintf(stderr, "[root-stack] skip-at-bound incumbent=%.10g "
                        "bound=%.10g: root portfolio skipped\n",
                        double(data_out_->mip_primal_bound),
@@ -916,7 +916,7 @@ namespace beers
         if (h_.at_root_bound(double(data_out_->mip_primal_bound))
             || heur_proves_optimal())
           {
-            if (rpc_.log)
+            if (::beers::core::root_primal_log())
               std::fprintf(stderr, "[dvs-rootlp] result=skip-at-bound "
                            "best=%.10g time=0.000\n",
                            double(best_point_obj()));
@@ -942,7 +942,7 @@ namespace beers
             // hand go straight to the early fallback (satellites2-40:
             // root LP 7.8 s, the lane burnt 1.1 s in its start LPs
             // before the fallback found the optimum)
-            if (rpc_.log)
+            if (::beers::core::root_primal_log())
               std::fprintf(stderr, "[dvs-rootlp] result=skip-root-cost "
                            "root_eff=%.3f cap=%.1f time=0.000\n",
                            root_eff, dvs_rootlp_time);

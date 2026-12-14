@@ -74,12 +74,37 @@ namespace beers { namespace util {
     return EnvSwitch::kInvalid;
   }
 
-  /// The -V gate (the app sets/unsets BEERS_VERBOSE from the flag).  ONE
-  /// predicate for every bracket-tagged `[tag] ...` diagnostic line: the
-  /// default log shows the phase summaries only (read instance / presolve /
-  /// KKT model / extended formulation / root / tree / report), and -V adds
-  /// the per-mechanism detail behind them.
-  inline bool beers_verbose() { return beers_env_on("BEERS_VERBOSE", false); }
+  /// The -V gate.  ONE predicate for every bracket-tagged `[tag] ...`
+  /// diagnostic line: the default log shows the phase summaries only (read
+  /// instance / presolve / KKT model / extended formulation / root / tree /
+  /// report), and -V adds the per-mechanism detail behind them.
+  ///
+  /// Inside a VerboseScope it is the scope's value, the same on every
+  /// thread.  Outside one -- a model built before Solver::solve, or a HiGHS
+  /// object driven directly -- it is BEERS_VERBOSE, read on each call.
+  /// Defined in the library (log_layout.cpp), so the executable and
+  /// libbeers share the value.
+  bool beers_verbose();
+
+  /// Sets the value beers_verbose() returns for its lifetime, at the entry
+  /// of a run: the beers executable's main (from -V) and Solver::solve
+  /// (from Options::verbose).  The outermost scope decides; a scope opened
+  /// while another is alive changes nothing, so the executable's -V holds
+  /// through its solve.  With `or_environment`, BEERS_VERBOSE switches an
+  /// off value on, read once here.  A scope is opened before the solve
+  /// starts any thread and closed after they are joined; the value is an
+  /// atomic all the same.
+  class VerboseScope
+  {
+  public:
+    explicit VerboseScope(bool verbose, bool or_environment = false);
+    ~VerboseScope();
+    VerboseScope(const VerboseScope&) = delete;
+    VerboseScope& operator=(const VerboseScope&) = delete;
+
+  private:
+    bool owner_ = false;
+  };
 
   /// Double knob (fractions, seconds, penalties).  Same word handling as
   /// beers_env_int: off-words mean 0.0, on-words mean the default, and a

@@ -408,11 +408,6 @@ namespace beers
         for (const auto& u : heur_.user_heuristics_) n.push_back(u.name);
         return n;
       }
-      // Undo the BEERS_USERSOL_NODE_FREQ the user-owned node cadence set
-      // (no-op otherwise).  Called by the solver once run_mip returns.
-      void
-      restore_user_node_env();
-
       // Root-heuristic manager setup: registers the single user-solution
       // callback under which every root heuristic (PADM, greedy
       // follower-response, LP-point rounding) runs as an isolated peer; the
@@ -704,6 +699,12 @@ namespace beers
         runHeuristics(MipHeuristicCallPoint call_point,
                       const HighsCallbackOutput& data_out,
                       HighsCallbackInput& data_in) override;
+        // The kNode cadence in evaluated open nodes (0: no node calls), set
+        // by setup_root_heuristics: node PADM's frequency, else the
+        // user-owned cadence (HeuristicManager::user_node_pub_freq_).
+        int64_t node_call_frequency = 0;
+        int64_t
+        nodeCallFrequency() const override { return node_call_frequency; }
       };
       HeurHookAdapter heur_hook_;
 

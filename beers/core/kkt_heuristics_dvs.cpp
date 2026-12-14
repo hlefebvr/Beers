@@ -151,14 +151,14 @@ namespace beers
             // a run nor a reason.  No table row either way -- a skip never
             // reaches record_heur_result, which is what keeps the Heuristics
             // table and the report tally counting runs, not attempts.
-            if (root_primal_config().log)
+            if (root_primal_log())
               std::fprintf(stderr, "%s result=skip-budget cap=%.3f "
                            "time=0.000\n", tag, P.time_cap);
             return false;
           }
         P.stop_obj = dvs_stop_obj();
         // int_row_viol is printed only on the log line below
-        P.count_row_viol = root_primal_config().log;
+        P.count_row_viol = root_primal_log();
         dvs_budget_mode(P, data_out);
         HeuristicManager::HeurRunning live_mark(r_.heur_, "DVS");
         const bool seeded = z_obj < 1e300;
@@ -186,7 +186,7 @@ namespace beers
           }
         dc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        if (r_.heur_.dvs_ && root_primal_config().log)
+        if (r_.heur_.dvs_ && root_primal_log())
           {
             // one line per call with the heuristic's own cost
             const auto& st = r_.heur_.dvs_->stats();
@@ -243,7 +243,7 @@ namespace beers
           const HighsInt nnz = r_.model_.getLp().a_matrix_.value_.size();
           if (int64_t(nnz) > rpc.dvs_max_nnz)
             {
-              if (rpc.log)
+              if (::beers::core::root_primal_log())
                 std::fprintf(stderr, "%s result=skip-max-nnz nnz=%d "
                              "limit=%lld time=0.000\n", tag, int(nnz),
                              (long long)rpc.dvs_max_nnz);
@@ -268,7 +268,7 @@ namespace beers
         if (at_root_bound(double(src->obj))
             || at_root_bound(double(data_out->mip_primal_bound)))
           {
-            if (rpc.log)
+            if (::beers::core::root_primal_log())
               std::fprintf(stderr, "%s src=%s src_obj=%.10g "
                            "result=skip-at-bound time=0.000\n",
                            tag, src->tag, double(src->obj));
@@ -283,7 +283,7 @@ namespace beers
             && r_.heur_.dvs_rootlp_walked_out_
             && double(src->obj) == r_.heur_.dvs_rootlp_best_)
           {
-            if (rpc.log)
+            if (::beers::core::root_primal_log())
               std::fprintf(stderr, "%s src=%s src_obj=%.10g "
                            "result=skip-rootlp-walked time=0.000\n",
                            tag, src->tag, double(src->obj));

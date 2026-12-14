@@ -57,10 +57,6 @@ struct RootPrimalConfig
   double clns_time = 1.0;
   // Unpin fractions of the ladder.
   std::vector<double> clns_ladder{0.0, 0.1, 0.25, 0.5};
-  // Per-call cost lines ([dvs*], [clns], [root-overlay], [root-stack]):
-  // with -V (BEERS_VERBOSE) or BEERS_ROOT_PRIMAL_LOG=1, like every other
-  // bracket-tagged diagnostic.
-  bool log = false;
 };
 
 inline const RootPrimalConfig&
@@ -73,11 +69,21 @@ root_primal_config()
     // Each knob reads its own default out of the struct: unset means the
     // shipped value, "0"/"off"/"no"/"false" disables that one part.
     c.dvs_time = beers_env_double("BEERS_DVS_TIME", c.dvs_time);
-    c.log = ::beers::util::beers_verbose()
-            || beers_env_on("BEERS_ROOT_PRIMAL_LOG", false);
     return c;
   }();
   return cfg;
+}
+
+// Per-call cost lines ([dvs*], [clns], [root-overlay], [root-stack]): with
+// -V or BEERS_ROOT_PRIMAL_LOG=1, like every other bracket-tagged diagnostic.
+// The -V part is the running solve's (beers_verbose()).
+inline bool
+root_primal_log()
+{
+  if (::beers::util::beers_verbose()) return true;
+  static const bool on =
+      ::beers::util::beers_env_on("BEERS_ROOT_PRIMAL_LOG", false);
+  return on;
 }
 
 }}  // namespace beers::core

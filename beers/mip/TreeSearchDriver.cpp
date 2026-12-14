@@ -1882,7 +1882,7 @@ bool TreeSearchDriver::run() {
       // A silenced solve (output_flag=false) writes nothing to std::cout
       // (issue #445).
       if (!submip && options_mip_->output_flag &&
-          beers::util::beers_env_on("BEERS_VERBOSE", false)) {
+          beers::util::beers_verbose()) {
         double live_peak = 0;
         for (HighsInt i = 0; i < k; ++i)
           live_peak = std::max(live_peak, W[i].nodequeue.peakFootprintBytes());

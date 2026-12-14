@@ -486,7 +486,7 @@ namespace beers
                  const RealVector* seed = nullptr);
 
       // kNode: the node-level re-fires (PADM re-solve / rounding polish)
-      // on the published node LP point, BEERS_USERSOL_NODE_FREQ
+      // on the published node LP point, at the hook's node
       // cadence -- the legacy Dive-origin body, unchanged.
       void
       node_heuristics(const HighsCallbackOutput* data_out,

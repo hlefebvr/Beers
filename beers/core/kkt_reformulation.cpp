@@ -1108,23 +1108,13 @@ KktReformulation::add_user_heuristic(std::shared_ptr<BilevelHeuristic> h)
       }
 
 void
-KktReformulation::restore_user_node_env()
-      {
-        if (!heur_.user_env_set_)
-          return;
-        if (heur_.user_env_had_prev_)
-          setenv("BEERS_USERSOL_NODE_FREQ", heur_.user_env_prev_.c_str(), 1);
-        else
-          unsetenv("BEERS_USERSOL_NODE_FREQ");
-        heur_.user_env_set_ = false;
-      }
-
-void
 KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
       {
         // bilevel_root_heuristics: the bilevel side reads the manager's flag,
         // the MIP side (CLNS, root overlay) the KKT model's option.
         heur_.builtin_root_ = features_.bilevel_root_heuristics;
+        // no node calls unless a node engine below asks for them
+        heur_hook_.node_call_frequency = 0;
         heur_.configure_root_engines(data_, opts, features_);
         // bilevel_root_heuristics=off: no completion engine is
         // ever built (nor the sepa lane that shares it).  PADM stays
@@ -1165,13 +1155,12 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
 
         install_greedy(opts);
 
-        // the fork publishes the node LP point at every K-th evaluated open
-        // node when this is set (read in the fork's runSetup)
+        // the MIP core publishes the node LP point at every K-th evaluated
+        // open node, K the hook's node cadence (read in the fork's runSetup)
         // Node PADM (bilevel_padm_node) does not depend on root PADM: with
         // the root run off it builds its instance at its first node run.
         if (opts.node_freq > 0)
-          setenv("BEERS_USERSOL_NODE_FREQ",
-                 std::to_string(opts.node_freq).c_str(), 1);
+          heur_hook_.node_call_frequency = opts.node_freq;
         else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))
           {
             // No built-in node engine publishes node points: the kNode user
@@ -1186,13 +1175,7 @@ KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
                   k = k == 0 ? f : std::min(k, f);
                 }
             heur_.user_node_pub_freq_ = std::max(1LL, k);
-            // remembered so the solve leaves the process as it found it
-            const char* prev = std::getenv("BEERS_USERSOL_NODE_FREQ");
-            heur_.user_env_set_ = true;
-            heur_.user_env_had_prev_ = prev != nullptr;
-            heur_.user_env_prev_ = prev ? prev : "";
-            setenv("BEERS_USERSOL_NODE_FREQ",
-                   std::to_string(heur_.user_node_pub_freq_).c_str(), 1);
+            heur_hook_.node_call_frequency = heur_.user_node_pub_freq_;
           }
         // First-class invocation: the MIP core drives the heuristics
         // through the MipHeuristicHook at its native call points

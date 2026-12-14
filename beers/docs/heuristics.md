@@ -45,7 +45,7 @@ solver.solve(options);
 | `kNode` | at published node LP points, after node PADM, on the heuristic's **own** node budget (see below): `node_freq`, `node_min_depth`, optional exponential `backoff` after two dry runs, its own warm-up `node_start`. | off |
 
 **Node cadence.** The MIP publishes a node LP point every K-th evaluated open node
-(`BEERS_USERSOL_NODE_FREQ`). *Built-in cadence:* when the built-in node engines are on
+(the heuristic hook's node cadence, `MipHeuristicHook::nodeCallFrequency`). *Built-in cadence:* when the built-in node engines are on
 (`padm_node_freq` > 0 with PADM or node rounding on), K = `padm_node_freq` and `node_freq`
 counts those publications -- the heuristic fires on every `node_freq`-th one. *User cadence:*
 otherwise the kNode user heuristics own it: K = the smallest `node_freq` among them, and
@@ -56,8 +56,8 @@ workers; the workers defer their points and the main thread replays them at the 
 (the asynchronous loop's pauses, the barrier loop's round tops), newest first. The queue keeps
 the newest 16 points (fewer when 16 would exceed 2^22 doubles); an evicted or never-replayed
 point does not count toward `node_freq`
-([parallel_tree_search.md](parallel_tree_search.md), "The node-heuristic hook"). The user-owned cadence's `BEERS_USERSOL_NODE_FREQ` is
-restored to its previous value (or unset) when the solve returns.
+([parallel_tree_search.md](parallel_tree_search.md), "The node-heuristic hook"). The cadence belongs to the
+solve: `setup_root_heuristics` sets it on the hook the solve installs.
 
 **Node budget.** A user heuristic's node runs have their own cumulative pool (5 % of the B&B
 budget, as node PADM) and their own backoff. They are **not** charged to or gated by the

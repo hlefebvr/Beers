@@ -1,13 +1,15 @@
 --- a/highs/lp_data/HighsCallback.h
 +++ b/highs/lp_data/HighsCallback.h
-@@ -27,8 +27,23 @@
+@@ -27,8 +27,24 @@
    kExternalMipSolutionQueryOriginEvaluateRootNode1,
    kExternalMipSolutionQueryOriginEvaluateRootNode2,
    kExternalMipSolutionQueryOriginEvaluateRootNode3,
 -  kExternalMipSolutionQueryOriginEvaluateRootNode4
+-};
 +  kExternalMipSolutionQueryOriginEvaluateRootNode4,
 +  // fork addition: fired from inside the dive loop every K-th evaluated
-+  // open node (BEERS_USERSOL_NODE_FREQ), publishing the node LP point
++  // open node (MipHeuristicHook::nodeCallFrequency), publishing the node
++  // LP point
 +  kExternalMipSolutionQueryOriginDive,
 +  // fork additions: the solver-driven heuristic call points (see
 +  // beers/mip/MipHeuristicHook.h).  RootFirstLp publishes the PLAIN root
@@ -17,7 +19,7 @@
 +  // their enum values.
 +  kExternalMipSolutionQueryOriginRootFirstLp,
 +  kExternalMipSolutionQueryOriginRootSepaRound
- };
++};
 +
 +// fork addition: solver-driven external heuristics
 +// (beers/mip/MipHeuristicHook.h)
@@ -25,7 +27,7 @@
  
  /**
   * Struct to handle callback output data
-@@ -37,6 +52,13 @@
+@@ -37,6 +53,13 @@
    Highs* highs = nullptr;
    HighsLogType log_type;
    double running_time;
@@ -39,7 +41,7 @@
    HighsInt simplex_iteration_count;
    HighsInt ipm_iteration_count;
    HighsInt pdlp_iteration_count;
-@@ -47,6 +69,25 @@
+@@ -47,6 +70,25 @@
    double mip_dual_bound;
    double mip_gap;
    std::vector<double> mip_solution;
@@ -65,7 +67,7 @@
    HighsInt cutpool_num_col;
    HighsInt cutpool_num_cut;
    std::vector<HighsInt> cutpool_start;
-@@ -55,6 +96,9 @@
+@@ -55,6 +97,9 @@
    std::vector<double> cutpool_lower;
    std::vector<double> cutpool_upper;
    ExternalMipSolutionQueryOrigin external_solution_query_origin;
@@ -75,7 +77,7 @@
  
    operator HighsCallbackDataOut() const;
  };
-@@ -63,12 +107,57 @@
+@@ -63,12 +108,57 @@
    Highs* highs = nullptr;
    bool user_interrupt = false;
    bool user_has_solution = false;
@@ -133,7 +135,7 @@
  
    HighsStatus repairSolution();
  
-@@ -91,6 +180,12 @@
+@@ -91,6 +181,12 @@
    HighsCallbackFunctionType user_callback = nullptr;
    HighsCCallbackType c_callback = nullptr;
    void* user_callback_data = nullptr;

@@ -1034,9 +1034,11 @@ void HighsMipSolverData::checkAddSolution() {
 void HighsMipSolverData::runSetup() {
   const HighsLp& model = *mipsolver.model_;
 
-  // node cadence for publishing LP points to the user-solution callback
-  if (const char* p = std::getenv("BEERS_USERSOL_NODE_FREQ"))
-    usersol_node_freq_ = std::atoll(p);
+  // node cadence for publishing LP points to the heuristic hook
+  {
+    const MipHeuristicHook* hook = mipsolver.callback_->mip_heuristic_hook;
+    usersol_node_freq_ = hook ? hook->nodeCallFrequency() : 0;
+  }
   // A restart re-presolves: points deferred in the old column space are void.
   {
     std::lock_guard<std::mutex> lk(deferred_node_mx_);
@@ -2208,7 +2210,7 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
         addIncumbent(moved, moved_obj, solution_source, print_display_line,
                      is_user_solution, &moved_rejected);
     in_one_opt_ = false;
-    const bool log = ::beers::core::root_primal_config().log;
+    const bool log = ::beers::core::root_primal_log();
     if (taken) {
       if (log)
         printf("[one-opt] objective %.10g -> %.10g at node %lld\n", solobj,
@@ -2508,7 +2510,7 @@ void HighsMipSolverData::printDisplayLine(const int solution_source) {
   if (num_disp_lines % 20 == 0 && !plot_view) {
     // The "Src:" legend is verbose reference material; show it only under -V.
     if (num_disp_lines == 0 &&
-        beers::util::beers_env_on("BEERS_VERBOSE", false))
+        beers::util::beers_verbose())
       printSolutionSourceKey();
     std::string work_string0 = timeless_log ? "   Work" : "      Work      ";
     std::string work_string1 = timeless_log ? "LpIters" : "LpIters     Time";
@@ -4100,7 +4102,7 @@ void HighsMipSolverData::queryExternalSolution(
     // root LP optimum at the first-root-LP call point, the current LP
     // point at each incumbent-less root separation round, the
     // cut-strengthened root point at the end-of-root origin, and -- with
-    // BEERS_USERSOL_NODE_FREQ = K > 0 -- the node LP point at every K-th
+    // the hook's node cadence K > 0 -- the node LP point at every K-th
     // evaluated open node (the Dive origin, fired from HighsSearch::dive).
     // undoPrimal replays the whole reduction stack, so the per-node
     // publishing stays off unless requested.

@@ -3694,8 +3694,8 @@ if(BUILD_BEERS)
   # The Beers Catch cases: the LP interface of the solver objects, the
   # Beers LP engine behind the simplex interface and its services, the warm
   # re-solve entry of the built-in simplex, auxiliary solves on threads,
-  # presolve with complementarity pairs and the refusal of a quadratic
-  # model.  The runner pins the simplex solver to the built-in
+  # presolve with complementarity pairs, the refusal of a quadratic
+  # model and the verbosity of repeated solves in one process.  The runner pins the simplex solver to the built-in
   # (BeersTestMain.cpp); the second test runs the cases
   # against the Beers LP engine, without the two that check the built-in's
   # own re-solve ([highs_simplex_resolve]).  Each test has a working
@@ -3711,6 +3711,7 @@ if(BUILD_BEERS)
     TestComplementarityPresolve.cpp
     TestSimplexResolve.cpp
     TestSquareHessian.cpp
+    TestVerbosity.cpp
     UpstreamTestHelpers.cpp
     ${PROJECT_SOURCE_DIR}/third_party/highs/check/Avgas.cpp)
   # TestAuxiliarySolve.cpp and TestBeersObjectLpCalls.cpp construct

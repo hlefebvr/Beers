@@ -563,16 +563,11 @@ namespace beers { namespace core {
       // Any enabled entry whose schedule has this call-point bit.
       bool has_user(unsigned call_point_bits) const;
       // Node publication cadence the user heuristics asked for: 0 when the
-      // built-in node engines set BEERS_USERSOL_NODE_FREQ (then node_freq
+      // built-in node engines set the hook's node cadence (then node_freq
       // counts kNode dispatches), else the min node_freq over the enabled
       // kNode entries (then node_freq counts evaluated open nodes, in steps
       // of this cadence).  Set by setup_root_heuristics.
       long long user_node_pub_freq_ = 0;
-      // The BEERS_USERSOL_NODE_FREQ value the user-owned cadence replaced,
-      // restored after the solve (restore_user_node_env).
-      bool user_env_set_ = false;
-      bool user_env_had_prev_ = false;
-      std::string user_env_prev_;
       // A lazy node-PADM build (built-ins off) that failed: not retried.
       bool padm_lazy_failed_ = false;
       // The letter a schedule asked for, or 'E' (with a warning on stderr)

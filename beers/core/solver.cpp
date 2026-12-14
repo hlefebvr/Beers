@@ -31,6 +31,10 @@ void
 Solver::solve(const Options& options)
       {
         time_start_ = std::chrono::steady_clock::now();
+        // The solve's verbosity: Options::verbose, or BEERS_VERBOSE for a
+        // library caller that sets it in the environment.
+        const ::beers::util::VerboseScope verbose_scope(
+          options.verbose(), /*or_environment=*/true);
         // The app checks this before parsing its arguments; a library caller
         // reaches it here.
         const std::string retired = retired_environment_error();
@@ -569,6 +573,8 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // every row is a knob, and five headings for eight rows was the worst
         // offender in a log that mixed four indent levels.
         namespace lg = ::beers::util;
+        const lg::VerboseScope verbose_scope(options.verbose(),
+                                             /*or_environment=*/true);
         std::cout << "\n" << lg::log_brand(algorithm_info()) << "\n"
                   << copyright() << "\n\n";
 
@@ -869,14 +875,6 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
         if (!solves_as_mip)
           std::cout << ::beers::util::log_phase_close() << "\n";
 
-        // The user-owned node cadence's env value is the solve's, not the
-        // process's: restored however run_mip leaves (no-op unless a kNode
-        // user heuristic set it).
-        struct RestoreUserNodeEnv
-        {
-          Problem& p;
-          ~RestoreUserNodeEnv() { p.restore_user_node_env(); }
-        } restore_user_node_env{problem_};
         MIPSolverExitCode rc = problem_.run_mip(bnb_budget);
 
         switch (rc)

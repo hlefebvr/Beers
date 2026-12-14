@@ -280,7 +280,7 @@ namespace beers
                 if (!free_followers.empty())
                   detect_twins(free_followers);
               }
-            if (root_primal_config().log && !m.twin_leaders_.empty())
+            if (root_primal_log() && !m.twin_leaders_.empty())
               {
                 std::size_t nl = 0, nf = 0;
                 for (std::size_t k = 0; k < m.twin_leaders_.size(); ++k)
@@ -317,7 +317,7 @@ namespace beers
             }
         if (moved == 0)
           return false;
-        if (root_primal_config().log)
+        if (root_primal_log())
           std::fprintf(stderr, "[leader-lift] moves=%d\n", moved);
         lifted.swap(out);
         return true;

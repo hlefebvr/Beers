@@ -99,10 +99,7 @@ constexpr double kRootRaceMaxNnz = 50e6;
 // The per-lane trace is -V output; the default log carries the method list
 // (Configuration), the "Start ... root relaxation" line and the winner in
 // the Relaxation row.
-bool rootRaceLog() {
-  static const bool v = ::beers::util::beers_verbose();
-  return v;
-}
+bool rootRaceLog() { return ::beers::util::beers_verbose(); }
 std::string raceSecs(double t) {
   char b[32];
   std::snprintf(b, sizeof(b), "%.2fs", t);
