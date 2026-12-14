@@ -346,16 +346,16 @@ namespace beers
        * @brief  Data passed to Visitor at each event point.
        */
 
-      /// Progress-line sink: std::cout, or a buffer-less stream that drops
-      /// everything under Options::quiet().  Per instance, so concurrent
-      /// runs never share stream state.
+      /// Progress-line sink: std::cerr under BEERS_PADM_DEBUG, otherwise a
+      /// buffer-less stream that drops everything.  Per instance, so
+      /// concurrent runs never share stream state.
       std::ostream&
-      out() { return quiet_ ? null_out_ : std::cout; }
+      out() { return debug_ ? std::cerr : null_out_; }
 
       /// The relaxed (and successively tightened) linear bilevel problem
       Problem& problem_;
 
-      bool         quiet_ = false;
+      bool         debug_ = false;    //< BEERS_PADM_DEBUG, read per solve
       StopLimit    stop_limit_ = StopLimit::NONE;
       MIPSolverExitCode last_exit_code_ = MIPSolverExitCode::OPTIMAL; //< last sub-solve
       std::ostream null_out_{nullptr};

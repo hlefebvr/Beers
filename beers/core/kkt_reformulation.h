@@ -377,12 +377,11 @@ namespace beers
       add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);
 
-      // PADM root-heuristic options, the results table and the cout
-      // silencer now live on HeuristicManager (core/heuristic_manager.h) -- the
-      // aliases keep solver.hpp's and the KktHeuristics view's spellings.
+      // PADM root-heuristic options and the results table now live on
+      // HeuristicManager (core/heuristic_manager.h) -- the aliases keep
+      // solver.hpp's and the KktHeuristics view's spellings.
       using PadmRootOptions = HeuristicManager::PadmRootOptions;
       using HeurResult      = HeuristicManager::HeurResult;
-      using CoutSilencer    = HeuristicManager::CoutSilencer;
 
       // Build greedy with its C1.d dominated-multiplier shift list (see the
       // block comment inside); disables greedy when no lower level is
@@ -628,8 +627,8 @@ namespace beers
       // body reached from the const forwarder compiles silently.  Keep the
       // const entry point's body read-only.
 
-      // node runs re-fire on the tree cadence but are the same concrete,
-      // always-quiet heuristic as the root run.
+      // node runs re-fire on the tree cadence but are the same concrete
+      // heuristic as the root run.
       using PadmNodeSolver = PadmSolver;
 
       // A root-heuristic candidate as the manager sees it: each heuristic

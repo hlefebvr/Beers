@@ -418,16 +418,6 @@ namespace beers
       long long clamp_hits() const { return clamp_hits_; }
 
       /**
-       *  @brief  Nothing from this instance reaches std::cout.
-       *
-       *  Set before build_models(): the BEERS_PADM_SOLVER_LOG diagnostics (the
-       *  [padm-debug] dump and HiGHS output on both models) are skipped and
-       *  both models' output is forced off.  For a run off the MIP thread,
-       *  which must not write the process-global std::cout.
-       */
-      void set_quiet(bool quiet) { quiet_ = quiet; }
-
-      /**
        *  @brief  Record both blocks' current bases (and the MIP start of a
        *          MIP 1st block) as this instance's warm state.
        *
@@ -517,7 +507,6 @@ namespace beers
       bool models_built_ = false;    //< build_models() already ran (persistent reuse)
       const std::atomic<bool>* stop_flag_ = nullptr; //< see set_stop_flag
       long long clamp_hits_ = 0;                     //< see clamp_hits
-      bool quiet_ = false;           //< see set_quiet
       struct WarmState
       {
         bool set = false;

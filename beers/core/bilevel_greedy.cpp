@@ -207,7 +207,7 @@ BilevelGreedy::try_hpr_fallback(Real incumbent, Real time_cap, TimePoint t0,
             }
 
           if (dbg)
-            std::cout << "[greedy-dbg] overall best_F=" << a.best_F
+            std::cerr << "[greedy-dbg] overall best_F=" << a.best_F
                       << " have_feasible=" << a.have_feasible
                       << " incumbent=" << incumbent << "\n";
         }
@@ -421,7 +421,7 @@ BilevelGreedy::search_from(const std::vector<Real>& seed, std::vector<Real>& out
             {
               Real lsum = Real(0);
               for (Real v : leader) lsum += v;
-              std::cout << "[greedy-dbg] seed_sum=" << lsum
+              std::cerr << "[greedy-dbg] seed_sum=" << lsum
                         << " completion F=" << cur_F << " feas=" << feas
                         << "\n";
             }
@@ -532,7 +532,7 @@ BilevelGreedy::build_follower(const Highs& src)
           }
           if (!dom_shift_.empty() &&
               ::beers::util::beers_env_on("BEERS_GREEDY_DEBUG", false))
-            std::cout << "[greedy-dbg] C1.d: " << dom_shift_resolved_.size()
+            std::cerr << "[greedy-dbg] C1.d: " << dom_shift_resolved_.size()
                       << " of " << dom_shift_.size()
                       << " dual aggregation(s) armed\n";
 

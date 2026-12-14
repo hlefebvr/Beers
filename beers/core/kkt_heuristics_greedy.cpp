@@ -116,8 +116,7 @@ namespace beers
         // its initial 0 -- so a hard exception printed EXACTLY like an honest
         // "ran, found nothing": `greedy-root -- 0.0000`.  That is what hid
         // the -inf seed bug on satellites2-40_0_100.  Catch it where the
-        // timing lives, and say so on stderr (CoutSilencer only redirects
-        // cout).
+        // timing lives, and say so on stderr.
         // Hard wall deadline for greedy's LPs: whatever the solver itself has
         // left.  `cap` is tick-denominated and HiGHS enforces against a wall
         // clock, so without this the LPs are never bounded by the real
@@ -184,8 +183,7 @@ namespace beers
           return c;
         const Real obj = found ? r_.heur_.greedy_->best_obj() : Real(0);
         r_.heur_.record_heur_result({row, found, obj, r_.heur_.greedy_secs_});
-        // The completion's own accounting, on stderr: CoutSilencer swallows
-        // cout on this path.
+        // The completion's own accounting, on stderr.
         if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
             ::beers::util::beers_verbose())
           std::cerr << "[greedy-sel] totals: checked "

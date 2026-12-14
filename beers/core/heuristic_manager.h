@@ -18,7 +18,7 @@
 ///         inside HiGHS itself.
 ///
 ///         KktReformulation embeds one HeuristicManager (`heur_`) and re-exports
-///         the nested types (PadmRootOptions, HeurResult, CoutSilencer) so
+///         the nested types (PadmRootOptions, HeurResult) so
 ///         solver.hpp and the KktHeuristics view keep their spellings.
 ///
 /// @author  Thomas Kleinert
@@ -488,16 +488,6 @@ namespace beers { namespace core {
         HeurRunning(HeuristicManager& m_, std::string n)
           : m(m_), name(std::move(n)) { m.heur_begin(name); }
         ~HeurRunning() { m.heur_end(name); }
-      };
-
-      // RAII: silence std::cout for its lifetime (hides native PADM solver
-      // output -- "Iterate ignored", "Improvement round", etc.).
-      struct CoutSilencer
-      {
-        std::streambuf* old_;
-        std::ostringstream sink_;
-        CoutSilencer() : old_(std::cout.rdbuf()) { std::cout.rdbuf(sink_.rdbuf()); }
-        ~CoutSilencer() { std::cout.rdbuf(old_); }
       };
 
       // ---- user-defined heuristics (bilevel_heuristic.h) -----------------

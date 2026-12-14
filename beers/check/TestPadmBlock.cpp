@@ -586,7 +586,6 @@ static void reformulationWarmState(const std::string& stem) {
   // The built-in simplex's block clock: a restore must show its refactor
   // (the engine books no factor-build work of its own)
   p.set_solver_controls({{"bilevel_simplex_solver", "highs"}});
-  p.set_quiet(true);
   p.build_models();
   const auto ok = [](beers::MIPSolverExitCode code) {
     return code == beers::MIPSolverExitCode::OPTIMAL;
@@ -681,7 +680,6 @@ static void partialMinimumRule(const std::string& stem) {
   for (const bool mip : {false, true}) {
     PadmReformulation p(data);
     p.configure_models(1, false);
-    p.set_quiet(true);
     p.build_models();
     if (mip) {
       std::vector<int> cols;
@@ -691,7 +689,7 @@ static void partialMinimumRule(const std::string& stem) {
     PadmHeuristic h(p);
     beers::padm_heuristic::Options opts;
     opts.time_limit(60.0).max_iteration(200).objective_cut(false)
-        .compute_hpr_bound(false).terminate_first_feasible(false).quiet(true);
+        .compute_hpr_bound(false).terminate_first_feasible(false);
     h.solve(opts);
     const std::string what = mip ? "MIP 1st block" : "LP 1st block";
     check(h.confirmations_skipped() > 0,
@@ -701,7 +699,6 @@ static void partialMinimumRule(const std::string& stem) {
   // The check itself: the 1st block's next costs against its last ones.
   PadmReformulation p(data);
   p.configure_models(1, false);
-  p.set_quiet(true);
   p.build_models();
   p.update_2nd();
   check(p.solve_2nd(1e6) == beers::MIPSolverExitCode::OPTIMAL,

@@ -573,10 +573,8 @@ void reportRootTimingBlock(const HighsMipSolver& solver,
                            const RootTimingBaseline& base) {
   // Honor output_flag, as reportRunBanner does: the block goes to raw
   // std::cout, and a silenced solve can run off the main thread.  The PADM
-  // lanes solve their MIP blocks (output_flag=false) on their own threads
-  // while the root pass holds CoutSilencer, which points std::cout at an
-  // ostringstream: two blocks written at once grew that buffer from two
-  // threads and corrupted the heap (issue #445).
+  // lanes solve their MIP blocks (output_flag=false) on their own threads,
+  // and a silenced solve must not write std::cout at all (issue #445).
   if (solver.submip || !solver.options_mip_->output_flag ||
       !beers::util::beers_verbose())
     return;
@@ -600,16 +598,18 @@ void reportRootTimingBlock(const HighsMipSolver& solver,
       0.0, rt_total - rt_lp - rt_sep - rt_rc - rt_pr - rt_heur);
   // Single per-restart entry, printed as a two-column table rounded to 4
   // decimals. presolve/setup are one-time (shown only on the initial root).
-  const std::ios_base::fmtflags _f = std::cout.flags();
-  const std::streamsize _p = std::cout.precision();
-  auto row = [](const char* name, double v) {
-    std::cout << "  " << std::left << std::setw(14) << name << std::right
-              << std::setw(10) << v << '\n';
+  // Formatted in a local stream and written whole: a PADM block MIP can run
+  // this on a lane thread (BEERS_PADM_SOLVER_LOG turns its output on), so
+  // the format state of std::cout must not change here.
+  std::ostringstream os;
+  auto row = [&os](const char* name, double v) {
+    os << "  " << std::left << std::setw(14) << name << std::right
+       << std::setw(10) << v << '\n';
   };
-  std::cout << "[root-timing] restart=" << root_eval_index << '\n';
-  std::cout << std::fixed << std::setprecision(4);
-  std::cout << "  " << std::left << std::setw(14) << "component"
-            << std::right << std::setw(10) << "time(s)" << '\n';
+  os << "[root-timing] restart=" << root_eval_index << '\n';
+  os << std::fixed << std::setprecision(4);
+  os << "  " << std::left << std::setw(14) << "component" << std::right
+     << std::setw(10) << "time(s)" << '\n';
   if (root_eval_index == 0) {
     row("presolve", root_timing_presolve);
     row("setup", root_timing_setup);
@@ -621,8 +621,7 @@ void reportRootTimingBlock(const HighsMipSolver& solver,
   row("heuristics", rt_heur);
   row("other", rt_other);
   row("root(total)", rt_total);
-  std::cout.flags(_f);
-  std::cout.precision(_p);
+  std::cout << os.str();
   ++root_eval_index;
 }
 

@@ -931,29 +931,26 @@ namespace beers
         if (m.heur_pool_ > Real(0) && m.heur_pool_left() <= Real(0))
           return false;
         bool ran = false;
-        {
-          CoutSilencer silence;
-          for (UserHeuristic& u : m.user_heuristics_)
-            {
-              if (u.disabled
-                  || (u.sched.call_points
-                      & unsigned(HeuristicCallPoint::kRootSepaRound)) == 0)
-                continue;
-              if (m.wall_left(data_out) <= Real(0))
-                break;
-              // Its own CUMULATIVE sepa-round pool: one call's cap
-              // (time_cap, default 5 % of the B&B budget) over ALL rounds.
-              const Real pool = user_call_cap(u);
-              if (u.sepa_secs >= pool)
-                continue;
-              const UserRunResult res =
-                run_user_heuristic(u, HeuristicCallPoint::kRootSepaRound,
-                                   data_out, data_in, &cands,
-                                   pool - u.sepa_secs);
-              u.sepa_secs += det_effort() ? res.effort : res.secs;
-              ran = true;
-            }
-        }
+        for (UserHeuristic& u : m.user_heuristics_)
+          {
+            if (u.disabled
+                || (u.sched.call_points
+                    & unsigned(HeuristicCallPoint::kRootSepaRound)) == 0)
+              continue;
+            if (m.wall_left(data_out) <= Real(0))
+              break;
+            // Its own CUMULATIVE sepa-round pool: one call's cap
+            // (time_cap, default 5 % of the B&B budget) over ALL rounds.
+            const Real pool = user_call_cap(u);
+            if (u.sepa_secs >= pool)
+              continue;
+            const UserRunResult res =
+              run_user_heuristic(u, HeuristicCallPoint::kRootSepaRound,
+                                 data_out, data_in, &cands,
+                                 pool - u.sepa_secs);
+            u.sepa_secs += det_effort() ? res.effort : res.secs;
+            ran = true;
+          }
         return ran;
       }
 

@@ -130,7 +130,7 @@ namespace beers
         // only ever drops in addIncumbent, so a better incumbent is a
         // tighter cutoff and refutes strictly more pairs.  Any rule that
         // skips a producer therefore has to know which of the two it is
-        // skipping.  stderr: CoutSilencer swallows cout on this path.
+        // skipping.  stderr: stays out of the B&B log on stdout.
         const bool inj_dbg =
           ::beers::util::beers_env_on("BEERS_HEUR_INJECT_DEBUG", false);
         const bool had_point = std::fabs(entry_bound) < Real(1e30);

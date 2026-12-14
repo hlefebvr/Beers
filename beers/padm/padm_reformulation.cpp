@@ -41,14 +41,8 @@ PadmReformulation::build_models()
 
 	build_2nd();
 
-	// diagnostics: enable solver logging via environment variable --
-	// never on a quiet instance (set_quiet), whose output stays off
-	if (quiet_)
-	  {
-	    block_1st_.set_output(false);
-	    block_2nd_.set_output(false);
-	  }
-	else if (::beers::util::beers_env_on("BEERS_PADM_SOLVER_LOG", false))
+	// diagnostics: enable solver logging via environment variable
+	if (::beers::util::beers_env_on("BEERS_PADM_SOLVER_LOG", false))
 	  {
 	    block_1st_.set_output(true);
 	    block_2nd_.set_output(true);

@@ -1,14 +1,15 @@
 // A MIP solve with output_flag=false writes nothing to std::cout, also
 // under BEERS_VERBOSE and BEERS_NODE_PROFILE (issue #445).
 //
-// The root heuristic pass silences std::cout (CoutSilencer points it at an
-// ostringstream) while its PADM lanes solve MIP blocks on their own
-// threads, each a top-level Highs with output_flag=false.  The [root-timing]
-// block of such a solve went to raw std::cout under BEERS_VERBOSE, so two
-// blocks finishing their roots at once grew the same string buffer from two
-// threads: glibc's "corrupted size vs. prev_size while consolidating" at
-// -j 4.  The race itself needs a sanitizer or luck; the contract that rules
-// it out does not: a silenced solve does not touch std::cout.
+// The root PADM lanes solve MIP blocks on their own threads, each a
+// top-level Highs with output_flag=false, and nothing redirects std::cout
+// around them: every solver inside the root heuristics is silent by its own
+// setting.  The [root-timing] block of such a solve used to go to raw
+// std::cout under BEERS_VERBOSE; while the root pass still pointed std::cout
+// at an ostringstream, two blocks finishing their roots at once grew that
+// buffer from two threads: glibc's "corrupted size vs. prev_size while
+// consolidating" at -j 4.  The contract that rules out any such race needs
+// no sanitizer: a silenced solve does not touch std::cout.
 //
 // Control: the same MIP with output_flag=true prints the [root-timing]
 // block and the [node-profile] summary to std::cout, so the capture and

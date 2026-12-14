@@ -106,7 +106,6 @@ namespace beers
       using PadmNodeSolver = KktReformulation::PadmNodeSolver;
       using GreedyHeuristic = KktReformulation::GreedyHeuristic;
       using HeurCandidate = KktReformulation::HeurCandidate;
-      using CoutSilencer  = KktReformulation::CoutSilencer;
 
 
       // The primal columns the B&B model carries as INTEGER after build --
@@ -273,8 +272,7 @@ namespace beers
       // BEERS_ROUND2_DIFF: one line per rounding FIRE with the fingerprints of
       // its input and output, so fires can be compared without a debugger.
       // This is the diagnostic that produced the producer-attribution the
-      // rounding-lane decisions were made on.  stderr: a CoutSilencer
-      // swallows cout on this path.
+      // rounding-lane decisions were made on.  stderr.
       static bool
       round2_diff_on();
 
@@ -646,14 +644,12 @@ namespace beers
       padm_build_inputs() const;
 
       // A fresh, fully built PADM instance on `threads` HiGHS threads, output
-      // off.  `in` == nullptr reads the KKT model directly
-      // (apply_padm_integrality / apply_padm_dual_bounds, calling thread
-      // only); otherwise the prepared inputs are applied, which is safe on
-      // any thread.  `quiet` also overrides BEERS_PADM_SOLVER_LOG
-      // (PadmReformulation::set_quiet).
+      // off unless BEERS_PADM_SOLVER_LOG.  `in` == nullptr reads the KKT
+      // model directly (apply_padm_integrality / apply_padm_dual_bounds,
+      // calling thread only); otherwise the prepared inputs are applied,
+      // which is safe on any thread.
       std::unique_ptr<PadmProblem>
-      build_padm_instance(IntValue threads, const PadmBuildInputs* in,
-                          bool quiet = false) const;
+      build_padm_instance(IntValue threads, const PadmBuildInputs* in) const;
 
       // The scale-aware opening penalty 64 * max(1, ul) / max(1, ll), with
       // ul / ll the largest |coefficient| of the leader / follower
@@ -695,7 +691,6 @@ namespace beers
         IntValue threads = 1;               // rescue rebuild
         const PadmBuildInputs* build = nullptr;   // rescue rebuild inputs
         const std::atomic<bool>* stop = nullptr;  // rescue rebuild stop flag
-        bool quiet = false;                 // PADM progress lines off
         bool clamp_every = false;           // Options::clamp_every_solve
         // >= 0: the effort budget, seconds, once the run holds a point of
         // its own (Options::point_tick_limit), on a MIP 1st block under
@@ -844,10 +839,9 @@ namespace beers
       static bool
       attr_on();
 
-      // One line per engine per instance, stderr (a CoutSilencer swallows
-      // cout on this path), FIXED field order and a fixed field count so a
-      // 400-instance sweep aggregates with one awk.  Never interleaves with
-      // the B&B table, which goes to cout.
+      // One line per engine per instance, stderr, FIXED field order and a
+      // fixed field count so a 400-instance sweep aggregates with one awk.
+      // Never interleaves with the B&B table, which goes to cout.
       //
       //   [heur-attr] phase=P engine=E secs=S found=0|1 obj=O
       //               verdict=V entry=X best_before=B d_entry=DE d_best=DB
@@ -941,7 +935,6 @@ namespace beers
       using Dimension       = KktHeuristics::Dimension;
       using RealVector      = KktHeuristics::RealVector;
       using HeurCandidate   = KktHeuristics::HeurCandidate;
-      using CoutSilencer    = KktHeuristics::CoutSilencer;
       using PadmBuildInputs = KktHeuristics::PadmBuildInputs;
       using PadmLaneSpec    = KktHeuristics::PadmLaneSpec;
 

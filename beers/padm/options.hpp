@@ -96,11 +96,6 @@ namespace beers
       Real          objective_cut_rel_eps()        const { return objective_cut_rel_eps_; }
       Count         stalled_penalty_stop()         const { return stalled_penalty_stop_; }
       bool          compute_hpr_bound()            const { return compute_hpr_bound_; }
-      /// Suppress the run's std::cout progress lines.  The root heuristics
-      /// normally swallow them through a CoutSilencer on the calling
-      /// thread; a run on another thread (the root PADM lanes) must not
-      /// write the process-global std::cout at all.
-      bool          quiet()                        const { return quiet_; }
       /// Tick-clamp EVERY LP block solve to the run's remaining tick budget
       /// (tick_limit() minus the ticks used), not only the probe's first
       /// alternation, so the tick budget -- never the wall -- is what ends
@@ -202,10 +197,6 @@ namespace beers
       Options& compute_hpr_bound(bool compute_hpr_bound)
       { compute_hpr_bound_ = compute_hpr_bound; return *this; }
 
-
-      Options& quiet(bool quiet)
-      { quiet_ = quiet; return *this; }
-
       Options& clamp_every_solve(bool v)
       { clamp_every_solve_ = v; return *this; }
       Options& record_warm_state(bool v)
@@ -241,7 +232,6 @@ namespace beers
 	objective_cut_rel_eps_        = Real(1e-2);
 	stalled_penalty_stop_         = IntValue(3);
 	compute_hpr_bound_            = true;
-	quiet_                        = false;
 	clamp_every_solve_            = false;
 	record_warm_state_            = false;
 	clamp_factor_                 = 1.0;
@@ -300,9 +290,6 @@ namespace beers
       /// Solve the HPR once for a valid lower bound before the ADM loop.
       /// Disable when a branch-and-bound host provides the bounding.
       bool compute_hpr_bound_;
-
-      /// No std::cout output (see quiet()).
-      bool quiet_;
 
       /// Tick-clamp every block solve (see clamp_every_solve()).
       bool clamp_every_solve_;

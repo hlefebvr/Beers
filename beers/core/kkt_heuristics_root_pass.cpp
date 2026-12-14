@@ -111,97 +111,88 @@ namespace beers
               lifted_->mip_solution_alt.clear();
             }
         }
-        {
-          // silence native PADM solver output; each heuristic records its
-          // result, and one aggregated table is printed below.
-          CoutSilencer silence;
-          // The lanes start inside the silencer and join inside it
-          // (join_padm_lanes below): swapping std::cout's buffer is an
-          // unlocked write of the stream, so it must not happen while a lane
-          // runs.  Lanes write nothing to std::cout (issue #445).
-          if (builtin)
-            start_padm_lanes();
+        if (builtin)
+          start_padm_lanes();
 
-          // USER HEURISTICS, kFirst slot: ahead of every built-in engine.
-          // Their own caps, never the pool -- so the check after them can
-          // only latch on the wall deadline (or on a pool the round entered
-          // with already spent), exactly the stop the next engine would
-          // have taken anyway.  No registered kFirst entry: not reached.
-          if (run_user_slot(RootSlot::kFirst) && builtin)
+        // USER HEURISTICS, kFirst slot: ahead of every built-in engine.
+        // Their own caps, never the pool -- so the check after them can
+        // only latch on the wall deadline (or on a pool the round entered
+        // with already spent), exactly the stop the next engine would
+        // have taken anyway.  No registered kFirst entry: not reached.
+        if (run_user_slot(RootSlot::kFirst) && builtin)
+          budget_check();
+
+        if (builtin)
+          {
+            // Greedy first: complete the root LP leader point to the
+            // follower's rational response BEFORE PADM starts, so PADM
+            // opens warm-started at a bilevel feasible point with its
+            // objective already cut off, instead of cold at the LP vertex.
+            //
+            // ...unless the coupling gate says otherwise.  On a coupling-heavy
+            // model an arbitrary completion probably cannot satisfy the
+            // upper-level rows, and a weak point taken FIRST costs PADM both
+            // the opening slot and the "no point exists yet" cap override
+            // below -- so there PADM opens and greedy runs after it
+            // (see the coupling gate in
+            // kkt_reformulation.hpp for the two measured instances).  The two
+            // engines are the same in either order; only the order changes.
+            m_.have_greedy_seed_ = false;
+            // Pool state at the start of the SEED-DEPENDENT block, so a
+            // second seed pass (below) can be handed exactly the budget
+            // the first one saw instead of the first one's leftovers --
+            // otherwise the alternate pass's budget would depend on how
+            // long the primary happened to take.
+            heur_spent_before_seed_pass_ = m_.heur_spent_;
+
+            // ORDER: completion, then PADM.  There is no longer a second
+            // order to choose between -- the coupling gate disables greedy
+            // entirely above its threshold, so a greedy that RUNS is always a
+            // greedy below the threshold, and the PADM-first arm was
+            // unreachable at any default.  See the gate in
+            // kkt_reformulation.hpp.
+            run_greedy(data_out_, "[greedy-root]", "greedy-root",
+                       "[round-cand]", lifted_.get());
+            stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
+            stop_lanes_at_bound();
+            // FIRST between-engine check: the completion (and its polish) are
+            // through.  Over budget with a point -> the chain is done and the
+            // tree gets the rest.  Over budget with nothing -> PADM still runs.
+            budget_check();
+            run_dvs_lane();
+            stop_lanes_at_bound();
+            // The lane sits between the check above and PADM, so re-take the
+            // WALL half of it (only): PADM must not start once the lane has
+            // spent the -t deadline.  The pool half is deliberately not
+            // re-evaluated here -- a lane point must not newly stop PADM.
+            if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0))
+              stop_ = true;
+            // whether the run from the root point starts on the no-point
+            // allowance, which the run from the lifted point then shares
+            padm_root_min_cap_ = padm_min_cap();
+            run_padm(data_out_, "[padm-root]", "padm-root");
+            run_padm_lifted();
+            // SECOND between-engine check: PADM is through.
             budget_check();
 
-          if (builtin)
-            {
-              // Greedy first: complete the root LP leader point to the
-              // follower's rational response BEFORE PADM starts, so PADM
-              // opens warm-started at a bilevel feasible point with its
-              // objective already cut off, instead of cold at the LP vertex.
-              //
-              // ...unless the coupling gate says otherwise.  On a coupling-heavy
-              // model an arbitrary completion probably cannot satisfy the
-              // upper-level rows, and a weak point taken FIRST costs PADM both
-              // the opening slot and the "no point exists yet" cap override
-              // below -- so there PADM opens and greedy runs after it
-              // (see the coupling gate in
-              // kkt_reformulation.hpp for the two measured instances).  The two
-              // engines are the same in either order; only the order changes.
-              m_.have_greedy_seed_ = false;
-              // Pool state at the start of the SEED-DEPENDENT block, so a
-              // second seed pass (below) can be handed exactly the budget
-              // the first one saw instead of the first one's leftovers --
-              // otherwise the alternate pass's budget would depend on how
-              // long the primary happened to take.
-              heur_spent_before_seed_pass_ = m_.heur_spent_;
+            run_alt_seed_pass();
 
-              // ORDER: completion, then PADM.  There is no longer a second
-              // order to choose between -- the coupling gate disables greedy
-              // entirely above its threshold, so a greedy that RUNS is always a
-              // greedy below the threshold, and the PADM-first arm was
-              // unreachable at any default.  See the gate in
-              // kkt_reformulation.hpp.
-              run_greedy(data_out_, "[greedy-root]", "greedy-root",
-                         "[round-cand]", lifted_.get());
-              stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
-              stop_lanes_at_bound();
-              // FIRST between-engine check: the completion (and its polish) are
-              // through.  Over budget with a point -> the chain is done and the
-              // tree gets the rest.  Over budget with nothing -> PADM still runs.
-              budget_check();
-              run_dvs_lane();
-              stop_lanes_at_bound();
-              // The lane sits between the check above and PADM, so re-take the
-              // WALL half of it (only): PADM must not start once the lane has
-              // spent the -t deadline.  The pool half is deliberately not
-              // re-evaluated here -- a lane point must not newly stop PADM.
-              if (dvs_rootlp_ran_ && !stop_ && wall_left_now() <= Real(0))
-                stop_ = true;
-              // whether the run from the root point starts on the no-point
-              // allowance, which the run from the lifted point then shares
-              padm_root_min_cap_ = padm_min_cap();
-              run_padm(data_out_, "[padm-root]", "padm-root");
-              run_padm_lifted();
-              // SECOND between-engine check: PADM is through.
-              budget_check();
+            budget_check();
+          }
 
-              run_alt_seed_pass();
+        // USER HEURISTICS, kLast slot: after the alternate-seed pass and
+        // its check, before the lanes join.  The pool latch above does not
+        // suppress them -- only the bound and the wall deadline do.
+        run_user_slot(RootSlot::kLast);
 
-              budget_check();
-            }
+        if (builtin)
+          {
+            stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
 
-          // USER HEURISTICS, kLast slot: after the alternate-seed pass and
-          // its check, before the lanes join.  The pool latch above does not
-          // suppress them -- only the bound and the wall deadline do.
-          run_user_slot(RootSlot::kLast);
+            stop_lanes_at_bound();
 
-          if (builtin)
-            {
-              stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
-
-              stop_lanes_at_bound();
-
-              join_padm_lanes();
-            }
-        }
+            join_padm_lanes();
+          }
         if (builtin)
           run_dvs_seeded();
         note_pass_found();
@@ -1098,7 +1089,7 @@ namespace beers
 
       // Join the PADM lanes, in fixed lane order whatever their finish
       // order (the table rows and BEERS_HEUR_ATTR list them that way),
-      // inside the silencer, after the chain's own seeded DVS.
+      // after the chain's own seeded DVS.
       void
       RootHeuristicPass::join_padm_lanes()
       {

@@ -333,27 +333,24 @@ namespace beers
         if (!r_.heur_.sepa_round_sigmas_.insert(key).second)
           return false;   // face already tried at an earlier round
         r_.heur_.root_dual_bound_ = data_out->mip_dual_bound;
-        {
-          CoutSilencer silence;
-          if (r_.heur_.greedy_enabled_)
-            {
-              // fresh thread: aux solves must not run on the engine thread
-              // (thread-local scheduler mismatch; see polish_candidate)
-              auto gfut = std::async(std::launch::async,
-                [this, data_out]
-                { return greedy_compute_root(data_out); });
-              bool gfound = false;
-              try { gfound = gfut.get(); }
-              catch (const std::exception&) { gfound = false; }
-              cands.push_back(
-                greedy_candidate(gfound, "[greedy-sepa]", "greedy-sepa"));
-              // NOTE: this candidate carries producer == kGreedy and is NOT
-              // polished -- see polish_candidate's header.  Anyone writing
-              // "polish every kGreedy candidate" wires this lane by accident
-              // and pays a 5 s cap PER SEPARATION ROUND; on biella1_0_100
-              // that is 35 s against a 1.75 s solve.
-            }
-        }
+        if (r_.heur_.greedy_enabled_)
+          {
+            // fresh thread: aux solves must not run on the engine thread
+            // (thread-local scheduler mismatch; see polish_candidate)
+            auto gfut = std::async(std::launch::async,
+              [this, data_out]
+              { return greedy_compute_root(data_out); });
+            bool gfound = false;
+            try { gfound = gfut.get(); }
+            catch (const std::exception&) { gfound = false; }
+            cands.push_back(
+              greedy_candidate(gfound, "[greedy-sepa]", "greedy-sepa"));
+            // NOTE: this candidate carries producer == kGreedy and is NOT
+            // polished -- see polish_candidate's header.  Anyone writing
+            // "polish every kGreedy candidate" wires this lane by accident
+            // and pays a 5 s cap PER SEPARATION ROUND; on biella1_0_100
+            // that is 35 s against a 1.75 s solve.
+          }
         return true;   // the caller injects
       }
 

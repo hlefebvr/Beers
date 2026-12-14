@@ -404,8 +404,7 @@ namespace beers
                                          std::size_t num_pinned)
       {
         const Count n = p.restrict_dual_columns(lb, ub);
-        // stderr: the root heuristics build their PADM instances inside a
-        // CoutSilencer, which would swallow a std::cout line here.
+        // stderr: stays out of the B&B log on stdout.
         if (n > 0 && ::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           std::cerr << "[padm-dbg] adopted " << n << " of " << lb.size()
                     << " KKT dual column bound(s) in the 2nd block ("

@@ -71,8 +71,8 @@ without registrations.
 `run()` is always called **serially on the MIP main thread** (also under the parallel tree,
 where node hooks fire at the serial sync on the points the workers deferred). A heuristic may start threads but must join them
 before it returns. `on_solve_start(ctx)` is called once per solve, at the first heuristic
-call point, before any `run()` -- the place to reset per-solve state. `std::cout` is silenced
-during root calls (the same silencer the built-in engines run under): log to `std::cerr`.
+call point, before any `run()` -- the place to reset per-solve state. `std::cout` carries the
+solver's log at every call point, so a heuristic's own output lands in it: log to `std::cerr`.
 
 ## Budget
 
@@ -649,11 +649,10 @@ Mechanism:
   bases, so a lane stays cold on the second (`root_done_portfolio`) pass
   only by rebuilding.  `padm_run_lane` touches no manager state -- no
   `padm_problem_`, no pool draw, no table row, no injection; the MIP thread
-  records the rows at the join.  Lane instances are quiet (PADM's progress
-  lines and `BEERS_PADM_SOLVER_LOG` both off), so nothing writes the
-  process-global `std::cout` the MIP thread has swapped for a
-  `CoutSilencer`; every exception (bad_alloc on a giant included) becomes
-  an empty candidate.
+  records the rows at the join.  By default a lane writes nothing to
+  `std::cout` (block output off; PADM's progress lines go to stderr only
+  under `BEERS_PADM_DEBUG`); every exception (bad_alloc on a giant
+  included) becomes an empty candidate.
 * Budget: the pass-entry soft pool (`heur_pool_`), through `heur_budget`
   and the -t wall clamp like every engine; no no-point override, and never
   charged to `heur_spent_`, whose `heur_pool_left() <= 0` gates the sepa
@@ -706,7 +705,7 @@ Mechanism:
   point it holds depends on when the flag landed, and at the bound it would
   sort first and could take the injection, so the incumbent would change
   from run to run -- while the chain already holds a point within the gap.
-* Join: after the chain's own seeded DVS and inside the silencer, the lane candidates are appended
+* Join: after the chain's own seeded DVS, the lane candidates are appended
   after the chain's in the fixed order dual-first, scale-aware, whatever the
   finish order -- the table rows and `BEERS_HEUR_ATTR` list them that way.
   inject_best keeps the best objective; its sort is stable, so a tie goes to
