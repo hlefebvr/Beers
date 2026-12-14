@@ -236,10 +236,6 @@ int main() {
   entry(nearly_dependent, 1, 1, 1 + 1e-10);
   check(run(nearly_dependent).outcome != Outcome::kImprovingDirection,
         "near-dependent equalities have only a zero exact direction");
-  auto quadratic = instance({0}, {inf}, {1});
-  quadratic.Gl.add_entry(2, 2, 1);
-  expect(quadratic, Outcome::kInconclusive, false,
-         "nonlinear follower objectives conservatively stand down");
   auto invalid = instance({0}, {inf}, {1}, {'<'});
   entry(invalid, 0, 0, std::numeric_limits<double>::quiet_NaN());
   expect(invalid, Outcome::kInconclusive, false,

@@ -20,6 +20,8 @@
 #include "mip/HighsRedcostFixing.h"
 #include "util/HighsCDouble.h"
 
+using namespace beers::mip;
+
 namespace beers {
 
 namespace {
@@ -355,21 +357,21 @@ BranchingDuals DefaultNodeRelaxation::branchingDuals(
     const BranchingDualRequest& request) {
   BranchingDuals duals;
   HighsMipSolverData& mipdata = *lp_->getMipSolver().mipdata_;
-  HighsLambdaCleanup& lc = mipdata.lambda_cleanup_;
+  LambdaCleanup& lc = mipdata.lambda_cleanup_;
   if (!mipdata.mipsolver.options_mip_->bilevel_dual_cleanup || !lc.built)
     return duals;
-  const HighsLambdaCleanup::Result result =
+  const LambdaCleanup::Result result =
       lc.run(mipdata, request.localdom, request.point, cleanup_, cleaned_dual_,
              nullptr);
-  if (result == HighsLambdaCleanup::Result::kInfeasiblePrune) {
+  if (result == LambdaCleanup::Result::kInfeasiblePrune) {
     // The subtree's dual-completion system is empty under the current
-    // local bounds (see HighsLambdaCleanup::run).  Those bounds include
+    // local bounds (see LambdaCleanup::run).  Those bounds include
     // cutoff-conditional tightenings, so the exact claim is "no KKT point
     // BETTER THAN THE CUTOFF below this node".
     duals.verdict = BranchingDuals::Verdict::kPruneBoundExceeding;
     return duals;
   }
-  if (result == HighsLambdaCleanup::Result::kCleaned) {
+  if (result == LambdaCleanup::Result::kCleaned) {
     duals.verdict = BranchingDuals::Verdict::kRanked;
     duals.per_pair = &cleaned_dual_;
   }
@@ -383,11 +385,11 @@ BranchingDuals DefaultNodeRelaxation::branchingDuals(
 }
 
 bool DefaultNodeRelaxation::overlayBranchingDuals(std::vector<double>& point) {
-  const HighsLambdaCleanup& lc = lp_->getMipSolver().mipdata_->lambda_cleanup_;
+  const LambdaCleanup& lc = lp_->getMipSolver().mipdata_->lambda_cleanup_;
   // The cleaned float values of the last branchingDuals call, read in place
   // from the clean-up worker's LP (no LP call in between).
   const std::vector<double>* cleaned_float =
-      HighsLambdaCleanup::cleanedFloat(cleanup_);
+      LambdaCleanup::cleanedFloat(cleanup_);
   if (!cleaned_float) return true;
   for (size_t c = 0; c < lc.float_cols.size(); ++c) {
     const HighsInt mc = lc.float_cols[c];

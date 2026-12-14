@@ -1,0 +1,14 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=@CMAKE_INSTALL_FULL_LIBDIR@
+includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@/highs
+# The Beers headers sit next to include/highs/ and are included as beers/...
+beersincludedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+
+Name: Beers
+Description: Solver for linear bilevel optimization, based on HiGHS
+URL: https://github.com/thkleinert/Beers
+Version: @BEERS_LIBRARY_VERSION@
+Libs: -L${libdir} -lbeers
+#TODO Libs.private (when the library is built as a static library)
+Cflags: -I${includedir} -I${beersincludedir}
+Requires:

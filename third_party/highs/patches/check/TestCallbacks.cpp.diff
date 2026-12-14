@@ -1,0 +1,35 @@
+--- a/check/TestCallbacks.cpp
++++ b/check/TestCallbacks.cpp
+@@ -4,7 +4,6 @@
+ 
+ #include "HCheckConfig.h"
+ #include "Highs.h"
+-#include "HighsExternalApi.h"
+ #include "catch.hpp"
+ #include "lp_data/HConst.h"
+ #include "lp_data/HighsCallback.h"
+@@ -370,7 +369,6 @@
+   highs.setCallback(userInterruptCallback, p_user_callback_data);
+   highs.startCallback(kCallbackLogging);
+   if (dev_run) highs.writeSolution("", kSolutionStylePretty);
+-  if (dev_run) highs.writeBasis("");
+ 
+   highs.resetGlobalScheduler(true);
+ }
+@@ -406,16 +404,6 @@
+   REQUIRE(highs.getInfo().ipm_iteration_count ==
+           adlittle_ipm_iteration_limit + 1);
+ 
+-  highs.readModel(filename);
+-
+-  if (HighsExternalApi::isAvailable<HighsExtras::hipo>()) {
+-    REQUIRE(highs.setOptionValue("solver", kHipoString) == HighsStatus::kOk);
+-    ;
+-    REQUIRE(highs.run() == HighsStatus::kWarning);
+-    REQUIRE(highs.getModelStatus() == HighsModelStatus::kInterrupt);
+-    REQUIRE(highs.getInfo().ipm_iteration_count ==
+-            adlittle_ipm_iteration_limit + 1);
+-  }
+   highs.resetGlobalScheduler(true);
+ }
+ 

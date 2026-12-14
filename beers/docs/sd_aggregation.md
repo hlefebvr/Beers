@@ -14,7 +14,7 @@ over the original KKT columns; no `z` column reaches the MIP search.
 
 `-R` now means exactly one thing — **root aggregation**: nothing is built
 into `model_` pre-presolve; `setup_sd_aggregate_root_template` installs the
-mapped SD template as pure bookkeeping, and `HighsSdRootAggregate` rebuilds
+mapped SD template as pure bookkeeping, and `SdRootAggregate` rebuilds
 the z-block in PRESOLVED space at the MIP root.  The order there
 ([sd_architecture.md](sd_architecture.md#the-order-at-the-root)): the
 regime corners are derived and the first root LP is solved with them; at
@@ -125,7 +125,7 @@ corners supply both regimes as standing rows.
   aging exemptions in `HighsCutPool::performAging` /
   `HighsLpRelaxation::performAging` / `removeObsoleteRows`, and the
   force-selection pre-loop in `HighsCutPool::separate`) was removed with it.
-  See `beers/mip/HighsSdRootAggregate.cpp`.
+  See `beers/mip/SdRootAggregate.cpp`.
 - The root-block LP deliberately has NO time cap: it is solved cold,
   with its own LP presolve, on the presolved model, where the mode-1 budget
   pathology (below) does not arise.

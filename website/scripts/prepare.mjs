@@ -90,6 +90,13 @@ if (stale.length) {
 // The doc's literature column must match the preset itself, or the tap list misstates it.
 const presets = readFileSync(join(repo, "beers", "app", "presets.cpp"), "utf8");
 const preset = Object.fromEntries([...presets.matchAll(/\{"(bilevel_\w+)",\s*"([^"]*)"\}/g)].map((m) => [m[1], m[2]]));
+// The preset's one option outside the feature-control table (as in
+// beers/check/check_presets.py): checked on its own, not against the column.
+const extra = { bilevel_complementarity_branching_point: "node" };
+for (const [n, v] of Object.entries(extra)) {
+  if (preset[n] !== v) throw new Error(`literature preset must set ${n}=${v} (presets.cpp ${preset[n] ?? "unset"})`);
+  delete preset[n];
+}
 const column = Object.fromEntries(options.filter((o) => o.literature).map((o) => [o.name, o.literature]));
 const drift = [...new Set([...Object.keys(preset), ...Object.keys(column)])]
   .filter((n) => preset[n] !== column[n])

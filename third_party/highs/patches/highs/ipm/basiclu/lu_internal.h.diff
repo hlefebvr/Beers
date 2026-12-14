@@ -1,0 +1,29 @@
+--- a/highs/ipm/basiclu/lu_internal.h
++++ b/highs/ipm/basiclu/lu_internal.h
+@@ -33,6 +33,8 @@
+     double compress_thres;
+     double sparse_thres;
+     lu_int search_rows;
++    double basiclu_time_start;
++    double basiclu_time_limit;
+ 
+     /* user readable */
+     lu_int m;
+@@ -179,10 +181,6 @@
+     struct lu *this, const lu_int nrhs, const lu_int *irhs, const double *xrhs,
+     lu_int *nlhs, lu_int *ilhs, double *xlhs, char trans);
+ 
+-void lu_solve_sparse(
+-    struct lu *this, const lu_int nrhs, const lu_int *irhs, const double *xrhs,
+-    lu_int *nlhs, lu_int *ilhs, double *xlhs, char trans);
+-
+ lu_int lu_dfs(
+     lu_int i, const lu_int *begin, const lu_int *end, const lu_int *index,
+     lu_int top, lu_int *xi, lu_int *pstack, lu_int *marked, const lu_int M);
+@@ -217,4 +215,6 @@
+     struct lu *this, const lu_int *Bbegin, const lu_int *Bend, const lu_int *Bi,
+     const double *Bx);
+ 
++double luTime();
++
+ #endif

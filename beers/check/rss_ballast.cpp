@@ -13,7 +13,7 @@
  * <path> every 5 ms; once it exists, the thread allocates and touches as
  * many bytes as bring the process's resident set to RSS_BALLAST_MB
  * (default 1200) and holds them until the process exits.  The free-memory
- * floor (mip_min_free_memory) stops a solve only while the process holds at
+ * floor (bilevel_min_free_memory) stops a solve only while the process holds at
  * least 1 GB, so check_floor_during_submip.py uses this to make the floor
  * trip at a moment of its choice.  With RSS_BALLAST_DONE=<path>, the thread
  * then writes the CLOCK_MONOTONIC time, in seconds, at which the block was

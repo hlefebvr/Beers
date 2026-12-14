@@ -10,7 +10,6 @@
 #include <string>
 #include <vector>
 
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
 #include "lp_data/HighsSimplex.h"
@@ -30,8 +29,6 @@ void requireSameState(const Highs& reference, const Highs& candidate,
   REQUIRE(a.simplex_iteration_count == b.simplex_iteration_count);
   REQUIRE(a.ipm_iteration_count == b.ipm_iteration_count);
   REQUIRE(a.crossover_iteration_count == b.crossover_iteration_count);
-  REQUIRE(a.pdlp_iteration_count == b.pdlp_iteration_count);
-  REQUIRE(a.qp_iteration_count == b.qp_iteration_count);
   REQUIRE(a.primal_solution_status == b.primal_solution_status);
   REQUIRE(a.dual_solution_status == b.dual_solution_status);
   REQUIRE(a.basis_validity == b.basis_validity);
@@ -167,6 +164,11 @@ void runSequence(const std::string& model, const BeersSimplexEntry entry,
                  const bool request_limits) {
   INFO("model " << model << ", entry " << int(entry) << ", request limits "
                 << request_limits);
+  // The twins run with threads = 1, which run() refuses on a task
+  // scheduler of another width (Highs::initializeMultiThreading); the
+  // scheduler is the process's, and a case before, or the optimizeLp()
+  // sequence below, may have left a wider one
+  Highs::resetGlobalScheduler(true);
   Twin twin;
   twin.request.entry = entry;
   if (request_limits) {
@@ -178,7 +180,7 @@ void runSequence(const std::string& model, const BeersSimplexEntry entry,
     twin.request.hints = ~0u;
   }
   const std::string file =
-      std::string(HIGHS_DIR) + "/check/instances/" + model + ".mps";
+      std::string(BEERS_CHECK_LP_DIR) + "/" + model + ".mps";
   twin.both([&](Highs& h) {
     h.setOptionValue("output_flag", false);
     h.setOptionValue("presolve", "off");

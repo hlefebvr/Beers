@@ -147,6 +147,18 @@ int main(int argc, char** argv) {
   beers::core::Options options;
   options.time_limit(kTimeLimit);
   options.threads(kThreads);
+  // The pair tree is under test: without this a mip-lp instance with a
+  // declared-binary leader and bounded duals gets the exact
+  // strong-duality formulation.  (Under lp-lp the structural exact mode
+  // stays as the solver sets it.)
+  if (relaxation == beers::core::RelaxationMode::MIP_LP)
+    {
+      options.add_highs_option("bilevel_sd_exact_row", "off");
+      // ... nor its heuristics: their early incumbents end the tree before
+      // the second worker starts
+      for (const auto& kv : beers_test::kMipLpTreeHeuristicsOff)
+        options.add_highs_option(kv[0], kv[1]);
+    }
   const auto t0 = std::chrono::steady_clock::now();
   solver.solve(options);
   const double secs = std::chrono::duration<double>(

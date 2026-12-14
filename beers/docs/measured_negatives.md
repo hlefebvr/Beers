@@ -21,6 +21,227 @@ very file's predecessors.
 
 ## 1. Approaches measured and rejected
 
+### Paced root PADM runs (2026-12-14, issue #448, PR #450)
+
+**Rule tried.** Root PADM runs on a MIP 1st block may together have spent at most the work the
+solve has done so far (synthetic ticks: presolve, root LP and everything after). A run that
+reaches that mark pauses between two alternations and waits; every later callback (root
+separation rounds, end of the root, dives) continues it up to the new mark and offers its
+newest point when the callback's injection is free. The final form kept one paused run (a
+second root pass or a restarted root continues it), charged every part like the first, and
+paced on ticks in both modes; while a run waited, the lifted and alternate-seed runs were not
+made and node PADM (same instance) waited. Code: branch `archive/padm-paced-root-v2`, measured
+at its tip 2d36754ad2 (the pacing code of 7fcf57eecb on the repeat removal of #460).
+
+**Headline** (`-r mip-lp -t 300 -j 1`, seed 0, 89-instance panel of #428 and #447; one paired
+run base fd1a5f1736 against the repeat removal of #460 plus pacing, on an idle machine, the 59
+instances solved in both arms): wall 0.866 (shift 10), bmilplib 0.444, xuLarge 0.846, general
+0.991, interKP 1.005; root PADM charged 431 -> 315 effort seconds, node PADM 304 -> 235; time
+to the first incumbent 2.9 -> 1.6 s. On the 30 runs unsolved in both arms (the same machine,
+against the repeat removal alone) root PADM charged 589 -> 552 effort seconds: on hard
+instances the work is deferred, not saved.
+
+**Where the wall time goes** (paired against the repeat removal alone, block-solve traces;
+seconds, change of total = root PADM + node PADM + rest):
+
+| instance | total | root PADM | node PADM | rest | paced run ended |
+|---|---|---|---|---|---|
+| bmilplib_210_2 | -5.7 | -5.3 | 0 | -0.3 | paused |
+| bmilplib_310_10 | -9.2 | -9.2 (1 alternation instead of 26) | 0 | +0.1 | paused |
+| bmilplib_360_4 | -1.4 | +0.5 | -10.5 | +8.6 | paused, with a point |
+| bmilplib_460_1 | -21.9 | -12.5 | -5.5 | -3.9 | paused |
+| comp21-2idx_0_100 | -11.8 | -12.1 | 0 | +0.3 | paused |
+| xuLarge500-4 | -32.3 | -9.9 | -20.4 | -2.0 | paused |
+| xuLarge500-6 | -25.7 | -15.0 | -10.5 | -0.2 | paused |
+| xuLarge700-9 | +4.1 | +0.2 | +4.3 | -0.5 | finished |
+| general20-30-20-20-20-8 | +7.3 | 0 | +0.2 | +7.1 | finished |
+| general30-30-30-20-20-4 | +21.1 | -0.1 | +0.5 | +20.6 | finished |
+| plusBCPIns_15_9_4 | +11.2 | 0 | 0 | +11.2 | finished |
+| interKP-200-100-3-2 | +3.3 | 0 | -0.1 | +3.3 | finished |
+
+Over the 13 solved runs of that set: total -69 s = root PADM -71, node PADM -42, tree +44. The
+gain comes from runs whose solve ends while the run is paused (its remaining alternations never
+run): 25 of 60 solved panel runs end so (bmilplib, xuLarge500-4/-6, comp21, mine-90-10_50_50,
+milp_30_30_30_2310_10_29, lseu-0.1, ...). About 40 % of it is a side effect: node PADM waits
+while a run is paused, so on those runs it never runs at all. Later slices do not make cheaper
+block solves (wall per block solve xuLarge500-4 2.55 vs 2.59 s, bmilplib_360_4 1.36 vs 1.40 s),
+and the charge per wall second is the same in root and tree slices (0.59 vs 0.64); the charge
+falls less than the wall because the solves not made are charged at 0.59-0.96 of their wall.
+
+**What it cost.** On the 26 solved and 11 unsolved runs that pause and later finish, PADM's
+points arrive later: general20-30-20-20-20-8 and general30-30-30-20-20-4 get their second point
+in the first separation rounds instead of the root table (more nodes on 3 of 4 and 2 of 4 seeds
+1-4, all solved); on K5050W12.KNP PADM no longer contributes (CLNS finds the optimum). Unsolved
+runs, same machine: primal bound better on pg5_34 (-11 527 -> -12 262) and mine-90-10_0_100,
+worse on exp-1-500-5-5 (+7.5 %), nw04-0.1 (17 882 -> 18 934), tbfp-network (64.42 -> 65.42) and
+OR5x500-0.25_2 (+0.09 %). Under `-r lp-lp` the 72 exact-row networks (MIP 1st block) stay solved
+with the same optima, 40 change their trees, time 1.004 (`rndgraph-*` 1.020, `tree-*` 0.939);
+runs restarting from the tree `rndgraph-*` 8 -> 5, and rndgraph-50_1-3-3_002 restarts on none of
+the seeds 0-9 (the test of the capacity-link remap at a tree restart lost its restart). The
+literature preset has no MIP block under `-r lp-lp` and was unchanged (31 instances).
+
+**Why not shipped.** It is a second behaviour for MIP blocks, not a parameter of one: root PADM
+would run as one chain on LP blocks and as a split chain (paused runs, skipped lifted and
+alternate-seed runs, waiting node PADM, lanes unpaced) on MIP blocks. Owner decision: the
+budget question goes to issue #461.
+
+### Cheaper and fewer PADM MIP block solves (2026-12-14, issue #448)
+
+Issue #448 asked for the cost of root PADM on MIP blocks under `-r mip-lp` (1831 s over the 434
+against 167 s before #420; bmilplib 4.06x, xuLarge 1.21x). A census of the block solves
+(`-r mip-lp -t 300 -j 1`, seed 0, 14 instances, a temporary per-solve split of the block MIP's
+wall time) found where a block solve goes: presolve 23-58 % (bmilplib 23-49 %, xuLarge500-4
+54 %), separation 23-44 % (cvs16r128-89_50_50 78 %, 56 % of it mod-k), the root LP 2-6 %, the
+tree 2-23 %; 2 to 15 root restarts per block solve, each a presolve and a root again
+(xuLarge500-4 15.1, bmilplib_310_10 8.3). The charge per LP iteration books 0.49-0.84 of the
+wall time on bmilplib and xuLarge and 1.5-2.0 on interKP, lseu and mine-90-10. Between two
+solves of a block only the costs change (and the objective cut's right-hand side in an
+improvement round); 4 to 14 of 11 to 30 block solves of a run repeat the previous solve
+exactly; the partial minimum is now declared without them ([heuristics.md](heuristics.md),
+"Partial minimum without the confirming alternation").
+A run needs 9 to 11 alternations for its first point (penalty 16 or 32 at that point, from 1 in
+doublings, two alternations per penalty); the improvement round after it starts again at 1.
+
+Measured and not shipped:
+
+- **Switch generic MIP machinery off in the block** (seed 0, 16 instances, before the repeat
+  removal; one binary, the option set in the block): no restarts (`mip_allow_restart=false`)
+  0.899 of the wall time, no presolve 0.866, no generic separators 0.848. Each changes which of
+  a block's optima the solve returns, and with it the run: interKP-500-100-3-1 goes from 1 node
+  to 17 (no restarts) and 108 (no separators, 69.7 -> 78.0 s), bmilplib_460_1 and _110_1 change
+  their trees, mine-90-10_50_50 ends its PADM run after one block solve without presolve. The
+  saving per solve (10-15 %) is smaller than the repeat removal's and comes with a different
+  basin on every instance; not shipped.
+- **Count presolve, restarts and separation in the work charge.** Not built: the MIP presolve
+  inside a block solve counts no work (only the LP presolve of `Highs::run` does), and the
+  separators count none, so it needs new counters in the MIP solver; and the charge is a fit
+  that already ranges 0.49-2.0 of the wall time. Adding the presolve share would lift the
+  under-charged bmilplib and xuLarge blocks and leave the over-charged ones where they are.
+  Where the budget binds (xuLarge, limit `ticks`) it would shorten PADM; on bmilplib it binds
+  nowhere (limit `none`).
+- **Scale-aware opening penalty, on a seed panel** (the #433 candidate, on top of the repeat
+  removal; one binary, seeds 1-4, 5 instances). Why it cuts alternations: the
+  low open (penalty 1) needs about two alternations per doubling before the strong-duality term
+  binds (first points at penalty 16-32 after 9-11 alternations); the scale-aware value
+  (64 x the upper-level over the lower-level cost scale) starts there. The 89-instance panel
+  at seed 0 (before the repeat removal): 59 of 89 solved in both arms (one flip each way),
+  root PADM charged 1126 -> 933 effort seconds, bmilplib 0.670, but the primal bound at the
+  limit is worse on 9 of the 11 unsolved runs that differ (nw04-0.1 17 352 -> 29 292,
+  air03-0.9 778 028 -> 937 328, neos-686190 7 250 -> 13 739, tbfp-network loses its incumbent).
+  On seeds 1-4 the one lottery instance turns: general30-20-10-20-20-9 is solved on 3 of 4
+  seeds with the scale-aware open against 1 of 4. The losses do not: nw04-0.1 ends at
+  24 122-37 622 instead of 17 166-18 178 on 4 of 4 seeds, air03-0.9 at 874 796-937 328 instead
+  of 715 938-778 028 on 4 of 4, milp_30_30_30_2310_10_29 takes 9.2-15.7 s instead of 2.0 s on 4
+  of 4 (PADM's point lost). The low open lets the 1st block move the leader towards its own
+  objective before the penalty pulls it to a bilevel feasible point; the scale-aware open
+  finds the point next to the root point. Not shipped.
+- **Improvement round from the penalty of the point** (an improvement round opens at the
+  penalty its run's best point was found at instead of 1): first points unchanged, 0.959 of the
+  wall time on 10 instances, trees identical; root PADM 86.9 -> 80.8 s. Too small to carry a
+  rule.
+
+### Root PADM with a MIP block and a point in hand (2026-12-13, issue #428, PR #447)
+
+The review of #433 proposed to skip a root PADM run whose 1st block is a MIP when the run starts
+with a point in hand (from DVS or a completion), and to leave the improvement to node PADM;
+a weaker form ran one block alternation only. Both were measured on the 64-instance `-r mip-lp`
+panel of #433 plus 25 instances of the families the rule touches (cvs16r128, sorrell3,
+reblock115, five more xuLarge, bmilplib_60_10, interKP, miblp, 2AP05, rndgraph, tree, T1, OR,
+air03, plusBCPIns), `-t 300 -j 1`, seed 0, base 1e32dbb310, the three arms of an instance at
+the same time on one L3 group of an idle machine.
+
+| arm | solved | time on both solved (shift 10 s) | root PADM charged | node PADM charged |
+|---|---|---|---|---|
+| base | 59 of 89 | 1.000 | 1126 | 714 |
+| skip with a point in hand | 59 | 1.002 | 1029 | 714 |
+| one alternation with a point in hand | 59 | 0.991 | 1102 | 713 |
+
+Why it does not pay:
+
+- **The expensive runs are not runs with a point in hand.** The solver's point in hand
+  (`RootHeuristicPass::have_point`) is a point within 50 % of the root dual bound. The DVS
+  points of bmilplib_360_4/_460_1/_210_2 and of the xuLarge instances are further off, so their
+  root PADM runs are no-point runs, which the allowance rule of #433 already governs; the rule
+  does not touch them (their trees and PADM work are unchanged). It fires on bmilplib_160_1 and
+  _210_8 (4.7 -> 0.4 s and 19.0 -> 2.7 s, the same on seeds 1-3), seymour1, sorrell3 (178.6 ->
+  165.4 s), irp and eil33, none of which gains a better point.
+- **Runs that start with a point are mostly cheap and productive.** In the 2026-12-12 campaign
+  127 root PADM runs with a MIP block started with a point (any root candidate before PADM);
+  81 improved it. Of the 79 that took at most 1 s, 71 improved it, often to the final optimum
+  (interKP, 2AP05, interdiction, rndgraph); of the 39 that took over 5 s (745 s together), 7 did.
+  LP blocks under `-r lp-lp` show the same split: 102 of 186 runs of at most 1 s improve, 3 of
+  19 above 5 s (203 s). The yield follows the cost of the run, not the block type, so a rule on
+  block type and a point in hand removes the productive runs with the waste.
+- **What it costs.** interKP-500-100-3-1 1.15-2.1x on seeds 0-3 (70.0 -> 145.4 s at seed 0;
+  PADM's root point is the optimum and closes the tree at node 1), interKP-300-100-2-1 and
+  interKP-200-100-3-2 slower on most seeds, OR5x500-0.25_2.dat-100 115127 -> 115227 and
+  tbfp-network_0_100 64.42 -> 65.42 at the limit. plusBCPIns_15_9_4 moves both ways across seeds.
+  The one-alternation form keeps fewer of the losses (interKP-500 1.15-1.4x) and saves less.
+
+A rule that skips expensive runs only would need a cost threshold, a constant without a
+mechanism; not built.
+
+### PADM budgets for MIP blocks (2026-12-13, issue #428)
+
+Issue #428 shipped three rules that take the LP-block margins off PADM's MIP blocks
+([heuristics.md](heuristics.md), "PADM with MIP blocks"). Four further candidates were
+measured on the same 64-instance `-r mip-lp` panel (`-t 300 -j 1`, seed 0), each on top of the
+first two rules (the clamp inside the block, node factor 1) or of all three. Charged PADM work is
+deterministic; wall times on the development machine were taken under other users' load and
+are not compared across batches.
+
+- **No no-point allowance for MIP blocks** (a MIP-block root run gets the pool left from the
+  start). Root PADM falls further (xuLarge500-4/-6 and -7: 15-17 instead of 17-45 effort
+  seconds), but the points some runs find inside the allowance are lost: mine-90-10_0_100 ends
+  at -3.68e8 instead of -3.80e8, neos-686190_0_100 at 13290 instead of 7250. The shipped rule
+  ends the allowance at the first point and keeps both.
+- **Scale-aware opening penalty for MIP blocks** (skip the low-open ramp, whose every doubling
+  is a MIP solve). bmilplib and xuLarge root PADM halves (bmilplib_310_10 25 -> 6 s,
+  xuLarge500-4 141 -> 57 s), but the basin changes everywhere: general30-20-10-20-20-9, one of
+  the instances #420 newly solves, goes from 2.10M nodes (Optimal) to 3.32M (time limit),
+  milp_30_30_30_2310_10_29 loses PADM's point (937 -> 12 310 nodes, 3 -> 27 s), nw04-0.1 ends at
+  37 058 instead of 17 352. Rejected: a lottery, not a budget. Re-judged on seeds 1-4 in
+  issue #448 (above): the general30-20-10-20-20-9 loss is the lottery (the scale-aware open
+  solves it on 3 of 4 seeds, the low open on 1), but nw04-0.1, air03-0.9 and
+  milp_30_30_30_2310_10_29 lose on every seed, so the rejection stands.
+- **Stop a MIP-block run after 8 alternations without a point.** bmilplib root PADM falls by
+  60 % (bmilplib_360_4 32.6 -> 9.9 effort seconds) with every #420 gain on its tree, but
+  milp_30_30_30_2310_10_29 loses its point (found after 9 alternations; 937 -> 12 310 nodes), and
+  the points of bmilplib and xuLarge500-4 come after 9 to 17 alternations, so the count decides
+  which instances keep a point. Not shipped: the 8 is a dial, not a mechanism.
+- **Cap the improvement rounds at 1x or 4x the work to the first point.** Saves about as much
+  as the shipped rule (root 977 and 1111 against 926 effort seconds) but changes trees of the
+  #420 gains (general20-30-20-20-20-8: 639 301 -> 683 848 nodes at both, general30-30-30-20-20-4 at 1x) and
+  adds a ratio constant.
+
+Not built: a charge that counts a block MIP's presolve, restarts and separation work. The charge
+per LP iteration misses them (xuLarge500-4: eleven root restarts per block solve; cvs16r128-89:
+40-50 % of a block's wall time in the mod-k separator), so the ordinary budgets bind late on
+such blocks. Counting them needs work counters inside the MIP solver; switching the generic
+separators off in PADM blocks would change every block's MIP and was not measured.
+
+### Face-canonical point of the root LP as a root heuristics' seed (2026-12-12, issue #424)
+
+The root heuristics (greedy completion, then PADM) read the root LP vertex, and which optimal
+vertex the root LP returns depends on its pivot path. The minimiser of the branching rule's
+generic face objective over the root LP's optimal face (`faceCanonicalPoint`) is independent
+of that path, so it was tried as the seed on the twelve multidimensional knapsack interdiction
+instances of #413 (`-r lp-lp`, seeds 0-4, root only), against the seed that ships, the optimum
+of the plain LP (the presolved model without the strong-duality rows):
+
+| seed of the first pass / of the second pass | mean gap of the root incumbent to the optimum | root incumbent optimal |
+|---|---|---|
+| root vertex / first LP vertex (the ports head) | 4.86 % | 10 of 60 |
+| face point (dual-side objective) / first LP vertex | 4.91 % | 10 of 60 |
+| root vertex / face point (dual-side objective) | 3.79 % | 9 of 60 |
+| root vertex / face point (primal generic objective only) | 3.74 % | 9 of 60 |
+| root vertex / plain LP optimum (ships) | 0.78 % | 40 of 60 |
+
+The face point is a point of the same optimal face, with the same fractional leader decisions
+the vertices have; independence from the pivot path alone does not give PADM a better basin.
+The plain LP's optimum has none of the strong-duality rows, and PADM from it finds the optimum
+at the root on eight of the twelve instances, on every seed.
+
 ### Root complementarity cuts taken back when the root loop leaves the bound unmoved (2026-12-07, issue #301)
 
 The root intersection cuts (`bilevel_compl_root_cuts`, default on) win and lose on different
@@ -277,6 +498,127 @@ On top of the last row (five instances, 75 cells, develop 69 solved):
   separate gains from losses either (interdiction45-3 gains at 3 900-21 800
   nodes, weish11.dat-50 loses at 1 800-8 100, plusBCPIns_15_9_4 both ways at
   100-1 200).
+
+### Strong-duality box by a separate propagation, presolve range kept (2026-12-05, #261, #274)
+
+**Decision: the MIP presolve uses the tree's bound range and derives the
+bounds the strong-duality block needs; the block has no propagation of its
+own.**  The alternative kept the NaN range of HiGHS 1.15.1 inside MIP
+presolve (a continuous column with an infinite bound got no
+capacity-threshold range)
+and derived the block's rows over the presolved bounds tightened by one
+propagation of the presolved rows on a private domain.  Against develop on
+10 seeds, mip-lp:
+
+| family | with the separate propagation | presolve-derived bounds |
+|---|---|---|
+| generalized interdiction (17) | 1.020, 157 solved | 1.087, 148 solved (develop 154) |
+| generalized, without general30-20-10-20-20-7 | 1.027 | 0.997 |
+| knapsack interdiction (20) | 0.915 | 0.948 |
+| knapsack, without interKP-400-100-4-4 | 0.932 | 0.931 |
+
+On lp-lp the presolve-derived bounds against it were 0.993 on knapsack
+interdiction, 0.996 on mixed-integer, 0.997 on satellites, 0.999 on
+pure-integer and 1.000 on clique interdiction.  On generalized interdiction
+its trees equal those of the NaN range alone.  The one
+instance that separates the two, general30-20-10-20-20-7 (4.35x), loses
+through its first incumbent, not through the bounds:
+
+- With the presolve-derived bounds the first tree finds a 5-unit incumbent
+  (500064) instead of the alternative's 3-unit one (300039), on every
+  seed.  The root CLNS reaches the 1-unit optimum only from that 3-unit
+  point.  From the 5-unit point it finds nothing, also with a 2 000-node
+  dry limit or with half the pairs unpinned.
+- With the 3-unit point as a MIP start, the presolve-derived bounds solve
+  in 133k-155k nodes on 10 seeds (the alternative: 141k-156k); with the
+  optimal cutoff, 150k against 145k.
+- The 36 bounds that differ, applied to the alternative's presolved model
+  in any subset, leave its tree unchanged (143k-180k nodes).  What moves the
+  first tree is presolve's structural reductions with the bounds: one row
+  pair resolved with its row active, four columns substituted out, five rows
+  removed.
+
+The solve deficit (148 against 157) is two instances at the time limit,
+general20-30-20-20-20-8 (1 of 10 against 7) and general30-30-30-20-20-5
+(1 against 5).  With the optimal cutoff from the start both solve in
+0.43M-0.49M nodes on 5 seeds, against 0.41M-0.49M and 0.43M-0.77M with
+the separate propagation: they also lose when the optimum is found, not
+in the bound.
+
+The one-instance loss is a start-point dependence of the root CLNS, not a
+consumer of the derived bounds.  The simpler model, one bound range
+everywhere, is kept.  Data and runs:
+`benchmarks/pin-node-lp-20261018/reports/ports-dual-bound-refinement-20261202.md`,
+sections 13, 14 and 16.
+
+### Free sides of continuous columns in the LP: the scopes not shipped (2026-12-02, #247)
+
+**Decision: on a pair model the LP relaxation keeps the model's free
+sides of pair duals and of continuous columns outside every pair; pair
+primals keep the domain's derived bounds
+(`HighsLpRelaxation::keepModelFreeSides`).**  The infinite bound range
+derives bounds on free sides that are far from the LP point; in the LP
+they box the column.  The model is the presolved model: bounds that the
+MIP presolve derives are model bounds and enter the LP; the rule keeps
+infinite only the sides that stay infinite after presolve. The rule holds until the first restart; from then on
+the LP uses the domain's bounds, because a restart's presolve may rely on
+any bound its model has. Three other scopes were measured against the
+develop build of 2026-12-02 (10 seeds, `-t 300 -j 1`, shifted geometric
+mean of the total time, shift 1 s):
+
+| panel | pair duals only | every continuous column | every continuous column, probe LP on the pair-dual rule |
+|---|---|---|---|
+| knapsack interdiction, 37 interKP, lp-lp | 0.905 | 1.003 | 0.940 |
+| satellites (6), lp-lp | 1.913 | 1.163 | 1.162 |
+| satellites (6), literature | 1.060 | 1.026 | 0.977 |
+| generalized interdiction (17), mip-lp | 1.069 | 1.005 | 1.058 |
+| clique interdiction (12), lp-lp / literature | 1.001 / 1.001 | 1.001 / 1.002 | 1.000 / 1.002 |
+
+The shipped rule against develop 6693c1832b (same panel form): lp-lp
+knapsack interdiction 0.913, satellites 1.033, clique interdiction 1.001;
+mip-lp interKP 0.996, the whole knapsack-interdiction family solved on the
+434 1.001, clique interdiction 0.924, generalized interdiction 1.034.
+
+- **Pair duals only** leaves the satellites root LP 1.4-3x slower: the far
+  bounds there sit on primal continuous columns outside every pair, many of
+  them free in the presolved model. On satellites1-25 the infinite range
+  adds 257 bounds, 236 of them lower sides, on columns that had a bound on
+  the other side. The shipped rule therefore keeps a free column's upper
+  derived bound when both sides are derived. That choice is measured on
+  these models, not derived from their structure.
+- **Every continuous column** loses the whole knapsack-interdiction gain.
+  The root complementarity probe solves its forced-side LPs on a copy of
+  the root LP relaxation and needs the pair primals' derived upper bounds:
+  without them both sides of a pair no longer price out at the cutoff
+  (interKP-500-100-1-6, seed 0: probe 0.35 s, 343 sides decided, no root
+  closure, 3 nodes; with them 0.06 s, closure, 1 node).
+- **Every continuous column, with the probe's LP copy on the pair-dual
+  rule** restores the probe, but the knapsack-interdiction trees then cost
+  about 30 % more per node with the same node counts: the node LPs need
+  the pair primals' bounds as well.
+- **Shipped.** Pair primals keep their bounds everywhere, which makes the
+  probe special case unnecessary: probe decisions and node counts are
+  identical with and without it on the 37 interKP and 6 satellites
+  instances (seed 0). The knapsack-interdiction and clique trees are the
+  pair-dual rule's on every panel cell, and the λ-probe counters are
+  bit-identical to it on the interKP and clique trees checked.
+
+Under the literature preset (no root complementarity probe), the pair
+primals' derived upper bounds in the root LP move its vertex: on
+interKP-500-100-3-1 the root LP takes 534 instead of 563 iterations at the
+same value, and the tree finds its optimum later on six of ten seeds
+(2.06x develop over 10 seeds; with the pair primals' bounds left out of the
+LP, 1.09x). Over the 37 interKP instances the shipped rule is 0.984 under
+literature against 0.995 with the pair primals' bounds left out (against
+the develop build of 2026-12-02; the literature preset restarts no pair
+model, so the restart part of the rule does not act there), so the pair
+primals keep their bounds there too.
+
+satellites2-60-fs_50_50 under lp-lp is 1.5x develop: the DVS run from the
+root LP point fails (about 3.3 s) before the run from the leader-lifted
+root point finds the optimum. The DVS run from the lifted point comes
+before the run without a point, which otherwise spends its cap there
+first (3.2x).
 
 ### Restarted-root vertex: the variants not shipped (2026-11-30, issue #87)
 
@@ -1510,7 +1852,10 @@ below; `solver_options.md` lists it under Removed options.)
 ### Heuristics
 
 **`mip-lp`-aware primal heuristics: not built (2026-11-27,
-[issue #104](https://github.com/thkleinert/Beers/issues/104)).** The heuristics are written
+[issue #104](https://github.com/thkleinert/Beers/issues/104)); superseded 2026-12-12.** The issue
+was reopened and the heuristics now run under `-r mip-lp` with integer leader columns
+([heuristics.md](heuristics.md#mip-lp-heuristics-issue-104), which has the measurement: 34 against
+32 solved on a 63-instance panel, time 0.952). The record of the first decision follows. The heuristics are written
 for the `lp-lp` model; under the internal `-r mip-lp` they stay off when the leader has
 integer columns. Measured from existing campaign logs (434 instances, `-r mip-lp -t 300 -j 1`,
 build 30022cd76c, matched `lp-lp` reference): 213 unsolved, of which 63 ran the tree without an
@@ -3764,6 +4109,221 @@ The numbers that decided them:
   (the pre-M7b cadence of a fixed interval) is what the screen
   replaced: 33 of its 49 xu checks failed.
 
+### Exact strong-duality rows: forms tried (2026-12-10)
+
+Two forms of `bilevel_sd_exact_row` were replaced when the rows got one
+builder (solver_options.md, the option's row; motherbase, `-t 300`, one
+thread per run, three runs at a time, pinned binaries).
+
+- **The structural mode without pairs.** Implied binarity and the
+  reachability bound had their own builder: one `u` column and one McCormick
+  row per capacity row, no complementarity pairs, the stock integer tree.
+  The pairs were dropped because registering them switched the generic MIP
+  separators and the stock primal heuristics off; the annotation
+  `sd_exact_rows` now keeps both on next to the pairs. Same rows with the
+  pairs kept, on the 72 inter-fire instances: all solved in both forms with
+  equal objectives; shifted geometric mean (1 s) 2.26 s against 2.53 s under
+  `-r lp-lp` and 2.18 s against 2.31 s under `-r mip-lp`. `tree-*` is faster
+  with the pairs, `rndgraph-50` slower on five of six seed panels (about
+  1.3 times under `-r mip-lp`): the same number of nodes, but more work per
+  node, because the pair tree calls the separators at more nodes
+  (`rndgraph-50_3-5-5_004`: 764 calls against 296, 25 944 path-aggregation
+  cuts against 11 664, 13 108 node LPs against 8 934). Kept: the form with
+  pairs, one code path for every model. Open: node separation in the tree
+  is not limited on a model with the exact rows.
+  The old note that combining the exact row with the root strong-duality
+  block "produced a wrong Infeasible verdict" dates from 2026-07-28 and the
+  linearized block of that time (`add_linearized_sd`, deleted since). It
+  was never explained and cannot be reproduced on the current code; the
+  root block is not installed on a model with the exact rows, as before.
+- **Two McCormick rows per product** (PR #332: a column `w = lambda * x`
+  with `w <= hi * x` and `w <= lambda - lo (1 - x)` for a positive coupling
+  entry). Same LP relaxation as one row per product, where the second facet
+  is the lower bound 0 of the complemented column `u = (lambda - lo)(1 - x)`.
+  On the inter-fire trees the root bound after separation was lower with
+  two rows on 29 of 32 instances (`tree-50_1-5-5_010`: 13.1 against 17.1,
+  49 more rows), and `tree-50` and `rndgraph-50` needed up to twelve times
+  the nodes. On the 80 declared-binary instances under `-r mip-lp`: 53
+  solved against 56 with one row, total time on the 53 both solve 1157 s
+  against 530 s. Removed.
+- **Coverage asked of the reachability bound instead of implied binarity**
+  (the first single builder, one day). The builder used the reachability
+  bound only where the gated network is the whole lower level, and took
+  implied binarity from the integral-polytope certificate and the zero-sum
+  certificate alone. Both were wrong. Implied binarity without coverage
+  returned a wrong optimum: a follower row outside the network with a
+  leader entry makes follower feasibility depend on the leader point
+  (`synth_sdcover_llrow`: 6 reported, optimum 5 at a fractional leader
+  point; the two brute-force panels of 2 173 instances did not contain the
+  shape). The reachability bound does not need coverage (its proof changes
+  node columns only), and the restriction cost 37 of 700 small gated
+  networks their rows under `-r mip-lp`. Now coverage is a precondition of
+  the implied-binarity source and of the capacity links.
+
+### Exact strong-duality rows: a per-term mix (considered, not built, 2026-12-10)
+
+The builder of `bilevel_sd_exact_row` is all or nothing: it builds the rows
+only when every linking leader column is binary and every follower dual that
+multiplies one has a finite box. A possible extension mixes per term: a term
+`lambda_p * x_j` of the strong-duality row gets an exact product where `x_j`
+is binary (or a bounded integer, by binary expansion) and `lambda_p` has a
+finite box, and the remaining terms are linearized as the root strong-duality
+block does today. There are no known instances for it at the moment.
+
+Census on the 434 collection (413 instances readable per mode), read at the
+build seam: after the bilevel presolve, before the MIP presolve. With the
+closed-form dual boxes the mix occurs on one instance (`atlanta-ip_50_50`,
+1.8 % of the terms, Infeasible anyway). On the 10 structural gated-network
+instances the closed form alone covers 4 to 39 % of the terms, but the
+reachability bound completes them to all exact. Bounded-integer linking
+variables occur on 47 instances (xuLarge 23, bmilplib 9, lectsched 4, others
+11; no unbounded integer linking variable anywhere), but none of their terms
+meets a finite dual box (0 terms in the collection), so a binary expansion
+gains nothing today. The limit is the dual upper bound: on 208 instances
+under `-r mip-lp` every linking variable is declared binary, but the coupled
+duals have a lower bound only.
+
+What a mix would need in the code (from the review of PR #370): a binarity
+check per product (the per-column binarity answer exists,
+`sd_exact::linking_binarity`), a linearized root block over the remaining
+terms (`prepare_sd_corners` on a subset), a narrower meaning of the mark
+`sd_exact_rows` (the rows alone are then not a complete formulation),
+capacity links restricted to exact products, and pair branching for the
+rest. Reopen when an instance class with a real mix appears, or when a new
+source of dual boxes gives finite boxes on part of the coupled rows.
+
+### A third dual-box provider for declared-binary instances (screened offline, not built, 2026-12-11)
+
+On 208 instances of the 434 collection under `-r mip-lp` every linking
+variable is declared binary, but `bilevel_sd_exact_row` builds no rows,
+because a coupled follower dual has no finite upper bound from the existing
+providers. 92 of the 208 are unsolved at 300 s. The question was whether a
+generic third provider could supply the missing boxes. The screening was
+offline; the solver was not changed.
+
+Each method was asked to bound every coupled dual of an instance by at most
+1e6. The table counts the instances where it did, of the 208 and of the 92
+unsolved ones. The first two methods give a box valid for every optimal dual;
+the others give a box valid for one optimal vertex per leader decision
+(representative-valid), which is enough for the exact rows.
+
+| method | of 208 | of 92 unsolved |
+|---|---|---|
+| LP over the dual polyhedron | 0 | 0 |
+| bound over the optimal face | 2 | 0 |
+| optimal face plus a singleton shift | 17 | 1 |
+| plus a totally unimodular follower, vertex bound the sum of `abs(d)` | 44 | 4 |
+| plus capped vertex enumeration | 50 | 4 |
+| Hadamard/Cramer bound alone | 26 | 0 |
+| best of all methods | 56 | 4 |
+
+49 of the 56 instances with a usable box already solve. The four unsolved
+ones are `cvs16r128-89_50_50`, `neos-950242_0_100`, `neos-950242_50_50` and
+`s100_50_50`.
+
+Two further candidates collapse by proof. A follower policy combined with
+weak duality gives exactly the bound over the optimal face. The KKT
+relaxation with a cutoff gives exactly the plain LP over the dual polyhedron.
+
+The rest is out of reach for a generic provider. The general20 and general30
+instances (27 of the unsolved ones) have an elastic follower whose slack
+costs 1e5, and a probe shows that the smallest valid box is already 4.7e6 to
+1.7e7. The other 61 unsolved instances are derived from MIPLIB and have no
+finite LP-based bound: coupled equality rows have free duals, some coupled
+rows have no follower column, and some rays span several rows. The exact
+vertex maximum did not close a single row in 200 000 nodes on two of them.
+
+Checks: a brute force over every binary leader decision on 20 small
+instances, and over sampled decisions on larger ones, found no violated
+bound, and the check itself was shown to be live, not vacuous. Limits: on
+`neos-950242` and `s100` almost no sampled leader decision was
+follower-feasible, so their bounds rest on the proof alone. The bounds were
+derived on the raw follower, not on the presolved model. 46 instances hit a
+cap in two of the methods.
+
+Verdict: not built. A third provider would reach 4 unsolved instances of
+this collection. Reopen if a collection with many unsolved declared-binary
+instances of the totally unimodular or enumerable kind appears.
+
+Follow-up on the four unsolved instances (2026-12-12, throwaway patch on
+1c89d04b86 that reads the screened boxes from a file, `-r mip-lp -t 300`, one
+thread, motherbase): the boxes move no root bound.
+
+- `neos-950242_50_50`: Optimal 24 in 1.7 s at the root on three seeds
+  (3 456 products); without the boxes no incumbent in 300 s at bound 24. The
+  gain is primal: next to the exact rows the stock rounding heuristic finds a
+  feasible point of value 24.
+- `neos-950242_0_100`: an incumbent of 4 instead of none, bound unchanged at
+  1 (also at 900 s); 46 368 products raise the presolve from 0.2 s to 27 s.
+- `cvs16r128-89_50_50`: the box is 0 because the follower's optimal value is
+  0 for every leader decision. No product remains, the instance is the plain
+  MIPLIB instance and stays unsolved.
+- `s100_50_50`: the root LP does not finish in 900 s in either arm.
+
+The boxes of this follow-up were not validated by brute force. The bilevel
+heuristics enabled under `-r mip-lp` in #420 find no incumbent on the two
+`neos-950242` instances as first reviewed.
+
+### Exact rows of a declared-binary leader: forms tried (2026-12-09)
+
+The declared-binary gate of `bilevel_sd_exact_row` (solver_options.md) went
+through four forms before the one kept. All numbers: motherbase, `-r mip-lp
+-t 300`, one thread, pinned binaries, the 80 instances where the gate fires;
+40 of them solve with the option off.
+
+- **Rows without pairs (plain MIP on the rows).** 46 solved, 11 gained and 5
+  lost. The five losses are knapsack interdiction instances with 400 and 500
+  items whose root gap the rows close by 0 to 31 % (79 to 95 % on the gains);
+  off solves them in 2 to 33 s through the pair machinery.
+- **Rows next to the pairs, generic separators and stock heuristics still
+  off.** On a sample of 36: recovers the five losses and loses five of the
+  gains, which need 4 800 to 20 000 path-aggregation cuts.
+- **Rows next to the pairs with generic separators and stock heuristics**
+  (no further rule): 52 solved, none lost. `interKP-500-100-2-4` takes
+  266 s (off 33 s): 136 s of it are path aggregation at the roots of nested
+  sub-MIPs, outside the LP-iteration budget of the heuristics. Hence the
+  rule kept: a sub-MIP of such a model runs without the generic separators.
+- **Root tailing-off rule** (a separation round counts as improving only
+  above 0.5 % of the lift since the first root LP; five rounds below that
+  end the loop). Seed panel, 18 instances that need more than 1 s, seeds 0
+  to 2 (solved per seed, total time, shifted geometric mean): no rule
+  17/18/18, 4051 s, 20.84 s; sub-MIP rule alone 18/18/18, 3181 s, 18.96 s;
+  root rule alone 17/16/17, 4057 s, 19.99 s; both 18/17/17, 3452 s, 18.14 s.
+  The root rule stays inside the seed spread (15 to 30 % of the total time)
+  and costs two solves on `OR30x250-0.50_7.dat-0`; it helps
+  `interKP-400-100-4-4` (22 s to 8 to 18 s) by seconds. Removed. The
+  sub-MIP rule carries the gain (`interKP-500-100-2-4` 268 to 294 s without
+  it, 96 to 127 s with it) and costs `OR5x250-0.75_8.dat-100` on all three
+  seeds (2 to 9 s without it, 13 to 20 s with it).
+- **Sub-MIP rule alone on every class with exact rows** (2026-12-12,
+  1c89d04b86, one-row form, metalgearray, both arms of an instance run at the
+  same time in one L3 group; the machine carried other load, so the per-pair
+  ratios and node counts are the result, not the absolute times). 596 runs:
+  the 80 declared-binary instances and the 72 gated networks in both
+  relaxations at seed 0, the 37 knapsack interdiction instances on seeds 0
+  to 2. Removing the rule changes no solved count and no optimum. Shifted
+  geometric mean of the time without the rule over the time with it:
+  knapsack interdiction 0.978 over three seeds, OR and weish 1.479, K50xx
+  1.003, `tree-*` 1.183 (`lp-lp`) and 1.240 (`mip-lp`), `rndgraph-*` 1.094
+  and 1.208, all of seed 0 1.147; 81 of the 144 network pairs are more than
+  10 % slower without the rule and 6 faster. Without the rule the sub-MIPs
+  take 110 to 180 s of a 300 s run instead of 55 to 110 s: either the
+  generic separators work at the sub-MIP roots outside the LP-iteration
+  budget (47 s on `interKP-400-100-4-3`, 82 s on `OR30x250-0.50_7.dat-0`),
+  or the changed sub-MIP results lead the main tree to 2 to 5 times more
+  separation rounds (`rndgraph-*`, small OR instances). The rule stays, now
+  on the evidence of the network and OR classes. Two earlier observations
+  of this section do not reproduce on the one-row form: `interKP-500-100-2-4`
+  takes 35, 131 and 85 s with the rule and 47, 76 and 44 s without it, and
+  `OR5x250-0.75_8.dat-100` is slower without the rule (2.8 s to 20.7 s at
+  seed 0), not with it. The reversal was not investigated.
+- **Wall timers** per separator and per stock heuristic in the solving
+  report, and a pair-branching counter (`BEERS_PAIR_BRANCH_STATS`): the
+  instruments of these rounds, removed with them. What they showed: path
+  aggregation is 96 % of the root separation time on the 400- and 500-item
+  instances (0.4 to 0.7 s per round whatever the round yields), and no
+  tree node of any run was branched on a pair.
+
 ## 2. Unsound reductions — do not re-enable
 
 **Forcing a row active from an implied λ bound.** Triggering on `implColLower[λ_i] > ε` and
@@ -3972,7 +4532,7 @@ same objective and a different vertex at 100 % of 11813 parent starts. Seed 0 di
 claim refactors where the full state did not, x moves in the last bits, a 3-way exact tie of the cleaned-dual rerank
 score picks another pair 750 solves later) and once by the vertex (`_50_50`: parent held in one arm only, same objective,
 other basis). Measured and not kept:
-- *Forced face lane* (`mip_complementarity_branching_point=face`; auto keeps it off on ic97, face/vertex violated pairs
+- *Forced face lane* (`bilevel_complementarity_branching_point=face`; auto keeps it off on ic97, face/vertex violated pairs
   0.61-0.83 < 1.05): 0 differing canonical points over 13 differing vertices, but the trees still diverge through the
   duals and pruning, and all four seed-0 runs hit 300 s (default 74-108 s / 230 s-TL).
 - *A tolerance tie-break in the rerank*: not built; it closes only the noise path (2 % / 12.5 % of `_0_100` / `_50_50`

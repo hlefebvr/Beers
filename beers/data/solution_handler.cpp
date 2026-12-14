@@ -28,7 +28,7 @@ SolutionHandler::solution(RealVector& solution,
 	// SOLUTION_NUMBER parameter mapped to no HiGHS option at all).
 	if (solution_number != 0)
 	  std::cerr << "[solution-handler] warning: solution pool not "
-	               "supported by HiGHS; returning the incumbent instead "
+	               "supported; returning the incumbent instead "
 	               "of solution " << solution_number << "\n";
 
 	// query solution from the Highs model
@@ -97,14 +97,6 @@ SolutionHandler::strong_duality_error(const InstanceData& data,
       {
       	Real strong_duality_error = 0;
 
-	// - * y^T * G_l * y
-	for (Count pos = 0; pos < data.Gl.num_nonzeros(); ++pos)
-	  {
-	    const Real y_l = solution[data.Gl.row(pos)];
-	    const Real y_r = solution[data.Gl.col(pos)];
-	    strong_duality_error -= y_l * data.Gl.value(pos) * y_r;
-	  }
-
       	// - d_l^T * y
       	for (Count pos = 0; pos < data.dl.num_nonzeros(); ++pos)
       	  {
@@ -169,14 +161,6 @@ SolutionHandler::lower_level_objective_value(const InstanceData& data,
 				  const RealVector& solution)
       {
 	Real lower_level_obj_val = 0;
-
-	// 0.5 * y^T * G_l * y
-	for (Count pos = 0; pos < data.Gl.num_nonzeros(); ++pos)
-	  {
-	    const double y_l = solution[data.Gl.row(pos)];
-	    const double y_r = solution[data.Gl.col(pos)];
-	    lower_level_obj_val += 0.5 * y_l * data.Gl.value(pos) * y_r;
-	  }
 
 	// d_l^T * y
 	for (Count pos = 0; pos < data.dl.num_nonzeros(); ++pos)

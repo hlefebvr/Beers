@@ -18,8 +18,10 @@
 #include <beers/data/log_layout.hpp>
 #include "beers/lp_iface/LpRouteTally.h"
 #include "mip/HighsLpRelaxation.h"
-#include "beers/mip/HighsComplementarityBranching.h"
-#include "beers/util/HighsMemoryProbe.h"
+#include "beers/mip/ComplementarityBranching.h"
+#include "beers/util/MemoryProbe.h"
+
+using namespace beers::mip;
 
 namespace beers
 {
@@ -103,7 +105,7 @@ Solver::prepare(const Options& options)
 static std::string
 peak_memory_row()
       {
-        const double mb = highs_memory_probe::peakRssMb();
+        const double mb = beers::memory_probe::peakRssMb();
         if (mb < 0.0) return std::string();
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%.0f MB", mb);
@@ -173,7 +175,7 @@ Solver::build_reformulation(const Options& options,
         lg::log_phase_begin();
         LLPresolveOptions ll_options;
         // Resolve the run's last-wins HiGHS settings exactly as configure()
-        // will apply them (the raw --highs-option list last): the thread
+        // will apply them (the raw -o list last): the thread
         // count and the tree switch.  No optimization starts here.  Done before any LP is built,
         // so a rejected option is a clean error up front.
         Highs option_probe;
@@ -246,11 +248,11 @@ Solver::build_reformulation(const Options& options,
         auto highs_options = options.highs_options();
         if (!options.branching_policy().empty())
           highs_options.insert(highs_options.begin(),
-                               {"mip_complementarity_branching_policy",
+                               {"bilevel_complementarity_branching_policy",
                                 options.branching_policy()});
         if (options.memory_limit_gb() > 0.0)
           highs_options.emplace_back(
-            "mip_max_tree_memory",
+            "bilevel_max_tree_memory",
             std::to_string(options.memory_limit_gb() * 1024.0));
         problem_.configure(options.threads(), /*main model output=*/true,
                            options.presolve(),
@@ -291,33 +293,23 @@ Solver::build_reformulation(const Options& options,
 
         // The Single-level Reformulation block stays open: HiGHS appends its
         // Presolve / Compl. presolve / SD root block rows to it as those
-        // phases finish (HighsMipSolver, HighsSdRootAggregate), and the Root
+        // phases finish (HighsMipSolver, SdRootAggregate), and the Root
         // block's title closes it.
         problem_.print_kkt_model_rows(kkt_build_secs_);
-        // A feature control that this instance's state overrides, which the
-        // banner (printed before the load) could not know: reported where
-        // the override happened, not inferred from the SD-exact outcome.
-        if (problem_.derived_dual_bounds_forced())
-          std::cout << lg::log_row("Features",
-                                   "bilevel_derived_dual_bounds forced on "
-                                   "(exact SD row certificate)");
-
         // The SD root-aggregation template: model content, but installed
         // here rather than in build_model because prepare_sd_corners
         // snapshots the dual column bounds, which must be final by then
         // (see the note at build_model's tail).
         //
-        // Skipped when bilevel_sd_exact_row fired: the exact persistent row already
-        // supersedes the root aggregation, and combining them produced a
-        // wrong Infeasible verdict.
-        if (problem_.sd_exact_mode())
+        // Skipped when bilevel_sd_exact_row fired: the exact rows replace
+        // the root block, and only that.
+        if (problem_.sd_exact_rows_present())
           {
-            // Detail behind the "implied-binary leader" line the SD-exact
-            // path already printed: -V material.
+            // Detail behind the "implied-binary leader" or "declared-binary
+            // leader" line the SD-exact path already printed: -V material.
             if (::beers::util::beers_verbose())
-              std::cout << "[sd-root-agg] skipped: the exact SD row already "
-                           "supersedes it, and combining the two produced a "
-                           "wrong Infeasible verdict when tried.\n";
+              std::cout << "[sd-root-agg] skipped: the exact SD rows "
+                           "replace it.\n";
           }
         else
           {
@@ -327,14 +319,14 @@ Solver::build_reformulation(const Options& options,
             // (the coverage gate -- one uncovered link makes the aggregated
             // row vacuous for every link) is decided at the MIP root, on the
             // PRESOLVED boxes and after folding the links whose factor box
-            // is a single point (HighsSdRootAggregate,
+            // is a single point (SdRootAggregate,
             // deriveSdBlockAndCorners), and reported there as the
             // "SD root block" row.
             problem_.prepare_sd_corners();
             // Root-aggregation mode (the only mode): NOTHING is built here,
             // only the mapped SD template is installed as bookkeeping, and
             // the z-block is rebuilt in presolved space at the MIP root
-            // (HighsSdRootAggregate).
+            // (SdRootAggregate).
             problem_.setup_sd_aggregate_root_template();
           }
 
@@ -435,7 +427,7 @@ Solver::exit_msg(StatusCode code)
 std::string
 Solver::algorithm_info()
       {
-        return "Beers " + version() + " using " +
+        return "Beers " + version() + " based on " +
           ::beers::util::hgs_version() + ".";
       }
 
@@ -450,7 +442,7 @@ resolved_options(const Options& options, TreeScheduling* tree = nullptr)
         probe.setOptionValue("output_flag", false);
         probe.setOptionValue("threads", HighsInt(options.threads()));
         if (!options.branching_policy().empty())
-          probe.setOptionValue("mip_complementarity_branching_policy",
+          probe.setOptionValue("bilevel_complementarity_branching_policy",
                                options.branching_policy());
         const TreeScheduling scheduling =
             apply_run_options(probe, options.highs_options(), /*strict=*/false);
@@ -531,18 +523,35 @@ Solver::usage_error(const Options& options)
         {
           Highs probe;
           probe.setOptionValue("output_flag", false);
+          // The options Beers added under the mip_ prefix carry the
+          // bilevel_ prefix; the mip_ spelling names its bilevel_ one.
+          static const char* const kBilevelPrefixed[] = {
+              "complementarity_branching_policy",
+              "complementarity_branching_point",
+              "complementarity_cut_limit", "complementarity_cut_frequency",
+              "best_bound_node_interval", "max_tree_memory",
+              "min_free_memory"};
+          const auto bilevel_spelling = [](const std::string& name) {
+            for (const char* rest : kBilevelPrefixed)
+              if (name == std::string("mip_") + rest)
+                return std::string("bilevel_") + rest;
+            return std::string();
+          };
           for (const auto& kv : options.highs_options())
-            if (kv.first == "mip_complementarity_branching_rule")
+            if (!bilevel_spelling(kv.first).empty())
+              msg += "Error: option: " + kv.first + " was removed; use " +
+                     bilevel_spelling(kv.first) + ".\n";
+            else if (kv.first == "mip_complementarity_branching_rule")
               // Removed: it only selected one of the four built-in policies
               // by number.
               msg += "Error: option: mip_complementarity_branching_rule was "
-                     "removed; use mip_complementarity_branching_policy="
+                     "removed; use bilevel_complementarity_branching_policy="
                      "max-product | pseudocost | probe | maxminviolation "
                      "(rules 0 to 3), or -b.\n";
             else if (probe.setOptionValue(kv.first, kv.second) !=
                      HighsStatus::kOk)
-              msg += "Error: option: HiGHS rejected '" + kv.first + "=" +
-                     kv.second + "' (unknown option name or invalid value).\n";
+              msg += "Error: option: unknown option name or invalid value "
+                     "in '" + kv.first + "=" + kv.second + "'.\n";
         }
         if (!msg.empty()) return msg;
         const HighsOptions resolved = resolved_options(options);
@@ -635,17 +644,17 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             if (!find_feature_control(kv.first))
               std::cout << lg::log_row("Options", kv.first + "=" + kv.second);
         if (options.memory_limit_gb() > 0.0 ||
-            resolved.mip_max_tree_memory < kHighsInf)
+            resolved.bilevel_max_tree_memory < kHighsInf)
           {
             char cap[64];
             std::snprintf(cap, sizeof(cap), "%g GB",
                 options.memory_limit_gb() > 0.0 ? double(options.memory_limit_gb())
-                    : resolved.mip_max_tree_memory / 1024.0);
+                    : resolved.bilevel_max_tree_memory / 1024.0);
             std::cout << lg::log_row("Tree memory limit", cap);
           }
         if (verbose)
           std::cout << lg::log_row("Memory stop",
-              resolved.mip_min_free_memory == 0 ? "live check off" : "live check on");
+              resolved.bilevel_min_free_memory == 0 ? "live check off" : "live check on");
         std::string point = complementarityBranchingPointName(resolved);
         point = point == "node" ? "node solution" :
                 point == "face" ? "face solution" :
@@ -654,9 +663,9 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
             complementarityBranchingPolicyName(resolved) + ", " + point);
         // Restarts are NOT a CLI option: pure-pair models restart only on a
         // large tree improvement of the incumbent (bilevel_pair_restarts, logged
-        // as "[pair-restart] incumbent trigger"), and they run stock only
-        // when the SD-exact certificate binarizes the leader -- which
-        // announces itself with its own line.  (docs/restart_policy.md)
+        // as "[pair-restart] incumbent trigger"); a pair model with integer
+        // columns also restarts on the stock rule
+        // (bilevel_mixed_pair_restarts).  (docs/restart_policy.md)
         {
           const bool root = compl_root_cuts_lane(resolved);
           const bool node = compl_node_cuts_lane(resolved);
@@ -679,7 +688,7 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // Printed only when switched off, so a default banner is unchanged.
         if (!resolved.bilevel_root_heuristics)
           std::cout << lg::log_row("Root heuristics",
-                                   "built-in off (user + HiGHS only)");
+                                   "built-in off (user and MIP heuristics only)");
         if (!resolved.bilevel_padm_root && !resolved.bilevel_padm_node)
           std::cout << lg::log_row("PADM", "off");
         else if (!resolved.bilevel_padm_root)
@@ -775,9 +784,9 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
                     std::cout << lg::log_row("Overrides", name + "=" + value);
                   }
                 else if (!same_option_value(actual, preset, name) &&
-                         name != "mip_complementarity_branching_policy" &&
-                         name != "mip_complementarity_branching_point" &&
-                         name != "threads" && name != "mip_max_tree_memory")
+                         name != "bilevel_complementarity_branching_policy" &&
+                         name != "bilevel_complementarity_branching_point" &&
+                         name != "threads" && name != "bilevel_max_tree_memory")
                   std::cout << lg::log_row("Overrides", name + "=" + list[i].second);
               }
           }
@@ -834,8 +843,7 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
         };
 
         // Whether run_mip will actually solve a MIP (complementarity pairs
-        // OR integer columns -- the SD-exact path binarizes the leader while
-        // dropping the pairs). When ll_presolve fully resolves the lower
+        // OR integer columns). When ll_presolve fully resolves the lower
         // level (every pair removed -- e.g. glass-sc_50_50: all follower
         // vars duality-fixed, all LL rows dead), model_ is a plain LP and
         // run_mip's HiGHS solve emits an LP report, NOT the bilevel "Solving

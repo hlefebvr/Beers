@@ -15,12 +15,473 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ## Unreleased
 
+### Added
+
+- On the upstream ports branch, `beers/tools/standalone_split.py` and its
+  generated manifest `beers/tools/split-manifest.tsv` say which files form
+  the vendored HiGHS block and which Beers owns; `third_party/highs/VENDORED.md`
+  and `third_party/highs/patches/` record every vendored patch against HiGHS
+  v1.15.1; the test `beers_vendored_split` and a CI step check the records
+  against the pristine v1.15.1 tree and that no vendored file includes a
+  `beers/` header outside the listed exceptions (#310).
+- The exact strong-duality rows (`bilevel_sd_exact_row`) have one builder
+  for every source of its two conditions: the linking leader variables are
+  binary (declared under `-r mip-lp`, or implied by the structure in either
+  relaxation), and the linked follower duals are bounded (by the bilevel
+  presolve, or by the reachability bound of a gated network). Under
+  `-r mip-lp` this covers instances whose linking leader variables are all
+  declared binary, without a structural certificate. The rows replace only
+  the root strong-duality block: the complementarity pairs stay in every
+  case, so presolve, propagation, probing, restarts and the pair heuristics
+  work as on any pair model, the tree branches on the leader first, and the
+  generic MIP cuts and primal heuristics run as well (not the generic cuts
+  inside sub-MIPs).
+- A user solution whose length is not the column count of the model is
+  declined with a message instead of being read.
+
 ### Changed
 
+- PADM declares a partial minimum without the confirming alternation once the 1st block's
+  next costs equal its last ones, one rule for LP and MIP blocks: under `-r mip-lp` 4 to 14 of a root
+  run's 11 to 30 MIP block solves were such confirmations (89-instance panel: same 59 solved,
+  wall time 0.941, bmilplib 0.770; `-r lp-lp` trees unchanged) (#448, #460, #462).
+- Website: the home page and How it's brewed say that Beers is a hard fork of
+  HiGHS 1.15.1, what it keeps of HiGHS and what Beers added, with the request
+  to cite HiGHS; `AUTHORS` and `beers/README.md` point to HiGHS as well.
+- `LICENSE.txt` states that Beers contains code derived from HiGHS and points
+  to the HiGHS licence notice in `third_party/highs/LICENSE.txt`.
+- On the upstream ports branch, names Beers wrote lose the HiGHS prefix: the cut
+  helpers (`CutSafety.h`, `CutSense.h`, `CutSense`, `BoxInterval`,
+  `roundCutRhs` and the other rounding and dropping functions), the heuristic
+  hook (`MipHeuristicHook`, `MipHeuristicCallPoint`), the condition-variable
+  wait (`beers/util/CondVarWait.h`), `BEERS_FORCE_INLINE` and the temporary
+  MPS file `beers_mps_XXXXXX`; names from HiGHS code keep their names. The
+  install tree has no `highs_export.h`, which nothing used (#415).
+- Website: How it's brewed and the tap notes describe the exact
+  strong-duality rows next to the pairs, and the restarts and sub-MIP that
+  they bring to `-r lp-lp` models; `beers_lp.md`, `AGENTS.md` and the
+  development skill match the solver as well, and `solver_flow.md` and
+  `solver_options.md` say that the dual vertex search, the stock primal
+  heuristics and the generic separators run on exact-row models (#455).
+- Under the internal `-r mip-lp` the bilevel primal heuristics (completion,
+  rounding, dual vertex search, root and node PADM, user heuristics) run
+  also when the leader has integer columns, each keeping those columns
+  integral; the dual vertex search walks at fixed integer columns instead of
+  refusing every model with one (so it also runs on exact strong-duality
+  models under `-r lp-lp`), and a MIP first block of PADM is bounded and
+  booked by a deterministic work measure and runs without sub-MIPs,
+  probing and solution enumeration (#104).
+- On the network-interdiction instances with an implied-binary leader
+  (`tree-*`, `rndgraph-*`) the exact strong-duality formulation keeps the
+  complementarity pairs, where it dropped them before. At `-j 2` and above
+  these models now run the asynchronous tree.
+- `bilevel_derived_dual_bounds=off` switches the closed-form dual bounds off
+  for every model; it was overridden where the structural certificate of
+  the exact strong-duality rows held.
+- On the upstream ports branch, CI runs for ready pull requests into
+  `feat/upstream-1.16-ports`, and CI and the test `beers_split_names` check
+  that the rename map is applied (`standalone_split.py names --check`) (#437).
+- On the upstream ports branch, the README, the website, `CITATION.cff`,
+  `third_party/highs/VENDORED.md` and the CMake build notes present Beers as a
+  bilevel solver derived from HiGHS: what HiGHS provides, what Beers adds, and
+  that Beers is not a general LP or MIP solver (#431).
+- On the upstream ports branch, the second root-heuristic seed is the
+  optimum of the plain LP (the presolved model without the strong-duality
+  rows) instead of the first root LP's, so greedy and PADM run from a point
+  that does not depend on which optimal vertex the root LP returns; one
+  extra LP where an aggregated row is appended (#424).
+- On the upstream ports branch, the automatic choice of the face-canonical
+  branching point is independent of which optimal vertex the node LP
+  returns: it requires a finite bound on every pair dual and counts the
+  violated pairs at the canonical point only, instead of comparing that
+  count with the vertex's (#413).
+- On the upstream ports branch, `third_party/highs/VENDORED.md` is the one
+  document on the fork's relation to upstream HiGHS: base, which changes are
+  bilevel-specific, and every patched upstream file (#422).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked node queue, search, separation and debug solution move
+  to `beers/mip/*Members.cpp`, so the forked files hold the upstream
+  members; every solve is unchanged (#406).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked `HighsMipSolverData` move to `beers/mip/MipSolverDataProbe.cpp`,
+  `MipSolverDataRemap.cpp` and `MipSolverDataMembers.cpp`, and the pair value
+  and branching-point types of its header become `beers::mip` types; every
+  solve is unchanged (#407).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked `HighsMipSolver` and `HighsDomain` move to
+  `beers/mip/MipSolverMembers.cpp` and `beers/mip/DomainMembers.cpp`; every
+  solve is unchanged (#408).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked `HighsLpRelaxation` move to `beers/mip/LpRelaxationMembers.cpp`,
+  `LpRelaxationFace.cpp` and `LpRelaxationRootRace.cpp`; every solve is
+  unchanged (#409).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked `HPresolve` and `HighsPostsolveStack` move to
+  `beers/presolve/ComplementarityPresolve.cpp` and `PostsolveAffineMap.cpp`,
+  with the presolve timing they share in `beers/presolve/PresolveTiming.h`;
+  every solve is unchanged (#410).
+- On the upstream ports branch, the member functions written for Beers of
+  the forked solver object `Highs` move to
+  `beers/lp_data/SolverSimplexMembers.cpp` and `SolverBilevelMembers.cpp`,
+  with the annotation remap of a deletion from the forked
+  `HighsInterface.cpp`; every solve is unchanged (#411).
+- On the upstream ports branch, the Beers declarations outside the classes
+  of the forked MIP and presolve headers move to Beers headers that those
+  headers include, and `HighsMipWorker::resetSearch`, the separation
+  destructor and the domain's two-sided row scan, anchored long-row scans
+  and upper-bound infeasibility test move to Beers files; every solve is
+  unchanged (#454).
+- On the upstream ports branch, the free Beers helpers of the forked
+  separation, MIP solver and MIP solver data (the generic-separator gate,
+  the depth statistics, the status names, the root-timing block, the repair
+  LP set-up) and `HighsMipSolverData::publishTreeSnapshot` move to Beers
+  files, with their declarations in `beers/mip/SeparationHelpers.h`,
+  `MipSolverHelpers.h` and `RepairLp.h`; every solve is unchanged (#451).
+- On the upstream ports branch, presolve finds the complementarity pairs of
+  an empty member column through a column index instead of scanning every
+  pair, with identical reductions: presolve of `neos-873061_0_100` takes
+  1.7 s instead of 4.6 s (#326).
+- On the upstream ports branch, the MIP presolve gives a continuous column
+  with an infinite bound an infinite capacity-threshold range, as the tree
+  does: presolve derives the bounds the tree's propagation derives (on
+  interdiction models the pair primals' upper bounds) and they are model
+  bounds for every later step, the strong-duality root block included.
+  Against develop on 10 seeds, mip-lp: generalized interdiction 1.087 and
+  148 solved against 154 (general30-20-10-20-20-7 4.35x through its
+  first-tree incumbent; without it 0.997; general20-30-20-20-20-8 and
+  general30-30-30-20-20-5 solve 1 of 10 each, against 7 and 2, and
+  reach develop's tree size when the optimum is known from the start),
+  knapsack interdiction 0.948 and 196 solved against 195 (#274).
+- On the upstream ports branch, the LP relaxation of a pair model keeps the
+  model's free sides of pair duals and of continuous columns outside every
+  pair until the first restart (from then on it uses the domain's bounds),
+  PADM runs again from the leader-lifted root
+  point when its run from the root point misses the root bound, the DVS run
+  from the lifted root point comes before the DVS run without a point, and
+  an unbounded root LP is checked against the domain's bounds. Against
+  develop (10 seeds): lp-lp knapsack interdiction 0.913, satellites 1.033,
+  clique interdiction 1.001; mip-lp knapsack interdiction 1.001 (interKP
+  0.996), clique interdiction 0.924, generalized interdiction 1.034 (#247).
+- Solves that never had complementarity pairs (plain MIPs, bilevel models
+  whose pairs the bilevel presolve removes) and their sub-MIPs plunge
+  depth-first, as upstream HiGHS 1.16 does: about 9 % less branch-and-bound
+  time on the inter-fire family at one thread; solves that start with pairs
+  keep their search (#206).
+- A solve whose restart leaves a model without complementarity pairs plunges
+  depth-first from that restart on, with its sub-MIPs: branch-and-bound time
+  0.968 on the 309 affected collection instances (mip-lp, knapsack
+  interdiction 0.943); other solves keep identical trees (#235).
+- The strong-branching iteration budget is a quarter of the former one until
+  the third restart, as in upstream HiGHS 1.16 (#3213): inter-fire
+  branch-and-bound time 0.895 at one thread; pair-model trees unchanged
+  except a few mip-lp cells (#215).
+- The built-in simplex (literature preset, `bilevel_simplex_solver=highs`)
+  clears dual phase 2's free-variable list when phase 1 starts, and HFactor
+  keeps a column's minimum pivot at the absolute pivot tolerance (upstream
+  HiGHS #3353, #3352, #3354); two solve errors of upstream's regression
+  models are gone, `beers-lp` trees are unchanged (#220).
+- On the upstream ports branch, upstream HiGHS lives in `third_party/highs/`
+  in upstream's own layout: the verbatim and patched sources, upstream's unit
+  tests and instances, `extern/`, the C++ example, and upstream's README,
+  `AUTHORS`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` and `Version.txt`. The
+  move is generated by `beers/tools/standalone_split.py` and changes no
+  source file (#312).
+- On the upstream ports branch, the upstream files Beers changed most (the
+  `Highs` object with its options and model type, the MIP solver and its data,
+  search, domain, LP relaxation, node queue, separation and debug solution,
+  presolve and the postsolve stack) and the simplex interface live in
+  `beers/forked/` with their HiGHS names; the library is defined in
+  `beers/CMakeLists.txt` and the `beers` executable in
+  `beers/app/CMakeLists.txt`; `HighsCutSense.h` and `HighsCutSafety.{h,cpp}`,
+  written for Beers and included by vendored files, live in the vendored
+  block. Generated by `beers/tools/standalone_split.py`; the only source
+  edits are the include lines that name those three files (#313).
+- On the upstream ports branch, the Beers Catch test cases run in their own
+  binary `beers-unit-tests` under `beers/check/`, alone and in any order;
+  the upstream test files they lived in are verbatim upstream (#212).
+- On the upstream ports branch, the Beers files and types lose the HiGHS-style
+  prefix (`beers/mip/ComplementarityBranching.h`, `beers/util/MemoryProbe.h`,
+  `beers/data/model_ops.h`, `LambdaCleanup`, `HighsLp::SdTemplate`, ...),
+  the Beers MIP features live in `namespace beers::mip`,
+  the 116 ctest names ending in `_highs_bnb` drop that suffix, the banner
+  reads "Beers <version> based on HiGHS 1.15.1", each forked file names its
+  upstream file, and the record of upstream ports is
+  `third_party/highs/PORTS.md`; `standalone_split.py names` applies
+  `beers/tools/rename-map.tsv` to a branch with the old names (#369).
+- On the upstream ports branch, the memory probe lives in
+  `beers::memory_probe`, the LP relaxation's deferred incumbent writes are
+  `DeferredSolution`, the ctest names `beers_rounding_budget_<case>`,
+  `beers_user_service_budget` and `beers_deterministic_backend` carry no
+  `highs` infix, and `beers/tools/rename-to-beers.py` with its keep markers
+  is gone (#377).
+- On the upstream ports branch, the seven options Beers added to the MIP
+  layer carry the prefix `bilevel_` instead of `mip_`
+  (`bilevel_complementarity_branching_policy`,
+  `bilevel_complementarity_branching_point`,
+  `bilevel_complementarity_cut_limit`, `bilevel_complementarity_cut_frequency`,
+  `bilevel_best_bound_node_interval`, `bilevel_max_tree_memory`,
+  `bilevel_min_free_memory`); the literature preset sets
+  `bilevel_complementarity_branching_point=node`, and an option under the
+  `mip_` spelling is a usage error that names the `bilevel_` option (#377).
+- On the upstream ports branch, the library is `libbeers` (`libbeers.so`,
+  CMake target `beers::beers`, package `beers` with `beers-config.cmake`,
+  pkg-config `beers.pc`), versioned from `beers/VERSION` (0.5.2, SOVERSION
+  0.5); the install include directory stays `include/highs`, and configure
+  removes `libhighs*` files from the library output directory (#377).
+- On the upstream ports branch, the help, option errors, the banner row of
+  `--no-builtin-root-heur` and the model-status errors name Beers' parts
+  instead of HiGHS (`Error: option: unknown option name or invalid value in
+  'k=v'.`), the unused solution source `Y` (HiGHS solution) is gone, and the
+  flag `--highs-option` is a usage error that names `-o`, which does the
+  same (#377).
+- On the upstream ports branch, the CMake project is `BEERS` with the
+  version of `beers/VERSION`: the documentation installs to
+  `share/doc/BEERS`, the CPack vendor is the Beers authors, the exported
+  compatibility property is `INTERFACE_BEERS_MAJOR_VERSION`, and
+  `beers-config.cmake` sets `BEERS_VERSION` to the Beers version; the
+  `HIGHS_*` variables the vendored block reads are set from
+  `third_party/highs/Version.txt` (#377).
+- On the upstream ports branch, the cut helpers `HighsCutSafety.{h,cpp}` and
+  `HighsCutSense.h`, written for Beers, live in `beers/forked/mip/` beside the
+  forked MIP files; the vendored files that use them include them as forked
+  headers (#327).
 - `measured_negatives.md` records three measured dead ends for the instances
   whose strong-duality block is refused for a free link dual: bounds from the
   relaxation, a level-1 RLT lift of the dual system, and a sign split of the
   free duals.
+
+### Removed
+
+- On the upstream ports branch, upstream parts without a bilevel use: the
+  documentation site, the examples no build compiles, the NuGet, Julia,
+  COIN-OR, Nix, web-demo and vcpkg packaging, the GPU build of PDLP, code
+  upstream never calls (`highs/test_kkt`, `HPresolve::debug`, the
+  refactorization and INVERT-extension paths of `HFactor`), the Python
+  bindings and the C, C# and Fortran interfaces; trees are unchanged (#291).
+- On the upstream ports branch, PDLP (cuPDLP-C and HiPDLP, the `pdlp` and
+  `hipdlp` values of `solver`, the `pdlp_*` options) and the first-order
+  method of the LP interface; trees are unchanged (#292).
+- On the upstream ports branch, HiPO with its AMD, METIS, RCM and BLAS
+  libraries and the extras library, the `HIPO` build option, the `hipo`
+  solver values and `hipo_*` options, and the HiPO lane of the root LP
+  race (IPX is the one lane); trees are unchanged (#293).
+- On the upstream ports branch, the `highs` executable with CLI11, its
+  ctest instance cases and the plain-MIP checks of the Beers suite that ran
+  it (`beers_plain_mip_identity`, the plain-MIP arm of
+  `beers_lambda_probe_propagation_identity`); trees are unchanged (#294).
+- On the upstream ports branch, the QP solver (`qpasm`, the `qp_*`
+  options); an instance with a quadratic objective is refused with one
+  message by the instance loader and PADM; trees are unchanged (#295).
+- On the upstream ports branch, the Beers code that the refusal of quadratic
+  instances leaves unreachable: the quadratic blocks of the instance data
+  and their loader, model-builder, PADM and solution-handler terms, the
+  Hessian helpers, the quadratic-follower stand-downs of the lower-level
+  presolve and the follower unboundedness check, and the QP checks of the
+  engine's ranging and reduction; trees are unchanged (#297).
+- On the upstream ports branch, the check for quadratic constraints of the
+  models Beers builds (`hgs_is_qcp`, `constraints_all_linear`), which always
+  passed; trees are unchanged (#304).
+- On the upstream ports branch, `Highs` API features Beers never calls: the
+  IIS and the feasibility relaxation, iCrash, multi-objective solves, the
+  standard form LP, the deprecated methods with the hot start record and
+  the INVERT pivot recording behind it, and uncalled accessors, with the
+  options of the removed features (`iis_strategy`, `iis_time_limit`,
+  `write_iis_model_file`, the `icrash*` options, `blend_multi_objectives`)
+  and the options no code reads (`simplex_crash_strategy`, `mip_ipm_solver`,
+  `write_model_to_file`, `write_presolved_model_to_file`,
+  `write_solution_to_file`, `write_presolved_model_file`); trees are
+  unchanged (#305).
+- On the upstream ports branch, diagnostics no Beers path or test switches
+  on: the unused `MipTimer` class, and the built-in simplex's
+  transformation-stage density regression, summary-data analysis and
+  INVERT form analysis, and the model-data analysis of `highs_analysis_level`,
+  with the statistics only their reports read; the debug-level checks stay;
+  trees are unchanged (#306).
+- On the upstream ports branch, solver functions without a caller in the
+  tree (forked and vendored MIP, presolve, postsolve, simplex, factor, model
+  and utility helpers, `HighsDynamicLibrary`, `HighsRaceTimer`); trees are
+  unchanged (#350).
+- On the upstream ports branch, the PBM image writer of the constraint matrix
+  and the Hessian (`Highs::matrixImage`, the options `write_matrix_image` and
+  `write_hessian_image`); trees are unchanged (#352).
+- On the upstream ports branch, debug code behind `const bool` switches fixed
+  to false outside the built-in simplex and factorization (reports, dumps and
+  asserts of `Highs`, the MIP solver, presolve, postsolve and the MPS reader,
+  with `removeRowsOfCountOne`); trees are unchanged (#353).
+- On the upstream ports branch, the built-in simplex's debug reports and its
+  simplex and factor timers (`SimplexTimer`, `FactorTimer`, the clock calls
+  and the factor-timer arguments of `HFactor` and `HSimplexNla`); trees are
+  unchanged (#356).
+- On the upstream ports branch, the analysis-level bits nothing reads (8 solver
+  time, 32 NLA time, 64 MIP data, 256 presolve time); `highs_analysis_level`
+  accepts 0 to 150; trees are unchanged (#357).
+- On the upstream ports branch, cost and bound ranging (`Highs::getRanging`,
+  the option `ranging`, the ranging method of the simplex interface) and the
+  ill-conditioning analysis (`Highs::getIllConditioning`), with the tests of
+  only these; trees are unchanged (#359).
+- On the upstream ports branch, functions of Beers' own code that nothing
+  calls (data helpers, LP-interface accessors and conversions, the PADM
+  solver-name getters); trees are unchanged (#360).
+- On the upstream ports branch, the built-in simplex's iterative refinement
+  of the proof row and its dual-feasibility debug check (switches fixed to
+  false), the Beers LP statistics nothing reads (the factor's
+  Forrest-Tomlin, compact and eta-pass statistics, engine counters without a
+  reader, `Engine::lastStatus`) and `PadmHeuristic::copyright`; trees are
+  unchanged (#368).
+- On the upstream ports branch, interface code Beers never calls: the IPX C
+  interface, the IPX helpers without a caller (starting-point loader,
+  debugging getters, the BasicLU object solves), `Highs::crossover`, and
+  the file input and output for basis, options, info, run data, presolved
+  model and log file, with the options `read_basis_file` and
+  `write_basis_file` and the upstream tests of only these; trees are
+  unchanged (#416).
+
+### Fixed
+
+- A MIP solve with `output_flag=false` no longer prints the `-V`
+  `[root-timing]` block or `[async-tree]` line, the `BEERS_NODE_PROFILE`
+  summary or the `[lambda-cleanup]` diagnostics to `std::cout`. At
+  `-j >= 2` under `BEERS_VERBOSE`, the PADM lanes printed the root-timing
+  block from their MIP blocks on two threads at once while the root pass
+  held `std::cout` on a string buffer, which corrupted the heap; the lanes
+  now also start after the root pass redirects `std::cout` (#445).
+- PADM's MIP blocks (`-r mip-lp`, or the exact strong-duality rows) no
+  longer spend budgets sized for LP blocks: the work clamp of a block solve
+  is also its MIP's LP iteration limit, so a block's root LP stops at it; node
+  PADM gives a MIP block no 5x safety margin; and a root run's no-point
+  allowance ends at its first point (#428).
+- At `-j >= 2` the fallback LP of an all-integer-fixed node and the
+  recovery LP now carry their search's worker, so a point they find goes
+  to the worker's buffer instead of the serial acceptance from a worker
+  thread; the audit of the parallel tree next to the SD capacity cut is
+  written out in `sd_capacity_bound.md`, and the `-V` `[async-tree]` line
+  counts the capacity cuts that workers add (#434).
+- A root strong-duality corner row whose coefficient lies below the
+  solver's `small_matrix_value` is now refused unless the drop can be paid
+  for over the column's box; before, `addRow` dropped the coefficient, the
+  row landed without a postsolve index, and the next restart's presolve
+  threw `vector::_M_default_append` (random instance lb02104, `-r mip-lp`,
+  literature preset) (#104).
+- On models with capacity links (`bilevel_sd_capacity_bounds`) the
+  capacity-cut guard also switches off the C5 redundant-pair release
+  (`bilevel_presolve_compl_redundancy`), the one existence-based pair rule
+  without a proof that it keeps an optimum the capacity cuts keep;
+  `beers/docs/sd_capacity_bound.md` classifies every pair feature against
+  the cut and replaces assumption (A6) (#417).
+- On the upstream ports branch, inequality strengthening returns only valid
+  rows: it stops at a cover in which a member's coefficient rounds to zero,
+  as for a member whose reduced cost is about 1e-9 times the largest one, so
+  `1e5 x0 + 5e-5 x1 <= 1e5` with x1 in [0, 1000] is not turned into
+  `0.05 x0 <= 0`; its passes are capped at 1000 per row entry, with a time
+  check every 1000 passes (#446).
+- On the upstream ports branch, the installed package compiles against the
+  Beers C++ API (every included header is installed; ctest
+  `beers_install_consumer`), carries the HiGHS, pdqsort and zstr licences,
+  build-tree binaries have no empty RUNPATH elements, `-DBUILD_CXX_EXE=OFF`
+  configures and builds, and the dead `FAST_BUILD=OFF` branch, the extra
+  unit test build and the unset PDLP and QP iteration counts are removed
+  (#441).
+- On the upstream ports branch, two root solves keep to the solve's limits:
+  the plain LP behind the second root-heuristic seed is skipped once a limit
+  (time, user interrupt, memory) is reached, and its point is dropped at a
+  restart, whose presolve can shift or scale the columns it keeps; the
+  analytic-centre interior point solve gets the solve's remaining time, and
+  a centre it stopped at the limit is not used (#442).
+- On the upstream ports branch, Beers LP clears its basis-repair mark at the
+  start of every solve: a repair in a solve that ended by primal pivots left
+  it set, and the next warm solve then shifted every large wrong sign of its
+  own edits instead of choosing dual phase 1 for them (#440).
+- On the upstream ports branch, the log lines about a user solution whose
+  duals were re-derived print its objective in the original space, as its
+  rejection does; the ports ledger describes what the port of #3313 changed,
+  and the comment on `HighsDomain::boundRange` states what it returns (#439).
+- On the upstream ports branch, inequality strengthening stops at a cover
+  whose coefficients all round to zero, which ran without end when the
+  remaining violation was about 1e-9 times the smallest cover coefficient,
+  and keeps only the valid steps taken before (#438).
+- On the upstream ports branch, presolve ends at the time limit in two
+  phases that ran past it: inequality strengthening renormalizes a cover's
+  remaining violation before dividing by it, so the quotient is exact and
+  a cover cannot get zero coefficients, which kept the loop running with a
+  step of zero (a restart presolve of `cvs16r128-89_50_50`), and clique
+  extraction from the rows stops at the time limit (`bab2_0_100` spent
+  300 s there under `-t 120`, #429) (#430).
+- Beers LP shifts the wrong signs that follow a basis repair instead of
+  starting dual phase 1, which pivoted the removed column back into the
+  singular basis and alternated with the next repair; on the root LP of
+  `core2536-691_0_100` this alternation cost up to 58 000 iterations (#361).
+- On the upstream ports branch, the tests `beers_floor_during_submip` and
+  `beers_floor_during_submip_root` run at seed 9, whose tree finds its first
+  incumbent before it goes parallel, so the first guessed-cutoff call no
+  longer races the process's own growth to 1 GB under load, and the script
+  checks that order (#348).
+- On the upstream ports branch, when the strong-duality root block appends
+  rows, the rebuilt global domain propagates the cut pool and the conflict
+  pool again, including the cuts and conflicts the pools already hold when
+  the block runs after a restart, as on develop (#272).
+- A cut built on a transformed row keeps its right-hand side in double-double
+  from the bound substitution to its reversal, with exact products for every
+  term that involves a bound: upstream's large-int-bounds.lp with presolve off
+  reaches its optimum 9 at every seed on the upstream ports branch (16 or 12
+  at some seeds before), and a test checks it (#265).
+- When the completion or the DVS root-LP runs miss the root bound on a model
+  with leader/follower twin columns, they run again from the root point with
+  each follower twin's value moved onto its leader twin: on the six
+  satellites instances they reach the root-bound incumbent on 29 of 30 seed
+  runs (0 of 30 before) and close the root on 29 of 30 (8 of 30 before);
+  models without twins keep identical trees (#241).
+- Row and cut activities form each coefficient-times-bound contribution in
+  double-double precision (upstream HiGHS #3184): on integer bounds near
+  4.4e18 the rounded contributions made propagation prune the optimum, and
+  upstream's large-int-bounds model ended Optimal at 1499 or 2903 instead of
+  9; inter-fire trees unchanged, lp-lp and mip-lp B&B time 0.963 and 1.000
+  (#231).
+- Cuts and domain reductions stay valid (upstream HiGHS #3177, #3179, #3267,
+  #3220, #3320, #3540, #3574, #3241 with #3474 and #3481, #3525): redundant
+  variable bounds and per-path bound substitutions in the cut
+  transformation, huge activities in cut rows and explanations, the last
+  member of an equality clique, rounded integer bounds, duplicate size-two
+  cliques, the cut-pool age histogram, lurking bounds on huge integer
+  bounds, and rows holding a column with an infinite bound now propagate;
+  wrong optima of upstream's issue-3170, issue-3171 and integer-rounding
+  models are gone, mip-lp branch-and-bound time 0.94 (#225).
+- Presolve and postsolve no longer produce the wrong results that upstream
+  HiGHS fixed in #3234, #3260, #3268, #3276, #3285, #3290, #3332, #3411,
+  #3468, #3248 and #3313: inequality strengthening in extended precision and
+  with its small terms kept, valid simple-probing substitutions, kept
+  integrality, rounded implied and worst-case bounds, reset implied row-dual
+  bounds, and correct duals after postsolve of maximisation LPs and duplicate
+  rows; upstream's regression models solve correctly, lp-lp pair-model trees
+  change on two instances only (#226).
+- Dual proofs, cuts and LP aggregations drop a tiny coefficient only when it
+  is negligible over the column's global domain, as KKT reformulations' big
+  bounds need (upstream HiGHS #3223, #3507); fixes the wrong optimum of
+  upstream's issue-3478 model (#219).
+- Stored conflicts propagate when a later bound change activates one of
+  their literals, not only when they are added (upstream HiGHS #3571); every
+  inter-fire tree changes at unchanged time, lp-lp pair-model trees are
+  unchanged (#216).
+- Learned conflicts stay valid (upstream HiGHS #3443, #3275, #3196, #3149,
+  #3439): the conflict frontier keeps the stronger of two relaxed bounds,
+  objective explanations with infinite contributions are refused, bound-chain
+  walks stop at the chain's end, a reason is dropped only while the
+  explanation stays valid, and an empty last conflict syncs between pools;
+  two wrong optima of upstream's regression models are gone (#218).
+- MIP starts, user solutions, analytic-centre fixings, feasibility jump and
+  IPX follow upstream HiGHS 1.16 (#3135, #3492, #3523, #3556, #3408, #3456,
+  #3522, #3269, #3310, #3182, #3185, #3319, #3427, IPX parts of #3513, and
+  #3228, #3375, #3428, #3430, #3475, #3576): a feasible start of a model
+  presolve calls infeasible closes the gap, the start's objective and user
+  solutions are compared in the presolved model (a wrong optimum of
+  upstream's issue-3510 model is gone), analytic-centre fixings need a
+  centred IPX point, and feasibility jump minimises the objective; mip-lp
+  branch-and-bound time 0.98 (#228).
+- Presolve is more robust, as in upstream HiGHS #3224, #3261, #3270,
+  #3358, #3367, #3385, #3392, #3472, #3520, #3554, #3566 and #3580: floored
+  tolerances, no unrecorded column merges, no stale row data or erased
+  iterators, finite sides for implied equations, and dual infeasibility
+  detection in row presolve (off on models with complementarity pairs); no
+  measured tree changes (#227).
 
 ## beers-v0.5.3 - 2026-12-11
 

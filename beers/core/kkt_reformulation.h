@@ -37,7 +37,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
-#include "beers/mip/HighsMipHeuristicHook.h"
+#include "beers/mip/MipHeuristicHook.h"
 #pragma clang diagnostic pop
 
 #include <beers/data/env_flag.hpp>
@@ -51,7 +51,7 @@
 #include <beers/data/solution_handler.h>
 #include <beers/data/solver_parameters.hpp>
 #include <beers/data/default_exception.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/hgs_options.hpp>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>
@@ -151,9 +151,8 @@ namespace beers
       enum class ComplKind { CONSTRAINT, VAR_LB, VAR_UB };
 
       // RelaxationMode::LP_LP is the solver's relaxation.  MIP_LP (the
-      // leader keeps its integrality) is internal and experimental: no
-      // primal heuristics when the leader has integer columns (issue
-      // #104).  Every later test of the mode is `== LP_LP` or `!= LP_LP`,
+      // leader keeps its integrality) is internal and experimental.  Every
+      // later test of the mode is `== LP_LP` or `!= LP_LP`,
       // so the constructor admits LP_LP, MIP_LP only under
       // mip_lp_allowed(), and nothing else: it throws a DefaultException
       // with relaxation_refusal() before the instance load.  The CLI checks
@@ -216,33 +215,20 @@ namespace beers
       const gated_network::Consensus&
       consensus();
 
-      // Tightest certified upper bound on lambda_r, or -1 when NO source
-      // certifies one.  prepare_sd_corners prefers it over the column box
-      // for the lambda upper corner -- per-row, never per-family.  Two
-      // sources, BOTH needed: the oracle knows every certified mechanism
-      // (including late registrants); the live column ub is the accumulated
-      // min of every mechanism that COMMITTED.  CONTRACT: the -1 sentinel
-      // stays tied to the ORACLE, not the column -- an uncertified row
-      // carries ub = +inf, and returning that as a "derived" bound would
-      // hand the caller a vacuous McCormick box while claiming it was
-      // certified.  (This used to gate a max-lambda OBBT LP; that LP is
-      // deleted, so the fallback is now the column box.)
-      // (redundancy measurements + guard rationale:
-      //  docs/lambda_bound_tightening.md and lambda_bound_derivation.hpp)
-      Real
-      derived_lambda_ub(Index r) const;
+      // The facts about the gated-network fingerprint that the binarity
+      // source and the capacity links both read (sd_exact::NetworkFacts),
+      // memoized like consensus().
+      const sd_exact::NetworkFacts&
+      network_facts();
 
-      // Would enable_sd_exact_mode() fire? Answers the gate chain WITHOUT
-      // building anything, so derive_and_apply_lambda_bounds() can decide
-      // whether the closed form is MANDATORY on this instance (sd_exact uses
-      // M as the McCormick big-M with compl_pairs_ empty, so a looser M is
-      // strictly worse and the discretionary flag must not suppress it).
-      // Deliberately stops one gate short: it does not run
-      // build_sd_row_spec() -- erring towards "mandatory" only applies a
-      // valid bound.  (call-site rationale: docs/internal/misc.md)
-      bool
-      sd_exact_gates_pass();
+      // Register the structural dual-bound sources with the oracle.  Each
+      // source answers its own preconditions and scope
+      // (DualBoundProvider); nothing is committed here.
+      void
+      register_dual_bound_sources();
 
+      // Register the sources, then (bilevel_derived_dual_bounds, default
+      // on) derive the closed form and commit it to the facts table.
       void
       derive_and_apply_lambda_bounds();
 
@@ -271,22 +257,54 @@ namespace beers
       report_c1d_absorption();
 
       // ---------------------------------------------------------------------
-      // bilevel_sd_exact_row (default on, strict certificate gate): add the exact
-      // strong-duality row directly to the existing KKT model (validity
-      // check: beers/check/TestSdBound.cpp). Requires, in order:
-      //   - leader_binarization_certified(): STRUCTURE proves the linking
-      //     vars are implied binary (declared types are deliberately not
-      //     consulted -- structure is the only sound certificate),
-      //   - data_.zero_sum_interdiction_certificate().ok: the leader's
-      //     objective genuinely minimizes the follower's value; dropping
-      //     complementarity is only sound when this holds too.
-      // (full rationale: docs/sd_capacity_bound.md)
+      // bilevel_sd_exact_row (default on): the exact strong-duality rows.
+      //
+      // The strong-duality row  base(y, lambda, mu) + sum_p lambda_p (C_p x)
+      // >= 0  has one product lambda_p * x_j per coupling entry.  A product
+      // is linearized exactly, with one column and one McCormick row, when
+      //   - x_j is binary, and
+      //   - lambda_p has a finite box.
+      // The builder does not care where either fact comes from:
+      //   - binarity: sd_exact::linking_binarity, a per-column answer
+      //     (declared types, or the structural implied-binary argument);
+      //   - dual boxes: the model's dual columns as the bilevel presolve and
+      //     the build's writers left them, and the sources of the oracle
+      //     (DualBoundProvider, LambdaBoundOracle).
+      // The rows are built when EVERY product qualifies; a mixed row (the
+      // rest linearized as the root block does) is not built, because no
+      // instance of the collection has one.  What a mixed row would need
+      // beyond this gate: the root block for the linearized rest
+      // (Solver, the template install), a narrower meaning of the mark
+      // BilevelAnnotations::sd_exact_rows, and pair branching on the
+      // rest.
+      //
+      // The complementarity pairs stay registered in every case: the rows
+      // replace the root strong-duality block and nothing else.  At a
+      // binary leader point the rows give strong duality, so every point of
+      // the model there is complementary and the pairs exclude none.
+      // Does nothing when no product would be built.
+      // (validity + the capacity cuts: docs/sd_capacity_bound.md; checks:
+      //  beers/check/TestSdBound.cpp, TestSdBruteForce.cpp)
       // ---------------------------------------------------------------------
       void
       enable_sd_exact_mode();
 
+      // The box [lo, hi] of follower row dual p: the model column's box,
+      // with the upper bound lowered to the oracle's where it has one.
+      // The single reader of a dual box, for the exact rows and for the
+      // corners of the root strong-duality block.
+      std::pair<Real, Real>
+      sd_dual_box(Index p, const core::LambdaBoundOracle& oracle) const;
+
+      // The -V line of enable_sd_exact_mode when no source makes every
+      // linking column binary: the first such column and why the implied
+      // source refused.
+      void
+      print_sd_exact_binarity_refusal(
+          const sd_exact::LinkingBinarity& binarity);
+
       // Publish the per-link data the LAZY capacity-bound separator needs
-      // (HighsSdCapBoundCuts). The static McCormick rows keep the globally
+      // (SdCapBoundCuts). The static McCormick rows keep the globally
       // valid reachability M; the separator re-derives the sharper
       // phi-aware bound whenever the incumbent improves and adds a stronger
       // row, which is what makes this work WITHOUT knowing an incumbent at
@@ -294,47 +312,18 @@ namespace beers
       //
       // bilevel_sd_capacity_bounds=off disables; default on (see below).
       void
-      publish_capbound_links(const gated_network::Consensus& S);
+      publish_capbound_links();
 
-      // Whether bilevel_sd_exact_row fired for this instance.
-      bool sd_exact_mode() const { return sd_exact_mode_; }
+      // Whether bilevel_sd_exact_row fired for this instance: the exact
+      // rows are on the model, and the root strong-duality block is not
+      // installed.
+      bool sd_exact_rows_present() const { return sd_exact_rows_; }
 
-      // Whether derive_and_apply_lambda_bounds() applied the closed form
-      // although bilevel_derived_dual_bounds is off, because the exact SD
-      // row's certificate holds (sd_exact_gates_pass()).  That is decided
-      // one gate before enable_sd_exact_mode(), so the row itself may still
-      // not fire.
-      bool derived_dual_bounds_forced() const
-      { return derived_dual_bounds_forced_; }
-
-      // Re-declare the linking leader columns (only) as binary. Called by
-      // enable_sd_exact_mode(), which requires a binary leader for its
-      // dropped-complementarity soundness argument -- see
-      // add_exact_sd_row()'s docs.
+      // Declare binary the linking columns that the binarity answer marks
+      // (declare_binary).  Called by enable_sd_exact_mode() when the rows
+      // are built.
       void
-      binarize_linking_vars();
-
-      // ---------------------------------------------------------------------
-      // bilevel_sd_exact_row: add the exact strong-duality row as a persistent model
-      // row. Adds only:
-      //   - one column u_r >= 0 per McCormick-linked row,
-      //   - one McCormick row  u_r - h_r + M_r*x_r >= 0  per such row (h_r,
-      //     x_r are the ALREADY-EXISTING dual/leader columns),
-      //   - a column-bound h_r <= M_r (load-bearing: without it the
-      //     McCormick row is vacuous),
-      //   - ONE linking row tying the primal witness a to the dual side:
-      //       sum_v w_v*a_v  >=  [budget_row term] + sum_r (direct_coeff_r*h_r
-      //                          + u_r) + sum_k ub_k*lambda_ub_k
-      //                          - sum_k lb_k*lambda_lb_k
-      // Validity: at binary x_r, u_r = max(0, h_r - M_r*x_r) equals
-      // h_r*(1-x_r) EXACTLY for any dual-feasible h_r <= M_r.  CONTRACT:
-      // never add a McCormick term for a row the provider left uncertified
-      // -- an invalid M cuts off bilevel-feasible points silently.
-      // (validity essay + sign verification: docs/sd_capacity_bound.md,
-      //  beers/check/TestSdBound.cpp, TestSdBruteForce.cpp)
-      // ---------------------------------------------------------------------
-      void
-      add_exact_sd_row(const sd_exact::SdRowSpec& spec, const core::DualBoundProvider& provider);
+      declare_linking_binary(const sd_exact::LinkingBinarity& binarity);
 
       // Lower-level presolve results (stats printing lives in solver.hpp,
       // next to report_structure()).
@@ -370,9 +359,8 @@ namespace beers
       publish_prep_time(Real total,
                         std::vector<std::pair<std::string, Real>> phases);
 
-      // Publish the follower's objective (linear part, in the instance's own
-      // sense) onto the B&B model, for the log's per-incumbent follower
-      // value.  Skipped when the follower objective is quadratic.
+      // Publish the follower's objective (in the instance's own sense) onto
+      // the B&B model, for the log's per-incumbent follower value.
       void publish_follower_objective();
 
       // ---------------------------------------------------------------------
@@ -449,7 +437,7 @@ namespace beers
       // install the mapped SD template as PURE BOOKKEEPING -- no z column,
       // no lin_sd row, no overestimator touches model_.  remapSdTemplate
       // pushes the forms through the affine postsolve map, and
-      // HighsSdRootAggregate rebuilds the z-block in PRESOLVED space at the
+      // SdRootAggregate rebuilds the z-block in PRESOLVED space at the
       // root -- inside a throwaway SIDE aux LP, never the solved model --
       // solves it once warm from the root basis, and pools the
       // dual-aggregated row + regime corners as cuts.
@@ -496,7 +484,7 @@ namespace beers
       // Fill the four corner arrays ONCE -- the ORIGINAL-space boxes the
       // template stores per link (expr_lb/ub, u_lb/ub), read from the
       // committed column bounds and the lambda oracle.  The coverage gate is
-      // NOT decided here: HighsSdRootAggregate decides it at the root, on
+      // NOT decided here: SdRootAggregate decides it at the root, on
       // these boxes intersected with the live presolved ones, after folding
       // every link whose factor box is a single point into the base form.
       void
@@ -529,9 +517,9 @@ namespace beers
 
       // True iff run_mip will solve model_ as a MIP and hence HiGHS itself
       // prints the bilevel "Solving report": complementarity pairs OR integer
-      // columns.  The latter matters on the bilevel_sd_exact_row path, which
-      // binarizes the leader and drops the pairs -- pairs-only detection
-      // wrongly classified that as "plain LP" and appended a second,
+      // columns.  The latter matters for a model that keeps integer columns
+      // after the bilevel presolve resolved every pair -- pairs-only
+      // detection classified that as "plain LP" and appended a second,
       // contradictory synthesized report after the real one.
       bool model_is_mip() const;
 
@@ -601,19 +589,13 @@ namespace beers
 
       // Publish the follower's FREE duals -- lambda_r of every '=' LL row
       // whose facts lb is -inf -- onto the KKT model
-      // (HighsBilevelAnnotations::follower_free_duals), right after
+      // (BilevelAnnotations::follower_free_duals), right after
       // dual_lower_level created them.  HPresolve commits their finite
       // scratch-FBBT upper bounds before its initial sweep
       // (complFreeDualUbPass).  Bound duals (mu) are never listed: the
       // fixed-side mu of a duality-fixed follower variable must stay free.
       void
       publish_follower_free_duals();
-
-      // The static (spec-free) part of the bilevel_sd_exact_row gate chain, shared
-      // by sd_exact_gates_pass() and enable_sd_exact_mode() so the two can
-      // never drift apart again (they used to be hand-synced copies).
-      bool
-      sd_exact_static_gates_pass();
 
       // Row-wise view of the lower-level D block, keyed by LL row position
       // (0-based below the UL rows).  Shared scaffolding: the consumers used
@@ -629,8 +611,7 @@ namespace beers
       bool hpr_model_is_sane();
 
       // Relaxes the integrality the mode drops (lp-lp: both levels, mip-lp:
-      // the follower) and records in leader_integer_cols_ how many leader
-      // columns stay integer.
+      // the follower).
       void relax_all_vars();
 
       // ---------------------------------------------------------------------
@@ -715,7 +696,7 @@ namespace beers
       // installed by setup_root_heuristics).  Not owned by HiGHS; this
       // object outlives the model_ member it is installed on, so the
       // pointer can never dangle during a run.
-      struct HeurHookAdapter final : HighsMipHeuristicHook
+      struct HeurHookAdapter final : MipHeuristicHook
       {
         Self* owner = nullptr;
         // Body in kkt_heuristics.cpp (constructs the complete KktHeuristics).
@@ -724,7 +705,7 @@ namespace beers
         // HighsMipSolverData::queryExternalSolution, so it catches and
         // swallows LOUDLY -- see the fuller note with the definition.
         void
-        runHeuristics(HighsMipHeuristicCallPoint call_point,
+        runHeuristics(MipHeuristicCallPoint call_point,
                       const HighsCallbackOutput& data_out,
                       HighsCallbackInput& data_in) override;
       };
@@ -766,7 +747,7 @@ namespace beers
       // 178 nodes -> 253013), while OE1 carries the COLLAPSE under branching
       // (with lambda_lo = 0 it reads z_p <= Cix_max*lambda_p, so branching
       // lambda_p to 0 forces z_p <= 0).  The regime-corner aggregates in
-      // HighsSdRootAggregate keep them apart for exactly this reason.
+      // SdRootAggregate keep them apart for exactly this reason.
       bool sd_corners_ready_ = false;       // vi_* filled by prepare_sd_corners
 
       // Per LL row: the ClosedFormLambdaProvider bound, or -1.  Audit only
@@ -785,16 +766,25 @@ namespace beers
       gated_network::Consensus consensus_;
       bool consensus_computed_ = false;
 
-      // bilevel_sd_exact_row (add_exact_sd_row()/enable_sd_exact_mode()): whether it
-      // fired for this instance (leader binarized, complementarity dropped,
-      // exact SD row present). Guards add_complementarity_pairs()'s
-      // registration and assemble_kkt_solution()'s solution-filling branch.
-      bool sd_exact_mode_ = false;
-      // See derived_dual_bounds_forced().
-      bool derived_dual_bounds_forced_ = false;
+      // bilevel_sd_exact_row fired for this instance.
+      bool sd_exact_rows_ = false;
+      sd_exact::NetworkFacts network_facts_;
+      bool network_facts_computed_ = false;
       bool bilevel_presolve_done_ = false;
-      struct SdExactLink { Index u_col = -1; Real M = 0; Index x_col = -1; };
-      std::vector<SdExactLink> sd_exact_links_by_row_;
+      // The product columns of enable_sd_exact_mode(): col carries
+      // (lambda_row - lo) * (1 - x_col) when complemented (positive
+      // coupling entry), else (lambda_row - lo) * x_col; [lo, hi] is the
+      // dual box the McCormick row was built with.
+      struct SdExactProduct
+      {
+        Index col = -1;
+        Index row = -1;
+        Index x_col = -1;
+        bool complemented = false;
+        Real lo = 0;
+        Real hi = 0;
+      };
+      std::vector<SdExactProduct> sd_exact_products_;
 
       // ALL root/node heuristic state -- engines, flags, seeds, latches,
       // budgets, node backoff, results -- lives on the manager (see
@@ -808,12 +798,6 @@ namespace beers
       print_heuristics_summary() const;
 
       RelaxationMode relaxation_mode_;
-      // Leader columns relax_all_vars left integer: 0 under lp-lp, the
-      // leader's integer and binary columns under mip-lp.  Counted before
-      // enable_sd_exact_mode, whose binarization is the same in both modes.
-      // Zero makes the mip-lp model the lp-lp model, so
-      // setup_root_heuristics gates on it rather than on the mode.
-      Index leader_integer_cols_ = 0;
 
 
     }; // class KktReformulation

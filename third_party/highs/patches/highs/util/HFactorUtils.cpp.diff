@@ -1,0 +1,14 @@
+--- a/highs/util/HFactorUtils.cpp
++++ b/highs/util/HFactorUtils.cpp
+@@ -9,11 +9,6 @@
+  * @brief Types of solution classes
+  */
+ #include "util/HFactor.h"
+-
+-void HFactor::invalidAMatrixAction() {
+-  this->a_matrix_valid = false;
+-  refactor_info_.clear();
+-}
+ 
+ void HFactor::reportLu(const HighsInt l_u_or_both, const bool full) const {
+   if (l_u_or_both < kReportLuJustL || l_u_or_both > kReportLuBoth) return;

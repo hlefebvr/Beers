@@ -295,7 +295,7 @@ Result solve(Mode mode, const std::string& simplex) {
   h.setOptionValue("mip_allow_restart", false);
   h.setOptionValue("threads", 1);
   // The node's own point is the branching point.
-  h.setOptionValue("mip_complementarity_branching_point", "node");
+  h.setOptionValue("bilevel_complementarity_branching_point", "node");
   h.setOptionValue("bilevel_simplex_solver", simplex);
   h.setOptionValue("bilevel_node_relaxation", "test-unresolved");
   h.setCallback(logCallback, &r.log);

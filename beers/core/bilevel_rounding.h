@@ -16,10 +16,10 @@
 ///         Infeasible polishes are simply discarded -- the heuristic can
 ///         never inject an unsound point.
 ///
-///         Integer columns arise on the SD-exact path (leader binarized,
-///         complementarity dropped -- there rounding IS the heuristic, pairs
-///         are empty) and in MIP-LP mode (integer upper level); the polish
-///         LP fixes them at rounded integral values.
+///         Integer columns arise where the exact strong-duality rows
+///         declare the linking leader columns binary (implied binarity) and
+///         in MIP-LP mode (integer upper level); the polish LP fixes them
+///         at rounded integral values.
 ///         (bug history + LPCC framing: docs/heuristics.md)
 // -----------------------------------------------------------------------------
 
@@ -42,7 +42,7 @@
 #include <beers/data/env_flag.hpp>
 #include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/data/pbc.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include "beers/core/det_effort.hpp"
 #include "beers/lp_iface/BeersObjectLp.h"
 

@@ -1,0 +1,48 @@
+--- a/highs/presolve/HPresolveAnalysis.cpp
++++ b/highs/presolve/HPresolveAnalysis.cpp
+@@ -88,17 +88,12 @@
+ }
+ 
+ void HPresolveAnalysis::startPresolveRuleLog(const HighsInt rule_type) {
+-  const bool debug_print = false;
+   assert(logging_on_);
+   assert(rule_type >= kPresolveRuleMin && rule_type <= kPresolveRuleMax);
+   assert(allow_rule_[rule_type]);
+   // Prevent any future calls to "start" until logging is on again
+   logging_on_ = false;
+   const HighsInt check_rule = kPresolveRuleIllegal;
+-  if (debug_print)
+-    printf("   startPresolveRuleLog [%6d, %6d] for (%2d) %s\n",
+-           int(*numDeletedRows), int(*numDeletedCols), int(rule_type),
+-           utilPresolveRuleTypeToString(rule_type).c_str());
+   if (rule_type == check_rule) {
+     printf(">> startPresolveRuleLog [%6d, %6d] for (%2d) %s\n", int(check_rule),
+            int(*numDeletedRows), int(*numDeletedCols),
+@@ -133,13 +128,8 @@
+ }
+ 
+ void HPresolveAnalysis::stopPresolveRuleLog(const HighsInt rule_type) {
+-  const bool debug_print = false;
+   assert(logging_on_);
+   assert(rule_type == log_rule_type_);
+-  if (debug_print)
+-    printf("    stopPresolveRuleLog [%6d, %6d] for (%2d) %s\n",
+-           int(*numDeletedRows), int(*numDeletedCols), int(rule_type),
+-           utilPresolveRuleTypeToString(rule_type).c_str());
+   const int check_rule = kPresolveRuleIllegal;
+   if (rule_type == check_rule) {
+     printf(">>  stopPresolveRuleLog [%6d, %6d] for (%2d) %s\n", int(check_rule),
+@@ -159,13 +149,6 @@
+   num_deleted_rows0_ = *numDeletedRows;
+   num_deleted_cols0_ = *numDeletedCols;
+ 
+-  const bool report = false;
+-  if (report)
+-    printf("%-25s Call %9d: (%3d, %3d) (%3d, %3d)\n",
+-           utilPresolveRuleTypeToString(rule_type).c_str(),
+-           (int)presolve_log_.rule[rule_type].call, (int)num_removed_col,
+-           (int)num_removed_row, (int)presolve_log_.rule[rule_type].col_removed,
+-           (int)presolve_log_.rule[rule_type].row_removed);
+   const int check_num_deleted_rows0_ = -212;
+   const int check_num_deleted_cols0_ = -637;
+   if (num_deleted_rows0_ == check_num_deleted_rows0_ &&

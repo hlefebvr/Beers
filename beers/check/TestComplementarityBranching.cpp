@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  ComplementarityBranchingPolicy: registry, built-in rules, engine
-///         contracts (beers/mip/HighsComplementarityBranching.h).
+///         contracts (beers/mip/ComplementarityBranching.h).
 ///
 ///         Two layers:
 ///          - CONTROLLED unit tests of the policy side: hand-built candidate
@@ -20,7 +20,7 @@
 ///
 ///         The example policy (`ExampleLargestDualPolicy`) is the template a
 ///         new rule follows: implement select(), register a factory, select
-///         it with mip_complementarity_branching_policy.  Nothing in
+///         it with bilevel_complementarity_branching_policy.  Nothing in
 ///         HighsSearch is touched.
 // -----------------------------------------------------------------------------
 
@@ -38,13 +38,15 @@
 #include "catch.hpp"
 #include "beers/lp_iface/LpSolverTypes.h"
 #include "ComplTestModels.hpp"
-#include "beers/mip/HighsComplementarityBranching.h"
+#include "beers/mip/ComplementarityBranching.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsPseudocost.h"
 
+using namespace beers::mip;
+
 namespace {
 
-using Source = HighsComplBranchSelection::Source;
+using Source = ComplBranchSelection::Source;
 using PairValue = HighsMipSolverData::ComplementarityPairValue;
 
 // ---------------------------------------------------------------------------
@@ -54,10 +56,10 @@ using PairValue = HighsMipSolverData::ComplementarityPairValue;
 class ExampleLargestDualPolicy : public ComplementarityBranchingPolicy {
  public:
   const char* name() const override { return "example-largest-dual"; }
-  HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) override {
+  ComplBranchSelection select(
+      const ComplBranchContext& ctx) override {
     ++calls();
-    HighsComplBranchSelection sel;
+    ComplBranchSelection sel;
     for (size_t k = 0; k < ctx.candidates.size(); ++k) {
       const double d = std::fabs(ctx.candidates[k].value.dual);
       if (sel.empty() || d > sel.score) {
@@ -90,13 +92,13 @@ class SmallestIndexPolicy : public ComplementarityBranchingPolicy {
  public:
   const char* name() const override { return "smallest-index"; }
 
-  HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) override {
-    HighsComplBranchSelection sel;  // empty = abstain
+  ComplBranchSelection select(
+      const ComplBranchContext& ctx) override {
+    ComplBranchSelection sel;  // empty = abstain
     for (size_t k = 0; k < ctx.candidates.size(); ++k) {
       const HighsInt pair = ctx.candidates[k].pair_index;
       if (sel.empty() || pair < ctx.candidates[(size_t)sel.index].pair_index) {
-        sel.source = HighsComplBranchSelection::Source::kViolated;
+        sel.source = ComplBranchSelection::Source::kViolated;
         sel.index = (HighsInt)k;
         sel.score = -(double)pair;  // diagnostic only (BEERS_BRANCH_TRACE)
       }
@@ -133,12 +135,12 @@ class RecordingPolicy : public ComplementarityBranchingPolicy {
   RecordingPolicy()
       : inner_("max-product", complBranchScoreProduct, true, true) {}
   const char* name() const override { return "test-recording"; }
-  HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) override {
+  ComplBranchSelection select(
+      const ComplBranchContext& ctx) override {
     RecordStats& st = recordStats();
     ++st.calls;
     if (ctx.candidates.empty()) ++st.contract_violations;
-    for (const HighsComplBranchCandidate& c : ctx.candidates) {
+    for (const ComplBranchCandidate& c : ctx.candidates) {
       ++st.candidates;
       const PairValue& pv = c.value;
       // violated by the per-part test
@@ -166,7 +168,7 @@ class RecordingPolicy : public ComplementarityBranchingPolicy {
   }
 
  private:
-  HighsComplBranchingScoredPolicy inner_;
+  ComplBranchingScoredPolicy inner_;
 };
 
 int& abstainCalls() {
@@ -176,17 +178,17 @@ int& abstainCalls() {
 class AbstainPolicy : public ComplementarityBranchingPolicy {
  public:
   const char* name() const override { return "test-abstain"; }
-  HighsComplBranchSelection select(const HighsComplBranchContext&) override {
+  ComplBranchSelection select(const ComplBranchContext&) override {
     ++abstainCalls();
-    return HighsComplBranchSelection();
+    return ComplBranchSelection();
   }
 };
 class GarbagePolicy : public ComplementarityBranchingPolicy {
  public:
   const char* name() const override { return "test-garbage"; }
-  HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) override {
-    HighsComplBranchSelection sel;
+  ComplBranchSelection select(
+      const ComplBranchContext& ctx) override {
+    ComplBranchSelection sel;
     sel.source = Source::kPromoted;
     sel.index = (HighsInt)ctx.promoted.size() + 7;  // out of range
     return sel;
@@ -214,10 +216,10 @@ void registerTestPolicies() {
 // ---------------------------------------------------------------------------
 // Candidate builders for the controlled tests.
 // ---------------------------------------------------------------------------
-HighsComplBranchCandidate colCand(HighsInt pair, HighsInt s, HighsInt lam,
+ComplBranchCandidate colCand(HighsInt pair, HighsInt s, HighsInt lam,
                                   double primal, double dual,
                                   bool upper_side = false) {
-  HighsComplBranchCandidate c;
+  ComplBranchCandidate c;
   c.pair_index = pair;
   PairValue& v = c.value;
   v.valid = true;
@@ -238,9 +240,9 @@ HighsComplBranchCandidate colCand(HighsInt pair, HighsInt s, HighsInt lam,
   return c;
 }
 
-HighsComplBranchCandidate rowCand(HighsInt pair, HighsInt row, HighsInt lam,
+ComplBranchCandidate rowCand(HighsInt pair, HighsInt row, HighsInt lam,
                                   double primal, double dual) {
-  HighsComplBranchCandidate c;
+  ComplBranchCandidate c;
   c.pair_index = pair;
   PairValue& v = c.value;
   v.valid = true;
@@ -260,8 +262,8 @@ HighsComplBranchCandidate rowCand(HighsInt pair, HighsInt row, HighsInt lam,
   return c;
 }
 
-HighsComplBranchSelection runBuiltin(const std::string& name,
-                                     const HighsComplBranchContext& ctx) {
+ComplBranchSelection runBuiltin(const std::string& name,
+                                     const ComplBranchContext& ctx) {
   std::unique_ptr<ComplementarityBranchingPolicy> p =
       ComplementarityBranchingPolicyRegistry::create(name);
   REQUIRE(p != nullptr);
@@ -310,39 +312,39 @@ TEST_CASE("compl-branching-registry", "[compl_branching]") {
 
 TEST_CASE("compl-branching-option-resolution", "[compl_branching]") {
   HighsOptions options;
-  REQUIRE(options.mip_complementarity_branching_policy.empty());
+  REQUIRE(options.bilevel_complementarity_branching_policy.empty());
   // empty selects max-product
   REQUIRE(complementarityBranchingPolicyName(options) == "max-product");
   REQUIRE(!complementarityBranchingSeedsPseudocost(options));
   for (const std::string name :
        {"max-product", "pseudocost", "probe", "maxminviolation"}) {
-    options.mip_complementarity_branching_policy = name;
+    options.bilevel_complementarity_branching_policy = name;
     REQUIRE(complementarityBranchingPolicyName(options) == name);
     // only probe warm-starts pseudocosts from the root probe
     REQUIRE(complementarityBranchingSeedsPseudocost(options) ==
             (name == "probe"));
   }
   // a registered name
-  options.mip_complementarity_branching_policy = "probe";
+  options.bilevel_complementarity_branching_policy = "probe";
   REQUIRE(complementarityBranchingPolicyName(options) == "probe");
   REQUIRE(complementarityBranchingSeedsPseudocost(options));
-  options.mip_complementarity_branching_policy = "example-largest-dual";
+  options.bilevel_complementarity_branching_policy = "example-largest-dual";
   REQUIRE(complementarityBranchingPolicyName(options) ==
           "example-largest-dual");
   REQUIRE(!complementarityBranchingSeedsPseudocost(options));
   // an unknown name falls back to max-product
   bool unknown = false;
-  options.mip_complementarity_branching_policy = "no-such-policy";
+  options.bilevel_complementarity_branching_policy = "no-such-policy";
   REQUIRE(complementarityBranchingPolicyName(options, &unknown) ==
           "max-product");
   REQUIRE(unknown);
   // and the option is settable through Highs by name
   Highs highs;
   highs.setOptionValue("output_flag", false);
-  REQUIRE(highs.setOptionValue("mip_complementarity_branching_policy",
+  REQUIRE(highs.setOptionValue("bilevel_complementarity_branching_policy",
                                "example-largest-dual") == HighsStatus::kOk);
   std::string value;
-  REQUIRE(highs.getOptionValue("mip_complementarity_branching_policy", value) ==
+  REQUIRE(highs.getOptionValue("bilevel_complementarity_branching_policy", value) ==
           HighsStatus::kOk);
   REQUIRE(value == "example-largest-dual");
 }
@@ -352,12 +354,12 @@ TEST_CASE("compl-branching-option-resolution", "[compl_branching]") {
 // ===========================================================================
 TEST_CASE("compl-branching-product-tiebreak", "[compl_branching]") {
   // equal products: the FIRST in list order wins (strict >)
-  std::vector<HighsComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 2.0),
+  std::vector<ComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 2.0),
                                                   colCand(1, 1, 11, 2.0, 1.0),
                                                   colCand(2, 2, 12, 0.5, 3.0)};
-  std::vector<HighsComplBranchCandidate> promoted;
-  HighsComplBranchContext ctx(cands, promoted, kFeastol);
-  HighsComplBranchSelection sel = runBuiltin("max-product", ctx);
+  std::vector<ComplBranchCandidate> promoted;
+  ComplBranchContext ctx(cands, promoted, kFeastol);
+  ComplBranchSelection sel = runBuiltin("max-product", ctx);
   REQUIRE(sel.source == Source::kViolated);
   REQUIRE(sel.index == 0);
   REQUIRE(sel.score == 2.0);
@@ -376,15 +378,15 @@ TEST_CASE("compl-branching-product-tiebreak", "[compl_branching]") {
 TEST_CASE("compl-branching-tiny-product", "[compl_branching]") {
   // min(|s|,|lam|) > feastol but s*lam < feastol: still a candidate, and
   // the argmax starting from -inf must select it
-  std::vector<HighsComplBranchCandidate> cands = {
+  std::vector<ComplBranchCandidate> cands = {
       colCand(0, 0, 10, 2e-6, 1e-2)};
   REQUIRE(cands[0].value.violation > kFeastol);
   REQUIRE(cands[0].value.primal * cands[0].value.dual < kFeastol);
-  std::vector<HighsComplBranchCandidate> promoted;
-  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  std::vector<ComplBranchCandidate> promoted;
+  ComplBranchContext ctx(cands, promoted, kFeastol);
   for (const char* n :
        {"max-product", "pseudocost", "probe", "maxminviolation"}) {
-    HighsComplBranchSelection sel = runBuiltin(n, ctx);
+    ComplBranchSelection sel = runBuiltin(n, ctx);
     REQUIRE(sel.source == Source::kViolated);
     REQUIRE(sel.index == 0);
   }
@@ -392,12 +394,12 @@ TEST_CASE("compl-branching-tiny-product", "[compl_branching]") {
 
 TEST_CASE("compl-branching-row-and-upper-side-pairs", "[compl_branching]") {
   // a row pair and an upper-side column pair compete with a lower-side one
-  std::vector<HighsComplBranchCandidate> cands = {
+  std::vector<ComplBranchCandidate> cands = {
       colCand(0, 0, 10, 1.0, 1.0), rowCand(1, 3, 11, 2.0, 2.0),
       colCand(2, 2, 12, 3.0, 1.5, /*upper_side=*/true)};
-  std::vector<HighsComplBranchCandidate> promoted;
-  HighsComplBranchContext ctx(cands, promoted, kFeastol);
-  HighsComplBranchSelection sel = runBuiltin("max-product", ctx);
+  std::vector<ComplBranchCandidate> promoted;
+  ComplBranchContext ctx(cands, promoted, kFeastol);
+  ComplBranchSelection sel = runBuiltin("max-product", ctx);
   REQUIRE(sel.index == 2);  // 4.5 > 4 > 1
   REQUIRE(cands[sel.index].value.col_boundtype == HighsBoundType::kLower);
   cands[2].value.dual = 1.0;  // now the row pair wins (4 > 3)
@@ -407,12 +409,12 @@ TEST_CASE("compl-branching-row-and-upper-side-pairs", "[compl_branching]") {
 }
 
 TEST_CASE("compl-branching-pseudocost-fallback", "[compl_branching]") {
-  std::vector<HighsComplBranchCandidate> cands = {colCand(0, 0, 4, 1.0, 1.0),
+  std::vector<ComplBranchCandidate> cands = {colCand(0, 0, 4, 1.0, 1.0),
                                                   colCand(1, 1, 5, 0.5, 4.0),
                                                   rowCand(2, 0, 6, 1.0, 1.5)};
-  std::vector<HighsComplBranchCandidate> promoted;
-  HighsComplBranchContext ctx(cands, promoted, kFeastol);
-  const HighsComplBranchSelection product = runBuiltin("max-product", ctx);
+  std::vector<ComplBranchCandidate> promoted;
+  ComplBranchContext ctx(cands, promoted, kFeastol);
+  const ComplBranchSelection product = runBuiltin("max-product", ctx);
   REQUIRE(product.index == 1);
   // no pseudocost object: rules 1/2 are the product rule
   REQUIRE(runBuiltin("pseudocost", ctx).index == product.index);
@@ -444,24 +446,24 @@ TEST_CASE("compl-branching-pseudocost-fallback", "[compl_branching]") {
   pseudocost.addObservation(1, -1.0, 0.01);
   pseudocost.addObservation(5, -1.0, 0.01);
   REQUIRE(pseudocost.getAvgPseudocost() > 0.0);
-  HighsComplBranchSelection pcsel = runBuiltin("pseudocost", ctx);
+  ComplBranchSelection pcsel = runBuiltin("pseudocost", ctx);
   REQUIRE(pcsel.index == 0);
   REQUIRE(pcsel.score == pseudocost.getPseudocostDownByDelta(0, 1.0) *
                              pseudocost.getPseudocostDownByDelta(4, 1.0));
 }
 
 TEST_CASE("compl-branching-cleanup-rerank", "[compl_branching]") {
-  std::vector<HighsComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 5.0),
+  std::vector<ComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 5.0),
                                                   colCand(1, 1, 11, 2.0, 1.0),
                                                   rowCand(2, 0, 12, 1.0, 0.5)};
-  std::vector<HighsComplBranchCandidate> promoted;
-  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  std::vector<ComplBranchCandidate> promoted;
+  ComplBranchContext ctx(cands, promoted, kFeastol);
   REQUIRE(runBuiltin("max-product", ctx).index == 0);  // raw: 5 > 2 > 0.5
 
   // cleaned duals (indexed by PAIR index) move the pick to pair 1
   std::vector<double> cleaned = {0.0, 3.0, 1.0};
   ctx.cleaned_dual = &cleaned;
-  HighsComplBranchSelection sel = runBuiltin("max-product", ctx);
+  ComplBranchSelection sel = runBuiltin("max-product", ctx);
   REQUIRE(sel.index == 1);
   REQUIRE(sel.cleanup_changed_pick);
   REQUIRE(sel.score == 5.0);  // diagnostic score stays the raw winner's
@@ -483,19 +485,19 @@ TEST_CASE("compl-branching-cleanup-rerank", "[compl_branching]") {
 }
 
 TEST_CASE("compl-branching-promotion", "[compl_branching]") {
-  std::vector<HighsComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 2.0)};
+  std::vector<ComplBranchCandidate> cands = {colCand(0, 0, 10, 1.0, 2.0)};
   // promoted pairs are open but need not be violated (dual at 0 in the LP)
-  std::vector<HighsComplBranchCandidate> promoted = {
+  std::vector<ComplBranchCandidate> promoted = {
       colCand(5, 5, 15, 1.0, 0.0), colCand(6, 6, 16, 1.0, 0.0)};
-  HighsComplBranchContext ctx(cands, promoted, kFeastol);
+  ComplBranchContext ctx(cands, promoted, kFeastol);
   for (const char* n :
        {"max-product", "pseudocost", "probe", "maxminviolation"}) {
-    HighsComplBranchSelection sel = runBuiltin(n, ctx);
+    ComplBranchSelection sel = runBuiltin(n, ctx);
     REQUIRE(sel.source == Source::kPromoted);
     REQUIRE(sel.index == 0);  // the first (best) promoted pair
   }
   // promotion only REORDERS: an empty selection stays empty
-  HighsComplBranchSelection none;
+  ComplBranchSelection none;
   complBranchPromote(ctx, none);
   REQUIRE(none.empty());
 }
@@ -523,7 +525,7 @@ double solveWithPolicy(const ComplModel& m, const std::string& policy) {
   h.setOptionValue("output_flag", false);
   branchWithNodeCuts(h);
   h.setOptionValue("presolve", "off");
-  REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
+  REQUIRE(h.setOptionValue("bilevel_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
   REQUIRE(h.passModel(m.lp) == HighsStatus::kOk);
   for (const PairSpec& p : m.pairs)
@@ -598,14 +600,14 @@ TEST_CASE("compl-branching-pin-flip-and-noop-guard", "[compl_branching]") {
   // register the pair with an explicit reference bound of 0 (the public
   // addComplementarityPair snapshots the column's own lower bound, -1)
   lp.bilevel_.pairs.push_back(
-      HighsLp::HighsComplementarityPair(0, 1, false, 0.0));
+      HighsLp::ComplementarityPair(0, 1, false, 0.0));
   for (const char* policy : {"max-product", "test-recording"}) {
     recordStats() = RecordStats();
     Highs h;
     h.setOptionValue("output_flag", false);
     branchWithNodeCuts(h);
     h.setOptionValue("presolve", "off");
-    h.setOptionValue("mip_complementarity_branching_policy", policy);
+    h.setOptionValue("bilevel_complementarity_branching_policy", policy);
     REQUIRE(h.passModel(lp) == HighsStatus::kOk);
     h.run();
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
@@ -626,10 +628,10 @@ int& mixedCaseCalls() {
 class MixedCasePolicy : public ComplementarityBranchingPolicy {
  public:
   const char* name() const override { return "Mixed-Case-Rule"; }
-  HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) override {
+  ComplBranchSelection select(
+      const ComplBranchContext& ctx) override {
     ++mixedCaseCalls();
-    HighsComplBranchSelection sel;
+    ComplBranchSelection sel;
     sel.source = Source::kViolated;
     sel.index = 0;
     (void)ctx;
@@ -672,16 +674,16 @@ TEST_CASE("compl-branching-doc-example-smallest-index", "[compl_branching]") {
   REQUIRE(ComplementarityBranchingPolicyRegistry::contains("smallest-index"));
 
   // controlled: the smallest pair index wins wherever it sits in the list
-  std::vector<HighsComplBranchCandidate> cands = {colCand(7, 7, 17, 1.0, 1.0),
+  std::vector<ComplBranchCandidate> cands = {colCand(7, 7, 17, 1.0, 1.0),
                                                   rowCand(3, 0, 20, 0.5, 0.5),
                                                   colCand(5, 5, 15, 9.0, 9.0)};
-  std::vector<HighsComplBranchCandidate> none;
-  HighsComplBranchContext ctx(cands, none, kFeastol);
-  HighsComplBranchSelection sel = runBuiltin("smallest-index", ctx);
+  std::vector<ComplBranchCandidate> none;
+  ComplBranchContext ctx(cands, none, kFeastol);
+  ComplBranchSelection sel = runBuiltin("smallest-index", ctx);
   REQUIRE(sel.source == Source::kViolated);
   REQUIRE(sel.index == 1);  // pair 3
   // no candidates -> abstain (the engine never asks then, but be total)
-  HighsComplBranchContext empty_ctx(none, none, kFeastol);
+  ComplBranchContext empty_ctx(none, none, kFeastol);
   REQUIRE(runBuiltin("smallest-index", empty_ctx).empty());
 
   // end to end: still the enumerated optimum
@@ -716,14 +718,14 @@ class PromoteRecordingPolicy : public ComplementarityBranchingPolicy {
   PromoteRecordingPolicy()
       : inner_("max-product", complBranchScoreProduct, true, false) {}
   const char* name() const override { return "test-promote-recording"; }
-  HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) override {
+  ComplBranchSelection select(
+      const ComplBranchContext& ctx) override {
     PromoteStats& st = promoteStats();
     ++st.calls;
     // promoted pairs are only offered next to a violated candidate
     if (ctx.candidates.empty()) ++st.contract_violations;
     if (!ctx.promoted.empty()) ++st.calls_with_promoted;
-    for (const HighsComplBranchCandidate& c : ctx.promoted) {
+    for (const ComplBranchCandidate& c : ctx.promoted) {
       ++st.promoted;
       const PairValue& pv = c.value;
       if (!pv.valid || c.pin_flipped) ++st.contract_violations;
@@ -739,7 +741,7 @@ class PromoteRecordingPolicy : public ComplementarityBranchingPolicy {
                                        : pv.col_boundval > c.primal_lower);
       if (!tightens) ++st.contract_violations;
     }
-    HighsComplBranchSelection sel = inner_.select(ctx);
+    ComplBranchSelection sel = inner_.select(ctx);
     if (!ctx.promoted.empty()) {
       sel.source = Source::kPromoted;
       sel.index = 0;
@@ -748,7 +750,7 @@ class PromoteRecordingPolicy : public ComplementarityBranchingPolicy {
   }
 
  private:
-  HighsComplBranchingScoredPolicy inner_;
+  ComplBranchingScoredPolicy inner_;
 };
 }  // namespace
 
@@ -802,11 +804,11 @@ class WrapStrategy : public ComplementarityBranchingPointStrategy {
   explicit WrapStrategy(const char* inner)
       : inner_(ComplementarityBranchingPointRegistry::create(inner)) {}
   const char* name() const override { return "test-wrap"; }
-  HighsComplBranchPoint prepare(
-      const HighsComplBranchPointContext& ctx) override {
+  ComplBranchPoint prepare(
+      const ComplBranchPointContext& ctx) override {
     PointStats& st = pointStats();
     ++st.prepares;
-    HighsComplBranchPoint bp = inner_->prepare(ctx);
+    ComplBranchPoint bp = inner_->prepare(ctx);
     if (bp.point) {
       ++st.points;
       st.last = *bp.point;
@@ -819,13 +821,13 @@ class WrapStrategy : public ComplementarityBranchingPointStrategy {
     }
     return bp;
   }
-  void outcome(HighsComplBranchPointOutcome o) override {
+  void outcome(ComplBranchPointOutcome o) override {
     PointStats& st = pointStats();
     switch (o) {
-      case HighsComplBranchPointOutcome::kUsed: ++st.used; break;
-      case HighsComplBranchPointOutcome::kFallback: ++st.fallback; break;
-      case HighsComplBranchPointOutcome::kIncumbent: ++st.incumbents; break;
-      case HighsComplBranchPointOutcome::kPruned: ++st.pruned; break;
+      case ComplBranchPointOutcome::kUsed: ++st.used; break;
+      case ComplBranchPointOutcome::kFallback: ++st.fallback; break;
+      case ComplBranchPointOutcome::kIncumbent: ++st.incumbents; break;
+      case ComplBranchPointOutcome::kPruned: ++st.pruned; break;
     }
     inner_->outcome(o);
   }
@@ -841,10 +843,10 @@ class BadPointStrategy : public ComplementarityBranchingPointStrategy {
  public:
   explicit BadPointStrategy(int kind) : kind_(kind) {}
   const char* name() const override { return "test-bad-point"; }
-  HighsComplBranchPoint prepare(
-      const HighsComplBranchPointContext& ctx) override {
+  ComplBranchPoint prepare(
+      const ComplBranchPointContext& ctx) override {
     ++pointStats().prepares;
-    HighsComplBranchPoint bp;
+    ComplBranchPoint bp;
     point_ = ctx.node_point;
     if (kind_ == 0) {
       point_.push_back(0.0);
@@ -859,11 +861,11 @@ class BadPointStrategy : public ComplementarityBranchingPointStrategy {
       ++pointStats().points;
     }
     bp.point = &point_;
-    bp.cleanup = HighsComplBranchPoint::Cleanup::kSkip;
+    bp.cleanup = ComplBranchPoint::Cleanup::kSkip;
     return bp;
   }
-  void outcome(HighsComplBranchPointOutcome o) override {
-    if (o == HighsComplBranchPointOutcome::kUsed) ++pointStats().used;
+  void outcome(ComplBranchPointOutcome o) override {
+    if (o == ComplBranchPointOutcome::kUsed) ++pointStats().used;
   }
 
  private:
@@ -885,8 +887,8 @@ class PointRecordingPolicy : public ComplementarityBranchingPolicy {
   PointRecordingPolicy()
       : inner_("max-product", complBranchScoreProduct, true, true) {}
   const char* name() const override { return "test-point-recording"; }
-  HighsComplBranchSelection select(
-      const HighsComplBranchContext& ctx) override {
+  ComplBranchSelection select(
+      const ComplBranchContext& ctx) override {
     PointPolicyStats& st = pointPolicyStats();
     ++st.calls;
     if (ctx.point == nullptr) {
@@ -897,7 +899,7 @@ class PointRecordingPolicy : public ComplementarityBranchingPolicy {
         ++st.strategy_calls;
         if (x != pointStats().last) ++st.last_point_mismatch;
       }
-      for (const HighsComplBranchCandidate& c : ctx.candidates) {
+      for (const ComplBranchCandidate& c : ctx.candidates) {
         const PairValue& pv = c.value;
         if (pv.dual_col < 0 || pv.dual_col >= (HighsInt)x.size() ||
             std::fabs(pv.dual - x[pv.dual_col]) > 1e-7)
@@ -910,7 +912,7 @@ class PointRecordingPolicy : public ComplementarityBranchingPolicy {
   }
 
  private:
-  HighsComplBranchingScoredPolicy inner_;
+  ComplBranchingScoredPolicy inner_;
 };
 
 void registerTestStrategies() {
@@ -991,9 +993,9 @@ double solveWithPoint(const ComplModel& m, const std::string& policy,
   h.setOptionValue("output_flag", false);
   branchWithNodeCuts(h);
   h.setOptionValue("presolve", "off");
-  REQUIRE(h.setOptionValue("mip_complementarity_branching_policy", policy) ==
+  REQUIRE(h.setOptionValue("bilevel_complementarity_branching_policy", policy) ==
           HighsStatus::kOk);
-  REQUIRE(h.setOptionValue("mip_complementarity_branching_point", point) ==
+  REQUIRE(h.setOptionValue("bilevel_complementarity_branching_point", point) ==
           HighsStatus::kOk);
   REQUIRE(h.passModel(m.lp) == HighsStatus::kOk);
   for (const PairSpec& p : m.pairs)
@@ -1043,20 +1045,20 @@ TEST_CASE("compl-branching-point-registry", "[compl_branching]") {
   // option resolution: empty is "auto"
   const std::string legacy = "auto";
   HighsOptions options;
-  REQUIRE(options.mip_complementarity_branching_point.empty());
+  REQUIRE(options.bilevel_complementarity_branching_point.empty());
   bool unknown = true;
   REQUIRE(complementarityBranchingPointName(options, &unknown) == legacy);
   REQUIRE(!unknown);
-  options.mip_complementarity_branching_point = "node";
+  options.bilevel_complementarity_branching_point = "node";
   REQUIRE(complementarityBranchingPointName(options) == "node");
-  options.mip_complementarity_branching_point = "Face";
+  options.bilevel_complementarity_branching_point = "Face";
   REQUIRE(complementarityBranchingPointName(options) == "face");
-  options.mip_complementarity_branching_point = "no-such";
+  options.bilevel_complementarity_branching_point = "no-such";
   REQUIRE(complementarityBranchingPointName(options, &unknown) == legacy);
   REQUIRE(unknown);
   Highs highs;
   highs.setOptionValue("output_flag", false);
-  REQUIRE(highs.setOptionValue("mip_complementarity_branching_point", "face") ==
+  REQUIRE(highs.setOptionValue("bilevel_complementarity_branching_point", "face") ==
           HighsStatus::kOk);
 }
 
@@ -1212,11 +1214,11 @@ CostFlipStats& costFlipStats() {
 class CostFlipStrategy : public ComplementarityBranchingPointStrategy {
  public:
   const char* name() const override { return "test-point-cost-flip"; }
-  HighsComplBranchPoint prepare(
-      const HighsComplBranchPointContext& ctx) override {
+  ComplBranchPoint prepare(
+      const ComplBranchPointContext& ctx) override {
     const HighsInt ncol = (HighsInt)ctx.node_point.size();
     const HighsInt n = 3, base = ncol - 1 - 3 * n;  // gadgets, then t
-    if (ctx.lp == nullptr || base < 0) return HighsComplBranchPoint();
+    if (ctx.lp == nullptr || base < 0) return ComplBranchPoint();
     std::vector<double> c1(ncol, 0.0), c2(ncol, 0.0), p1, p2;
     for (HighsInt i = 0; i < n; ++i) {
       c1[base + 3 * i + 2] = 1.0;
@@ -1232,7 +1234,7 @@ class CostFlipStrategy : public ComplementarityBranchingPointStrategy {
       }
       if (v2 < v1 - 1e-6) ++st.flipped;
     }
-    return HighsComplBranchPoint();  // node point: the tree is "node"'s
+    return ComplBranchPoint();  // node point: the tree is "node"'s
   }
 };
 }  // namespace

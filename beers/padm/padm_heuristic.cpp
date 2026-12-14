@@ -57,6 +57,7 @@ PadmHeuristic::reset()
 	stalled_penalty_updates_  = Count(0);
 	stalled_out_              = false;
 	solution_at_penalty_update_.clear();
+	confirmations_skipped_    = Count(0);
       }
 
 void
@@ -64,14 +65,6 @@ PadmHeuristic::solve(const Options& options)
       {
 	time_start_ = std::chrono::steady_clock::now();
 	configure(options);
-
-	// the objective cut requires a linear upper-level objective
-	if (objective_cut_enabled_ && !problem_.ul_objective_is_linear())
-	  {
-	    out() << "WARNING: The objective cut requires a linear upper-level "
-		      << "objective. Objective cut disabled." << std::endl;
-	    objective_cut_enabled_ = false;
-	  }
 
 	problem_.build_models();
 	// Note: at this point the objective functions are empty
@@ -179,48 +172,26 @@ PadmHeuristic::resume(const Options& options)
 	    // log this iteration
 	    solution_time_ = std::chrono::steady_clock::now() - time_resume_;
 
-	    // feasible point found that is also partial minimum
-	    // or first feasible point is found and option to terminate with this one is set
-	    if (is_bilevel_feasible_
-		&& (terminate_first_feasible_ || is_partial_minimum_))
+	    if (!act_on_iterate(options) && first_model_unchanged())
 	      {
-		if (objective_cut_enabled_)
-		  {
-		    begin_improvement_round();
-		  }
-		else
-		  {
-		    if (!is_partial_minimum_)
-		      {
-			out() << "\nTerminate with first bilevel feasible point."  << std::endl;
-		      }
-		    status_code_ = StatusCode::FEASIBLE_POINT_FOUND;
-		  }
-	      }
-	    // feasible point found and objective function is stable long enough
-	    else if (is_bilevel_feasible_
-		     && unimproved_obj_iteration_ >= options.min_unimproved_obj_iteration())
-	      {
-		if (objective_cut_enabled_)
-		  {
-		    begin_improvement_round();
-		  }
-		else
-		  {
-		    out() << "\nObjective does not improve. Terminate." << std::endl;
-		    status_code_ = StatusCode::FEASIBLE_POINT_FOUND;
-		  }
-	      }
-	    // otherwise no feasible point is found that satisfies termination criteria
-	    // thus, update penalty parameter if necessary
-	    else
-	      {
-		if (is_partial_minimum_
-		    || inner_iteration_ >= options.max_inner_iteration())
-		  {
-		    update_penalty_parameter(options);
-		    inner_iteration_ = Count(0);
-		  }
+		// The 1st block's next costs are its last ones, so the next 1st
+		// model is this one (nothing else edits a block or the penalty
+		// inside a run, except where the loop acts): the next alternation
+		// would solve both blocks on the models they were just solved on,
+		// return the same points and see the partial minimum.  Count it as made, after the checks the
+		// loop runs before an alternation, with the evaluation it would
+		// have produced (the same objective: one more unimproved
+		// iteration), and act on the partial minimum now.
+		if (terminator_.terminate(status_code_, *this, options))
+		  break;
+		++unimproved_obj_iteration_;
+		is_partial_minimum_ = true;
+		iterates_dist_ = Real(0);
+		iterates_dist_valid_ = true;
+		++iteration_;
+		++inner_iteration_;
+		++confirmations_skipped_;
+		act_on_iterate(options);
 	      }
 	  }
 
@@ -237,7 +208,7 @@ PadmHeuristic::resume(const Options& options)
 	    if (stop_requested())
 	      stop_limit_ = StopLimit::STOP_FLAG;
 	    else if (options.tick_limit() > 0.0
-		     && ticks_used() < options.tick_limit())
+		     && ticks_used() < tick_budget(options))
 	      stop_limit_ = (last_exit_code_ == MIPSolverExitCode::TIME_LIMIT
 			     || last_exit_code_ == MIPSolverExitCode::OPTIMAL
 			     || last_exit_code_ == MIPSolverExitCode::SUBOPTIMAL)
@@ -347,12 +318,6 @@ PadmHeuristic::exit_msg(StatusCode exit_code)
 	  default:
 	    return "Unknown Exit Status. This should never happen :-(";
 	  }
-      }
-
-std::string
-PadmHeuristic::copyright()
-      {
-	return "(c) Martin Schmidt, Thomas Kleinert";
       }
 
 void
@@ -627,6 +592,65 @@ PadmHeuristic::begin_improvement_round()
 		  << " (objective cut <= " << cut_rhs << ")." << std::endl;
       }
 
+bool
+PadmHeuristic::act_on_iterate(const Options& options)
+      {
+	// feasible point found that is also partial minimum
+	// or first feasible point is found and option to terminate with this one is set
+	if (is_bilevel_feasible_
+	    && (terminate_first_feasible_ || is_partial_minimum_))
+	  {
+	    if (objective_cut_enabled_)
+	      {
+		begin_improvement_round();
+	      }
+	    else
+	      {
+		if (!is_partial_minimum_)
+		  {
+		    out() << "\nTerminate with first bilevel feasible point."  << std::endl;
+		  }
+		status_code_ = StatusCode::FEASIBLE_POINT_FOUND;
+	      }
+	    return true;
+	  }
+	// feasible point found and objective function is stable long enough
+	if (is_bilevel_feasible_
+	    && unimproved_obj_iteration_ >= options.min_unimproved_obj_iteration())
+	  {
+	    if (objective_cut_enabled_)
+	      {
+		begin_improvement_round();
+	      }
+	    else
+	      {
+		out() << "\nObjective does not improve. Terminate." << std::endl;
+		status_code_ = StatusCode::FEASIBLE_POINT_FOUND;
+	      }
+	    return true;
+	  }
+	// otherwise no feasible point is found that satisfies termination criteria
+	// thus, update penalty parameter if necessary
+	if (is_partial_minimum_
+	    || inner_iteration_ >= options.max_inner_iteration())
+	  {
+	    update_penalty_parameter(options);
+	    inner_iteration_ = Count(0);
+	    return true;
+	  }
+	return false;
+      }
+
+bool
+PadmHeuristic::first_model_unchanged() const
+      {
+	// The 1st block's next model is its last one when its next costs,
+	// built from the 2nd block's point now, are exactly its last costs;
+	// both last answers must be certified solves.
+	return !last_solve_uncertified_
+	  && problem_.first_costs_repeat(penalty_parameter_);
+      }
+
 void
 PadmHeuristic::eval_partial_minimum()
       {
@@ -763,7 +787,7 @@ PadmHeuristic::solve_tick_clamp(const Options& options) const
 	if (options.clamp_every_solve() && options.tick_limit() > 0.0)
 	  {
 	    const double left = std::max(1.0, options.clamp_factor()
-					 * (options.tick_limit() - ticks_used()));
+					 * (tick_budget(options) - ticks_used()));
 	    clamp = clamp > 0.0 ? std::min(clamp, left) : left;
 	  }
 	return clamp;

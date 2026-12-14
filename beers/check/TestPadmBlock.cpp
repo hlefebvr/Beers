@@ -2,8 +2,8 @@
 // onto its LP at its first solve and from then on behaves as the
 // solver object it was built in did -- same optimum, same point, same
 // charged work after every edit and re-solve, the same stop under a tick
-// clamp -- while a block with integer columns or a quadratic objective
-// stays a solver object.  The reference is a second solver object given the
+// clamp -- while a block with integer columns stays a solver object, and a
+// block handed a quadratic objective is refused.  The reference is a second solver object given the
 // same model, the same edits and the callback clamp a solver-object block
 // uses.
 //
@@ -26,11 +26,12 @@
 #include <vector>
 
 #include "Highs.h"
-#include "beers/data/highs_model_ops.h"
+#include "beers/data/model_ops.h"
 #include "beers/data/instance_loader.h"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/padm/padm_block.h"
+#include "beers/padm/padm_heuristic.h"
 #include "beers/padm/padm_reformulation.h"
 #include "parallel/HighsParallel.h"
 
@@ -580,7 +581,7 @@ static void reformulationWarmState(const std::string& stem) {
   using beers::padm_heuristic::PadmReformulation;
   beers::util::InstanceLoader loader(stem + ".mps.gz", stem + ".aux");
   const beers::util::InstanceData data = loader.get_instance_data();
-  PadmReformulation p(data, beers::padm_heuristic::RelaxationMode::LP_LP);
+  PadmReformulation p(data);
   p.configure_models(1, false);
   // The built-in simplex's block clock: a restore must show its refactor
   // (the engine books no factor-build work of its own)
@@ -665,23 +666,193 @@ static void integerBlock() {
   check(refused, "integrality imposed on a block on its LP");
 }
 
-// A block that will get a quadratic objective is never moved onto an LP.
-static void quadraticBlock() {
+// The partial minimum without the confirming alternation
+// (padm_heuristic.cpp): once the 1st block's next costs equal its last
+// ones, the loop counts the confirming alternation as made instead of
+// solving it.  It must fire with an LP 1st block and,
+// separately, with a MIP 1st block; another penalty or a 2nd-block point
+// that changes the 1st block's costs must not fire it, while a change only
+// in duals that do not enter those costs must.
+static void partialMinimumRule(const std::string& stem) {
+  using beers::padm_heuristic::PadmHeuristic;
+  using beers::padm_heuristic::PadmReformulation;
+  beers::util::InstanceLoader loader(stem + ".mps.gz", stem + ".aux");
+  const beers::util::InstanceData data = loader.get_instance_data();
+  for (const bool mip : {false, true}) {
+    PadmReformulation p(data);
+    p.configure_models(1, false);
+    p.set_quiet(true);
+    p.build_models();
+    if (mip) {
+      std::vector<int> cols;
+      for (int j = 0; j < data.ul_num_primal_vars; ++j) cols.push_back(j);
+      p.impose_integrality(cols);
+    }
+    PadmHeuristic h(p);
+    beers::padm_heuristic::Options opts;
+    opts.time_limit(60.0).max_iteration(200).objective_cut(false)
+        .compute_hpr_bound(false).terminate_first_feasible(false).quiet(true);
+    h.solve(opts);
+    const std::string what = mip ? "MIP 1st block" : "LP 1st block";
+    check(h.confirmations_skipped() > 0,
+          "partial minimum: the rule never fired with an " + what +
+              " (alternations " + std::to_string(h.iteration()) + ")");
+  }
+  // The check itself: the 1st block's next costs against its last ones.
+  PadmReformulation p(data);
+  p.configure_models(1, false);
+  p.set_quiet(true);
+  p.build_models();
+  p.update_2nd();
+  check(p.solve_2nd(1e6) == beers::MIPSolverExitCode::OPTIMAL,
+        "partial minimum: 2nd-block solve");
+  check(!p.first_costs_repeat(1.0),
+        "partial minimum: costs repeat before any update_1st");
+  p.update_1st(1.0);
+  check(p.first_costs_repeat(1.0),
+        "partial minimum: the same 2nd point and penalty not recognized");
+  check(!p.first_costs_repeat(2.0),
+        "partial minimum: another penalty fired the rule");
+  // Why costs and not the 2nd point: duals that do not enter the 1st
+  // block's costs (no entry of C in their row; the bound duals) can change
+  // while its model stays the same, and the rule must still fire.
+  std::vector<bool> enters(p.solution_2nd().size(), false);
+  for (int pos = 0; pos < int(data.C.num_nonzeros()); ++pos) {
+    const int k = int(data.C.row(pos)) - int(data.ul_num_primal_constraints);
+    if (k >= 0 && k < int(enters.size())) enters[k] = true;
+  }
+  std::vector<double> uncoupled = p.solution_2nd();
+  int changed = 0;
+  for (std::size_t k = 0; k < uncoupled.size(); ++k)
+    if (!enters[k]) {
+      uncoupled[k] += 1.0;
+      ++changed;
+    }
+  check(changed > 0, "partial minimum: no dual outside the 1st costs to move");
+  p.seed_2nd_solution(uncoupled);
+  check(p.first_costs_repeat(1.0),
+        "partial minimum: duals outside the 1st costs stopped the rule");
+  std::vector<double> moved = p.solution_2nd();
+  for (double& v : moved) v += 1.0;
+  p.seed_2nd_solution(moved);
+  check(!p.first_costs_repeat(1.0),
+        "partial minimum: a changed 2nd point fired the rule");
+}
+
+// The time limit of a MIP block is per solve on the MIP solver's own
+// clock, which starts at zero in every solve: the block's solver object
+// must hold the bare limit, not the limit plus the run clock its earlier
+// solves accumulated (an LP block's offset; on a MIP block it let a solve
+// run past its caller's deadline by the block's whole solve history).
+static void mipTimeLimit() {
+  const Model d = model(30, 20, 7u);
+  PadmBlock::TraceTag tag;
+  PadmBlock block;
+  build(block.model(), d);
+  block.impose_integrality({0, 1, 2, 3, 4});
+  for (int k = 0; k < 3; ++k)
+    check(block.solve(1e6, 0.0, nullptr, tag) ==
+              beers::MIPSolverExitCode::OPTIMAL,
+          "MIP time limit: unlimited solve");
+  check(block.model().getRunTime() > 0, "MIP time limit: no run clock");
+  const double limit = 50.0;
+  check(block.solve(limit, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP time limit: limited solve");
+  const double set = block.model().getOptions().time_limit;
+  check(set <= limit && set > 0.9 * limit,
+        "MIP time limit: the block's MIP solve was given " +
+            std::to_string(set) + " s for a limit of " +
+            std::to_string(limit) + " s (run clock " +
+            std::to_string(block.model().getRunTime()) + " s)");
+  // a limit already spent stops the MIP solve at once
+  check(block.solve(0.0, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::TIME_LIMIT,
+        "MIP time limit: a zero limit did not stop the MIP solve");
+}
+
+// The tick clamp of a MIP block binds inside its LPs: it becomes an LP
+// iteration limit of the block's MIP solve (the clamp over the block's
+// charge per iteration), and every simplex solve of the MIP is capped at the
+// iterations left.  Read only at the MIP solver's limit checks, the clamp
+// let a block's root LP run to its end (neos-934278_50_50: a 407 393
+// iteration root LP in a node PADM block, 4x its clamp).  The limit is
+// lifted after the solve.
+static void mipClampInsideLp() {
+  const Model d = model(240, 180, 5u);
+  std::vector<int> ints;
+  for (int j = 0; j < 40; ++j) ints.push_back(j);
+  PadmBlock::TraceTag tag;
+  PadmBlock free_block, block;
+  build(free_block.model(), d);
+  build(block.model(), d);
+  free_block.impose_integrality(ints);
+  block.impose_integrality(ints);
+  check(free_block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP clamp: unclamped solve");
+  const HighsInt free_iters =
+      free_block.model().getInfo().simplex_iteration_count;
+  // the block's charge per LP iteration at this size: the 42 000 floor
+  const int64_t limit = 10;
+  check(free_iters > 4 * limit,
+        "MIP clamp: the unclamped solve takes only " +
+            std::to_string(free_iters) + " LP iterations");
+  const beers::MIPSolverExitCode code =
+      block.solve(1e6, double(limit) * 42000.0, nullptr, tag);
+  const HighsInt iters = block.model().getInfo().simplex_iteration_count;
+  check(code != beers::MIPSolverExitCode::OPTIMAL && block.clamp_hit(),
+        "MIP clamp: the clamped solve was not stopped at its clamp");
+  check(iters <= limit,
+        "MIP clamp: " + std::to_string(iters) +
+            " LP iterations under a clamp of " + std::to_string(limit));
+  check(block.solve(1e6, 0.0, nullptr, tag) ==
+            beers::MIPSolverExitCode::OPTIMAL,
+        "MIP clamp: the limit outlived its solve");
+}
+
+// Whether `run` throws an exception whose message carries the refusal of a
+// quadratic objective.
+template <class Run>
+static bool refusesQuadratic(Run run) {
+  try {
+    run();
+  } catch (const std::exception& e) {
+    return std::string(e.what()).find(
+               beers::util::kQuadraticObjectiveRefusal) != std::string::npos;
+  }
+  return false;
+}
+
+// A quadratic objective is refused with one message: by the instance loader
+// (a QUADOBJ section) and by a block handed a Hessian.  InstanceData has no
+// quadratic blocks, so a reformulation is built from linear data only.
+static void quadraticRefusal(const std::string& quadratic_stem) {
+  check(refusesQuadratic([&] {
+          beers::util::InstanceLoader loader(quadratic_stem + ".mps",
+                                             quadratic_stem + ".aux");
+          loader.get_instance_data();
+        }),
+        "the loader refuses a quadratic objective");
   const Model d = model(20, 12, 11u);
   PadmBlock block;
   build(block.model(), d);
-  block.set_quadratic();
-  const beers::MIPSolverExitCode code =
-      block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag());
-  check(code == beers::MIPSolverExitCode::OPTIMAL, "solve");
-  check(!block.on_block_lp(), "a quadratic block on its LP");
-  std::map<std::pair<HighsInt, HighsInt>, double> hess;
-  for (int j = 0; j < d.n; ++j) hess[{j, j}] = 1.0;
-  block.pass_hessian(hess);
-  check(block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag()) ==
-            beers::MIPSolverExitCode::OPTIMAL,
-        "QP solve");
-  check(!block.on_block_lp(), "a QP block on its LP");
+  std::vector<HighsInt> start(d.n + 1), index(d.n);
+  std::vector<double> value(d.n, 1.0);
+  for (int j = 0; j < d.n; ++j) {
+    start[j] = j;
+    index[j] = j;
+  }
+  start[d.n] = d.n;
+  check(block.model().passHessian(d.n, d.n, (HighsInt)HessianFormat::kTriangular,
+                                  start.data(), index.data(),
+                                  value.data()) == HighsStatus::kOk,
+        "pass a Hessian to the block's solver object");
+  check(refusesQuadratic([&] {
+          block.solve(1e6, 0.0, nullptr, PadmBlock::TraceTag());
+        }),
+        "a block refuses a quadratic objective");
+  check(!block.on_block_lp(), "a refused block on its LP");
 }
 
 // The MIP start of a MIP block whose discrete values stay integral but
@@ -731,8 +902,9 @@ static void mipStartCompletion() {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 2) {
-    std::cerr << "usage: " << argv[0] << " <instance stem>\n";
+  if (argc != 3) {
+    std::cerr << "usage: " << argv[0]
+              << " <instance stem> <quadratic-objective instance stem>\n";
     return 2;
   }
   try {
@@ -747,8 +919,11 @@ int main(int argc, char** argv) {
       routedBlock(seed, false);
     }
     integerBlock();
+    partialMinimumRule(argv[1]);
+    mipTimeLimit();
+    mipClampInsideLp();
     mipStartCompletion();
-    quadraticBlock();
+    quadraticRefusal(argv[2]);
   } catch (const std::exception& e) {
     std::cerr << "FAILED: " << e.what() << "\n";
     return 1;

@@ -1,0 +1,125 @@
+--- a/highs/mip/HighsCutPool.h
++++ b/highs/mip/HighsCutPool.h
+@@ -14,6 +14,7 @@
+ #include <vector>
+ 
+ #include "lp_data/HConst.h"
++#include "mip/CutSense.h"
+ #include "mip/HighsDomain.h"
+ #include "mip/HighsDynamicRowMatrix.h"
+ 
+@@ -71,6 +72,28 @@
+   double minScoreFactor;
+   double minDensityLim;
+ 
++  std::vector<uint8_t> retracted_;  // see retractCut
++  // Per-slot occupancy generation, bumped whenever addCut (re)assigns the
++  // slot.  Lets a holder of a pool index (e.g. the provisional-SD verdict)
++  // tell whether the slot still holds ITS cut after aging reused the slot;
++  // matching on rhs alone mis-fires on coincidentally equal rhs (0.0 is
++  // common).
++  std::vector<uint32_t> slot_generation_;
++  // Diagnostic family tag (0 = unclassified, 1 = bound-product cut), set by
++  // the separator right after a successful addCut.  Read only by the two
++  // counters below, so a stale tag can never change a solve; like the
++  // retraction/protection marks it is slot-local and addCut clears it when
++  // the matrix reuses a freed slot.  Together the counters answer "how many
++  // bound-product cuts did the pool accept, and how many survived aging".
++  std::vector<uint8_t> family_;
++  int64_t bpc_pool_added_ = 0;
++  int64_t bpc_pool_deleted_ = 0;
++  void noteCutDeleted(HighsInt cut) {
++    if (cut >= 0 && cut < (HighsInt)family_.size() && family_[cut] == 1)
++      ++bpc_pool_deleted_;
++  }
++  void deleteCutNow(HighsInt cut);  // shared by aging-out and retraction
++
+   HighsInt agelim_;
+   HighsInt softlimit_;
+   HighsInt numLpCuts;
+@@ -91,7 +114,7 @@
+         numPropNzs(0),
+         numPropRows(0),
+         index_(index) {
+-    ageDistribution.resize(agelim_ + 1);
++    ageDistribution.resize(std::max(agelim_, HighsInt{1}) + 1);
+     minScoreFactor = 0.9;
+     bestObservedScore = 0.0;
+     minDensityLim = 0.1 * ncols;
+@@ -99,6 +122,13 @@
+   const HighsDynamicRowMatrix& getMatrix() const { return matrix_; }
+ 
+   const std::vector<double>& getRhs() const { return rhs_; }
++
++  // 0 for a never-assigned slot; see slot_generation_.
++  uint32_t getSlotGeneration(HighsInt cut) const {
++    return cut >= 0 && cut < (HighsInt)slot_generation_.size()
++               ? slot_generation_[cut]
++               : 0;
++  }
+ 
+   bool isDuplicate(size_t hash, double norm, const HighsInt* Rindex,
+                    const double* Rvalue, HighsInt Rlen, double rhs);
+@@ -129,6 +159,31 @@
+ 
+   void lpCutRemoved(HighsInt cut, bool thread_safe = false);
+ 
++  // Force-forget a cut regardless of age: called by a separator that
++  // determined (from bound response, not validity) that its cut is
++  // bound-neutral vertex churn.  Not in any LP: deleted immediately.
++  // Currently in an LP (age -1): deletion is deferred -- the mark keeps it
++  // out of future selection (in-LP cuts are never selected) and the actual
++  // delete happens when the last LP drops it (lpCutRemoved) or at the next
++  // performAging.
++  void retractCut(HighsInt cut);
++
++  bool isRetracted(HighsInt cut) const {
++    return cut >= 0 && cut < (HighsInt)retracted_.size() &&
++           retracted_[cut] != 0;
++  }
++
++  // Diagnostic only (see family_): tag a just-added cut as a bound-product
++  // cut so the solving report can say how many of them survived aging.
++  void setCutFamilyBpc(HighsInt cut) {
++    if (cut < 0) return;
++    if (cut >= (HighsInt)family_.size()) family_.resize(cut + 1, 0);
++    family_[cut] = 1;
++    ++bpc_pool_added_;
++  }
++  int64_t getBpcPoolAdded() const { return bpc_pool_added_; }
++  int64_t getBpcPoolDeleted() const { return bpc_pool_deleted_; }
++
+   void addPropagationDomain(HighsDomain::CutpoolPropagation* domain) {
+     propagationDomains.push_back(domain);
+   }
+@@ -144,7 +199,7 @@
+ 
+   void setAgeLimit(HighsInt agelim) {
+     agelim_ = agelim;
+-    ageDistribution.resize(agelim_ + 1);
++    ageDistribution.resize(std::max(agelim_, HighsInt{1}) + 1);
+   }
+ 
+   void increaseNumLps(HighsInt cut, HighsInt n) {
+@@ -169,14 +224,15 @@
+ 
+   double getMaxAbsCutCoef(HighsInt cut) const { return maxabscoef_[cut]; }
+ 
+-  double getRowNormalization(HighsInt cut) const {
+-    return rownormalization_[cut];
+-  }
+-
++  // Add a cut derived as (Rindex, Rvalue, Rlen, rhs) read in `sense`.  The
++  // pool stores every cut as a'x <= rhs, so a kGe caller's coefficients and
++  // rhs are negated IN PLACE here; the caller must not negate by hand.
++  // `sense` is required -- see CutSense.h for why.
+   HighsInt addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
+                   double* Rvalue, HighsInt Rlen, double rhs,
+-                  bool integral = false, bool propagate = true,
+-                  bool extractCliques = true, bool isConflict = false);
++                  CutSense sense, bool integral = false,
++                  bool propagate = true, bool extractCliques = true,
++                  bool isConflict = false);
+ 
+   HighsInt getRowLength(HighsInt row) const {
+     return matrix_.getRowEnd(row) - matrix_.getRowStart(row);

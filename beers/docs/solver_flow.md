@@ -59,7 +59,7 @@ The follower results are facts about the follower LP, so they are collected per 
 2. **Dual facts.** Sign constraints, then the zero pins from the follower presolve, then closed-form λ bounds (`bilevel_derived_dual_bounds`), then dominated bounds, which must come after the sources that can pin its witness to zero.
 3. **Dual block.** Dual columns at those bounds, plus the stationarity rows.
 4. **Free duals published.** The duals of follower equality rows belong to no pair; they are handed to the MIP presolve, which can bound them.
-5. **Exact strong-duality gate.** When the structure certifies that the linking leader variables are implied binary (`bilevel_sd_exact_row`), the exact strong-duality row is added, those variables become binary, and no pairs are registered at all.
+5. **Exact strong-duality rows** (`bilevel_sd_exact_row`). The rows are built when two facts hold, whatever their source: the linking leader columns are binary, and every follower row dual that multiplies one has a finite box at this point (after the bilevel presolve and the dual-bound writers of the build, before the MIP presolve: the state the strong-duality template of 1.7 reads). Binarity is answered per column: declared (an integer column of the model with a box inside `[0,1]`; under `-r mip-lp`, where the model keeps the leader's types) or implied by the structure (the certificate of an integral leader polytope, a zero-sum objective and a gated network that is the whole lower level; valid in both relaxations, for all linking columns or none; the columns then become binary columns). The dual boxes are the model's dual columns, lowered by the sources of the dual-bound oracle; the reachability bound of the gated-network structure is one that the oracle hands out only where the linking columns are binary. Each product of a dual and a leader column gets one column and one McCormick row, exact at binary leader values. The rows replace only the root strong-duality block of 1.7: the pairs are registered as usual, everything that works on pairs keeps working (the dual vertex search walks with the integer columns fixed at its start point's rounded values), and the model is marked (`BilevelAnnotations::sd_exact_rows`) so that the generic MIP separators and the stock primal heuristics, which a pair model switches off, run next to the pair machinery. The tree branches on integer columns before pairs, and at an integral leader the rows imply complementarity, so a pair is branched on only where tolerances leave one violated. One limit applies to the generic separators in this mode: a sub-MIP of such a model runs without them (its budget counts LP iterations, not separation work). A mix per term (exact products where the leader column is binary and the dual boxed, the root block for the rest) is a possible extension with no known instances at the moment ([measured_negatives.md](measured_negatives.md#exact-strong-duality-rows-a-per-term-mix-considered-not-built-2026-12-10)).
 6. **Pairs registered.** A pair whose dual upper bound or primal residual range is at most 1e-8 is already satisfied and is never created.
 
 ### 1.7 Strong-duality template (skipped in exact strong-duality mode)
@@ -171,7 +171,7 @@ Domain and clique structures, plus the λ-cleanup and λ-probe structures. Symme
 
 ## 3. Root node
 
-The stock MIP heuristics cannot produce complementarity-feasible points, so on models with pairs they return at once: trivial heuristics, feasibility jump, rounding, shifting, ZI rounding, RENS, RINS and the feasibility pump. Primal work at the root comes from the bilevel engines below.
+The stock MIP heuristics cannot produce complementarity-feasible points, so on models with pairs they return at once: trivial heuristics, feasibility jump, rounding, shifting, ZI rounding, RENS, RINS and the feasibility pump. The exception is a model with the exact strong-duality rows of 1.6: a point with an integral leader that satisfies the rows satisfies complementarity, so there the root reduced-cost heuristic, randomized and central rounding, shifting, ZI rounding, RENS, RINS and the feasibility pump run as in a plain MIP, also in sub-MIPs; feasibility jump and the trivial heuristics still return at once. Primal work at the root comes from the bilevel engines below.
 
 ### 3.1 Root LP
 
@@ -181,7 +181,7 @@ The simplex solver of this and every other LP of the run is Beers LP, the projec
 
 When the strong-duality block solved its first LP, the root LP is warm-started from that basis instead (with the aggregated row basic, when there is one). Like every root started from a basis, that solve skips the LP presolve. The first LP's simplex iterations and work are counted as the root LP's: they are the yardstick of the root heuristics' work budget.
 
-At `-j 2` and above, the first root solve of a model up to 50 million nonzeros is a race, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex runs alone for a 1 s grace period, which most roots finish inside; from a seeded basis it starts warm, and a seeded root is raced only when the aggregated row was appended after the first LP (otherwise it is the first LP, already raced). If it is still running, IPX starts cold on a private copy, and HiPO from `-j 3` when built in. The first lane to finish wins; the others are interrupted. The strong-duality block's first LP, the only root LP solved from scratch, and its extended formulation are raced the same way, in the order first LP, extended formulation, root, one race at a time; a lane's basis is re-solved warm on the block LP's own object, so the aggregated row comes from a simplex optimum's duals and, at two or more threads, can differ between runs. Roots after a restart and runs that request an interior point root (`mip_lp_solver`) are not raced.
+At `-j 2` and above, the first root solve of a model up to 50 million nonzeros is a race, because no algorithm wins even half of the heaviest roots and the winner is not predictable from size or structure. Dual simplex runs alone for a 1 s grace period, which most roots finish inside; from a seeded basis it starts warm, and a seeded root is raced only when the aggregated row was appended after the first LP (otherwise it is the first LP, already raced). If it is still running, IPX starts cold on a private copy. The first lane to finish wins; the others are interrupted. The strong-duality block's first LP, the only root LP solved from scratch, and its extended formulation are raced the same way, in the order first LP, extended formulation, root, one race at a time; a lane's basis is re-solved warm on the block LP's own object, so the aggregated row comes from a simplex optimum's duals and, at two or more threads, can differ between runs. Roots after a restart and runs that request an interior point root (`mip_lp_solver`) are not raced.
 
 ### 3.2 Root LP evaluation
 
@@ -219,10 +219,10 @@ The presolved boxes are first mapped back onto the original columns, so the engi
 
 1. **PADM lanes start** at `-j 2` and above: one lane at `-j 2`, two from `-j 3`, cold PADM runs beside the chain (`bilevel_padm_lanes`).
 2. **User heuristics,** first slot.
-3. **Greedy follower response.** Fix x, solve the true follower LP: bilevel feasible by construction, and its duals complete the KKT point. Skipped above the coupling threshold where PADM dominates. Each candidate is polished, and the polished point seeds PADM.
-4. **DVS from the root LP point,** where greedy does not open the chain. After an expensive root LP it is skipped and DVS in feasibility mode runs early instead.
+3. **Greedy follower response.** Fix x, solve the true follower LP: bilevel feasible by construction, and its duals complete the KKT point. Skipped above the coupling threshold where PADM dominates. Each candidate is polished, and the polished point seeds PADM. If the completion misses the root bound and the model has leader/follower twins, a second completion runs from the leader-lifted root point before the polish ([heuristics.md](heuristics.md), "Leader-lifted second seed").
+4. **DVS from the root LP point,** where greedy does not open the chain. After an expensive root LP it is skipped and DVS in feasibility mode runs early instead. If these runs miss the root bound, they run again from the leader-lifted root point.
 5. **PADM** from the root LP point.
-6. **Alternate seed.** Greedy, then PADM, from the strong-duality block's first LP optimum (`bilevel_plain_optimum_seed`), so a second starting basin gets its own pass. It exists only where an aggregated row was appended and moved the root vertex.
+6. **Alternate seed.** Greedy, then PADM, from the optimum of the plain LP, the presolved model without the strong-duality rows (`bilevel_plain_optimum_seed`), so a second starting basin, independent of which optimal vertex the root LP returned, gets its own pass. It exists only where an aggregated row was appended and moved the root vertex.
 7. **User heuristics,** last slot.
 8. **Lanes joined.**
 9. **Seeded DVS** from the best point so far, plus a chained DVS from the best lane point. Skipped on large presolved models.
@@ -230,7 +230,7 @@ The presolved boxes are first mapped back onto the original columns, so the engi
 
 ### 3.6 Root restart check (models with integer columns)
 
-The stock restart fires when at least 10 % of the integer columns have become inactive. Under `-r lp-lp` only the exact strong-duality formulation has integer columns (its binarized linking variables); pure-pair models never restart from the root. Under `-r mip-lp` the leader's integer columns count as well.
+The stock restart fires when at least 10 % of the integer columns have become inactive. Under `-r lp-lp` only a model with the exact strong-duality rows of an implied-binary leader has integer columns (its binarized linking variables); pure-pair models never restart from the root. Under `-r mip-lp` the leader's integer columns count as well.
 
 ### 3.7 Separation rounds
 
@@ -238,7 +238,7 @@ Complementarity intersection cuts, round by round, until the bound stops moving.
 
 A round propagates, re-solves the LP, propagates reduced costs, runs the separators, and re-evaluates the root (which may probe). While no incumbent exists, the heuristic hook then fires on the re-solved point.
 
-The loop ends when a round finds no cut, finds only template rows, after five rounds without bound movement, or at the round limit: 2√(log₂ of the maximum tree size), which is 2√k for a pure-pair model with k pairs. The stock separators are not registered on models with pairs.
+The loop ends when a round finds no cut, finds only template rows, after five rounds without bound movement, or at the round limit: 2√(log₂ of the maximum tree size), which is 2√k for a pure-pair model with k pairs. The generic separators (tableau, path aggregation, mod-k, implied bounds, cliques) are not registered on models with pairs, except in the main MIP of a model with the exact strong-duality rows of 1.6, where they run next to the complementarity cuts; its sub-MIPs run without them.
 
 1. **Intersection cuts** on violated pairs, at most 30 per call (`-C root`, the default).
 2. **Capacity-bound cuts** on the exact strong-duality path, inert until an incumbent exists.
@@ -311,7 +311,7 @@ The dual columns carry zero cost and are held only by stationarity rows, so the 
 
 Conflict analysis and symmetry handling are off for models with pairs, row-pin branches record no pseudocosts, and dual proofs under row pins are never stored globally.
 
-1. **Branching point.** Decided once per solve by default: the node LP point or the face-canonical point (`mip_complementarity_branching_point`).
+1. **Branching point.** Decided once per solve by default: the node LP point or the face-canonical point (`bilevel_complementarity_branching_point`).
 2. **λ-cleanup.** A small LP finds the λ of minimum complementarity gap at the node solution (`bilevel_dual_cleanup`). If that system is empty, the node is pruned as bound-exceeding. If the cleaned λ resolves every pair, the node point with it is offered as an incumbent.
 3. **Candidates.** Pairs violated on both parts, min(|s|, |λ|) above the feasibility tolerance; pairs a rejected leaf violated; and pairs the LP satisfies but whose split unlocks a large propagation cascade (`bilevel_leverage_branching`), offered only when some violated pair exists.
 4. **Pick.** Max-product |s| · |λ| by default (`-b`: pseudocost, probe and max-min violation are the alternatives), with a safety net back to max-product.
@@ -329,7 +329,7 @@ Once the incumbent has improved by a quarter of the gap the tree started with, t
 
 At most twice per solve, and not once half of the tree has been pruned (`bilevel_pair_restarts`). The stock restart triggers stay off on pure-pair models.
 
-On pair models with integer columns (`-r mip-lp`) the stock triggers stay on, and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`), in the serial tree and in the parallel tree (4.10). The point of a guessed-cutoff sub-MIP call (4.6) that closes a quarter of the gap at its call asks for one restart of its own, on the same terms.
+On pair models with integer columns (`-r mip-lp`, or `-r lp-lp` with the exact strong-duality rows of 1.6) the stock triggers stay on, and the incumbent trigger also fires there, while under a tenth of the tree has been pruned (`bilevel_mixed_pair_restarts`), in the serial tree and in the parallel tree (4.10). The point of a guessed-cutoff sub-MIP call (4.6) that closes a quarter of the gap at its call asks for one restart of its own, on the same terms.
 
 Once a rebuild has come back unchanged, both restarts go ahead only when the better incumbent's cutoff decides something: a tenth of the open pairs resolved, in the global domain or by one complementarity probe pass under the cutoff, or a tenth of the integer columns fixed, or the global domain moved past the model's bounds on a tenth of the columns. Otherwise the tree stays and keeps the pass's column decisions, and a pass that proves the incumbent optimal ends the solve ([restart_policy.md](restart_policy.md)).
 
@@ -339,7 +339,7 @@ The search runs exactly as at `-j 1` until the queue holds 8 open nodes per thre
 
 Each worker has its own queue; every tenth refill takes the best-bound node across all queues, and an idle worker steals from the fullest. The incumbent value is shared without locks. Workers pause on a new solution or every 5 s to synchronise solutions, cut pools and domains.
 
-The parallel tree is not deterministic. The incumbent restart of a pure-pair model (4.9) does not fire in it; the stock huge-tree restart does, and on a model with integer columns the incumbent trigger and the guessed-cutoff restart are checked in the single-worker pre-phase and at each pause ([restart_policy.md](restart_policy.md)). A model without pairs (the exact strong-duality formulation) runs the stock parallel loop instead, which keeps its restarts.
+The parallel tree is not deterministic. The incumbent restart of a pure-pair model (4.9) does not fire in it; the stock huge-tree restart does, and on a model with integer columns the incumbent trigger and the guessed-cutoff restart are checked in the single-worker pre-phase and at each pause ([restart_policy.md](restart_policy.md)). A model whose presolved form has no pairs runs the stock parallel loop instead, which keeps its restarts. The exact strong-duality rows keep the pairs, so a bilevel model gets there only when the presolve resolves every pair and integer columns remain; no instance of the collection does.
 
 ## 5. Finish
 

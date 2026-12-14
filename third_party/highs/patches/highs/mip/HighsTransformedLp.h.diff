@@ -1,0 +1,45 @@
+--- a/highs/mip/HighsTransformedLp.h
++++ b/highs/mip/HighsTransformedLp.h
+@@ -39,6 +39,7 @@
+   std::vector<double> ubDist;
+   std::vector<double> boundDist;
+   enum class BoundType : uint8_t {
++    kUnused,
+     kSimpleUb,
+     kSimpleLb,
+     kVariableUb,
+@@ -54,14 +55,33 @@
+ 
+   double boundDistance(HighsInt col) const { return boundDist[col]; }
+ 
++  // The bound substitution and its reversal.  The right-hand side is kept
++  // in double-double and every substitution term (a coefficient times a
++  // bound) is formed as an exact product: with a bound of order 1e10 the
++  // substituted right-hand side is of that order, and rounding it to double
++  // between transform() and untransform() would leave an absolute error of
++  // up to half an ulp there (about 1e-6) in the right-hand side of a cut
++  // whose substitution terms cancel again.  The double overloads round once,
++  // at the end.
+   bool transform(std::vector<double>& vals, std::vector<double>& upper,
+                  std::vector<double>& solval, std::vector<HighsInt>& inds,
+-                 double& rhs, bool& integralPositive, bool preferVbds = false);
++                 HighsCDouble& rhs, bool& integralPositive,
++                 bool preferVbds = false, bool enforceSameBds = false);
++  bool transform(std::vector<double>& vals, std::vector<double>& upper,
++                 std::vector<double>& solval, std::vector<HighsInt>& inds,
++                 double& rhs, bool& integralPositive, bool preferVbds = false,
++                 bool enforceSameBds = false);
+ 
++  bool untransform(std::vector<double>& vals, std::vector<HighsInt>& inds,
++                   HighsCDouble& rhs, bool integral = false);
+   bool untransform(std::vector<double>& vals, std::vector<HighsInt>& inds,
+                    double& rhs, bool integral = false);
+ 
+   const HighsDomain& getGlobaldom() const { return globaldom_; }
++
++  void initMultiRowTransform() {
++    boundTypes.assign(boundTypes.size(), BoundType::kUnused);
++  }
+ };
+ 
+ #endif

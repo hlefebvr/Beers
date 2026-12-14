@@ -1,0 +1,10 @@
+--- a/highs/presolve/HPresolveAnalysis.h
++++ b/highs/presolve/HPresolveAnalysis.h
+@@ -42,7 +42,6 @@
+              const bool silent);
+   void resetNumDeleted();
+ 
+-  std::string presolveReductionTypeToString(const HighsInt reduction_type);
+   void startPresolveRuleLog(const HighsInt rule_type);
+   void stopPresolveRuleLog(const HighsInt rule_type);
+   bool analysePresolveRuleLog(const bool report = false);

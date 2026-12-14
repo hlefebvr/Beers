@@ -481,7 +481,7 @@ reason. (Forced rows from C1.b need no such check: there the '<=' and '='
 feasible sets coincide, so any dual sign is certified.)
 # ll_presolve_spec narrative moved from core presolve source comments
 
-## Complementarity bound tightening: history and motivating instances (from highs/presolve/HPresolve.cpp, complementarityBoundTighten)
+## Complementarity bound tightening: history and motivating instances (from beers/forked/presolve/HPresolve.cpp, complementarityBoundTighten)
 
 Certificate freshness history: the original soft-bound Phase 2 fixed the
 complementary side from implColLower and measurably produced spurious

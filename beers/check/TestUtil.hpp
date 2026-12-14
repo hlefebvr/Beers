@@ -19,6 +19,18 @@ namespace beers_test
 {
   inline int failures = 0;
 
+  // The bilevel primal heuristics that run under -r mip-lp with integer
+  // leader columns since issue #104 (the completion with its polish, root
+  // and node PADM, the three dual vertex search lanes), as option pairs
+  // that switch them off.  A test of a tree mechanism under -r mip-lp sets
+  // them: their early incumbents close the trees such a test needs.  With
+  // them off the solve is the one these tests had before issue #104.  The
+  // CMake cases pass the same set (BEERS_MIPLP_TREE_HEUR_OFF).
+  inline const char* const kMipLpTreeHeuristicsOff[][2] = {
+    {"bilevel_greedy", "off"},      {"bilevel_padm_root", "off"},
+    {"bilevel_padm_node", "off"},   {"bilevel_dvs_seeded", "off"},
+    {"bilevel_dvs_root_lp", "off"}, {"bilevel_dvs_no_point", "off"}};
+
   inline void check(bool ok, const std::string& what)
   {
     if (!ok)

@@ -1,6 +1,7 @@
 name: ci
 
-# CI for Beers: one Linux build and a ctest run.
+# CI for Beers: one Linux build and a ctest run, the safety net for the
+# build of the solver and its library.
 #
 # The upstream HiGHS CI matrix (cross-platform builds, Python wheels, nuget,
 # julia, sanitizers, valgrind, clang-format, ...) is not part of this
@@ -21,11 +22,13 @@ name: ci
 #      the build whatever the tests say: a red test must not cost every later
 #      run a cold build.
 #   4. a pull request builds only once it is ready for review and only when it
-#      targets `develop` or `main`.  Draft PRs are opened when work starts
-#      and take many pushes; a PR into a collection branch is covered when
-#      that branch's own PR runs.  TRADE-OFF, accepted deliberately: nothing
-#      builds before "ready for review".  `workflow_dispatch` runs any branch
-#      by hand.
+#      targets `develop`, `main` or the collection branch
+#      `feat/upstream-1.16-ports`.  Draft PRs are opened when work starts
+#      and take many pushes.  The collection branch's own PR into develop
+#      stays a draft while ports collect, so the PRs into it are where its
+#      commits build.  TRADE-OFF, accepted deliberately: nothing builds
+#      before "ready for review".  `workflow_dispatch` runs any branch by
+#      hand.
 #
 # Measured before the change: ~132 s for a clean 2-core build on a dev machine,
 # so appreciably longer on a hosted runner -- multiplied by every push.
@@ -38,15 +41,13 @@ on:
     tags: ['beers-v*']
     paths-ignore:
       - '**.md'
-      - 'docs/**'
       - 'beers/docs/**'
       - 'website/**'
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, feat/upstream-1.16-ports]
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - '**.md'
-      - 'docs/**'
       - 'beers/docs/**'
       - 'website/**'
   workflow_dispatch:
@@ -89,12 +90,12 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-
 
-      # ALL_TESTS=ON builds upstream's own Catch suite (unit_tests: 332 test
-      # cases, ~1.26M assertions, ~14 s) alongside the fork's bilevel tests.
+      # ALL_TESTS=ON builds upstream's Catch suite (unit_tests) alongside the
+      # bilevel tests and the Beers Catch cases (beers-unit-tests).
       # The fork edits upstream files (HPresolve, HighsSearch, HighsDomain,
       # ...) constantly, and without this flag upstream's unit tests for
-      # exactly those files never run anywhere.  Compile cost is ~46 extra
-      # test TUs, absorbed by ccache after the first build.
+      # exactly those files never run anywhere.  The extra test TUs are
+      # absorbed by ccache after the first build.
       # BEERS_PRISTINE_LP_REFERENCE=ON fetches pristine HiGHS 1.15.1 and
       # builds the reference LP driver of beers_untuned_lp_agreement_*, the
       # check that the in-tree LP side is 1.15.1 plus counters, fixes and
@@ -105,6 +106,21 @@ jobs:
           -DBEERS_PRISTINE_LP_REFERENCE=ON
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The vendored HiGHS block: the split manifest covers the tree, no
+      # vendored file includes a beers/ header outside the documented
+      # exceptions, and every patch record turns the v1.15.1 file into the
+      # vendored one.  The configure step fetched pristine v1.15.1 for the
+      # LP reference build; the check reads it from there.
+      - name: Vendored split
+        run: >
+          python3 beers/tools/standalone_split.py check --require-base
+          --upstream build/_deps/beers_pristine_highs-src
+
+      # The rename map (beers/tools/rename-map.tsv) is applied: no tracked
+      # file outside third_party/highs/ carries a name the map replaces.
+      - name: Names
+        run: python3 beers/tools/standalone_split.py names --check
 
       # A bare --parallel is make -j without a limit.  With most of the tree
       # missing from the cache that starts every compiler at once, and a

@@ -42,7 +42,7 @@ direction is weak duality and is already implied by the KKT model).  So:
   valid upper estimate of `z_p` keeps the row valid".
 
 `base(v)` splits into exactly three algebraic blocks, and the instrumentation
-tags them (`HighsSdTemplate::base_group`, diagnostic-only):
+tags them (`SdTemplate::base_group`, diagnostic-only):
 
 | group | term | columns |
 |---|---|---|
@@ -204,7 +204,7 @@ complementarity facets are not sparser.**
 Two findings, both from reading the code:
 
 1. **The complementarity-substituted overestimator IS the C1/C2 family**, on
-   always (the template carries the compl forms).  `HighsSdLink` states it: from row `i`
+   always (the template carries the compl forms).  `SdLink` states it: from row `i`
    and `lambda_i s_i = 0` at every bilevel-feasible point,
    `z_i = lambda_i(C_i x) = b_i lambda_i - lambda_i(D_i y)` *there*, and
    overestimating `z_i` means UNDER-estimating `lambda_i(D_i y)`, giving two
@@ -212,7 +212,7 @@ Two findings, both from reading the code:
    classic facets.  Lever A's premise — "the complementarity structure may
    give an alternative valid overestimator" — is the description of code that
    has been the default for months.
-2. **`HighsComplementarityCuts` cannot supply an EF facet at all.**  It builds
+2. **`ComplementarityCuts` cannot supply an EF facet at all.**  It builds
    **Balas (1971) intersection cuts**: supporting hyperplanes of the
    disjunctive set `Q = {s > 0 AND lambda > 0}` at an LP *vertex*, obtained by
    intersecting each extreme ray of the *basis cone* with the boundary of `Q`.
@@ -353,7 +353,7 @@ equivalent to `lambda'(Cx+Dy-b) = 0` — the aggregated complementarity
 constraint, which the LP relaxation does NOT enforce.  **A point satisfying the
 model's LP relaxation and violating (B) therefore exists generically**: any
 relaxation vertex with a positive `lambda_i` on a slack row, which is exactly
-the configuration `HighsComplementarityCuts` fires on.  So the route is
+the configuration `ComplementarityCuts` fires on.  So the route is
 non-circular, and this is the interesting part of the answer.
 
 **But `lambda'Dy` is bilinear and must itself be over-estimated**, and once it
@@ -396,7 +396,7 @@ or `M_p < b_p`, in which case row `p` has slack `>= b_p - M_p > 0` over the
 the case LL-presolve duality fixing removes.  So on every surviving link
 `M_p >= b_p` and **the regime-B lever-B row is vacuous, always.**  This is the
 "with the loose domain box the overestimator collapses to `Cix_max·u`, which
-weak duality dominates" mechanism `HighsSdLink` already names, arriving on a
+weak duality dominates" mechanism `SdLink` already names, arriving on a
 new object.
 
 ### 3.3 nnz accounting after linearisation
@@ -590,7 +590,7 @@ constify screen (`[sd-constify]` — per-link gaps and the bound/nnz curve over
 `K`; `[sd-family]` — one EF per fully-covered facet family; extra side LPs,
 nothing delivered).
 
-`HighsSdTemplate::base_group` / `census_base_group_support` (removed with the
+`SdTemplate::base_group` / `census_base_group_support` (removed with the
 census) were **diagnostic-only** provenance for the base form's three algebraic blocks,
 filled by `setup_sd_aggregate_root_template` and pushed through the affine
 presolve map group-wise by `remapSdTemplate` under the census knob.  No solver

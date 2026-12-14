@@ -1,0 +1,44 @@
+--- a/highs/parallel/HighsParallel.h
++++ b/highs/parallel/HighsParallel.h
+@@ -17,19 +17,34 @@
+ 
+ using mutex = HighsMutex;
+ 
++// The size of a scheduler started for threads = 0 (automatic).
++inline int default_num_threads() {
++#ifdef HIGHS_NO_DEFAULT_THREADS
++  return 1;
++#else
++  // hardware_concurrency() reads /sys on glibc (three syscalls);
++  // this runs on every Highs::run() call, so query it once
++  static const int default_threads =
++      (std::thread::hardware_concurrency() + 1) / 2;
++  return default_threads;
++#endif
++}
++
+ inline void initialize_scheduler(int numThreads = 0) {
+-  if (numThreads == 0) {
+-#ifdef HIGHS_NO_DEFAULT_THREADS
+-    numThreads = 1;
+-#else
+-    numThreads = (std::thread::hardware_concurrency() + 1) / 2;
+-#endif
+-  }
++  if (numThreads == 0) numThreads = default_num_threads();
+   HighsTaskExecutor::initialize(numThreads);
+ }
+ 
+ inline int num_threads() {
+   return HighsTaskExecutor::getThisWorkerDeque()->getNumWorkers();
++}
++
++// Size of the scheduler the calling thread belongs to, or 0 when it belongs
++// to none (a fresh std::thread, or after shutdown).  Highs::run() on this
++// thread succeeds only with threads = this value or 0; see
++// AuxiliarySolve.h.
++inline int attached_num_threads() {
++  return HighsTaskExecutor::hasExecutor() ? num_threads() : 0;
+ }
+ 
+ inline int thread_num() {

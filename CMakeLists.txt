@@ -2,8 +2,7 @@
 # means, adding the subdirectories for all CMake projects in this tree, and
 # finding external libraries and turning them into imported targets.
 
-# Require CMake 3.15+ (matching scikit-build-core) Use new versions of all
-# policies up to CMake 3.27
+# Require CMake 3.15+. Use new versions of all policies up to CMake 3.27
 cmake_minimum_required(VERSION 3.15...3.27)
 
 # set preference for clang compiler and intel compiler over gcc and other compilers
@@ -17,16 +16,32 @@ set(CMAKE_CXX_COMPILER_NAMES clang++ g++ icpx c++ ${CMAKE_CXX_COMPILER_NAMES})
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-option(HIGHS_VCPKG "Vcpkg integration: " OFF)
-message(STATUS "HIGHS_VCPKG: ${HIGHS_VCPKG}")
-include(vcpkg)
-include(set-version)
-set_version(VERSION ${CMAKE_CURRENT_SOURCE_DIR})
+# The project and the library (libbeers) carry the Beers version of
+# beers/VERSION: VERSION X.Y.Z, SOVERSION X.Y (a 0.x minor release may change
+# the interface).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/beers/VERSION" BEERS_LIBRARY_VERSION
+  LIMIT_COUNT 1)
+string(STRIP "${BEERS_LIBRARY_VERSION}" BEERS_LIBRARY_VERSION)
+string(REGEX MATCH "^[0-9]+\\.[0-9]+" BEERS_LIBRARY_SOVERSION
+  "${BEERS_LIBRARY_VERSION}")
 
-project(HIGHS VERSION ${VERSION} LANGUAGES CXX C)
+project(BEERS VERSION ${BEERS_LIBRARY_VERSION} LANGUAGES CXX C)
+message(STATUS "Beers version: ${PROJECT_VERSION}")
+
+# The vendored HiGHS block (its check/ tests, HConfig.h.in and the banner's
+# "based on HiGHS X.Y.Z") reads the variables a project(HIGHS) would define;
+# they are set here, the version from third_party/highs/Version.txt.
+include(set-version)
+set_version(HIGHS_VERSION ${PROJECT_SOURCE_DIR}/third_party/highs)
+string(REPLACE "." ";" _highs_version_parts "${HIGHS_VERSION}")
+list(GET _highs_version_parts 0 HIGHS_VERSION_MAJOR)
+list(GET _highs_version_parts 1 HIGHS_VERSION_MINOR)
+list(GET _highs_version_parts 2 HIGHS_VERSION_PATCH)
+set(HIGHS_SOURCE_DIR ${PROJECT_SOURCE_DIR})
+set(HIGHS_BINARY_DIR ${PROJECT_BINARY_DIR})
+message(STATUS "Vendored HiGHS version: ${HIGHS_VERSION}")
 
 set(PROJECT_NAMESPACE highs)
-message(STATUS "${PROJECT_NAME} version: ${PROJECT_VERSION}")
 
 # use C++11 standard
 set(CMAKE_CXX_STANDARD 11)
@@ -39,7 +54,10 @@ if(EXISTS "${LOC_PATH}")
   message(FATAL_ERROR "You cannot build in a source directory (or any directory with a CMakeLists.txt file).
     Please make a build subdirectory. Feel free to remove CMakeCache.txt and CMakeFiles.")
 endif()
-option(FAST_BUILD "Fast build: " ON)
+# The vendored files that read FAST_BUILD (the HiGHS unit tests'
+# third_party/highs/check/CMakeLists.txt and HConfig.h.in) see the one form
+# of the build this project has.
+set(FAST_BUILD ON)
 
 find_program(GIT git)
 
@@ -80,7 +98,6 @@ message(STATUS "Build C++ library: ${BUILD_CXX}")
 option(BUILD_CXX_EXE "Build C++ executable" ON)
 message(STATUS "Build C++ executable: ${BUILD_CXX_EXE}")
 
-# rename-to-beers: off
 # The build flags' names before the solver was named Beers.  A cache or a
 # script that still sets one would otherwise be ignored without notice.
 set(_renamed_flags_set "")
@@ -105,39 +122,13 @@ if(_renamed_flags_set)
     "Beers are set:${_renamed_flags_set}\n"
     "In an existing build directory, also pass${_renamed_flags_unset}.")
 endif()
-# rename-to-beers: on
 
 option(BUILD_BEERS "Build Beers, the bilevel solver (beers)" ON)
 message(STATUS "Build Beers: ${BUILD_BEERS}")
 
 option(BUILD_TESTING "Build Tests" ON)
-option(BUILD_SHARED_EXTRAS_LIB "Build shared extras library" ON)
-message(STATUS "Build shared extras library: ${BUILD_SHARED_EXTRAS_LIB}")
 
 option(BUILD_STATIC_EXE "Build static executable" OFF)
-if (BUILD_STATIC_EXE)
-  set (BUILD_SHARED_EXTRAS_LIB OFF)
-endif()
-
-set(HIGHS_SHARED_EXTRAS_LIBRARY ${BUILD_SHARED_EXTRAS_LIB})
-
-option(FORTRAN "Build Fortran interface" OFF)
-message(STATUS "Build Fortran: ${FORTRAN}")
-option(CSHARP "Build CSharp interface" OFF)
-message(STATUS "Build CSharp: ${CSHARP}")
-
-if (FORTRAN OR CSHARP)
-  set(BUILD_SHARED_LIBS ON)
-endif()
-
-option(HIPO "Build HIPO" OFF)
-message(STATUS "Build HIPO: ${HIPO}")
-
-option(HIPO_PYTHON OFF)
-if (HIPO_PYTHON)
-  set(HIPO ON)
-  message(STATUS "Build HIPO in Python: ON, setting HIPO=ON")
-endif()
 
 include(${PROJECT_SOURCE_DIR}/beers/cmake/pristine-lp-reference.cmake)
 
@@ -146,20 +137,6 @@ include(CMakeDependentOption)
 CMAKE_DEPENDENT_OPTION(ALL_TESTS "Build all tests" OFF "BUILD_TESTING;BUILD_CXX" OFF)
 message(STATUS "Build all tests: ${ALL_TESTS}")
 
-option(BUILD_EXTRA_UNIT_TESTS "Build extra unit tests" OFF)
-if (BUILD_EXTRA_UNIT_TESTS)
-  message(STATUS "Build extra unit tests: ON")
-endif()
-
-CMAKE_DEPENDENT_OPTION(BUILD_EXTRA_UNIT_ONLY "Build extra unit tests ONLY" OFF "BUILD_EXTRA_UNIT_TESTS" OFF)
-if (BUILD_EXTRA_UNIT_ONLY)
-  message(STATUS "Build only extra unit tests: ON")
-endif()
-
-CMAKE_DEPENDENT_OPTION(BUILD_EXTRA_PROBLEM_SET "Build extra instance tests" OFF "BUILD_TESTING" OFF)
-if (BUILD_EXTRA_PROBLEM_SET)
-  message(STATUS "Build extra instance tests: ON")
-endif()
 
 option(ZLIB "ZLIB" ON)
 message(STATUS "ZLIB: ${ZLIB}")
@@ -175,80 +152,6 @@ option(HIGHS_COVERAGE "Activate the code coverage compilation" OFF)
 # See below for RelWithDeb info, todo test wip
 set(DEBUG_MEMORY "Off" CACHE STRING "Sanitizers")
 
-# emscripten
-option(EMSCRIPTEN_HTML "Emscripten HTML output" OFF)
-
-
-option(CUPDLP_GPU "Build pdlp with GPU" OFF)
-message(STATUS "Build pdlp with GPU: ${CUPDLP_GPU}")
-
-option(CUPDLP_FIND_CUDA "Build pdlp with GPU" OFF)
-message(STATUS "Use FindCUDAConf: ${CUPDLP_FIND_CUDA}")
-
-option(HIGHS_GPU_LIB "Build highs GPU as a single lib" OFF)
-message(STATUS "Build GPU with delayed loading: ${HIGHS_GPU_LIB}")
-
-# For now
-if (HIGHS_GPU_LIB)
-  set(CUPDLP_GPU ON)
-endif()
-
-if(CUPDLP_GPU AND CMAKE_VERSION VERSION_LESS "3.25.0")
-    message("CUPDLP FindCUDAConf requires CMake version minumum 3.24. Please use a higher version of CMake.")
-endif()
-
-# if (NOT LINUX)
-  # set (CUPDLP_GPU OFF)
-  # message(STATUS "CUPLDP with Nvidia is only supported on Linux at the moment. Using CPU version.")
-# endif()
-
-option(BUILD_OPENBLAS "Build OpenBLAS" OFF)
-message(STATUS "Build OpenBLAS: ${BUILD_OPENBLAS}")
-option(NO_AVX512 "Build OpenBLAS without AVX512" OFF)
-
-if (HIPO_PYTHON OR BUILD_STATIC_EXE)
-  set(NO_AVX512 ON)
-endif()
-
-if (NO_AVX512)
-  message(STATUS "Build OpenBLAS without AVX512: ON")
-endif()
-
-if (HIPO AND CSHARP)
-  message(ERROR "HIPO is only available in C++. Not yet supported in C#.")
-endif()
-if (HIPO AND FORTRAN)
-  message(ERROR "HIPO is only available in C++. Not yet supported in FORTRAN")
-endif()
-if (HIPO AND NOT FAST_BUILD)
-  message(ERROR "HIPO is only available with FAST_BUILD=ON.")
-endif()
-
-if (CUPDLP_GPU)
-  if (WIN32)
-    set(BUILD_SHARED_LIBS ON)
-  endif()
-
-  set (CUPDLP_CPU OFF)
-  message(NOTICE "Set build cuPDLP with CUDA")
-
-  if (CUPDLP_FIND_CUDA)
-    # With FindCUDAConf.cmake
-    # Need to have the CUDA_HOME environment variable set.
-    include(FindCUDAConf)
-  else()
-    # Without FindCUDAConf.cmake
-    enable_language(CUDA)
-    find_package(CUDAToolkit REQUIRED)
-
-    set(CUDA_LIBRARY-NOTFOUND, OFF)
-    set(CUDA_LIBRARY CUDA::cudart CUDA::cublas CUDA::cusparse)
-  endif()
-
-else()
-  set (CUPDLP_CPU ON)
-    set(CUDA_LIBRARY-NOTFOUND true)
-endif()
 
 if(BUILD_STATIC_EXE)
   set(BUILD_SHARED_LIBS OFF)
@@ -407,7 +310,7 @@ if (BUILD_CXX)
               "but it is not supported by the compiler. The check failed with this output:\n"
               "${check_ipo_support_output}")
     endif()
-  elseif(NOT ipo_supported OR (APPLE AND FORTRAN))
+  elseif(NOT ipo_supported)
     message(STATUS "IPO / LTO: disabled because it is not supported")
   elseif(NOT BUILD_SHARED_LIBS)
     # For a static library, we can't be sure whether the final linking will
@@ -428,10 +331,6 @@ if (BUILD_CXX)
       set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
       message(STATUS "IPO / LTO: enabled")
     endif()
-  endif()
-  if (CUPDLP_GPU AND CMAKE_INTERPROCEDURAL_OPTIMIZATION)
-      set(CMAKE_INTERPROCEDURAL_OPTIMIZATION FALSE)
-      message(STATUS "IPO / LTO is not supported at the moment when PDLP is using GPU: LTO disabled.")
   endif()
 
   if (LINUX AND CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -483,27 +382,17 @@ endif()
 
 set(CMAKE_MACOSX_RPATH TRUE)
 
-if (BUILD_DOTNET)
-    set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
-else()
-    # use, i.e. don't skip the full RPATH for the build tree
-    set(CMAKE_SKIP_BUILD_RPATH FALSE)
+# use, i.e. don't skip the full RPATH for the build tree
+set(CMAKE_SKIP_BUILD_RPATH FALSE)
 
-    # when building, don't use the install RPATH already
-    # (but later on when installing)
-    set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
-    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
-endif()
+# when building, don't use the install RPATH already
+# (but later on when installing)
+set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
+set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 # In your CMakeLists.txt
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli;libs")
 
-
-if(NOT FAST_BUILD)
-  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${HIGHS_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR})
-  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${HIGHS_BINARY_DIR}/${CMAKE_INSTALL_BINDIR})
-  set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${HIGHS_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR})
-endif()
 
 include(CheckCXXCompilerFlag)
 if (NOT HIGHS_COVERAGE AND NOT APPLE)
@@ -540,16 +429,6 @@ if(NOT(${HIGHS_NO_DEFAULT_THREADS} STREQUAL "OFF"))
 	message(STATUS "Default multithreading: disabled")
 endif()
 
-# For debug of cuda locally
-
-# does not work with older CMake
-# add_compile_options("$<$<AND:$<CONFIG:Debug,RelWithDebInfo>,$<COMPILE_LANGUAGE:CUDA>>:-G>")
-
-# add_compile_options("$<$<COMPILE_LANGUAGE:CUDA>:-G>")
-
-if (CUPDLP_GPU AND UNIX)
-  add_compile_options("-Wno-deprecated-declarations")
-endif()
 # add_compile_options("-Wno-implicit-function-declaration")
 
 # set(CMAKE_C_FLAGS "-Wno-deprecated-declarations")
@@ -589,28 +468,6 @@ if(MSVC)
   # add_definitions(-D_ITERATOR_DEBUG_LEVEL=0)
 endif()
 
-if(NOT FAST_BUILD OR FORTRAN)
-  include(CheckLanguage)
-  check_language("Fortran")
-  if(CMAKE_Fortran_COMPILER)
-    enable_language(Fortran)
-    set(FORTRAN_FOUND ON)
-  else()
-    set(FORTRAN_FOUND OFF)
-  endif(CMAKE_Fortran_COMPILER)
-endif()
-
-if(NOT FAST_BUILD OR CSHARP)
-  include(CheckLanguage)
-  check_language("CSharp")
-  if(CMAKE_CSharp_COMPILER)
-    enable_language(CSharp)
-    set(CSHARP_FOUND ON)
-  else()
-    set(CSHARP_FOUND OFF)
-  endif(CMAKE_CSharp_COMPILER)
-endif()
-
 # if zlib is found, then we can enable reading zlib-compressed input
 if(ZLIB AND NOT TARGET ZLIB::ZLIB)
   find_package(ZLIB 1.2.3)
@@ -619,12 +476,23 @@ endif()
 if (NOT CMAKE_INSTALL_DOCDIR STREQUAL "" AND BUILD_CXX)
   install(FILES
       README.md
-      README_HiGHS.md
       LICENSE.txt
       AUTHORS
       CITATION.cff
       CODE_OF_CONDUCT.md
       DESTINATION ${CMAKE_INSTALL_DOCDIR})
+  install(FILES third_party/highs/README.md
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME README_HiGHS.md)
+  # The licences of the vendored HiGHS code and of the third-party code it
+  # carries (pdqsort, zstr), which libbeers and its headers contain.
+  install(FILES third_party/highs/LICENSE.txt
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME LICENSE_HiGHS.txt)
+  install(FILES third_party/highs/THIRD_PARTY_NOTICES.md
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME THIRD_PARTY_NOTICES_HiGHS.md)
+  install(FILES third_party/highs/extern/pdqsort/license.txt
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME LICENSE_pdqsort.txt)
+  install(FILES third_party/highs/extern/zstr/LICENSE
+      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME LICENSE_zstr.txt)
 endif()
 
 # Set default generator based on platform
@@ -640,7 +508,7 @@ endif()
 # string(TIMESTAMP TODAY "%Y-%m-%d")
 # message(STATUS "Compilation date: " ${TODAY})
 
-configure_file(${PROJECT_SOURCE_DIR}/highs/HConfig.h.in ${HIGHS_BINARY_DIR}/HConfig.h)
+configure_file(${PROJECT_SOURCE_DIR}/third_party/highs/highs/HConfig.h.in ${HIGHS_BINARY_DIR}/HConfig.h)
 
 if (NOT DEBUG_MEMORY STREQUAL "Off")
   if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
@@ -726,7 +594,7 @@ elseif (DEBUG_MEMORY STREQUAL "Memory")
 endif()
 
 # HiGHS coverage update in progress
-if(FAST_BUILD AND HIGHS_COVERAGE)
+if(HIGHS_COVERAGE)
   if(WIN32)
     message(FATAL_ERROR "Error: code coverage analysis is only available under Linux for now.")
   endif()
@@ -767,8 +635,8 @@ if(FAST_BUILD AND HIGHS_COVERAGE)
   #   COMMAND ${LCOV_PATH} -d bin -c -o cov.info --ignore-errors empty
   #   COMMAND ${LCOV_PATH} --remove "*/usr/include/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
   # COMMAND ${LCOV_PATH} --remove "*/usr/lib/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
-  # COMMAND ${LCOV_PATH} --remove "extern/pdqsort/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
-  # COMMAND ${LCOV_PATH} --remove "extern/zstr/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
+  # COMMAND ${LCOV_PATH} --remove "third_party/highs/extern/pdqsort/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
+  # COMMAND ${LCOV_PATH} --remove "third_party/highs/extern/zstr/*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
   # COMMAND ${LCOV_PATH} --remove "app/cxxopts*" -o ${CMAKE_BINARY_DIR}/cov.info.cleaned
   # COMMAND ${GENHTML_PATH} ${CMAKE_BINARY_DIR}/cov.info.cleaned -o ${CMAKE_BINARY_DIR}/cov_report
   #   VERBATIM
@@ -777,173 +645,36 @@ if(FAST_BUILD AND HIGHS_COVERAGE)
 
 endif()
 
-if(NOT FAST_BUILD)
-  # For the moment keep above coverage part in case we are testing at CI.
-  option(CI "CI extended tests" ON)
+CMAKE_DEPENDENT_OPTION(BUILD_CXX_EXAMPLE "Build cxx example" ON "BUILD_EXAMPLES;BUILD_CXX" OFF)
+message(STATUS "Build C++ example: ${BUILD_CXX_EXAMPLE}")
 
-  # Coverage part
-  # 'make coverage' to start the coverage process
-  option(HIGHS_COVERAGE "Activate the code coverage compilation" OFF)
+include(cpp-highs)
 
-  if(HIGHS_COVERAGE)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-      set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}    -O0 --coverage")
-      set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}  -O0 --coverage")
-      set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -O0 --coverage")
-    endif()
-
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-      set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}   -fprofile-arcs -ftest-coverage -Xclang -coverage-cfg-checksum -Xclang -coverage-no-function-names-in-data -Xclang -coverage-version='408*'")
-      set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -fprofile-arcs -ftest-coverage -Xclang -coverage-cfg-checksum -Xclang -coverage-no-function-names-in-data -Xclang -coverage-version='408*'")
-    endif()
-  endif()
-
-  if(HIGHS_COVERAGE)
-    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT CMAKE_BUILD_TYPE STREQUAL "DEBUG")
-      message(FATAL_ERROR "Warning: to enable coverage, you must compile in DEBUG mode")
-    endif()
-  endif()
-
-  if(HIGHS_COVERAGE)
-    if(WIN32)
-      message(FATAL_ERROR "Error: code coverage analysis is only available under Linux for now.")
-    endif()
-
-    find_program(GCOV_PATH gcov)
-    find_program(LCOV_PATH lcov)
-    find_program(GENHTML_PATH genhtml)
-
-    if(NOT GCOV_PATH)
-      message(FATAL_ERROR "gcov not found! Please install lcov and gcov. Aborting...")
-    endif()
-
-    if(NOT LCOV_PATH)
-      message(FATAL_ERROR "lcov not found! Please install lcov and gcov. Aborting...")
-    endif()
-
-    if(NOT GENHTML_PATH)
-      message(FATAL_ERROR "genhtml not found! Please install lcov and gcov. Aborting...")
-    endif()
-
-    # Capturing lcov counters and generating report
-    if(NOT CI)
-      add_custom_target(coverage
-        COMMAND ${LCOV_PATH} --directory ${CMAKE_BINARY_DIR} --zerocounters
-        COMMAND ${LCOV_PATH} --capture --initial --directory ${CMAKE_BINARY_DIR}/bin --output-file ${CMAKE_BINARY_DIR}/coverage.info
-        COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_BINARY_DIR} ${CMAKE_CTEST_COMMAND} -LE "(LONG|FAIL)" || true
-        COMMAND ${LCOV_PATH} --capture --directory ${CMAKE_BINARY_DIR}/bin --directory ${CMAKE_BINARY_DIR}/highs --directory ${CMAKE_BINARY_DIR}/app --directory ${CMAKE_BINARY_DIR}/check --output-file ${CMAKE_BINARY_DIR}/coverage.info
-        COMMAND ${LCOV_PATH} --remove "*/usr/include/*" --output-file ${CMAKE_BINARY_DIR}/coverage.info.cleaned
-        COMMAND ${GENHTML_PATH} -o ${CMAKE_BINARY_DIR}/coverage ${CMAKE_BINARY_DIR}/coverage.info.cleaned
-        COMMAND ${CMAKE_COMMAND} -E remove ${CMAKE_BINARY_DIR}/coverage.info.cleaned
-        VERBATIM
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-        COMMENT "Resetting code coverage counters to zero.
-    Processing code coverage counters and generating report.
-    You can zip the directory ${CMAKE_BINARY_DIR}/coverage and upload the content to a web server.")
-    else()
-      add_custom_target(ci_cov
-        COMMAND ${LCOV_PATH} --directory ${CMAKE_BINARY_DIR} --zerocounters
-        COMMAND ${LCOV_PATH} --capture --initial --directory ${CMAKE_BINARY_DIR}/bin --output-file ${CMAKE_BINARY_DIR}/coverage.info
-        COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_BINARY_DIR} ${CMAKE_CTEST_COMMAND} -LE "(LONG|FAIL)" || true
-        COMMAND ${LCOV_PATH} --capture --directory ${CMAKE_BINARY_DIR}/bin --directory ${CMAKE_BINARY_DIR}/highs --directory ${CMAKE_BINARY_DIR}/app --directory ${CMAKE_BINARY_DIR}/check --output-file ${CMAKE_BINARY_DIR}/coverage.info
-        VERBATIM
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-        COMMENT "Resetting code coverage counters to zero.")
-    endif()
-  endif()
-
-  include_directories(
-    ${HIGHS_BINARY_DIR}
-    ${PROJECT_SOURCE_DIR}/app
-    ${PROJECT_SOURCE_DIR}/extern
-    ${PROJECT_SOURCE_DIR}/extern/zstr
-    ${PROJECT_SOURCE_DIR}/highs
-    ${PROJECT_SOURCE_DIR}/highs/io
-    ${PROJECT_SOURCE_DIR}/highs/pdlp/cupdlp
-    ${PROJECT_SOURCE_DIR}/highs/pdlp/hipdlp
-    ${PROJECT_SOURCE_DIR}/highs/ipm/ipx
-    ${PROJECT_SOURCE_DIR}/highs/ipm/basiclu
-    ${PROJECT_SOURCE_DIR}/highs/lp_data
-    ${PROJECT_SOURCE_DIR}/highs/mip
-    ${PROJECT_SOURCE_DIR}/highs/model
-    ${PROJECT_SOURCE_DIR}/highs/presolve
-    ${PROJECT_SOURCE_DIR}/highs/qpsolver
-    ${PROJECT_SOURCE_DIR}/highs/simplex
-    ${PROJECT_SOURCE_DIR}/highs/test_kkt
-    ${PROJECT_SOURCE_DIR}/highs/util)
-
-  # explicitly switch on colored output for ninja
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    if(CMAKE_GENERATOR STREQUAL "Ninja")
-      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fdiagnostics-color=always")
-    endif()
-  endif()
-
-  # if(CMAKE_BUILD_TYPE STREQUAL Debug OR CMAKE_BUILD_TYPE STREQUAL debug)
-  #   enable_cxx_compiler_flag_if_supported("-D_GLIBCXX_DEBUG")
-  # endif()
-
-  # Targets
-  add_subdirectory(highs)
-  add_subdirectory(app)
-  if(BUILD_TESTING)
-    enable_testing()
-    add_subdirectory(check)
-  endif()
-
-else(FAST_BUILD)
-  message(STATUS "FAST_BUILD set to on.")
-
-
-  CMAKE_DEPENDENT_OPTION(BUILD_CXX_EXAMPLE "Build cxx example" ON "BUILD_EXAMPLES;BUILD_CXX" OFF)
-  message(STATUS "Build C++ example: ${BUILD_CXX_EXAMPLE}")
-  CMAKE_DEPENDENT_OPTION(BUILD_CSHARP_EXAMPLE "Build CSharp example" ON "BUILD_EXAMPLES;CSHARP" OFF)
-  message(STATUS "Build CSharp example: ${BUILD_CSHARP_EXAMPLE}")
-  CMAKE_DEPENDENT_OPTION(BUILD_DOTNET "Build dotnet package" OFF "BUILD_EXAMPLES;CSHARP" OFF)
-  message(STATUS "Build dotnet package: ${BUILD_DOTNET}")
-
-  # CMAKE_DEPENDENT_OPTION(BUILD_CSHARP_EXAMPLE "Build Python example" ON "BUILD_EXAMPLES;PYTHON" OFF)
-  # message(STATUS "Build CSharp example: ${BUILD_CSHARP_EXAMPLE}")
-
-  include(cpp-highs)
-
-  if(BUILD_CXX AND NOT HIPO_PYTHON)
-    add_subdirectory(app)
-    add_subdirectory(examples)
-  endif()
-
-  if(BUILD_TESTING AND NOT HIPO_PYTHON)
-    enable_testing()
-    add_subdirectory(check)
-  endif()
-
-  option(USE_DOTNET_STD_21 "Use .Net Standard 2.1 support" ON)
-  message(STATUS ".Net: Use .Net Framework 2.1 support: ${USE_DOTNET_STD_21}")
-
-  include(dotnet)
-
-  if(EXP)
-    add_executable(doctest)
-
-    # target_sources(doctest PRIVATE check/doctest/TestPresolveColumnSingletons.cpp)
-    target_sources(doctest PRIVATE check/doctest/TestPresolveIssue.cpp)
-
-    if(NOT APPLE)
-      # triggers hanging on macOS
-      target_sources(doctest PRIVATE check/doctest/TestGas11.cpp)
-    endif()
-
-    target_include_directories(doctest PRIVATE extern)
-    target_link_libraries(doctest highs)
-  endif()
-
+if(BUILD_CXX)
+  add_subdirectory(beers/app app)
+  add_subdirectory(third_party/highs/examples examples)
 endif()
 
-if (HIPO_PYTHON)
-  add_subdirectory(highspy)
-else()
-  add_subdirectory(extern)
+if(BUILD_TESTING)
+  enable_testing()
+  add_subdirectory(third_party/highs/check check)
 endif()
+
+if(EXP)
+  add_executable(doctest)
+
+  # target_sources(doctest PRIVATE check/doctest/TestPresolveColumnSingletons.cpp)
+  target_sources(doctest PRIVATE check/doctest/TestPresolveIssue.cpp)
+
+  if(NOT APPLE)
+    # triggers hanging on macOS
+    target_sources(doctest PRIVATE check/doctest/TestGas11.cpp)
+  endif()
+
+  target_include_directories(doctest PRIVATE extern)
+  target_link_libraries(doctest libbeers)
+endif()
+
 
 # Prevent nested directory structure in the archive
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
@@ -990,33 +721,28 @@ endif()
 
 # Set CPack filename
 if(BUILD_STATIC_EXE)
-  if (HIPO)
-    set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-static-apache")
-  else()
-    set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-static-mit")
-  endif()
+  set(CPACK_PACKAGE_FILE_NAME "beers-${BEERS_LIBRARY_VERSION}-${PLATFORM}-static-mit")
 else()
-  if (HIPO)
-    set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-apache")
-  else()
-    set(CPACK_PACKAGE_FILE_NAME "highs-${VERSION}-${PLATFORM}-mit")
-  endif()
+  set(CPACK_PACKAGE_FILE_NAME "beers-${BEERS_LIBRARY_VERSION}-${PLATFORM}-mit")
 endif()
 
-set(CPACK_PACKAGE_NAME "HiGHS")
-set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
-set(CPACK_PACKAGE_VERSION_MAJOR "${HIGHS_VERSION_MAJOR}")
-set(CPACK_PACKAGE_VERSION_MINOR "${HIGHS_VERSION_MINOR}")
-set(CPACK_PACKAGE_VERSION_PATCH "${HIGHS_VERSION_PATCH}")
-set(CPACK_PACKAGE_VENDOR "University of Edinburgh")
+set(CPACK_PACKAGE_NAME "Beers")
+set(CPACK_PACKAGE_VERSION ${BEERS_LIBRARY_VERSION})
+string(REPLACE "." ";" _beers_version_parts "${BEERS_LIBRARY_VERSION}")
+list(GET _beers_version_parts 0 CPACK_PACKAGE_VERSION_MAJOR)
+list(GET _beers_version_parts 1 CPACK_PACKAGE_VERSION_MINOR)
+list(GET _beers_version_parts 2 CPACK_PACKAGE_VERSION_PATCH)
+set(CPACK_PACKAGE_VENDOR "Thomas Kleinert, Henri Lefebvre, Martin Schmidt")
+set(CPACK_PACKAGE_CONTACT "The Beers authors <cheers@beers-solver.com>")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/thkleinert/Beers")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "\
-Open source serial and parallel solvers for large-scale sparse \
-linear programming (LP), mixed-integer programming (MIP), and \
-quadratic programming (QP) models")
+Beers, a solver for linear bilevel optimization problems: the beers \
+executable and the libbeers library with its headers; libbeers contains \
+a fork of HiGHS 1.15.1")
 
 set(CPACK_COMPONENTS_ALL cli libs)
-set(CPACK_COMPONENT_CLI_DISPLAY_NAME "HiGHS CLI (static)")
-set(CPACK_COMPONENT_LIBS_DISPLAY_NAME "HiGHS Libraries")
+set(CPACK_COMPONENT_CLI_DISPLAY_NAME "Beers executable")
+set(CPACK_COMPONENT_LIBS_DISPLAY_NAME "Beers library")
 
 if(NOT CPack_CMake_INCLUDED)
   include(CPack)

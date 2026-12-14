@@ -19,7 +19,7 @@
 #include "beers/lp_iface/BeersSimplex.h"
 #include "beers/lp_iface/LpRequestDump.h"
 #include "beers/lp_iface/LpRouteTally.h"
-#include "beers/mip/HighsAuxiliarySolve.h"
+#include "beers/mip/AuxiliarySolve.h"
 #include "simplex/SimplexConst.h"
 
 namespace {
@@ -37,10 +37,9 @@ LpSolutionStatus solutionStatusOf(const HighsInt status) {
 }
 // Whether a solve with this method and these options runs the simplex,
 // which goes through the object's per-solve entry (Highs::resolve);
-// interior point, first order, centring and iCrash solves keep the
-// skeleton's entries.  iCrash overrides any method.
+// interior point and centring solves keep the skeleton's entries.
 bool solvesBySimplex(const LpMethod method, const HighsOptions& options) {
-  if (options.run_centring || options.icrash) return false;
+  if (options.run_centring) return false;
   if (method == LpMethod::kDualSimplex || method == LpMethod::kPrimalSimplex)
     return true;
   if (method != LpMethod::kDefault) return false;
@@ -162,10 +161,7 @@ LpMethod BeersObjectLp::effectiveMethodOf(const HighsOptions& options,
                                           const LpMethod method) {
   // Options that override any method choice, explicit ones included (a
   // request's method only sets `solver`):
-  //  icrash        calledOptimizeModel runs ICrash first, which polls no
-  //                callback and counts no ticks: honours nothing
   //  run_centring  solveLp runs IPX (HighsSolve.cpp, use_only_ipm)
-  if (options.icrash) return LpMethod::kDefault;
   if (options.run_centring) return LpMethod::kBarrier;
   if (method != LpMethod::kDefault) return method;
   const std::string& solver = options.solver;
@@ -173,9 +169,8 @@ LpMethod BeersObjectLp::effectiveMethodOf(const HighsOptions& options,
     return options.simplex_strategy == kSimplexStrategyPrimal
                ? LpMethod::kPrimalSimplex
                : LpMethod::kDualSimplex;
-  if (solver == kIpmString || solver == kIpxString || solver == kHipoString)
+  if (solver == kIpmString || solver == kIpxString)
     return LpMethod::kBarrier;
-  if (solver == kPdlpString) return LpMethod::kFirstOrder;
   return LpMethod::kDefault;  // unknown: honours nothing
 }
 
@@ -199,14 +194,14 @@ const uint32_t BeersObjectLp::kCapabilities =
     kLpCapabilityFarkasRay | kLpCapabilityTableau |
     kLpCapabilityIterateSnapshot | kLpCapabilityDualEdgeWeights |
     kLpCapabilityPrimalSimplex | kLpCapabilityBarrier | kLpCapabilityCrossover |
-    kLpCapabilityFirstOrder | kLpCapabilityPrimalStart;
+    kLpCapabilityPrimalStart;
 
 // ---- Model and basis conversions --------------------------------------------------
 
 void BeersObjectLp::toHighsBasis(const LpBasis& from, HighsBasis& to) {
   to.valid = from.valid;
   to.alien = !from.exact;
-  // was_alien only feeds a debug assertion in HEkk::setBasis; an exact
+  // was_alien only feeds a developer log line in Highs::setBasis; an exact
   // basis from getBasis() after a solve has was_alien = false.
   to.was_alien = !from.exact;
   to.col_status.resize(from.col_status.size());
@@ -405,12 +400,6 @@ HighsStatus BeersObjectLp::setOption(const std::string& name,
   return lp_.setOptionValue(name, value);
 }
 
-bool BeersObjectLp::barrierSolverAvailable(const std::string& solver) {
-  Highs probe;
-  probe.setOptionValue("output_flag", false);
-  return probe.setOptionValue("solver", solver) == HighsStatus::kOk;
-}
-
 HighsStatus BeersObjectLp::passOptions(const HighsOptions& options) {
   lp_.dropSimplexRetainedStates();
   HighsStatus status = lp_.passOptions(options);
@@ -546,9 +535,6 @@ LpReturn BeersObjectLp::configure(const LpSettings& settings) {
     case LpMethod::kBarrier:
       status = worseStatus(status, lp_.setOptionValue("solver", barrier_solver_));
       break;
-    case LpMethod::kFirstOrder:
-      status = worseStatus(status, lp_.setOptionValue("solver", kPdlpString));
-      break;
   }
   return lpReturn(status);
 }
@@ -588,7 +574,7 @@ LpReturn BeersObjectLp::applyRequest(const LpSolveRequest& request,
   if (request.time_limit < kLpInf) {
     saved.time_limit = options.time_limit;
     saved.time_limit_set = true;
-    // Never negative: IPX and HiPO read a negative limit as "none".
+    // Never negative: IPX reads a negative limit as "none".
     status = worseStatus(
         status, lp_.setOptionValue(
                     "time_limit", std::max(lp_.getRunTime() + request.time_limit, 0.0)));
@@ -655,9 +641,6 @@ LpReturn BeersObjectLp::applyRequest(const LpSolveRequest& request,
       case LpMethod::kBarrier:
         status = worseStatus(status, lp_.setOptionValue("solver", barrier_solver_));
         break;
-      case LpMethod::kFirstOrder:
-        status = worseStatus(status, lp_.setOptionValue("solver", kPdlpString));
-        break;
     }
   }
   return lpReturn(status);
@@ -685,7 +668,7 @@ LpReturn BeersObjectLp::applyThreadPolicy() {
   HighsStatus status = HighsStatus::kOk;
   // Applied at solve time, not restored; only an actual change is written.
   if (settings_.threads == LpThreads::kSerial) {
-    const HighsInt threads = auxiliarySolveThreads();
+    const HighsInt threads = beers::mip::auxiliarySolveThreads();
     if (options.threads != threads)
       status = worseStatus(status, lp_.setOptionValue("threads", threads));
     if (options.parallel != kHighsOffString)

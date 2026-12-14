@@ -2,8 +2,9 @@
 /// @file
 /// @brief  Out-of-line bodies for InstanceLoader (see instance_loader.h): MPS
 ///         + .aux parsing and the assembly of InstanceData (variable/constraint
-///         index conversion maps, the C/D/H matrix splits, quadratic
-///         expressions).  The small constructors stay inline in the header.
+///         index conversion maps, the C/D/H matrix splits, the refusal of a
+///         quadratic objective).  The small constructors stay inline in the
+///         header.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -338,12 +339,7 @@ InstanceLoader::get_constraint_index_conversion_map(const ::beers::util::HgsAllC
 void
 InstanceLoader::objectives()
       {
-	HuGu();
-	// The lower-level quadratic objective (Hl/Gl) used to be read from a
-	// quadratic constraint, but HiGHS does not support quadratic
-	// constraints (hgs_num_qconstrs is hardcoded 0), so Hl_/Gl_ always
-	// stay empty.
-	ensure(Hl_.num_nonzeros() == 0); // Hl should be empty!
+	refuse_quadratic_objective();
 	cu_du();
 	cl_dl();
 	ensure(cl_.num_nonzeros() == 0); // cl should be empty!
@@ -523,37 +519,11 @@ InstanceLoader::constraints(const ::beers::util::HgsAllConstrsLhs& all_constrs_l
       }
 
 void
-InstanceLoader::HuGu()
+InstanceLoader::refuse_quadratic_objective()
       {
-	// get number of quadratic non-zeros in objective
-	Count num_qnzs = ::beers::util::hgs_num_qnzs(mps_model_);
-
-	// build vectors of appropriate size
-	IndexVector col_var_idxs(num_qnzs);
-	IndexVector row_var_idxs(num_qnzs);
-
-	// fill vectors, i.e., get coeffs
-	RealVector coeffs = ::beers::util::hgs_qobj_coeffs(mps_model_, num_qnzs, col_var_idxs, row_var_idxs);
-
-	// get optimization sense
-	int model_sense = ::beers::util::hgs_model_sense(mps_model_);
-
-	// convert original variable indices to ordered variable indices
-	Count col_pos = 0;
-	for (Index idx : col_var_idxs)
-	  {
-	    col_var_idxs[col_pos] = orig_var_idx_to_ordered_var_idx_[idx];
-	    ++col_pos;
-	  }
-	Count row_pos = 0;
-	for (Index idx : row_var_idxs)
-	  {
-	    row_var_idxs[row_pos] = orig_var_idx_to_ordered_var_idx_[idx];
-	    ++row_pos;
-	  }
-
-	quadratic_expression_to_matrices(Hu_, Gu_, col_var_idxs, row_var_idxs,
-					   coeffs, model_sense);
+	if (::beers::util::hgs_num_qnzs(mps_model_) > 0)
+	  throw beers::util::DefaultException("InstanceLoader",
+					      kQuadraticObjectiveRefusal);
       }
 
 void
@@ -602,57 +572,6 @@ InstanceLoader::cl_dl()
 	    if (coeff != Real(0))
 	      {
 		dl_.add_entry(ordered_var_idx, coeff);
-	      }
-	  }
-      }
-
-void
-InstanceLoader::quadratic_expression_to_matrices(SparseMatrix& x_mat,
-					 SparseMatrix& y_mat,
-					 IndexVector& col_var_idxs,
-					 IndexVector& row_var_idxs,
-					 RealVector& coeffs,
-					 IntValue sense)
-      {
-
-	for (Count i = 0; i < Count(coeffs.size()); i++)
-	  {
-	    Index row_var_idx = row_var_idxs[i];
-	    Index col_var_idx = col_var_idxs[i];
-	    if (row_var_idx >= ul_num_vars_)
-	      {
-		// only y*y products are allowed
-		ensure(col_var_idx >= ul_num_vars_);
-
-		// add entries
-		// diagonal entry?
-		if (col_var_idx == row_var_idx)
-		  {
-		    y_mat.add_entry(col_var_idx, row_var_idx, 2 * sense *coeffs[i]);
-		  }
-		else
-		  {
-		    // both triangles stored so consumers can iterate all nonzeros
-		    // without symmetry-awareness
-		    y_mat.add_entry(col_var_idx, row_var_idx, sense * coeffs[i]);
-		    y_mat.add_entry(row_var_idx, col_var_idx, sense * coeffs[i]);
-		  }
-	      }
-	    // belongs to x_mat?
-	    else
-	      {
-		// only x*x products are allowed
-		ensure(row_var_idx < ul_num_vars_);
-		ensure(col_var_idx < ul_num_vars_);
-		if (col_var_idx == row_var_idx)
-		  {
-		    x_mat.add_entry(col_var_idx, row_var_idx, 2 * sense * coeffs[i]);
-		  }
-		else
-		  {
-		    x_mat.add_entry(col_var_idx, row_var_idx, sense * coeffs[i]);
-		    x_mat.add_entry(row_var_idx, col_var_idx, sense * coeffs[i]);
-		  }
 	      }
 	  }
       }

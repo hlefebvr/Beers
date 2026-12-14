@@ -30,14 +30,15 @@ BEERS_NODE_HEUR_START=0 drops the warm-up.  Both modes run -r lp-lp.
            32-64 busy).  The -t limit is a hang guard only.  Before, a 20 s
            wall limit ended the run: on a busy machine the root used it up
            and the tree got less than one heartbeat (issue #116).
-  async    uses mod010-0.500000 (a pure-pair model).
-  barrier  -j 2: the barrier loop, which runs a bilevel model whose
-           presolved KKT model has no complementarity pairs (the exact
-           strong-duality row of rndgraph-80_3-3-3_002), under a node
-           limit.  The loop ramps its workers at once.  The run repeats
-           exactly (nodes, LP iterations, calls: observed 2009 nodes, 9
-           syncs, 130 replayed of 131 calls), although the banner says
-           `Deterministic no`.
+  The mode uses mod010-0.500000 (a pure-pair model).
+  barrier  -j 2: the barrier loop, which runs a model whose presolved KKT
+           model has no complementarity pairs, under a node limit:
+           synth_barrier_mkp under -r mip-lp, a leader of 70 binaries in
+           five correlated knapsack rows over a follower without rows,
+           which the bilevel presolve resolves; the root heuristics are
+           off (root PADM would solve the leader problem at the root).  Under -r mip-lp a leader with
+           integer columns gets the node heuristics since issue #104, so
+           the hook is installed.  The loop ramps its workers at once.
 
 Each mode has a -j 1 control: node calls, and nothing deferred.
 
@@ -52,9 +53,9 @@ from pathlib import Path
 mode, solver, root = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
 ENV.update(BEERS_PADM_DEBUG="1", BEERS_NODE_HEUR_START="0",
-           BEERS_TEST_PADM_NODE_FREQ="1")
-INSTANCE = ("benchmark-pure-integer/mod010-0.500000" if mode == "async" else
-            "benchmark-network-interdiction/rndgraph-80_3-3-3_002")
+           BEERS_TEST_PADM_NODE_FREQ="1", BEERS_ALLOW_MIP_LP="1")
+INSTANCE = {"async": ("benchmark-pure-integer/mod010-0.500000", "lp-lp"),
+            "barrier": ("synthetic/synth_barrier_mkp", "mip-lp")}
 CAP = 16  # HighsMipSolverData::kMaxDeferredNodeQueries
 CALL_RE = re.compile(r"^\[padm-node-debug\] node query", re.M)
 HOOK_RE = re.compile(r"^\[node-hook\] deferred node points: buffered=(\d+) "
@@ -66,7 +67,8 @@ FIELDS = ("buffered", "evicted", "replayed", "discarded", "unreplayed",
 
 def run(threads, *args, env=None, codes=(0, 3, 8)):
     # 3: the time limit, 8: the node limit
-    p = subprocess.run([solver, "-i", str(root / INSTANCE), "-r", "lp-lp",
+    instance, relax = INSTANCE[mode]
+    p = subprocess.run([solver, "-i", str(root / instance), "-r", relax,
                         "-j", str(threads), "-V", *args],
                        env=dict(ENV, **(env or {})), text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -108,9 +110,9 @@ def deferred(out, tree):
 
 if mode == "async":
     env = {"BEERS_TICKS_PER_SEC": "1e6"}
-    out1 = run(1, "-t", "120", "--highs-option", "mip_max_nodes=200", env=env)
+    out1 = run(1, "-t", "120", "-o", "mip_max_nodes=200", env=env)
     control(out1)
-    out2 = run(2, "-t", "240", "--highs-option", "mip_max_nodes=2000", env=env)
+    out2 = run(2, "-t", "240", "-o", "mip_max_nodes=2000", env=env)
     d = deferred(out2, "asynchronous")
     pauses = re.search(r"^\[async-tree\] .* pauses=(\d+)", out2, re.M)
     assert pauses and int(pauses.group(1)) >= 1, out2
@@ -122,12 +124,14 @@ if mode == "async":
           f"calls, {pauses.group(1)} pauses, {d}")
 elif mode == "barrier":
     env = {"BEERS_TICKS_PER_SEC": "1e6"}
-    out1 = run(1, "-t", "120", "--highs-option", "mip_max_nodes=600", env=env)
+    # without the root heuristics: root PADM's MIP first block is the whole
+    # leader problem here and would close the tree at the root; node PADM
+    # (the hook) stays on
+    off = ("-o", "bilevel_root_heuristics=off")
+    out1 = run(1, "-t", "120", "-o", "mip_max_nodes=600", *off, env=env)
     control(out1)
-    out2 = run(2, "-t", "120", "--highs-option", "mip_max_nodes=2000", env=env)
+    out2 = run(2, "-t", "120", "-o", "mip_max_nodes=2000", *off, env=env)
     d = deferred(out2, "barrier loop")
-    # observed: 9 syncs, 130 replayed of 131 calls; without the replay the
-    # -j 2 run would make only the calls before the workers exist
     assert d["syncs"] >= 3, d
     assert d["replayed"] >= 2 * CAP, d
     print(f"barrier: -j 1 {calls(out1)} node calls; -j 2 {calls(out2)} node "

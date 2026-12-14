@@ -295,14 +295,6 @@ enum ExtraCycle : int {
   kXRefactorObjective,
   kExtraCycleCount
 };
-// Counters::updateCycles: the update block (kXUpdates) split.
-enum UpdateCycle : int {
-  kUpdDual = 0,      // dual update (verify touches, d over alphaRow, group signs)
-  kUpdPrimalWeight,  // primal / weight loop
-  kUpdMarks,         // the branch-free mark pass
-  kUpdGather,        // position-array gathers
-  kUpdateCycleCount
-};
 // Counters::primalCycles: primal phase 2.
 enum PrimalCycle : int {
   kPrimPricing = 0,
@@ -314,7 +306,7 @@ enum PrimalCycle : int {
   kPrimCostEntry,   // cost-edit entry
   kPrimalCycleCount
 };
-// Counters::passCycles / passCalls: per-solve pass anatomy.
+// Counters::passCycles: per-solve pass anatomy.
 enum PassCycle : int {
   kPassInstallRefactor = 0,  // install refactor + recompute
   kPassInstallEligible,      // install eligible partition
@@ -330,25 +322,6 @@ enum PassCycle : int {
   kPassSpare,
   kPassCycleCount
 };
-// Counters::exchangeDeclines: exchange attempts declined.
-enum ExchangeDecline : int {
-  kExchNoState = 0,  // state / factor
-  kExchTooMany,      // > exchangeMax
-  kExchBudget,       // update budget
-  kExchSmallPivot,
-  kExchRejected,  // update rejected
-  kExchangeDeclineCount
-};
-// Counters::fullVerifyReasons: why the full pass ran.
-enum FullVerifyReason : int {
-  kVerifyNoBase = 0,  // refactor, recompute, restore, failure
-  kVerifyPeriod,
-  kVerifyDirty,   // dirty work above the fraction
-  kVerifyShifts,  // shifts outstanding
-  kFullVerifyReasonCount
-};
-// Counters::driftHist / driftNetHist bins.
-constexpr int kDriftBins = 5;
 
 struct Counters {
   int64_t solves = 0;
@@ -359,11 +332,6 @@ struct Counters {
   int64_t boundFlips = 0;  // BFRT flips
   int64_t refactors = 0;
   int64_t refactorReasons[kRefactorReasonCount] = {};  // by RefactorReason
-  // Fresh-from-current-factor recomputes (before Optimal),
-  // their max relative drift and how many exceeded 1 (claims) / 1e3
-  // (refactor).
-  int64_t ffcRuns = 0, ffcOver1 = 0, ffcRefactors = 0;
-  double ffcMaxDrift = 0;
   int64_t accuracyFailures = 0;
   int64_t rejectedRows = 0;
   // Recovery restarts (Config::recoverDeclines) by step and by the
@@ -373,14 +341,11 @@ struct Counters {
   int64_t recoveryAnswered[kRecoveryCount][kDeclineCount] = {};
   int64_t recoveryIterations[kRecoveryCount] = {};
   int64_t rejectRefactors = 0;  // standalone: rejected rows retried from a fresh factor
-  int64_t smallPivots = 0;      // recovery standalone step: pivots below the pivot threshold
-  int64_t unprovenRechecks = 0;  // recovery standalone step: unproven rows met again from a fresh factor
-  // The tolerance claim (DualSimplex::recover): no-candidate rows of the
-  // standalone step whose ray passed the tolerance test (candidates), and
-  // solves the chain left Unreliable that were answered Infeasible by one
-  // (Result::proof kTolerance, or kExact for a ray without an entry on an
-  // unbounded side that the certified rule had refused).
-  int64_t toleranceCandidates = 0;
+  // The tolerance claim (DualSimplex::recover): solves the chain left
+  // Unreliable that were answered Infeasible by a no-candidate row of the
+  // standalone step whose ray passed the tolerance test (Result::proof
+  // kTolerance, or kExact for a ray without an entry on an unbounded side
+  // that the certified rule had refused).
   int64_t toleranceClaims = 0;
   // Restarts of the chain from the basis that pivots in an entry below
   // the candidate tolerance only in the scaled LP (noteSmallPivotStart),
@@ -392,13 +357,12 @@ struct Counters {
   // point was proven only after the solve with tightened rows
   // (smallPivotRefutes).
   int64_t smallPivotTightened = 0;
-  // Of the candidates, those that passed only with the small multipliers
-  // of rows with a finite side kept (toleranceCandidate's second pass), and
-  // those that passed only after rows of B^{-1} moved the unbounded mass
-  // (toleranceMix; toleranceMixes counts its rounds).
+  // Of the tolerance candidates, those that passed only with the small
+  // multipliers of rows with a finite side kept (toleranceCandidate's second
+  // pass), and those that passed only after rows of B^{-1} moved the
+  // unbounded mass (toleranceMix).
   int64_t toleranceUndropped = 0;
   int64_t toleranceMixed = 0;
-  int64_t toleranceMixes = 0;
   // Answers with a proof (Result::proof) by kind: [0] Infeasible with a
   // ray, [1] Unbounded; indexed by ProofKind.
   int64_t proofs[2][kProofKindCount] = {};
@@ -406,7 +370,6 @@ struct Counters {
   // infinite-side entry was ignored by its rounding bound without being
   // exactly zero (certified or exact otherwise; farkasCheck).
   int64_t roundingSkipProofs = 0;
-  int64_t rejectClears = 0;     // standalone: rejection marks cleared with only rejected rows left
   int64_t costShifts = 0;
   int64_t shiftsEdit = 0;        // releases whose d sign wants an infinite side
   int64_t shiftsInstall = 0;     // dual infeasible at install / recompute
@@ -417,7 +380,6 @@ struct Counters {
   int64_t boxedScanHits = 0;     // scans that found an impact wrong sign
   int64_t boxedScanFlips = 0;    // flips made from those scans
   uint64_t boxedScanCycles = 0;  // scan cycles (excluding the flips)
-  int64_t cleanupHandovers = 0;   // primal cleanups handed to primal phase 2 after a zero-step run
   int64_t farkasRepairs = 0;      // ray entries cancelled through a row (farkasRepairColumn)
   int64_t unprovenRows = 0;      // rows rejected with a failing ray (certified rule only)
   // Infeasible claims by the absolute rule whose ray failed the
@@ -437,37 +399,24 @@ struct Counters {
   int64_t costEditSolves = 0;
   int64_t primalEntries = 0;
   int64_t primalColdInfeasible = 0;  // cold primal starts (kPrimal) whose installed vertex was infeasible
-  // Primal phase 1: runs, iterations (also in primalIterations), bound
-  // flips among them, full recomputes of the phase-1 duals, Infeasible
-  // claims with a verified ray, and phase-1 optima whose ray failed the
-  // verification (declined as kUnprovenInfeasible).
+  // Primal phase 1: runs, iterations (also in primalIterations), full
+  // recomputes of the phase-1 duals and Infeasible claims with a verified
+  // ray.
   int64_t primalPhase1Runs = 0;
   int64_t primalPhase1Iterations = 0;
-  int64_t primalPhase1Flips = 0;
   int64_t primalPhase1Recomputes = 0;
   int64_t primalPhase1Infeasible = 0;
-  int64_t primalPhase1Unproven = 0;
   int64_t primalRuns = 0;
   int64_t primalPhase2Iterations = 0;
   int64_t primalFlips = 0;
   int64_t primalRebuilds = 0;
   int64_t boundPerturbations = 0;
   int64_t unboundedClaims = 0;
-  // Unbounded certificates (certifyRay): refinement steps of B^{-1} a_q,
-  // rays that passed only the tolerance test, and solves the recovery
-  // chain left Unreliable that were answered Unbounded by such a ray
-  // (Result::proof kTolerance).
-  int64_t rayRefines = 0;
-  int64_t toleranceRays = 0;
-  int64_t unboundedToleranceClaims = 0;
   // Zero-cost recession rays: unblocked primal directions whose
   // cleaned ray costs nothing (the entering wrong sign is rounding noise of
   // y ~ 1e6-1e7): duals recomputed with iterative refinement (dualRefines),
   // exempted when still wrong-signed within tolD (rayExempts).
   int64_t rayExempts = 0;
-  // Unboxed wrong signs within tolD whose only pivots are below the pivot
-  // tolerance, exempted instead of a decline (exemptSmallPivot).
-  int64_t smallPivotExempts = 0;
   int64_t dualRefines = 0;
   // rdtsc cycles of primal phase 2 (PrimalCycle).
   uint64_t primalCycles[kPrimalCycleCount] = {};
@@ -479,18 +428,12 @@ struct Counters {
   int64_t dualDegenerate = 0;
   int64_t primalDegenerate = 0;
   int64_t flipIterations = 0;
-  int64_t perturbRepairFlips = 0;
   int64_t perturbRepairShifts = 0;  // wrong signs after the entry perturbation shifted
   int64_t shiftRemovals = 0;
   int64_t sideFlipsAtStart = 0;  // boxed dual-infeasible nonbasics moved
-  // Dual phase 1 by artificial bounds: bounds placed, released
-  // (entered the basis or flipped to the true side), still at the
-  // artificial bound when released at the end (moved to the true side,
-  // cost shift if wrong-signed beyond tolD), and solves that placed any.
+  // Dual phase 1 by artificial bounds: bounds placed and solves that
+  // placed any.
   int64_t artificialBounds = 0;
-  int64_t artificialReleases = 0;
-  int64_t artificialAtBound = 0;
-  int64_t artificialShifts = 0;
   int64_t artificialSolves = 0;
   // Auxiliary-problem dual phase 1 (dualPhase1 = 2): runs, iterations,
   // variables still dual infeasible at its end (shifted), and wrong signs
@@ -501,6 +444,9 @@ struct Counters {
   int64_t phase1FreeBoxRuns = 0;  // auxiliary phase-1 runs with every free column boxed
   int64_t phase1Resumes = 0;      // warm solves that resumed a phase 1 cut by the previous limit
   int64_t phase1Triggers = 0;
+  // Wrong signs after a basis repair (singular columns replaced by
+  // logicals) that were shifted instead of starting phase 1.
+  int64_t repairShifts = 0;
   int64_t phase1ShiftSamples = 0;  // adaptive: solves measured on the shift path
   int64_t phase1Samples = 0;       // ... on the phase-1 path
   int64_t stalls = 0;
@@ -510,7 +456,6 @@ struct Counters {
   int64_t tiePinnedLargeTies = 0;   // pins overruled (tiePinnedMaxFree)
   int64_t tieLadderIterations = 0;  // dual iterations with the tie ladder active
   int64_t tieLadderSolves = 0;      // solves in which the tie ladder engaged
-  int64_t positionGathers = 0;      // O(m) gathers of the position arrays
   int64_t tieLadderGated = 0;       // solves run without it (tiePerturbedMinInfeas)
   int64_t perturbFreeAborts = 0;    // entry perturbations dropped (free column turned infeasible)
   int64_t perturbFreeSkips = 0;     // solves left unperturbed by the sticky free-column rule
@@ -528,47 +473,22 @@ struct Counters {
   int64_t cutoffScreenSkips = 0;  // ... that skipped the full check
   int64_t infeasibleChecks = 0;
   int64_t edits = 0;
-  int64_t editMoves = 0;  // nonbasic endpoint moves
   int64_t checkpoints = 0;
   int64_t activations = 0;
   int64_t activationRefactors = 0;
-  int64_t activationDiffs = 0;       // activations keeping the verification base
-  int64_t deltaColumns = 0;          // columns verified through delta updates
-  int64_t deltaRefreshes = 0;        // ... recomputed fresh (drift cap)
-  int64_t polishRounds = 0;          // primal polish rounds (polishFraction)
-  int64_t polishAborts = 0;          // ... ended by an unpivotable row
   int64_t freshChecks = 0;           // fresh x_B / d recomputations before Optimal
-  int64_t freshRepairs = 0;          // ... that found an infeasibility
-  int64_t freshObjErrors = 0;        // verifications whose objective error asked for fresh values
-  int64_t rowwiseDualPasses = 0;     // full reduced-cost passes run row-wise (sparse y)
-  int64_t columnwiseDualPasses = 0;  // ... column-wise (L(y) and verification only)
   int64_t weightSeeds = 0;
-  // Solves finished by primal phase 2 where the cleanup rounds of the
-  // Optimal exit were used up (primalFinish).
-  int64_t primalFinishes = 0;
   // Solves that switched to the exact weight update
   // (Request::exactWeightsAfter).
   int64_t exactWeightSwitches = 0;
   int64_t priceRowsAscending = 0;  // dense-rho PRICE taken row-wise (bitwise column result)
-  int64_t priceColumnPasses = 0;   // PRICE calls in the column regime (rho >= 10% dense)
   int64_t verifications = 0;       // Optimal verifications from fresh values
   int64_t verifyFailures = 0;      // ... that failed (refactor / Drift decline)
   int64_t verifyRefines = 0;       // solves that took refined duals after a second failure
-  int64_t fullVerifications = 0;   // ... of them the full O(nnz) pass
-  // ... by reason (FullVerifyReason).
-  int64_t fullVerifyReasons[kFullVerifyReasonCount] = {};
-  uint64_t fullVerifyCycles = 0;  // part of cycles[7] spent in full passes
   int64_t coldExchanges = 0;      // cold restores done by eta exchanges
   int64_t crashSwaps = 0;         // logicals replaced by the singleton crash at slack starts
-  int64_t exchangeSwaps = 0;      // ... exchanges appended
-  // Exchange attempts declined (ExchangeDecline).
-  int64_t exchangeDeclines[kExchangeDeclineCount] = {};
   // rdtsc cycles per kernel (KernelCycle).
   uint64_t cycles[kKernelCycleCount] = {};
-  // The update block (extraCycles[kXUpdates]) split (UpdateCycle);
-  // entries summed by updateEntries (alphaCol counts).
-  uint64_t updateCycles[kUpdateCycleCount] = {};
-  int64_t updateEntries = 0;
   // rdtsc cycles outside the kernels (ExtraCycle).
   uint64_t extraCycles[kExtraCycleCount] = {};
   // Row events: deleted
@@ -580,26 +500,12 @@ struct Counters {
   int64_t activeDeletes = 0;
   int64_t blockRefactors = 0, compactionRefactors = 0;
   int64_t reconciles = 0, reconcileAppends = 0, reconcileDrops = 0, reconcileActive = 0;
-  // Per-solve pass anatomy, rdtsc and calls (PassCycle).
+  // Per-solve pass anatomy, rdtsc (PassCycle).
   uint64_t passCycles[kPassCycleCount] = {};
-  int64_t passCalls[kPassCycleCount] = {};
   double maxDrift = 0;
   double maxDualDrift = 0;  // in units of the dual tolerance
-  // Refactor drift profile: refactors that measured the dual
-  // drift, histogram of their max drift in tolD (< 0.01, < 0.1, < 1, < 10,
-  // >= 10), maxUpdates halvings and regrowths, the max drift by the class of
-  // the variable carrying it (0 unshifted structural, 1 shifted structural,
-  // 2 logical), and the same histogram for the net drift (|d - d_fresh| less
-  // the recompute's own rounding bound (nnz_j + 64) u (|c_j| + sum |y_i a_ij|),
-  // the verification's allowance).
-  int64_t driftMeasures = 0;
-  int64_t driftHist[kDriftBins] = {};
-  int64_t driftNetHist[kDriftBins] = {};
-  double driftByClass[3] = {};
-  double maxNetDrift = 0;
 };
-static_assert(kKernelCycleCount == 10 && kExtraCycleCount == 20 && kUpdateCycleCount == 4 && kPrimalCycleCount == 7 &&
-                  kPassCycleCount == 12 && kExchangeDeclineCount == 5 && kFullVerifyReasonCount == 4,
+static_assert(kKernelCycleCount == 10 && kExtraCycleCount == 20 && kPrimalCycleCount == 7 && kPassCycleCount == 12,
               "the report lines print these widths");
 
 // Test hook: with the cross-check on, every incremental
@@ -1649,6 +1555,10 @@ class DualSimplex {
   bool needPhase1_ = false;    // a wrong sign was left for the aux phase 1
   bool phase1Active_ = false;  // the aux phase 1 bounds are installed
   bool phase1Resume_ = false;  // phase 1 resumes at the next warm solve
+  // The last factorization repaired a singular basis: the dual repair that
+  // follows it shifts every wrong sign (repairUnboxed).  Cleared at the
+  // start of every solve.
+  bool basisRepaired_ = false;
   // Effective unboxedCleanupTol of the loaded LP.
   double unboxedTol() const {
     return cfg_.phase1LargeRows > 0 && m_ >= cfg_.phase1LargeRows && cfg_.unboxedCleanupTolLarge > 0

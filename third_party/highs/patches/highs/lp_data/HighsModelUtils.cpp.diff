@@ -1,0 +1,139 @@
+--- a/highs/lp_data/HighsModelUtils.cpp
++++ b/highs/lp_data/HighsModelUtils.cpp
+@@ -19,73 +19,6 @@
+ 
+ #include "lp_data/HighsSolution.h"
+ #include "util/stringutil.h"
+-
+-void analyseModelBounds(const HighsLogOptions& log_options, const char* message,
+-                        HighsInt numBd, const std::vector<double>& lower,
+-                        const std::vector<double>& upper) {
+-  if (numBd == 0) return;
+-  HighsInt numFr = 0;
+-  HighsInt numLb = 0;
+-  HighsInt numUb = 0;
+-  HighsInt numBx = 0;
+-  HighsInt numFx = 0;
+-  for (HighsInt ix = 0; ix < numBd; ix++) {
+-    if (highs_isInfinity(-lower[ix])) {
+-      // Infinite lower bound
+-      if (highs_isInfinity(upper[ix])) {
+-        // Infinite lower bound and infinite upper bound: Fr
+-        numFr++;
+-      } else {
+-        // Infinite lower bound and   finite upper bound: Ub
+-        numUb++;
+-      }
+-    } else {
+-      // Finite lower bound
+-      if (highs_isInfinity(upper[ix])) {
+-        // Finite lower bound and infinite upper bound: Lb
+-        numLb++;
+-      } else {
+-        // Finite lower bound and   finite upper bound:
+-        if (lower[ix] < upper[ix]) {
+-          // Distinct finite bounds: Bx
+-          numBx++;
+-        } else {
+-          // Equal finite bounds: Fx
+-          numFx++;
+-        }
+-      }
+-    }
+-  }
+-  highsLogDev(log_options, HighsLogType::kInfo,
+-              "Analysing %" HIGHSINT_FORMAT " %s bounds\n", numBd, message);
+-  if (numFr > 0)
+-    highsLogDev(log_options, HighsLogType::kInfo,
+-                "   Free:  %7" HIGHSINT_FORMAT " (%3" HIGHSINT_FORMAT "%%)\n",
+-                numFr, (100 * numFr) / numBd);
+-  if (numLb > 0)
+-    highsLogDev(log_options, HighsLogType::kInfo,
+-                "   LB:    %7" HIGHSINT_FORMAT " (%3" HIGHSINT_FORMAT "%%)\n",
+-                numLb, (100 * numLb) / numBd);
+-  if (numUb > 0)
+-    highsLogDev(log_options, HighsLogType::kInfo,
+-                "   UB:    %7" HIGHSINT_FORMAT " (%3" HIGHSINT_FORMAT "%%)\n",
+-                numUb, (100 * numUb) / numBd);
+-  if (numBx > 0)
+-    highsLogDev(log_options, HighsLogType::kInfo,
+-                "   Boxed: %7" HIGHSINT_FORMAT " (%3" HIGHSINT_FORMAT "%%)\n",
+-                numBx, (100 * numBx) / numBd);
+-  if (numFx > 0)
+-    highsLogDev(log_options, HighsLogType::kInfo,
+-                "   Fixed: %7" HIGHSINT_FORMAT " (%3" HIGHSINT_FORMAT "%%)\n",
+-                numFx, (100 * numFx) / numBd);
+-  highsLogDev(log_options, HighsLogType::kInfo,
+-              "grep_CharMl,%s,Free,LB,UB,Boxed,Fixed\n", message);
+-  highsLogDev(log_options, HighsLogType::kInfo,
+-              "grep_CharMl,%" HIGHSINT_FORMAT ",%" HIGHSINT_FORMAT
+-              ",%" HIGHSINT_FORMAT ",%" HIGHSINT_FORMAT ",%" HIGHSINT_FORMAT
+-              ",%" HIGHSINT_FORMAT "\n",
+-              numBd, numFr, numLb, numUb, numBx, numFx);
+-}
+ 
+ std::string statusToString(const HighsBasisStatus status, const double lower,
+                            const double upper) {
+@@ -1323,43 +1256,6 @@
+   }
+ }
+ 
+-HighsBasisStatus checkedVarHighsNonbasicStatus(
+-    const HighsBasisStatus ideal_status, const double lower,
+-    const double upper) {
+-  HighsBasisStatus checked_status;
+-  if (ideal_status == HighsBasisStatus::kLower ||
+-      ideal_status == HighsBasisStatus::kZero) {
+-    // Looking to give status LOWER or ZERO
+-    if (highs_isInfinity(-lower)) {
+-      // Lower bound is infinite
+-      if (highs_isInfinity(upper)) {
+-        // Upper bound is infinite
+-        checked_status = HighsBasisStatus::kZero;
+-      } else {
+-        // Upper bound is finite
+-        checked_status = HighsBasisStatus::kUpper;
+-      }
+-    } else {
+-      checked_status = HighsBasisStatus::kLower;
+-    }
+-  } else {
+-    // Looking to give status UPPER
+-    if (highs_isInfinity(upper)) {
+-      // Upper bound is infinite
+-      if (highs_isInfinity(-lower)) {
+-        // Lower bound is infinite
+-        checked_status = HighsBasisStatus::kZero;
+-      } else {
+-        // Upper bound is finite
+-        checked_status = HighsBasisStatus::kLower;
+-      }
+-    } else {
+-      checked_status = HighsBasisStatus::kUpper;
+-    }
+-  }
+-  return checked_status;
+-}
+-
+ // Return a string representation of SolutionStatus
+ std::string utilSolutionStatusToString(const HighsInt solution_status) {
+   switch (solution_status) {
+@@ -1470,6 +1366,9 @@
+       break;
+     case HighsModelStatus::kHighsInterrupt:
+       return "Interrupted by HiGHS";
++      break;
++    case HighsModelStatus::kMemoryStop:
++      return "Memory limit reached";
+       break;
+     case HighsModelStatus::kUnknown:
+       return "Unknown";
+@@ -1567,6 +1466,8 @@
+       return HighsStatus::kWarning;
+     case HighsModelStatus::kHighsInterrupt:
+       return HighsStatus::kWarning;
++    case HighsModelStatus::kMemoryStop:
++      return HighsStatus::kWarning;
+     case HighsModelStatus::kUnknown:
+       return HighsStatus::kWarning;
+     default:

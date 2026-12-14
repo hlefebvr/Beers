@@ -5,14 +5,14 @@
 ///
 ///         The closed form (lambda_bound_derivation.hpp) and the structural
 ///         providers (dual_bound_provider.hpp) deliver the SAME CONTRACT --
-///         "some optimal follower dual satisfies lambda_r <= M for every
-///         leader assignment in the box" -- so combining them is just a min.
+///         "some optimal follower dual satisfies lambda_r <= M at every
+///         leader point of the source's scope" -- so combining them is just
+///         a min over the sources whose scope the consumer meets.
 ///
-///         MANDATORY vs DISCRETIONARY. bilevel_derived_dual_bounds is a measured
-///         two-sided trade, so DISCRETIONARY -- but only where live
-///         complementarity pairs exist.  Where sd_exact fires, M is a big-M
-///         COEFFICIENT with no harm channel, so the closed form is MANDATORY
-///         and the flag must not suppress it (sd_exact_gates_pass()).
+///         bilevel_derived_dual_bounds switches the closed form, for every
+///         model alike: with it off the closed form is not registered, and
+///         the exact strong-duality rows are built from the remaining boxes
+///         or not at all.
 ///         (history + measurements: docs/lambda_bound_tightening.md)
 ///
 /// @author  Thomas Kleinert
@@ -72,8 +72,15 @@ namespace beers
     // -------------------------------------------------------------------
     // The single entry point. Sources are registered as they become
     // certified; ub() takes the min over every source that certifies a
-    // bound for the row, and returns -1 ("no bound") when none does.
-    // Registration order is irrelevant (min is commutative).
+    // bound for the row AND whose scope the model meets, and returns -1
+    // ("no bound") when none does.  Registration order is irrelevant (min
+    // is commutative).
+    //
+    // SCOPE.  A source with needs_binary_linking() is consulted only after
+    // assume_binary_linking(): the consumer states that the linking leader
+    // columns of the model are binary.  The exact strong-duality builder
+    // does that on a copy to evaluate its gate, and keeps the copy when the
+    // rows are built, so every later reader sees the same boxes.
     //
     // TIGHTEN-ONLY BY CONSTRUCTION: the min over the sources is no looser
     // than any one of them.
@@ -99,12 +106,15 @@ namespace beers
         if (p && p->certified()) sources_.push_back(std::move(p));
       }
 
+      void assume_binary_linking() { binary_linking_ = true; }
+
       // Tightest certified ub on lambda_ll_row, or -1 if no source has one.
       double ub(int ll_row) const
       {
         double best = -1.0;
         for (const auto& p : sources_)
           {
+            if (p->needs_binary_linking() && !binary_linking_) continue;
             const double m = p->M(ll_row);
             if (m < 0.0) continue;
             if (best < 0.0 || m < best) best = m;
@@ -114,6 +124,7 @@ namespace beers
 
     private:
       std::vector<std::shared_ptr<const DualBoundProvider>> sources_;
+      bool binary_linking_ = false;
     };
 
   }  // namespace core

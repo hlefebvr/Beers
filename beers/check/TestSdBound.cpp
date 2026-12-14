@@ -17,7 +17,7 @@
 ///         leader columns) is built directly via ModelBuilder::lower_level
 ///         (primal) and ModelBuilder::dual_lower_level (dual, plus the same
 ///         bound-dual objective terms bilevel_sd_exact_row's persistent row needs --
-///         see kkt_reformulation.hpp's add_exact_sd_row() derivation comment
+///         see build_sd_base_form() and docs/sd_capacity_bound.md
 ///         for why those terms are required for a fixed-leader instance
 ///         whose a_v columns carry a redundant explicit upper bound).
 ///
@@ -37,7 +37,7 @@
 
 #include <beers/core/strategy_cuts.h>
 #include <beers/data/file_handling.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/instance_loader.h>
 #include <beers/data/model_builder.h>
@@ -98,7 +98,7 @@ namespace
   // Follower dual LP value for the SAME fixed leader assignment, optionally
   // with each cap-row multiplier's upper bound set to its certified M_v
   // (apply_M = true) or left unbounded (apply_M = false). Mirrors
-  // kkt_reformulation.hpp's add_exact_sd_row() objective derivation, with
+  // KktReformulation::enable_sd_exact_mode()'s row, with
   // the McCormick u_v/y_v terms replaced by the NUMERIC (1 - assignment)
   // factor since the leader is fixed here, not a decision variable.
   Real
@@ -137,8 +137,7 @@ namespace
         if (apply_M) hgs::hgs_ub(m, h_col, Real(M[v]));
       }
 
-    // Bound-dual terms (see add_exact_sd_row()'s derivation in
-    // kkt_reformulation.hpp): + sum_k ub_k*lambda_ub_k - sum_k lb_k*lambda_lb_k.
+    // Bound-dual terms (see KktReformulation::build_sd_base_form): + sum_k ub_k*lambda_ub_k - sum_k lb_k*lambda_lb_k.
     for (Index k = 0; k < data.ll_num_var_with_lb; ++k)
       obj[n_ll + k] -= data.primal_vars.lb(data.ll_var_with_lb_idxs[k]);
     for (Index k = 0; k < data.ll_num_var_with_ub; ++k)

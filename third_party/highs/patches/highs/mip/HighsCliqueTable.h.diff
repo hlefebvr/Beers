@@ -1,0 +1,75 @@
+--- a/highs/mip/HighsCliqueTable.h
++++ b/highs/mip/HighsCliqueTable.h
+@@ -72,6 +72,14 @@
+   std::vector<HighsHashTree<HighsInt, HighsInt>> invertedHashList;
+   std::vector<HighsHashTree<HighsInt>> invertedHashListSizeTwo;
+   HighsHashTable<std::pair<CliqueVar, CliqueVar>, HighsInt> sizeTwoCliques;
++  // the clique table may contain several size-two cliques on the same edge;
++  // sizeTwoCliques stores one of them, and all of them are kept in a doubly
++  // linked list (indexed by clique id, -1 marks the ends)
++  struct SizeTwoLinks {
++    HighsInt prev;
++    HighsInt next;
++  };
++  std::vector<SizeTwoLinks> sizeTwoLinks;
+ 
+   std::set<std::pair<HighsInt, HighsInt>> freespaces;
+   std::vector<HighsInt> freeslots;
+@@ -155,6 +163,12 @@
+   void processInfeasibleVertices(HighsDomain& domain);
+ 
+   void propagateAndCleanup(HighsDomain& globaldom);
++
++  // add / remove a size-two clique to / from the cliques on its edge; do
++  // nothing for other cliques
++  void addSizeTwoClique(HighsInt cliqueid);
++
++  void removeSizeTwoClique(HighsInt cliqueid);
+ 
+   void queryNeighbourhood(std::vector<HighsInt>& neighbourhoodInds,
+                           int64_t& numNeighbourhoodqueries, CliqueVar v,
+@@ -180,8 +194,6 @@
+ 
+   void setPresolveFlag(bool inPresolve) { this->inPresolve = inPresolve; }
+ 
+-  bool getPresolveFlag() const { return inPresolve; }
+-
+   HighsInt getNumEntries() const { return numEntries; }
+ 
+   HighsRandom& getRandgen() { return randgen; }
+@@ -210,6 +222,8 @@
+ 
+   void removeClique(HighsInt cliqueid);
+ 
++  void fixLastActiveAndRemove(HighsDomain& globaldom, HighsInt cliqueid);
++
+   void resolveSubstitution(CliqueVar& v) const;
+ 
+   void resolveSubstitution(HighsInt& col, double& val, double& rhs) const;
+@@ -248,14 +262,23 @@
+ 
+   bool isFull() const { return numEntries >= maxEntries; }
+ 
+-  HighsInt getNumFixings() const { return nfixings; }
+-
+   void cliquePartition(std::vector<CliqueVar>& clqVars,
+                        std::vector<HighsInt>& partitionStart);
+ 
++  // The greedy partition finds each pivot's neighbours among the remaining
++  // variables either by querying every one of them or, when that is
++  // cheaper, by walking an index of the pivot's own cliques built once per
++  // call; both give the same partition.  The remaining variables are still
++  // re-sorted after every partition in which a pivot found a neighbour (an
++  // unstable sort, so the order of ties is part of the output), which is
++  // quadratic on many such partitions with far-apart members.  With a
++  // mipsolver it stops
++  // at the solve's time limit and returns the trivial partition (every
++  // variable on its own), which is always valid.
+   void cliquePartition(const std::vector<double>& objective,
+                        std::vector<CliqueVar>& clqVars,
+-                       std::vector<HighsInt>& partitionStart);
++                       std::vector<HighsInt>& partitionStart,
++                       const HighsMipSolver* mipsolver = nullptr);
+ 
+   bool foundCover(HighsDomain& globaldom, CliqueVar v1, CliqueVar v2);
+ 

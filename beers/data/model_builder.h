@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Model Builder Methods for MIQP-QP bilevel problem.
+/// @brief  Model Builder Methods for the linear bilevel problem.
 ///
 /// @author  Martin Schmidt
 /// @author  Thomas Kleinert
@@ -23,7 +23,7 @@
 
 #include <beers/data/pbc.hpp>
 #include <beers/data/dual_column_facts.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>
@@ -120,7 +120,8 @@ namespace beers
 
 
       /**
-       *  @brief Build dual lower level without assuming y = -mu.
+       *  @brief Build dual lower level with the dual constraints
+       *         D^T lambda - lb duals + ub duals = dl (ll_dual_constraints).
        *  @param  model               The Highs object to which the model is added.
        *  @param  data                The instance data.
        *  @param  first_dual_var_idx  The first dual variable index.
@@ -179,19 +180,6 @@ namespace beers
 
 
       /**
-       *  @brief  (Re-)Set quadratic objective.
-       *  @param  model  The model that is edited.
-       *  @param  x_mat  First sparse matrix that is added: 0.5 x * x_mat * x.
-       *  @param  y_mat  Second sparse matrix that is added: 0.5 y * y_mat * y.
-       */
-      static
-      void
-      quadratic_objective(Highs& model,
-                            const SparseMatrix& x_mat,
-                            const SparseMatrix& y_mat);
-
-
-      /**
        *  @brief  Build all lower level dual variables for primal lower level constraints
        *  @param  model  The model to which the variables are added to.
        *  @param  data   The primal model data
@@ -217,21 +205,9 @@ namespace beers
 
 
       /**
-       *  @brief Add dual variables mu needed in case the lower level is quadratic.
-       *         Usually, the interpretation mu = -y holds.
-       *         Mu variables occur in the dual constraint Gl*mu + D^T lambda = dl.
-       *  @param model  The Highs c model to add the vars to.
-       *  @param data   The primal instance data.
-       */
-      static
-      void
-      ll_dual_variables_for_quadratic_terms(Highs& model,
-                                              InstanceData& data);
-
-
-      /**
-       *  @brief  Build dual constraints Gl*mu + D^T lambda = dl
-       *          This assumes that we first added mu, then lambda, then lambda_bounds
+       *  @brief  Build dual constraints D^T lambda - lb duals + ub duals = dl
+       *          This assumes that the lambdas of the rows come first, then
+       *          the duals of the bounds
        *  @param  model               The Highs C model.
        *  @param  data                The primal instance data.
        *  @param  first_dual_var_idx  The first dual variable index.
@@ -244,7 +220,8 @@ namespace beers
 
 
       /**
-       *  @brief  Build the lower level stationarity constraints Gl * y - D^T lambda = -dl.
+       *  @brief  Build the lower level stationarity constraints
+       *          -D^T lambda + lb duals - ub duals = -dl.
        *  @param  model               The Highs C model.
        *  @param  data                The primal instance data.
        *  @param  first_dual_var_idx  The first dual variable index.

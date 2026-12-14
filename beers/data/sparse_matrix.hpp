@@ -14,7 +14,6 @@
 // ----------------------------------------------------------------------------
 
 #include <set>
-#include <unordered_set>
 #include <vector>
 #include <beers/data/pbc.hpp>
 
@@ -97,13 +96,6 @@ namespace beers
       Real  value(Count pos) const { require(pos < num_nonzeros()); return values_[pos]; }
 
       IndexVector&
-      unique_indices()
-      {
-	if (!unique_indices_are_there_) find_unique_indices();
-	return unique_indices_;
-      }
-
-      IndexVector&
       unique_cols()
       {
         if (!unique_cols_are_there_) find_unique_cols();
@@ -112,23 +104,6 @@ namespace beers
       //@}
 
     private:
-
-      void
-      find_unique_indices()
-      {
-	// use a set temporarily
-	std::unordered_set<Index> index_set;
-	for (Count pos=0; pos<num_nonzeros(); ++pos)
-	  {
-	    index_set.insert(cols_[pos]);
-	    index_set.insert(rows_[pos]);
-	  }
-
-	// convert to vector
-	unique_indices_.assign(index_set.begin(), index_set.end());
-	// set flag
-	unique_indices_are_there_ = true;
-      }
 
       void
       find_unique_cols()
@@ -149,9 +124,6 @@ namespace beers
       IndexVector cols_;
       IndexVector rows_;
       RealVector  values_;
-
-      IndexVector unique_indices_;
-      bool unique_indices_are_there_ = false;
 
       IndexVector unique_cols_;
       bool unique_cols_are_there_ = false;

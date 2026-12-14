@@ -4,7 +4,7 @@ CTest helper: the feature controls on the beers command line.
 
   * a retired environment variable stops the run (exit 1) with an error that
     names its replacement option; a removed one says it was removed;
-  * -o / --option / --highs-option / --options-file settings reach the
+  * -o / --option / --options-file settings reach the
     banner's Features block with their source, the last setting of a name
     wins, and the preset's settings sit in front of the command line's,
     whatever the argument order (an explicit setting is named as an
@@ -12,6 +12,7 @@ CTest helper: the feature controls on the beers command line.
   * an options file with a malformed line, a missing file, an unknown
     option name and a value HiGHS refuses are usage errors (exit 1),
     reported before the banner; an indented '#' line is a comment;
+  * the removed flag --highs-option is a usage error that names -o;
   * an explicit `on` of a parallel control in a one-thread run is a usage
     error, `off` is accepted, and the banner lists the controls that have
     no effect in the run, with the reason;
@@ -30,7 +31,7 @@ solver, instance, scratch = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 scratch.mkdir(parents=True, exist_ok=True)
 BASE_ENV = {k: v for k, v in os.environ.items()
             if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
-                                 "HBS_"))}  # rename-to-beers: keep
+                                 "HBS_"))}
 BASE_ENV["BEERS_DETERMINISTIC"] = "1"
 
 
@@ -76,19 +77,23 @@ assert "HBS_LAMBDA_PROBE is no longer read" in out, out
 assert "option bilevel_lambda_probing" in out, out
 out = run([], env={"HBS_PLUNGE": "100"}, code=1)
 assert "HBS_PLUNGE was removed" in out, out
-# rename-to-beers: off
 out = run([], env={"HBS_DETERMINISTIC": "0"}, code=1)
 assert ("HBS_DETERMINISTIC is no longer read: environment variables now use "
         "the prefix BEERS_; HBS_DETERMINISTIC would be BEERS_DETERMINISTIC"
         in out), out
-# rename-to-beers: on
 
 # Defaults, explicit settings, last setting wins.
 assert settings(run([])) == ["all defaults"]
 assert settings(run(["-o", "bilevel_lambda_probing=off"])) == \
     ["bilevel_lambda_probing=off (explicit)"]
-assert settings(run(["--highs-option", "bilevel_lambda_probing=off"])) == \
-    ["bilevel_lambda_probing=off (explicit)"]
+# The removed flag --highs-option stops the run before the banner and
+# names -o, in every spelling.
+for args in (["--highs-option", "bilevel_lambda_probing=off"],
+             ["--highs-option=bilevel_lambda_probing=off"],
+             ["--highs-option"]):
+    out = run(args, code=1)
+    assert "Error: --highs-option was removed; use -o." in out, out
+    assert "Configuration" not in out and "Instance" not in out, out
 assert settings(run(["--option", "bilevel_lambda_probing=off",
                      "-o", "bilevel_lambda_probing=on"])) == ["all defaults"]
 
@@ -108,10 +113,10 @@ for args in (["--preset", "literature", "-o", "bilevel_lambda_probing=on"],
 # list an option. An explicit override still wins irrespective of order.
 out = run(["--preset", "literature", "-V"])
 assert re.search(r"^\[config\] cuts .*\bpoint=node\b", out, re.M), out
-for args in (["--preset", "literature", "-o", "mip_complementarity_branching_point=face", "-V"],
-             ["-o", "mip_complementarity_branching_point=face", "--preset", "literature", "-V"]):
+for args in (["--preset", "literature", "-o", "bilevel_complementarity_branching_point=face", "-V"],
+             ["-o", "bilevel_complementarity_branching_point=face", "--preset", "literature", "-V"]):
     out = run(args)
-    assert "overridden: mip_complementarity_branching_point" in preset_row(out), out
+    assert "overridden: bilevel_complementarity_branching_point" in preset_row(out), out
     assert re.search(r"^\[config\] cuts .*\bpoint=face\b", out, re.M), out
 
 # Exercise successful node PADM, not just the absence of a message on a run
@@ -150,12 +155,14 @@ commented.write_text("  # an indented comment\n\t# a tab\n"
                      "bilevel_lambda_probing = off\n")
 assert settings(run(["--options-file", str(commented)])) == \
     ["bilevel_lambda_probing=off (explicit)"]
-# A setting HiGHS rejects stops the run before the banner and the load.
+# A setting the option layer rejects stops the run before the banner and
+# the load.
 for bad_setting in ("bilevel_no_such_control=off",
                     "bilevel_lambda_probing=maybe",
                     "bilevel_compl_propagation=8"):
     out = run(["-o", bad_setting], code=1)
-    assert "HiGHS rejected '" + bad_setting + "'" in out, out
+    assert ("unknown option name or invalid value in '" + bad_setting + "'"
+            in out), out
     assert "Configuration" not in out and "Instance" not in out, out
 
 
@@ -260,7 +267,7 @@ quiet = run(["--preset", "literature"], verbose=False)
 assert preset_row(quiet) == "literature", quiet
 assert "Features" not in quiet and "no effect" not in quiet, quiet
 assert re.search(r"^  Branching +max-product, node solution$", quiet, re.M), quiet
-assert "HiGHS option" not in quiet and "mip_complementarity_branching_point=" not in quiet, quiet
+assert "HiGHS option" not in quiet and "bilevel_complementarity_branching_point=" not in quiet, quiet
 quiet = run(["--preset", "literature", "-o", "bilevel_lambda_probing=on"], verbose=False)
 assert re.search(r"^  Overrides +bilevel_lambda_probing=on$", quiet, re.M), quiet
 quiet = run(["-o", "bilevel_lambda_probing=off", "-o", "bilevel_lambda_probing=on"], verbose=False)
@@ -269,17 +276,24 @@ quiet = run(["-o", "bilevel_node_cut_globalization=on"], verbose=False)
 assert re.search(r"^  Notice +bilevel_node_cut_globalization=on has no effect", quiet, re.M), quiet
 quiet = run(["-b", "pseudocost"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, automatic point$", quiet, re.M), quiet
-quiet = run(["-b", "pseudocost", "-o", "mip_complementarity_branching_policy=max-product"],
+quiet = run(["-b", "pseudocost", "-o", "bilevel_complementarity_branching_policy=max-product"],
             verbose=False)
 assert re.search(r"^  Branching +max-product, automatic point$", quiet, re.M), quiet
-quiet = run(["-o", "mip_complementarity_branching_policy=pseudocost",
-             "-o", "mip_complementarity_branching_point=node", "--memory-limit", "1"], verbose=False)
+quiet = run(["-o", "bilevel_complementarity_branching_policy=pseudocost",
+             "-o", "bilevel_complementarity_branching_point=node", "--memory-limit", "1"], verbose=False)
 assert re.search(r"^  Branching +pseudocost, node solution$", quiet, re.M), quiet
 assert re.search(r"^  Tree memory limit +1 GB$", quiet, re.M), quiet
-assert "mip_complementarity_branching_policy=" not in quiet, quiet
+assert "bilevel_complementarity_branching_policy=" not in quiet, quiet
 # The removed integer selector stops the run and names its replacement.
 bad = run(["-o", "mip_complementarity_branching_rule=1"], code=1)
-assert "mip_complementarity_branching_rule was removed; use mip_complementarity_branching_policy" in bad, bad
+assert "mip_complementarity_branching_rule was removed; use bilevel_complementarity_branching_policy" in bad, bad
+# The options Beers added under the mip_ prefix carry the bilevel_ prefix;
+# the mip_ spelling stops the run and names the bilevel_ one.
+for rest in ("complementarity_branching_policy", "complementarity_branching_point",
+             "complementarity_cut_limit", "complementarity_cut_frequency",
+             "best_bound_node_interval", "max_tree_memory", "min_free_memory"):
+    bad = run(["-o", "mip_" + rest + "=1"], code=1)
+    assert ("mip_" + rest + " was removed; use bilevel_" + rest) in bad, bad
 quiet = run(["--preset", "literature", "-o", "bilevel_lambda_probing=off"], verbose=False)
 assert "Overrides" not in quiet, quiet
 quiet = run(["-o", "mip_detect_symmetry=true"], verbose=False)

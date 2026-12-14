@@ -9,7 +9,7 @@ the interface is `core/bilevel_heuristic.h`; the example is
 
 ## 1. Where we are
 
-One `HighsMipHeuristicHook` (`KktReformulation::HeurHookAdapter`) → `KktHeuristics::run_heuristics`,
+One `MipHeuristicHook` (`KktReformulation::HeurHookAdapter`) → `KktHeuristics::run_heuristics`,
 a hard-wired switch over four call points:
 
 | Call point | Built-in flow today | Budget |
@@ -169,7 +169,7 @@ New option `Options::builtin_root_heuristics(bool)`, default `true`; CLI `--no-b
 |---|---|
 | root pass engines: greedy completion + polish (`round-cand`), DVS-rootlp, PADM root, alt-seed pass, PADM lanes, DVS-seeded | `RootHeuristicPass` |
 | sepa-round greedy lane, `kRootDone` re-run, DVS-nopoint | `KktHeuristics` |
-| CLNS (complementarity RINS) and the root λ-overlay | `beers/mip/HighsRootPrimal.cpp` |
+| CLNS (complementarity RINS) and the root λ-overlay | `beers/mip/RootPrimal.cpp` |
 
 Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), node PADM (own option:
 `bilevel_padm_node`), and user heuristics (node rounding was removed 2026-10-25).
@@ -177,7 +177,7 @@ Untouched: vanilla HiGHS heuristics (RINS, RENS, ziRound, shifting, FJ, …), no
 Plumbing: CLNS and the overlay read the static `root_primal_config()` (env-only). The option
 must reach them without env mutation → a HiGHS option record (`bilevel_root_heuristics`,
 bool, default true) set by `Solver` on the KKT model and checked in
-`HighsRootPrimal.cpp` next to `rpc.clns` / `rpc.root_overlay`. The bilevel side checks the
+`RootPrimal.cpp` next to `rpc.clns` / `rpc.root_overlay`. The bilevel side checks the
 `Options` value directly. Default `true` ⇒ byte-identical. Env knobs keep working (AND).
 Lazy PADM/greedy/rounding instances are never built when off. Banner row shows it.
 
@@ -225,7 +225,7 @@ Lazy PADM/greedy/rounding instances are never built when off. Banner row shows i
 | `add_user_heuristic`, `set_builtin_root_heuristics`, node publication for kNode entries | `core/kkt_reformulation.{h,cpp}` |
 | `Solver::add_heuristic`, `Options::builtin_root_heuristics`, banner row, `User heuristics` row | `core/solver.{h,cpp}`, `core/options.hpp` |
 | CLI `--no-builtin-root-heur` | `beers/app/RunBeers.cpp` |
-| `kSolutionSourceBilevelUser` + per-point letter, `HighsCallbackOutput::mip_node_depth`, option `bilevel_root_heuristics` | `mip/HighsMipSolverData.{h,cpp}`, `beers/mip/HighsRootPrimal.cpp`, `lp_data/HighsCallback.{h,cpp}`, `lp_data/HighsOptions.h` |
+| `kSolutionSourceBilevelUser` + per-point letter, `HighsCallbackOutput::mip_node_depth`, option `bilevel_root_heuristics` | `mip/HighsMipSolverData.{h,cpp}`, `beers/mip/RootPrimal.cpp`, `lp_data/HighsCallback.{h,cpp}`, `lp_data/HighsOptions.h` |
 | Tests | `beers/check/TestUserHeuristics.cpp` (ctest `beers_user_heur_*`) |
 
 ### Decisions the plan left open
@@ -312,7 +312,7 @@ heuristic with the machine loaded and requires identical verdicts, objective and
   simplex-interrupt callback once the run's ticks reach the budget (as
   `PadmBlock::solve`), the wall limit kept as the built-ins' safety net (the
   `-t` deadline and `kHeurWallFactor` x the budget, floored at 1 s); the certifier reports the
-  dual-repair LP's ticks (its `HighsLambdaCleanupWorker::ticks()` delta) back through
+  dual-repair LP's ticks (its `LambdaCleanupWorker::ticks()` delta) back through
   `HighsCallbackInput::user_solution_cert_ticks`. The per-nonzero floor exists because a
   certification that never reaches a repair LP costs no simplex ticks (measured ~1.2 ticks per
   nonzero of wall at the reference rate on bmilplib_410_8); without it a flood of such points
@@ -357,8 +357,9 @@ heuristic with the machine loaded and requires identical verdicts, objective and
   `BEERS_USERSOL_NODE_FREQ` after `run_mip` (previous value or unset); the built-in branch is
   unchanged.
 - **Lazy node-PADM build** failures are latched (not retried every fire).
-- **`-r mip-lp`**: like the built-ins, user heuristics need the LP-LP KKT layout; they are
-  dropped with a warning.
+- **`-r mip-lp`**: like the built-ins, user heuristics were dropped with a warning under
+  `-r mip-lp` when the leader had integer columns; since issue #104 they run there (the KKT
+  layout is the same, `follower_response` rounds the integer leader columns).
 - **The KKT objective** of a candidate is the model's linear objective plus offset (the KKT
   model of an LP-LP instance is linear).
 - **The `kFirst` budget check.** After a `kFirst` slot that ran, `budget_check()` is taken as

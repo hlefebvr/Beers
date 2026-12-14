@@ -15,7 +15,7 @@
 
 #include <iostream>
 
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 
 // ----------------------------------------------------------------------------
@@ -58,22 +58,6 @@ namespace beers
       {
 	return (data.num_primal_vars == ::beers::util::hgs_num_vars(model))
 	  && (data.num_primal_constraints == ::beers::util::hgs_num_constrs(model));
-      }
-
-      /**
-       *  @brief Checker for the linear constraints condition
-       */
-      static
-      bool
-      constraints_all_linear(const Highs& model)
-      {
-	const bool is_qcp = ::beers::util::hgs_is_qcp(model);
-	if (is_qcp)
-	  {
-	    std::cout << "Model has quadratic constraints.\n";
-	    return false;
-	  }
-	return true;
       }
 
       /**

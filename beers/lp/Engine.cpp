@@ -108,7 +108,6 @@ Engine::Engine(std::shared_ptr<Workspace> ws, const LpBasis& basis)
 
 Engine::Engine(std::shared_ptr<Workspace> ws, Engine& source) : ws_(std::move(ws)) {
   serial_ = source.serial_;
-  lastStatus_ = source.lastStatus_;
   objective_ = source.objective_;
   objectiveIsBound_ = source.objectiveIsBound_;
   primalInf_ = source.primalInf_;
@@ -345,7 +344,6 @@ Result Engine::solve(const Edits& edits, const Request& request) {
   serial_ = ++ws_->nextSerial;
   ++statusMark_;
   invalidateExports();
-  lastStatus_ = res.status;
   objective_ = res.objective;
   objectiveIsBound_ = res.objectiveIsBound;
   if (ws_->ds.boundDualsExported()) {

@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Delivery contract for the root SD aggregation's PERMANENT rows:
-///         whatever HighsSdRootAggregate CLAIMS to have appended must
+///         whatever SdRootAggregate CLAIMS to have appended must
 ///         actually be in the model that gets solved.
 ///
 ///         THE BUG THIS PINS.  addSdRootAggregateModelRows has a

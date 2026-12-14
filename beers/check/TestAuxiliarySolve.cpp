@@ -17,11 +17,10 @@
 #include <string>
 #include <thread>
 
-#include "HCheckConfig.h"
 #include "Highs.h"
 #include "catch.hpp"
 #include "beers/check/BeersTestLp.h"
-#include "beers/mip/HighsAuxiliarySolve.h"
+#include "beers/mip/AuxiliarySolve.h"
 #include "parallel/HighsParallel.h"
 
 const bool dev_run = false;
@@ -99,7 +98,7 @@ TEST_CASE("AuxiliarySolveThreads", "[parallel]") {
   REQUIRE(outer.passModel(tinyLp()) == HighsStatus::kOk);
   REQUIRE(outer.run() == HighsStatus::kOk);
   REQUIRE(highs::parallel::attached_num_threads() == kThreads);
-  REQUIRE(auxiliarySolveThreads() == kThreads);
+  REQUIRE(beers::mip::auxiliarySolveThreads() == kThreads);
 
   // The trap itself: a raw threads=1 instance is refused on this thread.
   {

@@ -7,6 +7,7 @@ export const flowDoc = `${repo}solver_flow.md`;
 const doc = (label, file, anchor = "") => [label, `${repo}${file}${anchor}`];
 
 export const intro = [
+  "The kettle is <a href=\"https://github.com/ERGO-Code/HiGHS\">HiGHS</a>: Beers is a hard fork of HiGHS 1.15.1. Its presolve, MIP search (propagation, cuts, the node queue), built-in simplex and IPX interior point solver run underneath every stage, extended for complementarity. The bilevel parts below (the reformulation and its pairs, bilevel presolve, complementarity branching and cuts, the strong-duality rows, the heuristics and Beers LP) are Beers' own.",
   "Beers replaces the follower's optimality by its KKT conditions. Everything in them is linear except complementarity, and that is not linearized: each condition becomes a pair on the model, and branch-and-bound enforces it. With k pairs the tree has up to 2<sup>k</sup> leaves, so every stage below is judged by how many pairs it settles.",
 ];
 
@@ -26,7 +27,7 @@ export const phases = [
       },
       {
         name: "Build the KKT model",
-        gist: "Primal rows with integrality relaxed, the dual block created at its derived bounds, then the pairs; a pair that is already satisfied is never created. Switched on (off by default), value-function cuts are separated in a loop on the high-point relaxation of gated-network instances and added as rows. The strong-duality recipe and the heuristic hook are installed, and the model goes to the MIP solver.",
+        gist: "Primal rows with integrality relaxed, the dual block created at its derived bounds, then the pairs; a pair that is already satisfied is never created. Where the linking leader columns are binary and the duals they multiply bounded, exact strong-duality rows go in next to the pairs: one McCormick row per product of a dual and a leader column, exact at binary values. Switched on (off by default), value-function cuts are separated in a loop on the high-point relaxation of gated-network instances and added as rows. The strong-duality recipe and the heuristic hook are installed, and the model goes to the MIP solver.",
       },
     ],
     docs: [doc("Solver flow, section 1", "solver_flow.md", "#1-front-end-before-the-mip-solver"), doc("Follower presolve rules", "ll_presolve_spec.md")],
@@ -42,7 +43,7 @@ export const phases = [
       },
       {
         name: "Strong-duality rows",
-        gist: "The corner rows of the strong-duality condition are derived without an LP, and the first root LP is solved with them. Only if a test at its optimum shows that an aggregated row can add something, one more LP picks the strongest one. All rows are permanent.",
+        gist: "The corner rows of the strong-duality condition are derived without an LP, and the first root LP is solved with them. Only if a test at its optimum shows that an aggregated row can add something, one more LP picks the strongest one. All rows are permanent. A model with the exact strong-duality rows skips this block.",
       },
     ],
     docs: [doc("Solver flow, section 2", "solver_flow.md", "#2-mip-presolve-and-the-root-model"), doc("Strong-duality rows", "sd_architecture.md")],
@@ -58,11 +59,11 @@ export const phases = [
       },
       {
         name: "Find a first solution",
-        gist: "The stock MIP heuristics cannot satisfy complementarity, so bilevel ones take over: greedy follower response, PADM and dual-vertex search. Every candidate is re-certified.",
+        gist: "On a pair model the stock MIP heuristics cannot satisfy complementarity, so bilevel ones take over: greedy follower response, PADM and dual-vertex search. With the exact strong-duality rows, a point with an integral leader that satisfies the rows satisfies complementarity, so the stock heuristics run as well. Every candidate is re-certified.",
       },
       {
         name: "Tighten the root",
-        gist: "Once a cutoff exists, a probe fixes pair sides the cutoff refutes. Rounds of complementarity intersection cuts follow until the bound stops moving. Once an incumbent exists, complementarity RINS pins the pairs that the incumbent and the root LP point, taken before the cuts, decide the same way and searches the rest.",
+        gist: "Once a cutoff exists, a probe fixes pair sides the cutoff refutes. Rounds of complementarity intersection cuts follow until the bound stops moving; with the exact strong-duality rows the generic MIP cuts join them. Once an incumbent exists, complementarity RINS pins the pairs that the incumbent and the root LP point, taken before the cuts, decide the same way and searches the rest.",
       },
     ],
     docs: [doc("Solver flow, section 3", "solver_flow.md", "#3-root-node"), doc("Beers LP", "beers_lp.md"), doc("Heuristics", "heuristics.md"), doc("Intersection cuts", "intersection_cuts.md")],
@@ -78,11 +79,11 @@ export const phases = [
       },
       {
         name: "Branch",
-        gist: "A small cleanup LP fixes the λ values first, so pairs are not scored on pivot noise. The pair with the largest |s|·|λ| is split: pin the primal side, or set λ := 0.",
+        gist: "Fractional integer columns go first, with the stock rules. Otherwise a small cleanup LP fixes the λ values, so pairs are not scored on pivot noise. The pair with the largest |s|·|λ| is split: pin the primal side, or set λ := 0.",
       },
       {
         name: "Restart or go parallel",
-        gist: "A pure-pair model restarts once the incumbent has improved by a quarter of the gap the tree started with (at most twice, serial tree only). In the internal <code>-r mip-lp</code> mode, the same trigger and a sub-MIP under a guessed cutoff can restart the tree, after an unchanged rebuild only when the incumbent's cutoff settles enough pairs. From two threads up, the search hands over to asynchronous workers once enough nodes are open; there a pure-pair model restarts only through the stock huge-tree restart.",
+        gist: "A pure-pair model restarts once the incumbent has improved by a quarter of the gap the tree started with (at most twice, serial tree only). On pair models with integer columns (the internal <code>-r mip-lp</code> mode, or exact strong-duality rows), the same trigger and a sub-MIP under a guessed cutoff can restart the tree, after an unchanged rebuild only when the incumbent's cutoff settles enough pairs. From two threads up, the search hands over to asynchronous workers once enough nodes are open; there a pure-pair model restarts only through the stock huge-tree restart.",
       },
     ],
     docs: [doc("Solver flow, section 4", "solver_flow.md", "#4-tree-search"), doc("Pair branching", "branching_policies.md"), doc("Parallel tree", "parallel_tree_search.md")],

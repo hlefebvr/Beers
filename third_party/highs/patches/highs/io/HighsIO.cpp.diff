@@ -1,0 +1,87 @@
+--- a/highs/io/HighsIO.cpp
++++ b/highs/io/HighsIO.cpp
+@@ -14,7 +14,6 @@
+ #include <cstdarg>
+ #include <cstdio>
+ 
+-#include "HighsExternalApi.h"
+ #include "lp_data/HighsLp.h"
+ #include "lp_data/HighsOptions.h"
+ 
+@@ -28,13 +27,9 @@
+                (int)HIGHS_VERSION_MINOR, (int)HIGHS_VERSION_PATCH,
+                githash_text.c_str(), kHighsCopyrightStatement.c_str());
+ 
+-  highsLogUser(log_options, HighsLogType::kInfo, "%s\n",
+-               HighsExternalApi::thirdPartyNoticeHeader().c_str());
+-
+-  if (HighsExternalApi::isAvailable<HighsExtras::blas>()) {
+-    highsLogUser(log_options, HighsLogType::kInfo, "Using BLAS: %s \n",
+-                 HighsExtras::blas::getInfo()->provider);
+-  }
++  highsLogUser(log_options, HighsLogType::kInfo,
++               "Includes third-party software components, see "
++               "THIRD_PARTY_NOTICES.md for full details\n");
+ }
+ 
+ std::array<char, 32> highsDoubleToString(const double val,
+@@ -276,21 +271,6 @@
+   highsOpenLogFile(options.log_options, options.records, log_file);
+ }
+ 
+-void highsReportLogOptions(const HighsLogOptions& log_options_) {
+-  printf("\nHighs log options\n");
+-  if (log_options_.log_stream == NULL) {
+-    printf("   log_stream = NULL\n");
+-  } else {
+-    printf("   log_stream = Not NULL\n");
+-  }
+-  printf("   output_flag = %s\n",
+-         highsBoolToString(*log_options_.output_flag).c_str());
+-  printf("   log_to_console = %s\n",
+-         highsBoolToString(*log_options_.log_to_console).c_str());
+-  printf("   log_dev_level = %" HIGHSINT_FORMAT "\n\n",
+-         *log_options_.log_dev_level);
+-}
+-
+ std::string highsFormatToString(const char* format, ...) {
+   va_list argptr;
+   va_start(argptr, format);
+@@ -321,37 +301,6 @@
+ 
+ const std::string highsTimeSecondToString(const double time) {
+   return highsTimeToString(time) + "s";
+-}
+-
+-const std::string highsInsertMdEscapes(const std::string& from_string) {
+-  std::string to_string = "";
+-  const char* underscore = "_";
+-  const char* backslash = "\\";
+-  HighsInt from_string_length = from_string.length();
+-  for (HighsInt p = 0; p < from_string_length; p++) {
+-    const char string_ch = from_string[p];
+-    if (string_ch == *underscore) {
+-      to_string += backslash;
+-    }
+-    to_string += from_string[p];
+-  }
+-  return to_string;
+-}
+-
+-const std::string highsInsertMdId(const std::string& from_string) {
+-  std::string to_string = "";
+-  const char* underscore = "_";
+-  const char* hyphen = "-";
+-  HighsInt from_string_length = from_string.length();
+-  for (HighsInt p = 0; p < from_string_length; p++) {
+-    const char string_ch = from_string[p];
+-    if (string_ch == *underscore) {
+-      to_string += hyphen;
+-    } else {
+-      to_string += from_string[p];
+-    }
+-  }
+-  return to_string;
+ }
+ 
+ void HighsLogOptions::clear() {

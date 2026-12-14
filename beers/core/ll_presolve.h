@@ -58,7 +58,7 @@
 #include <beers/core/feature_controls.h>
 #include <beers/data/dual_column_facts.hpp>
 #include <beers/data/env_flag.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/ll_row_view.hpp>
 #include <beers/core/follower_unboundedness.h>
@@ -344,7 +344,8 @@ namespace beers
       // that stays true if the closed form is ever extended to a < 0.
       //
       // WHAT MAY STILL RUN AFTER THIS.  C1.d is NOT the
-      // last dual-bound mutation, and does not need to be.  add_exact_sd_row
+      // last dual-bound mutation, and does not need to be.
+      // enable_sd_exact_mode
       // commits h_r <= M_col on LL rows of the BUILT model -- a writer the
       // facts table never sees, so its bounds carry no class there.  The invariant
       // that is actually required is narrower:
@@ -514,8 +515,8 @@ namespace beers
       // tri-state, and each consumer says which marks it treats as free.
       //
       // Computed on first use rather than in run(): run() returns early when
-      // the master gate is off or the follower is quadratic, and the closed
-      // form still needs the marks then.  flipped_row_ is empty in that case,
+      // the master gate is off, and the closed form still needs the marks
+      // then.  flipped_row_ is empty in that case,
       // so every '=' row correctly reads as a genuine one.
       // --------------------------------------------------------------------
       const std::vector<char>&
@@ -584,9 +585,9 @@ namespace beers
       const LL_Presolve_Stats& stats() const { return stats_; }
 
       // Whether the component is live.  run() clears this when the master gate
-      // is off OR the follower is quadratic (nonzero Gl/Hl): none of the C1
-      // certificates cover a quadratic follower, so the whole component stands
-      // down and apply_dual_side no-ops.  Read-only; exposed for the unit test.
+      // is off or the follower check ends the presolve: the whole component
+      // stands down and apply_dual_side no-ops.  Read-only; exposed for the
+      // unit test.
       bool enabled() const { return enabled_; }
 
       // --------------------------------------------------------------------

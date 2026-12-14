@@ -1,10 +1,10 @@
 # LP and simplex groundwork
 
-Changes this fork makes **below** the MIP layer — in `Highs`, `HEkk`, the simplex NLA, the
-build, the MPS reader and the LP relaxation's cut handling. Most are active on **every**
-model this fork solves, including plain LPs and MIPs.
+Changes Beers makes to HiGHS code **below** the MIP layer — in `Highs`, `HEkk`, the simplex
+NLA, the build, the MPS reader and the LP relaxation's cut handling. Most are active on
+**every** model the solver builds, including its LPs and MIPs without complementarity pairs.
 
-The in-tree LP solver (`highs/simplex`, `highs/lp_data`, `highs/util`, `highs/Highs.h`) is
+The in-tree LP solver (`simplex/`, `lp_data/` and `util/` of `third_party/highs/highs/`, with the forked `beers/forked/Highs.h` and `beers/forked/lp_data/`) is
 pristine HiGHS 1.15.1 plus work counters, three correctness fixes, a debug-level gate and the
 bilevel/MIP functionality. [untuned_lp_side.md](untuned_lp_side.md) lists every one of those
 changes and the agreement check against pristine 1.15.1; it is the file to read when auditing
@@ -44,7 +44,7 @@ separators do, which exposed lifetime gaps:
 
 - **Node-local cuts — REMOVED.** `addLocalCut` / `removeLocalCutsAfter` installed cuts owned by
   a subtree and unwound them on backtrack; the mechanism was deleted after measuring parity with
-  it switched off. `removePoolCuts` survives.
+  it switched off.
 - **Deferred retraction** (`HighsCutPool`). A separator may retract a cut that is still in the
   LP. An in-LP cut has age `-1` and is never selected, so marking it takes it out of
   circulation immediately; the actual deletion is deferred to `lpCutRemoved` or
@@ -56,9 +56,9 @@ separators do, which exposed lifetime gaps:
 
 ## 4. Build-level: `-fno-semantic-interposition`
 
-**`highs/CMakeLists.txt`**, applied to the `highs` target under GCC/Clang on Unix.
+**`beers/CMakeLists.txt`**, applied to the `highs` target under GCC/Clang on Unix.
 
-Shared `libhighs` defaults to semantic interposition on GCC, which forces calls to exported
+Shared `libbeers` defaults to semantic interposition on GCC, which forces calls to exported
 functions through the PLT and blocks inlining and optimizing them — LTO respects it too. The
 node-LP hot path is call- and branch-bound (`HVector`/`HFactor` method calls across
 translation units), so allowing intra-library inlining is the right-shaped win.
@@ -69,7 +69,7 @@ without `-march`, so results are **bit-identical** — unlike `-march=native`. M
 at default settings and 2.5 % under the literature preset, and every instance solved in both
 builds has the same node and LP iteration counts. Clang accepts it as a no-op.
 
-## 5. MPS reading — `highs/io/HMpsFF.cpp`, `highs/util/stringutil.cpp`
+## 5. MPS reading — `third_party/highs/highs/io/HMpsFF.cpp`, `third_party/highs/highs/util/stringutil.cpp`
 
 Free-format MPS parsing, unrelated to bilevel except that large instances made it visible:
 
@@ -99,8 +99,8 @@ surfaces here, in rough order of risk:
 The LP agreement tests `beers_untuned_lp_agreement_{run,optimizelp}` compare the in-tree LP
 solver with pristine 1.15.1 on a sequence of LP solves (CI configures with
 `BEERS_PRISTINE_LP_REFERENCE=ON`). No automated check compares the fork's MIP solver with
-upstream HiGHS on a non-bilevel MIP benchmark — see "Before this is published" in
-[`../../UPSTREAM_DIFF.md`](../../UPSTREAM_DIFF.md), item 7.
+upstream HiGHS on a non-bilevel MIP benchmark — see "No CI comparison with upstream on MIP
+models" in [`../../third_party/highs/VENDORED.md`](../../third_party/highs/VENDORED.md#no-ci-comparison-with-upstream-on-mip-models).
 
 ## Related
 

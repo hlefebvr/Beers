@@ -58,11 +58,9 @@ synth_release                 -6.0
 # lambda_RF1 = 10 and RF1 flips to '='; RC stays a live inequality (control).
 # Follower Y = 1, S = 3-X, Z = 5; UL = 12 - 3*X is minimized at X = 1.
 synth_c1c                      9.0
-# synth_glstand (Gl/Hl quadratic-follower stand-down): UL min -X + Y,
-# X in [0,4]; LL min 3*Y s.t. RF: -X + Y <= 0, Y in [0,5].  Duality fixing
-# pins Y at lb 0 (follower min 3*Y); UL = -X is minimized at X = 4.  (The
-# stand-down itself is a unit-level check in TestLLPresolve.cpp; this
-# end-to-end arm pins the optimum of the un-mutated instance.)
+# synth_glstand (duality fixing): UL min -X + Y, X in [0,4]; LL min 3*Y
+# s.t. RF: -X + Y <= 0, Y in [0,5].  Duality fixing pins Y at lb 0
+# (follower min 3*Y); UL = -X is minimized at X = 4.
 synth_glstand                 -4.0
 # synth_optimistic (optimistic ties next to presolve rules; see CMakeLists).
 # Seven independent blocks, leader Xk, follower Yk; follower MIN objective
@@ -110,7 +108,7 @@ synth_dualfix_inf             -4.0
 # the optimum is -2 + 1 = -1.
 synth_nolink                  -1.0
 
-# SD link-gate C1/C2 coverage (the root gate in HighsSdRootAggregate).
+# SD link-gate C1/C2 coverage (the root gate in SdRootAggregate).
 # Constructed so the one lower-level link is covered ONLY by the complementarity-
 # substituted family C1, never by the classic OE1/OE2: its C_p x box is open on
 # both sides while its D_p y box is closed.  Derivation by hand:

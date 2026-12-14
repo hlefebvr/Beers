@@ -9,7 +9,7 @@
 
 #include <beers/core/lambda_bound_derivation.h>
 
-#include "beers/mip/HighsCutSafety.h"
+#include "mip/CutSafety.h"
 
 namespace beers
 {
@@ -155,7 +155,7 @@ derive(const InstanceData& data,
 
             // Rounded up: the bound is a column bound and a McCormick
             // corner of the strong-duality links, valid at or above dl/a.
-            res.bound[r] = highsRoundQuotient(dl[j], a, HighsCutSense::kLe);
+            res.bound[r] = roundQuotient(dl[j], a, CutSense::kLe);
             ++res.derived;
           }
         return res;

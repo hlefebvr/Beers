@@ -1,0 +1,25 @@
+--- a/highs/simplex/HEkkDualRow.h
++++ b/highs/simplex/HEkkDualRow.h
+@@ -94,12 +94,6 @@
+       const std::vector<std::pair<HighsInt, double>>& pass_workData,
+       const std::vector<HighsInt>& pass_workGroup);
+ 
+-  void reportWorkDataAndGroup(
+-      const std::string message, const HighsInt reportWorkCount,
+-      const std::vector<std::pair<HighsInt, double>>& reportWorkData,
+-      const std::vector<HighsInt>& reportWorkGroup);
+-  bool compareWorkDataAndGroup();
+-
+   /**
+    * @brief Update bounds when flips have occurred, and accumulate the
+    * RHS for the FTRAN required to update the primal values after BFRT
+@@ -142,9 +136,6 @@
+    */
+   void computeDevexWeight(const HighsInt slice = -1);
+ 
+-  HighsInt debugFindInWorkData(
+-      const HighsInt iCol, const HighsInt count,
+-      const std::vector<std::pair<HighsInt, double>>& workData_) const;
+   HighsInt debugChooseColumnInfeasibilities() const;
+   void debugReportBfrtVar(
+       const HighsInt ix,

@@ -71,7 +71,7 @@ export const taps = {
   },
   bilevel_guessed_cutoff_submip: {
     group: "Heuristics",
-    what: "Internal -r mip-lp mode, on pair models with integer columns: a sub-MIP of the whole model under a cutoff guessed halfway between the dual bound and the incumbent, scheduled on the solve's LP work. A refuted guess moves the next one up; a point that closes a quarter of the gap restarts the tree.",
+    what: "On pair models with integer columns (internal -r mip-lp mode, or exact strong-duality rows): a sub-MIP of the whole model under a cutoff guessed halfway between the dual bound and the incumbent, scheduled on the solve's LP work. A refuted guess moves the next one up; a point that closes a quarter of the gap restarts the tree.",
   },
   bilevel_candidate_one_opt: {
     group: "Heuristics",
@@ -114,7 +114,10 @@ export const taps = {
     group: "Presolve",
     what: "Allows plain dual fixing on columns that touch no pair.",
   },
-  bilevel_sd_exact_row: { group: "Bounds", what: "Adds the exact strong-duality row to the KKT model." },
+  bilevel_sd_exact_row: {
+    group: "Bounds",
+    what: "Where the linking leader columns are binary (declared, or implied by the structure) and the duals they multiply have finite boxes: exact strong-duality rows next to the pairs, one McCormick row per product, in place of the root strong-duality block.",
+  },
   bilevel_sd_capacity_bounds: {
     group: "Bounds",
     what: "Lazy tightening of the exact strong-duality McCormick rows.",
@@ -176,7 +179,7 @@ export const taps = {
   },
   bilevel_mixed_pair_restarts: {
     group: "Tree",
-    what: "Internal -r mip-lp mode only: the same incumbent restart on pair models with integer columns, while under a tenth of the tree is pruned, also in the parallel tree. After an unchanged rebuild it restarts only when the better incumbent's cutoff settles a tenth of the open pairs or integer columns.",
+    what: "On pair models with integer columns (internal -r mip-lp mode, or exact strong-duality rows): the same incumbent restart, while under a tenth of the tree is pruned, also in the parallel tree. After an unchanged rebuild it restarts only when the better incumbent's cutoff settles a tenth of the open pairs or integer columns.",
   },
 };
 

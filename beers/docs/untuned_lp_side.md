@@ -1,7 +1,7 @@
 # In-tree LP side
 
-The in-tree HiGHS LP solver (`highs/simplex`, `highs/lp_data`, `highs/util`
-and `highs/Highs.h`) is pristine HiGHS 1.15.1 (`04024d701f`) plus exactly the
+The in-tree HiGHS LP solver (`simplex/`, `lp_data/` and `util/` of `third_party/highs/highs/`,
+with the forked `beers/forked/Highs.h` and `beers/forked/lp_data/`) is pristine HiGHS 1.15.1 (`04024d701f`) plus exactly the
 fork code below. It carries none of the fork's former simplex tuning. Every
 LP of the solver is a solver object of its own, solved through the
 per-solve recipe `BeersObjectLp`; the
@@ -17,8 +17,8 @@ solver alone.
 | (i) work counters the solver reads | `HEkk::cumulative_synthetic_tick_` (pristine's per-INVERT tick accounting summed without the reset), `cumulative_build_synthetic_tick_`, `cumulative_scan_work_` with `addScanWork` / `priceScanWork` at the pristine kernels' PRICE / CHUZC / CHUZR / update sites; the presolve / postsolve work counters and `setPresolveWorkLimit`; `HighsCallbackOutput::synthetic_ticks` | `HEkk.{h,cpp}`, `HEkkDual.cpp`, `HEkkPrimal.cpp`, `HEkkDualMulti.cpp`, `Highs.{h,cpp}`, `HighsCallback.h` |
 | (ii) correctness fixes | `callSolveMip` row activities by `calculateRowValuesQuad`; `HEkk::setBasis` asserts accepting `kNonbasic` (debug builds); the time limit inside `HEkkDual::chooseColumn`'s small-pivot retry loop (read only on a retry pass after a rejected pivot: pristine 1.15.1 runs one iteration of about 145 s against a 20 s limit on the presolved root LP of `core2536-691_0_100`, 14526 pivots removed from the pack; an iteration that is not stopped is unchanged) | `Highs.cpp`, `HEkk.cpp`, `HEkkDual.cpp` |
 | debug-level gate | `HSimplexNla::debugCheckData` runs only at `highs_debug_level >= cheap`. Pristine 1.15.1 runs it on every `HEkk::solve`: it deep-copies the LP, compares it with the factor's copy, and when the comparison fails `HEkk::solve` logs "Error in simplex NLA data" and returns an error. With the gate, a solve at `highs_debug_level` 0 (`kHighsDebugLevelNone`, the default in every build type) skips the check and therefore also that error exit; a solve whose check would pass is unchanged | `HSimplexNla.cpp` |
-| scheduler default | `initialize_scheduler` computes its default thread count `(hardware_concurrency() + 1) / 2` once per process and reuses it (pristine calls `hardware_concurrency()` on every call); the header also adds `attached_num_threads()`, which `beers/mip/HighsAuxiliarySolve.h` reads | `parallel/HighsParallel.h` |
-| (iii) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `HighsMemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `BeersLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
+| scheduler default | `initialize_scheduler` computes its default thread count `(hardware_concurrency() + 1) / 2` once per process and reuses it (pristine calls `hardware_concurrency()` on every call); the header also adds `attached_num_threads()`, which `beers/mip/AuxiliarySolve.h` reads | `parallel/HighsParallel.h` |
+| (iii) bilevel / MIP functionality | `HighsLp::bilevel_` and its remap, the pair / SD / driver setters, `kMemoryStop`, `MemoryProbe`, the callback additions, the fork options, log shaping for the bilevel driver, the withheld-candidate branch, the MPS reader speed-up, `BeersLayoutPad`, the `HighsHash` helper `HPresolve` needs | `lp_data/`, `util/`, `Highs.h` |
 
 **Agreement check.** `beers_untuned_lp_agreement_{run,optimizelp}`
 compiles one LP solve sequence (`beers/check/LpSequenceDriver.cpp`: cold solve,
@@ -27,7 +27,7 @@ warm solve under an objective bound just above the current objective and
 the same LP without it, a cost edit, an appended cut, a re-installed basis,
 a primal-simplex solve, a row deletion, a cold re-solve) against the
 in-tree HiGHS and against pristine 1.15.1, over 27 LPs and LP relaxations
-of `check/instances`, and requires identical output lines: status,
+of `third_party/highs/check/instances`, and requires identical output lines: status,
 objective to 17 digits, iterations, basis and value hashes. The tuned fork
 failed it (control). The driver sets no time limit, so the time-limit fix
 cannot act in it. The pristine side is a test fixture only: CMake
@@ -42,8 +42,8 @@ option the two tests are not registered.
 - `BeersObjectLp` uses `optimizeLp()` for an LP with that entry and
   `setOptionValue` for options; `HighsBasis` carries no payload, so
   `fromHighsBasis` returns none and `toHighsBasis` drops any.
-- There are no simplex tuning options or environment knobs: `highs/simplex`,
-  `highs/lp_data`, `highs/util` and `beers/lp_iface` read no environment
+- There are no simplex tuning options or environment knobs: `simplex/`, `lp_data/` and `util/` of
+  `third_party/highs/highs/`, `beers/forked/lp_data/` and `beers/lp_iface` read no environment
   variable, and the node LP's HiGHS-only set-up writes only pristine HiGHS
   options (`HighsLpRelaxation::applyRelaxationTuning` forwards five of the
   MIP's; the feasibility pump zeroes
@@ -53,7 +53,7 @@ option the two tests are not registered.
   `BEERS_NODE_PROFILE` prints MIP-side lines only.
 - One compile flag of the fork's build is not part of pristine 1.15.1's
   build: `-fno-semantic-interposition` on the shared library
-  (`highs/CMakeLists.txt`, FAST_BUILD `highs` target, Unix, GCC or Clang).
+  (`beers/CMakeLists.txt`, `libbeers` target, Unix, GCC or Clang).
   It is a setting of the library build as a whole and names no HiGHS source
   file. Building without it costs 2.0 % of total time at default settings
   and 2.5 % under the literature preset (434 instances, 300 s, one thread,
@@ -68,8 +68,7 @@ option the two tests are not registered.
 - The engine-only Beers LP fixture cases read a pre-captured fixture directory
   (CMake `BEERS_LP_FIXTURE_SOURCE`; not registered without it): the node-LP
   trace that captured them was a tuned-simplex instrument.
-- Tests that store a trajectory store this side's: `beers_plain_mip_identity`
-  stores its node and iteration counts; `beers_user_heur_primal{,deadline}`
+- Tests that store a trajectory store this side's: `beers_user_heur_primal{,deadline}`
   query the follower at the all-zero leader (the rounded root-LP leader
   breaks the interdiction budget row on this side's root vertex); the PADM
   clamp tests bound the last step by the largest callback step as well as
@@ -106,4 +105,4 @@ they are; a refit is a measured change of its own.
 | `kAuxTicksPerScanEntry`, `kAuxTicksPerPresolveWork`, `kAuxTicksPerPostsolveWork`, `kAuxTicksPerLoadEntry`, `kAuxTicksPerLoadCall` | 0.36, 39, 0.85, 15, 980 | `BeersObjectLp.h` (`effort`, `noteLoad`) | tuned ticks the auxiliary LPs book per wall second |
 | PADM policy weights (`kBuildTicksPerPolicyTick`, `kPolicyTicksPerScanEntry`, `kPolicyTicksPerPresolveWork`, `kPolicyTicksPerPostsolveWork`) | 64, 0.25, 26, 0.73 | `beers/lp_iface/BeersObjectLp.h` (`blockWorkOf`) | tuned PADM block-solve wall |
 | `det_ticks_per_sec()` (`BEERS_TICKS_PER_SEC`) | 2.1e8 | `beers/core/det_effort.hpp`: every deterministic budget | historical HEkk calibration |
-| DVS tick weight and the λ-probe work units | 0.23, see source | `beers/core/dual_vertex_search.cpp`, `beers/mip/HighsLambdaProbe.cpp` | tuned trajectories |
+| DVS tick weight and the λ-probe work units | 0.23, see source | `beers/core/dual_vertex_search.cpp`, `beers/mip/LambdaProbe.cpp` | tuned trajectories |

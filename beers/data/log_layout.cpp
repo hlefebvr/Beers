@@ -2,7 +2,7 @@
 /// @file
 /// @brief  The process-global state behind log_layout.hpp: the log clock, the
 ///         open phase and the terminal footer.  Defined once, in the library,
-///         so the beers executable and libhighs share it (see
+///         so the beers executable and libbeers share it (see
 ///         log_now()).
 // -----------------------------------------------------------------------------
 #include "beers/data/log_layout.hpp"
@@ -23,7 +23,7 @@
 #endif
 
 #include "beers/data/env_flag.hpp"
-#include "util/HighsCondVarWait.h"
+#include "beers/util/CondVarWait.h"
 
 namespace beers::util
 {
@@ -694,7 +694,7 @@ namespace beers::util
           w += "\033[" + std::to_string(f.rows) + ";1H\033[2K" +
                compose_locked(f, frame) + "\0338";
           write_all(w);
-          highs::condVarWaitFor(f.cv, lk, std::chrono::milliseconds(100),
+          beers::util::condVarWaitFor(f.cv, lk, std::chrono::milliseconds(100),
                                 [&f] { return f.stop; });
         }
     }
@@ -727,13 +727,6 @@ namespace beers::util
   {
     static const bool on = log_styled() && !beers_verbose();
     return on;
-  }
-
-  bool log_footer_active()
-  {
-    Footer& f = footer();
-    std::lock_guard<std::mutex> lk(f.m);
-    return f.running;
   }
 
   void log_footer_stage(const std::string& stage)
@@ -855,7 +848,7 @@ namespace beers::util
           table += l + "\n";
       }
     // Back to the state before the first title, so a later solve in the
-    // same process (a test binary, a highspy session) gets its own footer
+    // same process (a test binary, another library caller) gets its own footer
     // and tree view.
     f.running = false;
     f.stop = false;

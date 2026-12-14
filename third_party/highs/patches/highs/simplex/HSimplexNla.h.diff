@@ -1,0 +1,54 @@
+--- a/highs/simplex/HSimplexNla.h
++++ b/highs/simplex/HSimplexNla.h
+@@ -54,7 +54,6 @@
+              const double factor_pivot_threshold);
+ 
+   void setLpAndScalePointers(const HighsLp* lp);
+-  void setBasicIndexPointers(HighsInt* basic_index);
+   void setPointers(const HighsLp* for_lp,
+                    const HighsSparseMatrix* factor_a_matrix = NULL,
+                    HighsInt* basic_index = NULL,
+@@ -62,16 +61,12 @@
+                    HighsSimplexAnalysis* analysis = NULL);
+   void clear();
+   HighsInt invert();
+-  void btran(HVector& rhs, const double expected_density,
+-             HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+-  void ftran(HVector& rhs, const double expected_density,
+-             HighsTimerClock* factor_timer_clock_pointer = NULL) const;
++  void btran(HVector& rhs, const double expected_density) const;
++  void ftran(HVector& rhs, const double expected_density) const;
+   void btranInScaledSpace(
+-      HVector& rhs, const double expected_density,
+-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
++      HVector& rhs, const double expected_density) const;
+   void ftranInScaledSpace(
+-      HVector& rhs, const double expected_density,
+-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
++      HVector& rhs, const double expected_density) const;
+   void update(HVector* aq, HVector* ep, HighsInt* iRow, HighsInt* hint);
+ 
+   void putInvert();
+@@ -85,22 +80,14 @@
+                             const HighsInt row_out) const;
+   void setPivotThreshold(const double new_pivot_threshold);
+ 
+-  void passLpPointer(const HighsLp* lp);
+-  void passScalePointer(const HighsScale* scale);
+   void applyBasisMatrixColScale(HVector& rhs) const;
+   void applyBasisMatrixRowScale(HVector& rhs) const;
+   void unapplyBasisMatrixRowScale(HVector& rhs) const;
+   double rowEp2NormInScaledSpace(const HighsInt iRow,
+                                  const HVector& row_ep) const;
+   void addCols(const HighsLp* updated_lp);
+-  void addRows(const HighsLp* updated_lp, HighsInt* basic_index,
+-               const HighsSparseMatrix* scaled_ar_matrix);
+   bool sparseLoopStyle(const HighsInt count, const HighsInt dim,
+                        HighsInt& to_entry) const;
+-  void reportVector(const std::string message, const HighsInt num_index,
+-                    const vector<double> vector_value,
+-                    const vector<HighsInt> vector_index,
+-                    const bool force) const;
+   void reportArray(const std::string message, const HVector* vector,
+                    const bool force = false) const;
+   void reportArray(const std::string message, const HighsInt offset,

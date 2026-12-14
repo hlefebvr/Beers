@@ -8,12 +8,16 @@ source comments (2026-08-14). Code keeps the contracts; this file keeps the why.
 Engaged at `-j N >= 2` (option `bilevel_parallel_tree`, on by default) on a model with complementarity pairs
 (with integer columns too since 2026-11-27, when the interim serial-tree rule
 for them was deleted, see "Tree restarts in the asynchronous tree" below);
-models without pairs keep upstream's barrier loop.  Until 2026-11-30
-`--highs-option mip_search_simulate_concurrency=true` also sent pair models
+models whose presolved form has no pairs keep upstream's barrier loop
+(since 2026-12-10 the exact strong-duality rows keep the pairs, so the
+models they binarize run the asynchronous tree too; a bilevel model
+reaches the barrier loop only when the presolve resolves every pair and
+integer columns remain).  Until 2026-11-30
+`-o mip_search_simulate_concurrency=true` also sent pair models
 through the barrier loop (with a 2 s / 5000-node deferred ramp, a worker cap
 of threads + 1 and 15-node plunges once the cut-use detector confirmed
 cuts); that role is removed, and the option keeps only its upstream meaning
-for models without pairs.  Code: `HighsTreeSearchDriver::run` (`beers/mip/HighsTreeSearchDriver.cpp`;
+for models without pairs.  Code: `TreeSearchDriver::run` (`beers/mip/TreeSearchDriver.cpp`;
 since 2026-09-22 the whole tree search -- workers, per-node steps, sync
 primitives, restart vote, barrier loop and async loop -- lives there and
 `HighsMipSolver::run` only constructs the driver), plus `async_upper_limit_` / `publishAsyncLimits` in
@@ -25,7 +29,7 @@ primitives, restart vote, barrier loop and async loop -- lives there and
 | tier | what | mechanism |
 |---|---|---|
 | every node, lock-free | the incumbent OBJECTIVE (upper limit, optimality limit) | the accepting worker CAS-mins two atomics the moment its `addIncumbent` accepts a point that `complementarityFeasible` (the serial acceptance's test) also passes; every worker's `getUpperLimit()` returns the min of its own copy and the atomic. Inside one `HighsSearch::evaluateNode` the atomics are read once, at its start (issue #155): the node's solve cutoff, prunes, reduced-cost step and conflicts see one limit, and a publication during the evaluation reaches the worker's next node; the worker's own copy stays live, so its own incumbent tightens the rest of the evaluation at once. At every sync the atomics and all worker copies are re-based from mipdata's accepted limits (`rebaseWorkerLimits`), which also covers the restart offset re-basing |
-| on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `mip_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
+| on demand | open nodes | each worker has a LIVE queue (`worker.nodequeue`, written by `HighsSearch` during a plunge, owner-only) and a PUBLIC queue it drains into at every plunge end; refill from the own public queue by estimate, every `bilevel_best_bound_node_interval` refills the node with the smallest lower bound over ALL public queues, idle workers steal the best-bound node of the fullest public queue.  ONE mutex for all public-queue traffic and the idle count -- a few operations per 100-node plunge |
 | at a pause (rare) | the solutions themselves (serial `addIncumbent`: broadcast, root reduced-cost tightenings), cut pools, pseudocosts, worker global-domain copies (`syncGlobalDomain` up, `resetGlobalDomain` down), bounding of every public queue against the new cutoff, display, limits, the bilevel node-heuristic hook on the node points deferred since the last pause | triggered by a buffered solution or a 5 s heartbeat; workers park at their next plunge end, the main thread (worker 0) does the serial work with the parallel lock off, then releases them |
 | never | conflict clauses (analysis is disabled on pair models, the pool is empty), λ-cleanup state, node estimates, reliability counters, subroot solution, dual proofs under row-active pins (subtree-valid), any private tightening of a worker's global-domain copy | -- |
 
@@ -40,7 +44,11 @@ and propagation over globally valid cuts.  A queued node is bounds plus
 branch marks *relative to the donor's copy*; installed against a copy that
 differs by such facts it decodes to a subproblem that is larger or smaller
 by a region containing no improving solution -- wasted work at worst, never
-a lost optimum.  Pauses re-equalise the copies.
+a lost optimum.  Pauses re-equalise the copies.  Next to the SD capacity
+cut, whose bound holds only at a representative follower dual, the same
+invariant carries over: every channel between workers is listed and proven
+in [sd_capacity_bound.md](sd_capacity_bound.md), "The parallel tree next to
+the capacity cut (#434)".
 
 **Frontier gate.** The workers spawn only once the serial search has
 opened 8 nodes per thread; until then the
@@ -76,14 +84,14 @@ attached to one shared tally in `HighsMipSolverData`
 its storage estimate and of its footprint to the tally, one relaxed atomic add
 each, by the thread that owns the queue at that moment (the worker for its
 live queue, the holder of the public-queue mutex for a public queue).  The
-tree memory limit (`mip_max_tree_memory`) adds the tally to the main queue's
+tree memory limit (`bilevel_max_tree_memory`) adds the tally to the main queue's
 estimate: `HighsSearch::checkLocalLimits` compares the tally plus the LP
 solver state recounted at the last pause with the limit, a worker that sees
 it reached latches the stop and leaves at its next limit check, and
 `memoryStop` on the main thread then sets `Memory limit reached` and prints
 the one-thread warning, also when the stacks the workers dropped at the stop
 brought the estimate back below the limit.  The free-memory floor
-(`mip_min_free_memory`) is tested by every worker at each pass of its loop,
+(`bilevel_min_free_memory`) is tested by every worker at each pass of its loop,
 after each plunge and at each idle poll
 (`HighsMipSolverData::freeMemoryFloorReached`): worker 0 runs the pauses,
 where `memoryStop` tests it, but does not pause while it runs a
@@ -205,8 +213,28 @@ last round before the loop exits (a limit, or the queue running empty).
 A limit reached during a replay ends it (`discarded`), and a restart
 discards the queue (other column space).  `-V` prints `[node-hook] deferred
 node points: buffered= evicted= replayed= discarded= unreplayed= syncs=
-max-per-sync=` (`buffered` = the sum of the other four); ctests
-`beers_node_hook_parallel_async` and `beers_node_hook_parallel_barrier`.
+max-per-sync=` (`buffered` = the sum of the other four); ctest
+`beers_node_hook_parallel_async`.
+
+*The barrier loop's replay.*  The loop is chosen from the pairs of the
+PRESOLVED model (`TreeSearchDriver`), and the hook is installed whether or
+not pairs remain.  A bilevel model that uses it needs all of: at least two
+threads, a node heuristic installed, integer columns, and no pair left
+after presolve.  From 2026-12-10 (the exact strong-duality rows keep the
+pairs) until issue #104 no bilevel model of the test instances had that
+shape: under `-r mip-lp` a leader with integer columns got no node
+heuristic.  Since issue #104 it does, and a leader with integer columns
+over a lower level that the bilevel presolve resolves completely reaches
+the loop.  The case uses a constructed model,
+`synthetic/synth_barrier_mkp`: 70 binary leader columns in five correlated
+knapsack rows over a follower without rows (a scan of the 434 curated
+instances under `-r mip-lp`, 8 s each, found no pair-free presolved model
+with a tree small enough for a test).  ctest
+`beers_node_hook_parallel_barrier` runs it at `-j 2` with the root
+heuristics off (root PADM's MIP first block is the whole leader problem
+there and closes the root) under a 2000-node limit and requires the
+barrier loop, at least three syncs and at least 32 replayed points, with
+a `-j 1` control (measured: 6 syncs, 82 replayed).
 
 What the hook sees: the node point of whichever worker hit the cadence, up
 to one pause interval old (its node may have branched or been pruned since:
@@ -243,8 +271,10 @@ Until this date the asynchronous tree had neither, outside the stock vote
 of its single-worker pre-phase.
 
 *What the asynchronous tree lacked, per relaxation.*  Under `-r lp-lp` every
-model with pairs is pure-pair (a model the exact SD row binarizes has no
-pairs left and runs the barrier loop, restarts included): the stock vote and
+model with pairs is pure-pair (until 2026-12-10 a model the exact SD row
+binarized had no pairs left and ran the barrier loop, restarts included;
+it now keeps its pairs and is a model with integer columns in the
+asynchronous tree): the stock vote and
 the root restarts never fire there, and the incumbent trigger is the only
 restart the asynchronous tree lacked.  In the 434-instance `-j 1` run of
 2026-11-19 (`pr61-434-300`) it fired on 7 instances, 6 of them at the time
@@ -260,7 +290,7 @@ stock vote is what the serial tree solves with: reproduced with
 weish10.dat-100 1.4 s against 14.9 / 9.2 s; plusBCPIns_8_7_1 3.5 s against
 21.1 / 11.3 s.
 
-Design (`HighsTreeSearchDriver::run`, the asynchronous loop; only on a model
+Design (`TreeSearchDriver::run`, the asynchronous loop; only on a model
 where `restartAllowed()` holds when the loop starts -- it never turns true
 later -- so on a pure-pair model the loop is unchanged):
 
@@ -297,7 +327,7 @@ later -- so on a pure-pair model the loop is unchanged):
    whose constructor destroys the old workers (`destroyOldWorkers`, as after
    a barrier-loop restart) and re-bases the lock-free incumbent limits, the
    serial pre-phase, the frontier gate, a new fan-out.
-   `HighsTreeSearchDriver::performRestart` switches the lock-free limits off
+   `TreeSearchDriver::performRestart` switches the lock-free limits off
    (and to +inf) before the re-presolve, on every restart path: they are in
    the old presolved space, and nothing after the restart may prune against
    them before the next driver re-bases them.  The heuristic hook's deferred
@@ -419,7 +449,7 @@ test-only relaxation (node_relaxation.md, section 8).
 columns** (2026-11-23 to 2026-11-27, issue #82).  While the asynchronous tree
 had no restarts, a model with complementarity pairs AND integer columns (in
 practice `-r mip-lp`) kept one worker at any `-j` by default
-(`HighsTreeSearchDriver::serialTreeReason`, latched in `runSetup`), and only
+(`TreeSearchDriver::serialTreeReason`, latched in `runSetup`), and only
 a run that named the parallel tree (`--parallel-tree`, `-o
 bilevel_parallel_tree=on`, a raw `parallel=on`, passed to the MIP solver by
 `Highs::setBilevelParallelTreeRequest`) got the asynchronous tree there.  The
@@ -516,8 +546,8 @@ status line and then left with a nonzero code (66 among them) passed.
 stand-in commands with canned logs (exit 66, SIGABRT, SIGSEGV, a report
 on either stream, a missing status line).
 
-Timed condition-variable waits go through `highs::condVarWaitFor`
-(`highs/util/HighsCondVarWait.h`), never `wait_for` directly: libstdc++
+Timed condition-variable waits go through `beers::util::condVarWaitFor`
+(`beers/util/CondVarWait.h`), never `wait_for` directly: libstdc++
 waits on `steady_clock` with `pthread_cond_clockwait`, which gcc 11's
 libtsan does not intercept, so every such wait shows up as a "double lock"
 of its mutex and a race on its predicate.  The helper waits on
@@ -532,8 +562,8 @@ builds only; release builds call `wait_for` unchanged.
   culled on 2026-09-11 (`af3c2e732`).  `-j N` alone sets `threads` only.  From
   2026-09-21 a driver flag set it at `-j N` (since 2026-11-19 the option
   `bilevel_parallel_tree`, on by default at `-j >= 2` in wall mode); `--seed <n>` and
-  `--highs-option k=v` were added alongside (e.g.
-  `--highs-option mip_search_simulate_concurrency=true` runs the parallel
+  `-o k=v` were added alongside (e.g.
+  `-o mip_search_simulate_concurrency=true` runs the parallel
   round structure serially, for a deterministic tree-growth measurement; on
   pair models only until 2026-11-30).
   The throughput numbers quoted below predate the cull and are
@@ -556,7 +586,7 @@ builds only; release builds call `wait_for` unchanged.
   root PADM portfolio ran to the wall limit whenever greedy had not yet
   produced a point.
 
-# Parallel tree search — narratives moved from highs/mip (staging)
+# Parallel tree search — notes on the MIP-layer code
 
 ## Sticky per-worker subtree mode -- DELETED 2026-09-22
 

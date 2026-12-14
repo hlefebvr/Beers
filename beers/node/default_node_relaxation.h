@@ -20,7 +20,7 @@
 #ifndef BEERS_NODE_DEFAULT_NODE_RELAXATION_H_
 #define BEERS_NODE_DEFAULT_NODE_RELAXATION_H_
 
-#include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/mip/LambdaCleanup.h"
 #include "beers/node/node_relaxation.h"
 
 namespace beers {
@@ -70,7 +70,7 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   // The basis behind a start handle of this class, or nullptr for an empty
   // handle or one of another implementation.
   static const LpBasis* startBasis(const NodeStartHandle& start);
-  HighsLambdaCleanupWorker& cleanupWorker() { return cleanup_; }
+  mip::LambdaCleanupWorker& cleanupWorker() { return cleanup_; }
 
  private:
   friend class DefaultTrialSession;
@@ -85,10 +85,10 @@ class DefaultNodeRelaxation : public NodeRelaxation {
   // Proof buffers of the conflicts.
   std::vector<HighsInt> inds_;
   std::vector<double> vals_;
-  HighsLambdaCleanupWorker cleanup_;
+  mip::LambdaCleanupWorker cleanup_;
   // The clean-up's canonical duals by flat pair index, from the last
   // branchingDuals call (its float columns' values stay in the worker:
-  // HighsLambdaCleanup::cleanedFloat).
+  // LambdaCleanup::cleanedFloat).
   std::vector<double> cleaned_dual_;
 };
 

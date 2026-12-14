@@ -1,20 +1,19 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Generic dual-bound-provider interface for the strong-duality (SD)
-///         bounding work: M(linking_row_v) -> a valid upper bound on the
-///         dual multiplier h_v of that row, for every leader assignment in
-///         the tree.
+///         bounding work: M(ll_row) -> an upper bound on the dual
+///         multiplier of that follower row.
 ///
 ///         Family-specific computations (e.g. the gated-network structural
 ///         fingerprint's closed-form reachability bound) are implemented
-///         behind this interface so the rest of the pipeline (the SD row in
-///         kkt_reformulation.hpp) never names a specific family -- it only
-///         asks
-///         `provider->certified()` / `provider->M(v)`. Adding a new
-///         structural family later means adding a new DualBoundProvider
-///         implementation, not touching the consuming code. Names describe
-///         the BOUNDING MECHANISM (reachability), never a specific benchmark
-///         family.
+///         behind this interface so the rest of the pipeline (the exact
+///         strong-duality rows, KktReformulation::enable_sd_exact_mode)
+///         never names a specific family -- it only asks the oracle
+///         (lambda_bound_oracle.hpp). Adding a new source means adding a
+///         DualBoundProvider implementation and registering it
+///         (KktReformulation::register_dual_bound_sources), not touching
+///         the consuming code. Names describe the BOUNDING MECHANISM
+///         (reachability), never a specific benchmark family.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -33,28 +32,48 @@ namespace beers
   namespace core
   {
     // -----------------------------------------------------------------------
-    // Interface: M(linking_row_v) -> valid upper bound on h_v (the dual of
-    // that linking/cap row), for every leader assignment in the branching
-    // tree. certified() == false means no such bound is available for this
-    // instance -- callers must never call M() in that case, and must never
-    // prune or add a persistent row based on an uncertified bound (an
-    // invalid M would cut off bilevel-feasible points silently).
+    // Interface: M(ll_row) -> an upper bound on the dual of that follower
+    // row that SOME optimal follower dual meets at every leader point of
+    // the source's scope (representative-valid, or stronger).  M() < 0
+    // means "no bound for this row".  certified() == false means the source
+    // has no bound for this instance at all -- callers must never use M()
+    // then: an invalid M would cut off bilevel-feasible points silently.
+    //
+    // A source brings its OWN preconditions: certified() answers them, and
+    // no consumer re-checks a source's structure.  The one precondition a
+    // consumer has to supply is the scope:
+    //   needs_binary_linking() == false: the bound is stated for every
+    //     leader point of the box, so it may be committed to the dual
+    //     column of any model (the closed form).
+    //   needs_binary_linking() == true: the bound is stated and audited
+    //     only for models whose linking leader columns are binary -- the
+    //     class of the exact strong-duality rows.  The oracle hands it out
+    //     only to a consumer that declares this (LambdaBoundOracle).
     // -----------------------------------------------------------------------
     class DualBoundProvider
     {
     public:
       virtual ~DualBoundProvider() {}
       virtual bool certified() const = 0;
-      virtual double M(int linking_row_v) const = 0;
+      virtual double M(int ll_row) const = 0;
+      virtual bool needs_binary_linking() const { return false; }
     };
 
     // -------------------------------------------------------------------
-    // Closed-form provider for the gated-network structural fingerprint
-    // (gated_network::detect): M_v = |R(v)|, the size of the forward-
-    // reachable set of node v over the directed arc graph -- see
-    // gated_network::reachability_bounds for the closed-form computation
-    // and its validity proof. Certified iff the strict fingerprint matched
-    // (Consensus::ok). No LPs -- free once the fingerprint matches.
+    // The reachability bound of the gated-network structural fingerprint
+    // (gated_network::detect): M_v = W(R(v)), the weight of the forward-
+    // reachable set of node v over the directed arc graph, on the capacity
+    // row of v -- see gated_network::reachability_bounds for the closed-form
+    // computation and docs/sd_capacity_bound.md ("The reachability bound is
+    // a seed that survives C1.d") for the proof.  Certified iff the strict
+    // fingerprint matched (Consensus::ok): the proof changes node columns
+    // only, and a follower row outside the network holds no node column
+    // (detect), so the network need not be the whole lower level.  No LPs.
+    //
+    // needs_binary_linking(): the bound is one of several representative
+    // bounds on the same model, and their joint validity is proven for the
+    // class of the exact strong-duality rows (#182).  Its use on a pair
+    // model with a continuous leader is not audited.
     // -------------------------------------------------------------------
     class ReachabilityBoundProvider : public DualBoundProvider
     {
@@ -63,40 +82,18 @@ namespace beers
 
       bool certified() const override { return ok_; }
 
-      double M(int linking_row_v) const override;
+      double M(int ll_row) const override;
+
+      bool needs_binary_linking() const override { return true; }
 
     private:
       bool ok_;
       std::vector<double> M_by_row_;   // per LL row index, -1 if not a cap row
     };
 
-    // -------------------------------------------------------------------
-    // Uncertified fallback for any instance not matching a recognized
-    // structural fingerprint. certified() is always false; M() is never
-    // meant to be called (callers gate on certified() first) and returns
-    // a sentinel if misused. An unrecognized structure gets no persistent
-    // SD row / no leader-branching-first / no dropped complementarity --
-    // the existing machinery (complementarity branching, the -R root
-    // aggregation) stays fully in charge.
-    // -------------------------------------------------------------------
-    class UncertifiedProvider : public DualBoundProvider
-    {
-    public:
-      bool certified() const override { return false; }
-      double M(int) const override { return -1.0; }
-    };
-
-    // Select the provider for the gated-network structural fingerprint:
-    // the reachability provider if the strict fingerprint matches, else the
-    // uncertified fallback. gated-network is currently the only family with
-    // a valid bound; adding another means adding a DualBoundProvider
-    // implementation plus a selector, not touching add_exact_sd_row().
-    std::unique_ptr<DualBoundProvider>
-    select_reachability_provider(const gated_network::Consensus& consensus);
-
     // The capacity bound h_v <= w_v + phi(y) max(outdeg(v) / Lambda, 1) is
     // OPTIMALITY-valid only; it is applied lazily from the real incumbent by
-    // HighsSdCapBoundCuts (docs/sd_capacity_bound.md).
+    // SdCapBoundCuts (docs/sd_capacity_bound.md).
   }  // namespace core
 }  // namespace beers
 

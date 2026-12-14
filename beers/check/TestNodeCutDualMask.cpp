@@ -1,9 +1,11 @@
 // A follower equality can have a free dual which is not in any pair.
 // It must never be handed to a relaxation that accepts only primal cuts.
 #include "TestUtil.hpp"
-#include "beers/mip/HighsLambdaCleanup.h"
+#include "beers/mip/LambdaCleanup.h"
 #include "beers/node/cut_handover.h"
 #include "lp_data/HighsLp.h"
+
+using namespace beers::mip;
 
 int main() {
   HighsLp model;
@@ -22,7 +24,7 @@ int main() {
   model.bilevel_.pairs.emplace_back(0, 1);
   // Column 2 stands for an unpaired equality-row multiplier. Column 3 is
   // another such multiplier disconnected from the pair's cleanup closure.
-  HighsLambdaCleanup cleanup;
+  LambdaCleanup cleanup;
   auto mask = beers::nodeCutDualMask(model, cleanup);
   beers_test::check(mask.size() == 4 && mask[1] && mask[2] && mask[3],
                     "disabled cleanup must not expose unpaired duals");

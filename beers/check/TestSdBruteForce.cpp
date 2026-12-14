@@ -9,8 +9,8 @@
 ///           (a) the DEFAULT config (root-aggregated SD block,
 ///               complementarity kept) -- this arm used to switch on the
 ///               lazy SD separator, deleted in 2026-09, and
-///           (b) bilevel_sd_exact_row=on (persistent exact SD row, leader binarized,
-///               complementarity dropped).
+///           (b) bilevel_sd_exact_row=on (persistent exact SD rows, leader
+///               binarized, complementarity kept next to them).
 ///
 ///         Registered TWICE by CMake: leader declared binary
 ///         (synth_sdbrute) and CONTINUOUS (synth_sdbrute_cont); config (b)
@@ -43,7 +43,7 @@
 #include <vector>
 
 #include <beers/data/file_handling.hpp>
-#include <beers/data/highs_model_ops.h>
+#include <beers/data/model_ops.h>
 #include <beers/data/instance_data.h>
 #include <beers/data/instance_loader.h>
 #include <beers/data/mip_solver_exit_codes.hpp>
@@ -220,15 +220,16 @@ main(int argc, char** argv)
   //
   // NOT distinct coverage from (b): bilevel_sd_exact_row defaults to on and (b)
   // asserts it fires on these same stems, so (a) takes the identical
-  // SD-exact path, binarizing the leader and dropping complementarity.  It
+  // SD-exact path, binarizing the leader next to the pairs.  It
   // was equally redundant before the deletion (switching the separator on
-  // did not suppress SD-exact either).  Arm (c) is the genuine
-  // complementarity-KEPT case.
+  // did not suppress SD-exact either).  Arm (c) is the pair model
+  // without the exact rows.
   check_bnb_config(bnb_bin, stem, "",
                     "default", brute_opt, /*require_optimal=*/false);
 
-  // (b) bilevel_sd_exact_row: the persistent exact SD row, leader binarized,
-  // complementarity dropped entirely. Must still reproduce the brute-forced
+  // (b) bilevel_sd_exact_row: the exact SD rows with the linking leader
+  // columns binarized, next to the complementarity pairs (which they make
+  // implied). Must still reproduce the brute-forced
   // optimum -- the point of the test. It reaches Optimal here, but so does
   // baseline on an instance this small, so that is not evidence of the
   // feature working; see the file header's SCOPE note.

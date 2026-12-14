@@ -1,0 +1,75 @@
+--- a/highs/model/HighsHessianUtils.cpp
++++ b/highs/model/HighsHessianUtils.cpp
+@@ -249,72 +249,6 @@
+   assert(hessian.start_[dim] == nnz);
+   hessian.format_ = HessianFormat::kTriangular;
+   return return_status;
+-}
+-
+-void triangularToSquareHessian(const HighsHessian& hessian,
+-                               vector<HighsInt>& start, vector<HighsInt>& index,
+-                               vector<double>& value) {
+-  const HighsInt dim = hessian.dim_;
+-  if (dim <= 0) {
+-    start.assign(1, 0);
+-    return;
+-  }
+-  assert(hessian.format_ == HessianFormat::kTriangular);
+-  // Cannot use the following, since it puts the diagonal entry first
+-  // in each column and, strangely, the active set QP solver seems to
+-  // need the entries column-by-column in row order
+-  /*
+-  HighsHessian square_hessian = hessian.toSquare();
+-  std::vector<HighsInt> nw_start = square_hessian.start_;
+-  std::vector<HighsInt> nw_index = square_hessian.index_;
+-  std::vector<double> nw_value = square_hessian.value_;
+-  */
+-  const HighsInt nnz = hessian.start_[dim];
+-  const HighsInt square_nnz = nnz + (nnz - dim);
+-  start.resize(dim + 1);
+-  index.resize(square_nnz);
+-  value.resize(square_nnz);
+-  vector<HighsInt> length;
+-  length.assign(dim, 0);
+-  for (HighsInt iCol = 0; iCol < dim; iCol++) {
+-    HighsInt iRow = hessian.index_[hessian.start_[iCol]];
+-    assert(iRow == iCol);
+-    length[iCol]++;
+-    for (HighsInt iEl = hessian.start_[iCol] + 1;
+-         iEl < hessian.start_[iCol + 1]; iEl++) {
+-      HighsInt iRow = hessian.index_[iEl];
+-      assert(iRow > iCol);
+-      length[iRow]++;
+-      length[iCol]++;
+-    }
+-  }
+-  start[0] = 0;
+-  for (HighsInt iCol = 0; iCol < dim; iCol++)
+-    start[iCol + 1] = start[iCol] + length[iCol];
+-  assert(square_nnz == start[dim]);
+-  for (HighsInt iCol = 0; iCol < dim; iCol++) {
+-    HighsInt iEl = hessian.start_[iCol];
+-    HighsInt iRow = hessian.index_[iEl];
+-    HighsInt toEl = start[iCol];
+-    index[toEl] = iRow;
+-    value[toEl] = hessian.value_[iEl];
+-    start[iCol]++;
+-    for (HighsInt iEl = hessian.start_[iCol] + 1;
+-         iEl < hessian.start_[iCol + 1]; iEl++) {
+-      HighsInt iRow = hessian.index_[iEl];
+-      HighsInt toEl = start[iRow];
+-      index[toEl] = iCol;
+-      value[toEl] = hessian.value_[iEl];
+-      start[iRow]++;
+-      toEl = start[iCol];
+-      index[toEl] = iRow;
+-      value[toEl] = hessian.value_[iEl];
+-      start[iCol]++;
+-    }
+-  }
+-  start[0] = 0;
+-  for (HighsInt iCol = 0; iCol < dim; iCol++)
+-    start[iCol + 1] = start[iCol] + length[iCol];
+ }
+ 
+ HighsStatus normaliseHessian(const HighsOptions& options,

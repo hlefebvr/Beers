@@ -97,6 +97,12 @@ build_sd_row_spec(...).ok                <- can we describe the whole LL?
     -> add_exact_sd_row() applies the bound
 ```
 
+(State of 2026-12-10: `add_exact_sd_row` and `build_sd_row_spec` are gone.
+The exact rows have one builder, `enable_sd_exact_mode`; the reachability
+bound is a registered source of the oracle with the scope "binary linking
+columns", and the builder is its only consumer. The text below is the
+state this note was written against.)
+
 The bound is applied **only inside `add_exact_sd_row`**. An instance that
 certifies a provider bound but then fails binarization, zero-sum, or
 spec-completeness **discards a valid bound**. Under a unified interface it
@@ -203,6 +209,12 @@ The structural providers stay one-off: they certify against a whole-instance
 fingerprint that reductions do not improve.
 
 ## Flag semantics after the refactor
+
+(State of 2026-12-10: the override below was built and is removed again.
+`bilevel_derived_dual_bounds=off` switches the closed form off for every
+model; the reachability bound stays a source of the oracle, handed out to
+the exact strong-duality builder only, so the rows are built from it alone
+where it suffices.)
 
 `bilevel_derived_dual_bounds=off` currently disables the closed form and, by accident of
 call order rather than by design, leaves `sd_exact`'s provider bound intact
@@ -324,6 +336,10 @@ vs discretionary is explicit: `sd_exact_gates_pass()` overrides
 COEFFICIENT deliberately does not (that number is part of the row, and the
 envelope's exactness argument is stated for the M it was built with).
 Behaviour-identical at default, measured on 36 instances.
+(2026-12-10: the override is removed. The exact rows keep the pairs, so
+the reason for it, no harm channel without pairs, no longer holds, and
+`bilevel_derived_dual_bounds=off` switches the closed form off for every
+model.)
 
 That is the ONLY thing that shipped. Item (2) below was built, measured, and
 parked; items (3)-(5) of the proposed work were not built at all.
@@ -553,7 +569,9 @@ McCormicks lambda\*x with M as the big-M COEFFICIENT: a looser M there is
 strictly worse and has no harm channel, because add_complementarity_pairs()
 returns early on sd_exact_mode_ and leaves compl_pairs_ empty. So on those
 instances the closed form is MANDATORY and the flag must not suppress it;
-KktReformulation::sd_exact_gates_pass() implements that override.
+KktReformulation::sd_exact_gates_pass() implemented that override until
+2026-12-10; with the pairs kept next to the exact rows the flag is
+discretionary everywhere.
 
 ## Oracle validity note (from lambda_bound_oracle.hpp, LambdaBoundOracle)
 
@@ -566,13 +584,13 @@ register during build_model() and a structural provider register later
 inside enable_sd_exact_mode() without any ordering contract between them.
 # Staged from kkt_reformulation.h -> lambda_bound_tightening.md
 
-## Closed-form lambda bound makes the OBBT LP redundant (from kkt_reformulation.h, derived_lambda_ub)
+## Closed-form lambda bound makes the OBBT LP redundant (from kkt_reformulation.h, derived_lambda_ub; accessor deleted 2026-12-10)
 
 The closed-form derivation lives in lambda_bound_derivation.h, together with why each guard is load-bearing: inter-fire, assignment-interdiction and generalized-interdiction each violate exactly one guard and are correctly declined.
 
-Where derived_lambda_ub() >= 0, the lambda-OBBT LP (max lambda_r over the dual-feasibility relaxation) is REDUNDANT: measured across every family where the rule fires -- multidimensional-knapsack 100/100, knapsack-interdiction kp 100/100, inter-kp 10/10, cclw 35/35, inter-fire 3/3 -- that LP comes back UNBOUNDED on the raw polytope, so it can never be tighter. Once the derived bound is committed to model_ and mirrored into sep_dual_model_, the same LP would merely rediscover the number already held, at one full solve per row. So the call sites take this value and skip. Per-row, never per-family: OBBT still runs wherever the rule declined, where it may well be tighter.
+Where derived_lambda_ub() >= 0, the lambda-OBBT LP (max lambda_r over the dual-feasibility relaxation) is REDUNDANT: measured across every family where the rule fires -- multidimensional-knapsack 100/100, knapsack-interdiction kp 100/100, inter-kp 10/10, cclw 35/35, inter-fire 3/3 -- that LP comes back UNBOUNDED on the raw polytope, so it can never be tighter. Once the derived bound is committed to model_ and mirrored into sep_dual_model_, the same LP would merely rediscover the number already held, at one full solve per row. So the call sites took this value and skipped, per row, never per family: OBBT still ran wherever the rule declined. The OBBT LP is deleted, and with it (2026-12-10) the accessor, which had no caller left: the strong-duality corners and the exact rows read the dual column box and the oracle directly (`KktReformulation::sd_dual_box`).
 
-Two sources feed the accessor, and both are needed -- neither dominates:
+Two sources fed the accessor, and both are needed -- neither dominates; `sd_dual_box` takes the minimum of the same two:
 
 - The oracle knows every certified mechanism, including a structural provider that registers late (enable_sd_exact_mode runs AFTER derive_and_apply_lambda_bounds). It does NOT know what the model already proves by other means.
 - The live column ub is the EFFECTIVE bound: the accumulated min of every mechanism that COMMITTED, so where ll_presolve's dual-side zeroing or the FBBT commit was stronger (a dead row pins the ub to 0) it holds that smaller value. It does not reflect a source that registered without committing -- exactly the window where a certified provider is followed by `!spec.ok`.

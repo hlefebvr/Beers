@@ -306,7 +306,6 @@ class Engine {
   bool snapshotPart(SnapshotPart& part) const;
 
   // Last solve of this state.
-  Status lastStatus() const { return lastStatus_; }
   double objective() const { return objective_; }
   // The objective is a valid dual bound of the node (Result contract).
   bool objectiveIsBound() const { return objectiveIsBound_; }
@@ -386,7 +385,6 @@ class Engine {
   uint32_t statusMark_ = 0;           // see statusMark
   LpBasis pending_;
   uint64_t serial_ = 0;
-  Status lastStatus_ = Status::kNotSolved;
   double objective_ = kLpInf;
   bool objectiveIsBound_ = false;
   uint32_t boundsMark_ = 0;  // see boundsMark

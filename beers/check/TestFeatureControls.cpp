@@ -194,7 +194,6 @@ static void test_retired() {
         "a retired name is not reported by its option alone: " + retired);
 
   // Any other name under an old prefix gives its BEERS_ spelling.
-  // rename-to-beers: off
   const char* const kRenamed[][2] = {
       {"HBS_DETERMINISTIC", "BEERS_DETERMINISTIC"},
       {"HBS_PIN_TIMERS", "BEERS_LP_TIMERS"},
@@ -202,7 +201,6 @@ static void test_retired() {
       {"HIGHS_USERSOL_NODE_FREQ", "BEERS_USERSOL_NODE_FREQ"},
       {"PADM_DUAL_RESOLVE", "BEERS_PADM_DUAL_RESOLVE"},
       {"PADM_SOLVER_LOG", "BEERS_PADM_SOLVER_LOG"}};
-  // rename-to-beers: on
   for (const auto& r : kRenamed) {
     setenv(r[0], "0", 1);
     const std::string m = core::retired_environment_error();
