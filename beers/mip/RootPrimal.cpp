@@ -866,7 +866,7 @@ int HighsPrimalHeuristics::complementarityLns(
   // processed; the nested pass was suppressed above, and the improvement
   // must not arm a fresh probe pass either -- consume the gate.
   if (improved && ub_before < kHighsInf)
-    md.complprobeupperlimit = md.upper_limit;
+    md.compl_probe_.last_upper_limit = md.upper_limit;
   // one line per call with the heuristic's own cost
   if (::beers::core::root_primal_log())
     printf(

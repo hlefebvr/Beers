@@ -118,7 +118,7 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   // heuristics (the user-solution callback) may fire at that origin.
   const RootTimingBaseline rt_base{
       mipdata_->root_lp_time_,       mipdata_->root_sep_time_,
-      mipdata_->compl_redcost_time_, mipdata_->root_probe_time_,
+      mipdata_->compl_redcost_time_, mipdata_->compl_probe_.total_time,
       mipdata_->user_solution_cb_time_, timer_.read()};
   // Possibly query existence of an external solution
   if (!submip)
@@ -180,14 +180,14 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
     // Worth a row when it cost measurable time OR decided something: a probe
     // that ran, decided nothing and rounded to 0.00s explains no part of the
     // block's time and is one more line to read past.
-    if (mipdata_->root_probe_decisions_ > 0 ||
-        mipdata_->root_probe_time_ >= 0.005) {
-      std::string v = std::to_string((long long)mipdata_->root_probe_decisions_)
-                      + " side" +
-                      (mipdata_->root_probe_decisions_ == 1 ? "" : "s") +
-                      " decided";
+    if (mipdata_->compl_probe_.root_decisions > 0 ||
+        mipdata_->compl_probe_.total_time >= 0.005) {
+      std::string v =
+          std::to_string((long long)mipdata_->compl_probe_.root_decisions) +
+          " side" + (mipdata_->compl_probe_.root_decisions == 1 ? "" : "s") +
+          " decided";
       v += beers::util::log_paren(
-          beers::util::log_secs(mipdata_->root_probe_time_));
+          beers::util::log_secs(mipdata_->compl_probe_.total_time));
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo, "%s",
                    beers::util::log_row("Compl. probe", v).c_str());
     }
@@ -884,7 +884,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
           std::max(0.0, mipdata_->user_solution_cb_time_ - t_heur_node);
       const double t_sep = mipdata_->root_sep_time_;
       const double t_rc = mipdata_->compl_redcost_time_;
-      const double t_pr = mipdata_->root_probe_time_;
+      const double t_pr = mipdata_->compl_probe_.total_time;
       // Only the probe / redcost passes that ran INSIDE evaluateRootLp are
       // part of root_lp_time_; subtracting the totals (which include the
       // pass complementarityRootProbe makes from addIncumbent) zeroed this
@@ -892,7 +892,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       const double t_lp =
           std::max(0.0, mipdata_->root_lp_time_ -
                             mipdata_->compl_redcost_time_in_lp_ -
-                            mipdata_->root_probe_time_in_lp_);
+                            mipdata_->compl_probe_.total_time_in_root_lp);
       const double t_root = t_lp + t_sep + t_heur_root + t_rc + t_pr;
       const double t_bnb = std::max(0.0, solve_total - t_root - t_heur_node);
       const double t_pre = profiling_->read(kPresolveTime, kMipRecord) +
@@ -943,7 +943,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       const double t_heur_root = std::max(0.0, t_heur - t_heur_node);
       const double t_sep = mipdata_->root_sep_time_;
       const double t_rc = mipdata_->compl_redcost_time_;
-      const double t_pr = mipdata_->root_probe_time_;
+      const double t_pr = mipdata_->compl_probe_.total_time;
       // Only the probe / redcost passes that ran INSIDE evaluateRootLp are
       // part of root_lp_time_; subtracting the totals (which include the
       // pass complementarityRootProbe makes from addIncumbent) zeroed this
@@ -951,7 +951,7 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       const double t_lp =
           std::max(0.0, mipdata_->root_lp_time_ -
                             mipdata_->compl_redcost_time_in_lp_ -
-                            mipdata_->root_probe_time_in_lp_);
+                            mipdata_->compl_probe_.total_time_in_root_lp);
       const double t_bnb =
           std::max(0.0, solve_total - t_heur - t_sep - t_lp - t_rc - t_pr);
       highsLogUser(options_mip_->log_options, HighsLogType::kInfo,

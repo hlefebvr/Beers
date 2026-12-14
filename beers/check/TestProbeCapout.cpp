@@ -221,7 +221,7 @@ void capoutMissRun(const char* label, std::pair<int, double> retry_refute) {
               max_dev);
   check(max_dev < 1e-9, "root LP optimum is the complementary point");
   data.complementarityProbeSeedLp(rootlp);
-  HighsLpRelaxation* lp = data.complprobelp.get();
+  HighsLpRelaxation* lp = data.compl_probe_.lp.get();
   check(lp != nullptr, "probe LP seeded");
   if (!lp) return;
   check(lp->beersLpProbeEnabled(), "probe route on (rebase mode)");

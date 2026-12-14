@@ -493,7 +493,7 @@ delta): an unchanged rebuild leaves that level exactly where it was, so the
 trigger re-fires forever -- measured on cclw/interdiction45-1 -r mip-lp as 7
 byte-identical restarts (same rows/cols/nz/pairs) straight into the time
 limit. Once set (byte-identical rebuild signature, the same signature the
-compl_probe_rearm_ decision uses), restartAllowed() returns false: a restart
+compl_probe_.rearm decision uses), restartAllowed() returns false: a restart
 that changed nothing shows that further level-triggered rebuilds from this
 state are dry. A better incumbent does change the state (a new cutoff for
 the probe), so the incumbent trigger of pair models with integer columns

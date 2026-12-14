@@ -585,7 +585,7 @@ void reportRootTimingBlock(const HighsMipSolver& solver,
   const double rt_lp_phase = mipdata.root_lp_time_ - base.lp0;
   const double rt_sep = mipdata.root_sep_time_ - base.sep0;
   const double rt_rc = mipdata.compl_redcost_time_ - base.rc0;
-  const double rt_pr = mipdata.root_probe_time_ - base.pr0;
+  const double rt_pr = mipdata.compl_probe_.total_time - base.pr0;
   const double rt_lp = std::max(0.0, rt_lp_phase - rt_rc - rt_pr);
   // The root heuristics (PADM + greedy) run inside the user-solution
   // callback, which the fork invokes during root evaluation; time them

@@ -26,6 +26,7 @@
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
+#include "beers/mip/ComplProbeState.h"
 #include "beers/mip/LambdaCleanup.h"
 #include "beers/mip/LambdaProbe.h"
 #include "mip/HighsLpRelaxation.h"
@@ -346,20 +347,6 @@ struct HighsMipSolverData {
   std::vector<double> complrootvalue;
   std::vector<double> complrootlower;
   double complrootlpobj;
-  // upper_limit at the last complementarityRootProbe run (probe only on
-  // improvement), cumulative probing time against its budget, and the
-  // private LP copy used for LP-backed probes (seeded from the root LP)
-  double complprobeupperlimit;
-  double complprobetime;
-  double complprobeeffort_ = 0.0;
-  double root_probe_effort_ = 0.0;
-  // Whether runSetup may re-arm the probe (reset complprobeupperlimit).
-  // performRestart clears it when the rebuilt presolved model came back
-  // unchanged (same dims/nonzeros/pair counts): the follow-up probe pass
-  // would then re-run with the same cutoff against the same domain and is
-  // provably dry. Stays true when the rebuild changed anything -- the
-  // post-restart pass is load-bearing there (see the runSetup NOTE).
-  bool compl_probe_rearm_ = true;
   // Restart-churn guard, scoped to models WITH complementarity pairs: set by
   // performRestart when the rebuilt presolved model came back byte-identical
   // to the one it replaced.  Once set, restartAllowed() returns false --
@@ -376,8 +363,8 @@ struct HighsMipSolverData {
   HighsInt pair_inc_restarts_ = 0;
   // Cumulative wall time spent in root reduced-cost tightening
   // (complementarityAddRootRedcost + complementarityPropagateRootRedcost),
-  // reported per root evaluation via the [root-timing] block. complprobetime
-  // already tracks the probing time.
+  // reported per root evaluation via the [root-timing] block. The probing
+  // time is tracked in compl_probe_.
   double compl_redcost_time_ = 0.0;
   // Cumulative wall time in evaluateRootLp (the root LP-evaluation phase, which
   // also contains the compl redcost/probe calls -- subtracted out for display)
@@ -385,26 +372,17 @@ struct HighsMipSolverData {
   // [root-timing] block.
   double root_lp_time_ = 0.0;
   double root_sep_time_ = 0.0;
-  // Cumulative wall time in complementarityRootProbe. Distinct from
-  // complprobetime, which is the 5s *budget* tracker reset every runSetup;
-  // this one is never reset so the [root-timing] delta stays valid across the
-  // internal restarts that call runSetup mid-root.
-  double root_probe_time_ = 0.0;
-  // The part of compl_redcost_time_ / root_probe_time_ that was accrued
+  // The part of compl_redcost_time_ / compl_probe_.total_time that was accrued
   // INSIDE evaluateRootLp, i.e. the part that root_lp_time_ contains.  The
   // report's pure root-LP figure subtracts exactly this, not the totals:
   // complementarityRootProbe also runs from addIncumbent, outside the root
   // LP clock, and subtracting that pass too drove the "(root LP)" row to
   // 0.00 on probe-heavy instances (neos-848589_0_100: probe 97.9 s, root LP
   // reported 0.00 while its first display line came at 229 s).
-  double root_probe_time_in_lp_ = 0.0;
   double compl_redcost_time_in_lp_ = 0.0;
   // True while evaluateRootLp's clock is running (nesting counter: the root
   // LP loop re-enters through resolveLp).
   int in_root_lp_eval_ = 0;
-  // Sides the serial root probe decided, summed over its passes -- the Root
-  // block reports the probe next to what it cost (HighsMipSolver::run).
-  int64_t root_probe_decisions_ = 0;
   // Complementarity LNS (bilevel_clns, HighsPrimalHeuristics::complementarityLns).
   // clns_active_ is set while its heuristic HighsSearch runs: that search
   // publishes through addIncumbent, whose improved-incumbent branch would
@@ -413,12 +391,6 @@ struct HighsMipSolverData {
   // query (the bilevel node heuristics and their dry-streak switch-off) nor
   // consume its cadence counter.  Both are skipped while the flag is set.
   bool clns_active_ = false;
-  // Set while the serial root probe pass runs: its LPs add improving
-  // candidates through addIncumbent at once, and the improved-incumbent
-  // branch there must not start a nested pass on the same probe LP and
-  // domain mid-solve (the nested pass re-solves and checkpoints
-  // complprobelp while the outer resolveLp still reads its solution).
-  bool compl_root_probe_running_ = false;
   double clns_time_ = 0.0;  // cumulative wall in complementarityLns
   double clns_effort_ = 0.0;  // cumulative budget units (see complementarityLns)
   // Simplex ticks of the original-space repair LPs (transform), so a
@@ -450,7 +422,10 @@ struct HighsMipSolverData {
   // NOTE: the *_time_ accumulators above are read via before/after deltas in
   // the [root-timing] block and must stay purely cumulative -- do NOT reset
   // them in runSetup (internal restarts call runSetup mid-root evaluation).
-  std::unique_ptr<HighsLpRelaxation> complprobelp;
+  // State of the complementarity pair probe (complementarityRootProbe and
+  // its passes): gate, budgets, tallies, probe LP and the results carried
+  // between passes.
+  beers::mip::ComplProbeState compl_probe_;
 
   // λ-cleanup (bilevel_dual_cleanup): precomputed float-set/row-closure
   // structure plus cumulative stats. Rebuilt by runSetup after every
@@ -718,13 +693,6 @@ struct HighsMipSolverData {
         }
     }
   };
-  // Improving-solution lower bound harvested from probe passes: every
-  // solution takes one side of each pair, so opt(improving) >= min(zA, zB)
-  // per pair and the pass-wide max is a valid global lower bound once
-  // combined with the incumbent (any non-improving solution is >= cutoff
-  // > this value). Folded into every updateLowerBound call; offset
-  // round-trips through runSetup like lower_bound itself.
-  double compl_probe_improving_lb_ = -kHighsInf;
   // The smallest lower bound of a node the tree closed without an LP answer
   // (a fully fixed node that no LP solve answered, bilevel_simplex_solver
   // =beers-lp: HighsSearch::branch); the global lower bound never exceeds
@@ -737,35 +705,6 @@ struct HighsMipSolverData {
                            cur, lb, std::memory_order_relaxed)) {
     }
   }
-  // Strong-branching scores harvested from LP-backed probing: for each column,
-  // the root-LP objective degradation from forcing that column to zero (a
-  // free by-product of the probe LP solves, valid because a non-refuted probe
-  // solved to optimality below the cutoff). Indexed by column; -1 = no score.
-  // Consumed when the selected complementarity branching policy seeds
-  // pseudocosts from the probe (rule 2 / "probe", see
-  // complementarityBranchingSeedsPseudocost). Sized/filled in
-  // complementarityRootProbe.
-  std::vector<double> compl_force0_degradation_;
-  // The pin value the probed force imposed on that column (0 for dual
-  // columns and lower-side primal members; an upper-side primal member is
-  // pinned UP at its reference bound).  Lets the pseudocost seeding compute
-  // the signed move target - rootvalue instead of assuming "down to 0".
-  std::vector<double> compl_force0_target_;
-
-  // LEVERAGE-PROMOTED BRANCHING CANDIDATES (docs: compl_probe.md).
-  // Column-pair indices whose root-probe TWO-SIDED value min(zA, zB) closes a
-  // large fraction of the root gap, best first.  These are exactly the pairs
-  // whose dual-zero child unlocks a mass FBBT cascade -- and, because the node
-  // LP typically SATISFIES such a pair (its dual sits at 0 in the LP), the
-  // ordinary violation filter in HighsSearch::complementarityBranch never
-  // admits them as candidates.  The list lets complementarityBranch branch
-  // on them anyway.  PRIORITY ONLY: a complementarity pair is a valid
-  // dichotomy whether or not the node LP violates it, and both children are
-  // still required to strictly tighten the local domain, so this can never
-  // affect correctness.
-  // Rebuilt by complementarityRootProbe (per restart, in the CURRENT index
-  // space); empty when the probe did not run.
-  std::vector<HighsInt> compl_leverage_pairs_;
   // The complementarity branching-point strategy's per-solve state (the
   // "auto" face-canonical decision; see ComplementarityBranching.h)
   // and the engine's statistics of the strategy points.
@@ -982,7 +921,7 @@ struct HighsMipSolverData {
   // Knob block for one probePass call (the former flat bool/double tail).
   // Defaults reproduce the historical parameter defaults.
   struct ProbePassConfig {
-    // Harvest one-sided bounds into compl_force0_degradation_/_target_
+    // Harvest one-sided bounds into compl_probe_.force0_degradation/_target
     // (serial only -- member write, not thread-safe).
     bool seed_pseudocost = false;
     // Scan the row-pair loop at all.
@@ -1022,7 +961,7 @@ struct HighsMipSolverData {
     // Sized to the column-pair count, caller-initialized to -inf: each pair's
     // TWO-SIDED value min(zA, zB) -- what branching on that pair is actually
     // worth, as opposed to either side's one-sided bound.  Feeds the leverage
-    // promotion (compl_leverage_pairs_).
+    // promotion (compl_probe_.leverage_pairs).
     std::vector<double>* pair_minz = nullptr;
     // Cross-worker decision bus of the parallel root pass (in/out).
     ProbeShare* share = nullptr;
@@ -1044,11 +983,6 @@ struct HighsMipSolverData {
   // (main thread only): derives bound tightenings from sum vals*x <= rhs
   // over the current global bounds. Returns the number of changes.
   HighsInt applyProbeProofFBBT(const ProbeProof& proof);
-  // Fold a probe-derived improving-solution bound into the persistent
-  // maximum (see compl_probe_improving_lb_).
-  void updateProbeImprovingLb(double lb) {
-    if (lb > compl_probe_improving_lb_) compl_probe_improving_lb_ = lb;
-  }
   // Column-pair scan order for a probe pass: pairs sorted by largest
   // |root-LP value| first (falls back to index order before the root snapshot
   // exists). Value-ordered scans find more total decisions on some instances
@@ -1213,7 +1147,7 @@ struct HighsMipSolverData {
   bool cutoff_check_proved_ = false;
   double cutoff_check_time_ = -1.0;  // the pass's seconds, -1: no pass
   // Wall seconds of all check passes; charged to the wall budget beside
-  // root_probe_time_, and reported in the tree's time.
+  // compl_probe_.total_time, and reported in the tree's time.
   double cutoff_check_wall_ = 0.0;
   std::vector<HighsDomainChange> cutoff_check_decisions_;
   void performRestart();

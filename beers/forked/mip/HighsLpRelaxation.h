@@ -203,7 +203,7 @@ class HighsLpRelaxation {
   // This LP is a primal heuristic's own LP (setBeersLpHeuristicLp): every
   // solve is an auxiliary request.  Not copied by the copy constructor.
   bool beers_lp_heuristic_lp_ = false;
-  // This is the complementarity probe's private LP copy (complprobelp;
+  // This is the complementarity probe's private LP copy (compl_probe_.lp;
   // not copied by the copy constructor: the pre-sniff copy and the parallel
   // pass's worker copies get it explicitly).
   bool beers_lp_probe_context_ = false;
@@ -315,7 +315,7 @@ class HighsLpRelaxation {
   // evaluateRootNode on the root LP.
   void setBeersLpRootContext(bool on) { beers_lp_root_context_ = on; }
   // The probe route: the complementarity probe's warm re-solves
-  // (complprobelp past its first solve, main thread) on the engine,
+  // (compl_probe_.lp past its first solve, main thread) on the engine,
   // kLpHintComplProbe.
   // The pre-sniff copy and the parallel side workers route too.  Asks
   // this LP's LP (routesHints): an LP that routes no probe solves

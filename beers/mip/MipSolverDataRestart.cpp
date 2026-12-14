@@ -162,29 +162,30 @@ bool HighsMipSolverData::incumbentCutoffDecides() {
     return false;
   const bool det_budget = ::beers::core::det_effort() &&
                           mipsolver.model_->bilevel_.from_bilevel_driver();
-  if ((det_budget ? root_probe_effort_
-                  : root_probe_time_ + cutoff_check_wall_) >= kComplProbeBudget)
+  if ((det_budget ? compl_probe_.total_effort
+                  : compl_probe_.total_time + cutoff_check_wall_) >=
+      kComplProbeBudget)
     return true;
   const double t0 = mipsolver.timer_.read();
-  const double lp_work0 = complprobelp ? complprobelp->effort() : 0.0;
+  const double lp_work0 = compl_probe_.lp ? compl_probe_.lp->effort() : 0.0;
   const auto prop_work0 = dom.getPropWork();
-  if (complprobelp) complprobelp->setObjectiveLimit(upper_limit);
+  if (compl_probe_.lp) compl_probe_.lp->setObjectiveLimit(upper_limit);
   const std::vector<size_t> order = complementarityProbeOrder();
   std::atomic<bool> no_cancel{false};
   ProbePassConfig cfg;
   cfg.count_only = true;
   cfg.deadline = mipsolver.options_mip_->time_limit;
   const bool proved =
-      probePass(dom, complprobelp.get(), upper_limit, order,
+      probePass(dom, compl_probe_.lp.get(), upper_limit, order,
                 complProbeStallLimit(num_pairs), no_cancel,
                 cutoff_check_decisions_, cfg, ProbePassOutputs());
   if (det_budget)
-    root_probe_effort_ +=
-        ((complprobelp ? complprobelp->effort() - lp_work0 : 0.0) +
+    compl_probe_.total_effort +=
+        ((compl_probe_.lp ? compl_probe_.lp->effort() - lp_work0 : 0.0) +
          double(dom.getPropWork() - prop_work0)) /
         ::beers::core::det_ticks_per_sec();
-  // The wall time stays out of root_probe_time_ (the report's root line):
-  // the pass runs in the tree.  It counts against the wall budget through
+  // The wall time stays out of compl_probe_.total_time (the report's root
+  // line): the pass runs in the tree.  It counts against the wall budget through
   // cutoff_check_wall_.
   cutoff_check_time_ = mipsolver.timer_.read() - t0;
   cutoff_check_wall_ += cutoff_check_time_;

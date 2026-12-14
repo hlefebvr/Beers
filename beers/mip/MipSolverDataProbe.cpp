@@ -347,18 +347,18 @@ void HighsMipSolverData::complementarityProbeSeedLp(
     return;
   // Refresh the seed on every root LP until the first probe consumed it,
   // so the probe LP carries the latest root cuts; keep it stable after.
-  if (complprobelp && complprobeupperlimit != kHighsInf) return;
-  complprobelp =
+  if (compl_probe_.lp && compl_probe_.last_upper_limit != kHighsInf) return;
+  compl_probe_.lp =
       std::unique_ptr<HighsLpRelaxation>(new HighsLpRelaxation(lprelax));
   // The copy constructor does not propagate the profiling pointer to the
   // inner LP solver; HiGHS 1.15's solveLp dereferences it unconditionally,
   // so it must be re-attached on every copied relaxation (matches the
   // setProfiling calls upstream makes for feasibilityPump/shifting copies).
-  complprobelp->setProfiling(mipsolver.profiling_);
+  compl_probe_.lp->setProfiling(mipsolver.profiling_);
   // Per-solve simplex iteration cap of the probe LP (a limited-out solve
   // returns no bound: kError -> z=-inf, no decision); kProbeIterLimit
   // replaces the historical 1000.
-  complprobelp->setIterationLimit(kProbeIterLimit);
+  compl_probe_.lp->setIterationLimit(kProbeIterLimit);
   if (probeEnv().trace)
     fprintf(stderr, "[probe] per-solve iteration limit %d\n",
             kProbeIterLimit);
@@ -366,10 +366,10 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // z=-inf, no decision), NOT enter run()'s IPM / from-scratch-presolve
   // recovery: that recovery costs orders of magnitude more than the probe LP
   // and replaces the warm basis wholesale.
-  complprobelp->setNoRecoveryResolve();
+  compl_probe_.lp->setNoRecoveryResolve();
   // Its solves may run on the engine (the probe route), the first
   // one from the basis the copy inherited.
-  complprobelp->setBeersLpProbeContext(true);
+  compl_probe_.lp->setBeersLpProbeContext(true);
   // Cost perturbation stays ON for probe LPs -- it is LOAD-BEARING, not just
   // anti-cycling: the PERTURBED dual objective crossing the cutoff triggers
   // the objective-bound bailout (confirmed by the exact Lagrangian check).
@@ -379,7 +379,7 @@ void HighsMipSolverData::complementarityProbeSeedLp(
     fprintf(stderr,
             "[probe] seed complprobelp: lp_rows=%d model_rows=%d cuts_in_pool=%d "
             "cuts_in_lp=%d cuts_available(not-in-lp)=%d\n",
-            (int)complprobelp->numRows(),
+            (int)compl_probe_.lp->numRows(),
             (int)mipsolver.model_->num_row_, (int)getCutPool().getNumCuts(),
             (int)(getCutPool().getNumCuts() - getCutPool().getNumAvailableCuts()),
             (int)getCutPool().getNumAvailableCuts());
@@ -532,7 +532,8 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
 // globally valid against the root domain regardless of order and under any
 // tighter cutoff (so a stale `cutoff` only costs aggressiveness). Stops on
 // `cancel` or the yield-stall. `seed_pseudocost` harvests one-sided bounds into
-// compl_force0_degradation_ (serial only -- member write, not thread-safe).
+// compl_probe_.force0_degradation (serial only -- member write, not
+// thread-safe).
 // Returns true iff root closure was proved.
 bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
                                    double cutoff,
@@ -1088,12 +1089,12 @@ bool HighsMipSolverData::probePass(HighsDomain& dom, HighsLpRelaxation* lp,
           ++dbg_lpref;
         else if (seed_pseudocost && !force.isRow && force.column >= 0 &&
                  force.column < num_col) {
-          compl_force0_degradation_[force.column] =
+          compl_probe_.force0_degradation[force.column] =
               std::max(0.0, o - complrootlpobj);
           // record WHERE the force pinned the column (0 for duals and
           // lower-side members; an upper-side member pins UP at its
           // reference bound), so the seeding computes a signed move
-          compl_force0_target_[force.column] = force.boundval;
+          compl_probe_.force0_target[force.column] = force.boundval;
         }
       } else {
         z = -kHighsInf;  // no valid bound
@@ -2156,16 +2157,18 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // re-enters here; that nested pass must be a no-op (see clns_active_).
   // The serial pass adds the candidates its LPs find at once, and an
   // improving one reaches this function through addIncumbent while the pass
-  // is inside a re-solve of complprobelp: a nested pass there would re-solve
+  // is inside a re-solve of compl_probe_.lp: a nested pass there would re-solve
   // and checkpoint that LP under the outer one (see
-  // compl_root_probe_running_).
-  if (clns_active_ || compl_root_probe_running_) return 0;
+  // compl_probe_.serial_pass_running).
+  if (clns_active_ || compl_probe_.serial_pass_running) return 0;
   const bool probe_on = mipsolver.options_mip_->bilevel_root_probing;
   const bool det_budget = ::beers::core::det_effort() &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();
-  const double pass_spent = det_budget ? complprobeeffort_ : complprobetime;
+  const double pass_spent =
+      det_budget ? compl_probe_.setup_effort : compl_probe_.setup_time;
   const double total_spent =
-      det_budget ? root_probe_effort_ : root_probe_time_ + cutoff_check_wall_;
+      det_budget ? compl_probe_.total_effort
+                 : compl_probe_.total_time + cutoff_check_wall_;
   // Cumulative admission budget across probe passes: deterministic LP and
   // propagation work for bilevel Det1, wall seconds otherwise. Probing re-fires on incumbent improvements while the
   // tree is empty (root processing, post-restart), and a single
@@ -2177,7 +2180,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // floored at a small follow-up (max(1, limit/5)) because the post-restart
   // pass is load-bearing -- it re-drives the complementarity separation to
   // a fixpoint (see runSetup).
-  // root_probe_time_ - complprobetime = time spent in PRIOR passes.
+  // compl_probe_.total_time - compl_probe_.setup_time = time spent in PRIOR
+  // passes.
   double pass_budget = budget;
   if (numRestarts > 0) {
     const double min_followup = std::max(1.0, budget / 5.0);
@@ -2196,10 +2200,10 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // With LP-backed probing requested but no root LP seen yet (incumbent
   // loaded before root processing), wait: evaluateRootLp probes moments
   // later with the LP available.
-  if (!complprobelp && !rootlp) return 0;
+  if (!compl_probe_.lp && !rootlp) return 0;
   // one probing pass per incumbent improvement
-  if (upper_limit >= complprobeupperlimit) return 0;
-  complprobeupperlimit = upper_limit;
+  if (upper_limit >= compl_probe_.last_upper_limit) return 0;
+  compl_probe_.last_upper_limit = upper_limit;
 
   getDomain().propagate();
   if (getDomain().infeasible()) return 0;
@@ -2244,9 +2248,9 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // run: later global bound changes reach it only through the probe
   // domain's changed columns, so its remaining bounds can be stale ==
   // looser -- which only weakens probes, never their validity.
-  if (!complprobelp && rootlp) complementarityProbeSeedLp(*rootlp);
-  const bool use_lp = complprobelp != nullptr;
-  if (use_lp) complprobelp->setObjectiveLimit(upper_limit);
+  if (!compl_probe_.lp && rootlp) complementarityProbeSeedLp(*rootlp);
+  const bool use_lp = compl_probe_.lp != nullptr;
+  if (use_lp) compl_probe_.lp->setObjectiveLimit(upper_limit);
 
   const HighsInt num_col = mipsolver.numCol();
 
@@ -2255,10 +2259,10 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   const bool leverage_on = mipsolver.options_mip_->bilevel_leverage_branching;
   const bool seed_pseudocost =
       complementarityBranchingSeedsPseudocost(*mipsolver.options_mip_);
-  compl_leverage_pairs_.clear();
+  compl_probe_.leverage_pairs.clear();
   if (seed_pseudocost) {
-    compl_force0_degradation_.assign(num_col, -1.0);
-    compl_force0_target_.assign(num_col, 0.0);
+    compl_probe_.force0_degradation.assign(num_col, -1.0);
+    compl_probe_.force0_target.assign(num_col, 0.0);
   }
   // Two-sided per-pair branching value for the leverage promotion below.
   std::vector<double> pair_minz;
@@ -2268,7 +2272,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // recorded decisions are applied back to the global domain at the end.
   HighsDomain probedom(getDomain());
   const auto probe_prop0 = probedom.getPropWork();
-  const double probe_work0 = use_lp ? complprobelp->effort() : 0.0;
+  const double probe_work0 = use_lp ? compl_probe_.lp->effort() : 0.0;
   // Value-ordered scan: finds more decisions on some instances, never fewer
   // -- ordering is aggressiveness, not validity.
   const std::vector<size_t> order = complementarityProbeOrder();
@@ -2329,18 +2333,18 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     // solves need more iterations than the serial pass's (xu1000, 4
     // workers: open p90 200 vs 42 serial); at the serial cap they limit out,
     // return no bound and the decision is lost (238 of 349 found), at 4x
-    // the cap all 349 come back in the same wall.  complprobelp (worker 0)
+    // the cap all 349 come back in the same wall.  compl_probe_.lp (worker 0)
     // gets the scaled cap for the pass and the serial cap back after it.
     const HighsInt par_iter_limit = kProbeIterLimit * num_workers;
-    complprobelp->setIterationLimit(par_iter_limit);
+    compl_probe_.lp->setIterationLimit(par_iter_limit);
     for (int w = 1; w < num_workers; ++w) {
       workers[w].dom.reset(new HighsDomain(probedom));
       workers[w].dom->detachFromPools();
-      workers[w].lp.reset(new HighsLpRelaxation(*complprobelp));
+      workers[w].lp.reset(new HighsLpRelaxation(*compl_probe_.lp));
       workers[w].lp->setSideThreadMode();
       // Each side worker's copy on its own engine (own LP), as
-      // worker 0's complprobelp; its warm solve in probePass stays native.
-      if (complprobelp->beersLpProbeEnabled())
+      // worker 0's compl_probe_.lp; its warm solve in probePass stays native.
+      if (compl_probe_.lp->beersLpProbeEnabled())
         workers[w].lp->setBeersLpProbeContext(true);
       workers[w].lp->setNoRecoveryResolve();
       workers[w].prof.reset(new HighsProfiling());
@@ -2355,7 +2359,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     // propagate the global domain and re-enter this function.  So every
     // pass LP defers: candidates are buffered per worker, proofs skip the
     // clique extraction (issue #125; docs/compl_probe.md).
-    complprobelp->setDeferredSharedWrites(&workers[0].sols);
+    compl_probe_.lp->setDeferredSharedWrites(&workers[0].sols);
     const int64_t side_hits0 = probeSideThreadHits();
     {
       std::vector<std::thread> threads;
@@ -2377,7 +2381,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                         cfg, sinks);
         });
       }
-      // Worker 0: this thread, on probedom/complprobelp as in the serial
+      // Worker 0: this thread, on probedom/compl_probe_.lp as in the serial
       // path (live-domain proofs, row pairs allowed).
       ProbePassConfig cfg0;
       cfg0.row_order = &row_slices[0];
@@ -2388,14 +2392,14 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       sinks0.share = &share;
       sinks0.solutions = &workers[0].sols;
       workers[0].proved =
-          probePass(probedom, use_lp ? complprobelp.get() : nullptr,
+          probePass(probedom, use_lp ? compl_probe_.lp.get() : nullptr,
                     upper_limit, slices[0], stall_limit, share.proved,
                     workers[0].dec, cfg0, sinks0);
       for (std::thread& t : threads) t.join();
     }
-    complprobelp->setDeferredSharedWrites(nullptr);
+    compl_probe_.lp->setDeferredSharedWrites(nullptr);
     const int64_t side_hits = probeSideThreadHits() - side_hits0;
-    complprobelp->setIterationLimit(kProbeIterLimit);
+    compl_probe_.lp->setIterationLimit(kProbeIterLimit);
     // The bus holds every decision exactly once (each pushed by its finder).
     decisions = std::move(share.decisions);
     size_t num_deferred_sols = 0;
@@ -2450,10 +2454,11 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       bool& flag;
       explicit RootProbeRunningScope(bool& f) : flag(f) { flag = true; }
       ~RootProbeRunningScope() { flag = false; }
-    } running_scope(compl_root_probe_running_);
+    } running_scope(compl_probe_.serial_pass_running);
     proved_no_improvement =
-        probePass(probedom, use_lp ? complprobelp.get() : nullptr, upper_limit,
-                  order, stall_limit, no_cancel, decisions, cfg, sinks);
+        probePass(probedom, use_lp ? compl_probe_.lp.get() : nullptr,
+                  upper_limit, order, stall_limit, no_cancel, decisions, cfg,
+                  sinks);
   }
 
   // Census: the decided sides of this root probe (sorted, so two runs
@@ -2485,12 +2490,13 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   if (seed_pseudocost && (HighsInt)complrootvalue.size() >= num_col) {
     HighsPseudocost& ps = getPseudoCost();
     for (HighsInt col = 0; col < num_col; ++col) {
-      const double deg = compl_force0_degradation_[col];
+      const double deg = compl_probe_.force0_degradation[col];
       if (deg < 0.0) continue;              // unprobed / no LP bound
       // signed move from the root LP value to the recorded pin target
       // (target 0 for duals and lower-side members reproduces the historic
       // "down to 0"; an upper-side member seeds an UP observation)
-      const double delta = compl_force0_target_[col] - complrootvalue[col];
+      const double delta =
+          compl_probe_.force0_target[col] - complrootvalue[col];
       if (std::fabs(delta) <= feastol) continue;  // need a nonzero move
       ps.addObservation(col, delta, deg);   // delta<0 down, delta>0 up
     }
@@ -2526,16 +2532,16 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                   return a.first > b.first;
                 });
       const size_t keep = std::min<size_t>(cand.size(), kLeverageMax);
-      compl_leverage_pairs_.reserve(keep);
+      compl_probe_.leverage_pairs.reserve(keep);
       for (size_t k = 0; k < keep; ++k)
-        compl_leverage_pairs_.push_back(cand[k].second);
-      if (probeEnv().trace && !compl_leverage_pairs_.empty()) {
+        compl_probe_.leverage_pairs.push_back(cand[k].second);
+      if (probeEnv().trace && !compl_probe_.leverage_pairs.empty()) {
         fprintf(stderr,
                 "[probe-lev] %zu/%zu promoted pair(s), rootlp=%.6g gap=%.6g "
                 "thr=%.6g:",
-                compl_leverage_pairs_.size(), cand.size(), complrootlpobj,
+                compl_probe_.leverage_pairs.size(), cand.size(), complrootlpobj,
                 root_gap, thresh);
-        for (HighsInt p : compl_leverage_pairs_)
+        for (HighsInt p : compl_probe_.leverage_pairs)
           fprintf(stderr, " %d(%.6g)", (int)p, pair_minz[p]);
         fprintf(stderr, "\n");
       }
@@ -2547,16 +2553,17 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
     if (det_budget) {
       // One propagation work unit is one LP policy work unit here.
       // This is a deterministic admission proxy, not a wall calibration.
-      const double work = (use_lp ? complprobelp->effort() - probe_work0 : 0.0) +
-                          double(probedom.getPropWork() - probe_prop0);
+      const double work =
+          (use_lp ? compl_probe_.lp->effort() - probe_work0 : 0.0) +
+          double(probedom.getPropWork() - probe_prop0);
       const double spent = work / ::beers::core::det_ticks_per_sec();
-      complprobeeffort_ += spent;
-      root_probe_effort_ += spent;
+      compl_probe_.setup_effort += spent;
+      compl_probe_.total_effort += spent;
     }
-    complprobetime += _probe_dt;    // timing tracker (reset per runSetup)
-    root_probe_time_ += _probe_dt;  // cumulative timing (never reset)
-    if (in_root_lp_eval_ > 0) root_probe_time_in_lp_ += _probe_dt;
-    root_probe_decisions_ += (int64_t)decisions.size();
+    compl_probe_.setup_time += _probe_dt;  // timing tracker (reset per setup)
+    compl_probe_.total_time += _probe_dt;  // cumulative timing (never reset)
+    if (in_root_lp_eval_ > 0) compl_probe_.total_time_in_root_lp += _probe_dt;
+    compl_probe_.root_decisions += (int64_t)decisions.size();
     if (probeEnv().trace)
       fprintf(stderr,
               "[probe-ser] pass #%d found %zu fixings in %.3fs "
@@ -2580,7 +2587,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // Non-fixing by-products: fold the improving-solution bound into the
   // persistent max (consumed by every updateLowerBound call) and give the
   // harvested dual proofs their one-shot FBBT against the global domain.
-  if (improving_lb > -kHighsInf) updateProbeImprovingLb(improving_lb);
+  if (improving_lb > -kHighsInf) compl_probe_.updateImprovingLb(improving_lb);
   if (!proofs.empty() && !getDomain().infeasible()) {
     HighsInt proof_changes = 0;
     for (const auto& proof : proofs) {

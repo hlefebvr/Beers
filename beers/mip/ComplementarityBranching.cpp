@@ -159,9 +159,9 @@ void complBranchPromote(const ComplBranchContext& ctx,
   // violation, yet fixing its UPPER bound to 0 is what unlocks the
   // stationarity FBBT cascade that pins thousands of primal members at once.
   // complementarityRootProbe measured each pair's TWO-SIDED value min(zA, zB)
-  // and published the winners in compl_leverage_pairs_ (best first, capped,
-  // gated on a large fraction of the root gap).  Branch on the first one
-  // still open here (the engine already dropped the closed ones).
+  // and published the winners in compl_probe_.leverage_pairs (best first,
+  // capped, gated on a large fraction of the root gap).  Branch on the first
+  // one still open here (the engine already dropped the closed ones).
   // Priority only; never correctness.
   // (mushroom-best_50_50: 2231 -> 5 nodes.  docs: compl_probe.md)
   //
@@ -1238,7 +1238,7 @@ bool HighsSearch::complementarityBranch(NodeData& currnode, double childLb,
   // applies -- so a promoted pick can neither lose a feasible subtree nor
   // create a no-op dive.
   if (!candidates.empty()) {
-    for (HighsInt pi : mipdata.compl_leverage_pairs_) {
+    for (HighsInt pi : mipdata.compl_probe_.leverage_pairs) {
       if (pi < 0 || pi >= numpairs) continue;
       const auto pv = mipdata.complementarityPairValue(pi, *solp, &localdom);
       if (!pv.valid) continue;

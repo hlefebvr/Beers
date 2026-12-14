@@ -73,8 +73,6 @@ HighsMipSolverData::HighsMipSolverData(HighsMipSolver& mipsolver)
       firstlpsolobj(-kHighsInf),
       rootlpsolobj(-kHighsInf),
       complrootlpobj(-kHighsInf),
-      complprobeupperlimit(kHighsInf),
-      complprobetime(0.0),
       numintegercols(0),
       maxTreeSizeLog2(0),
       pruned_treeweight(0),
@@ -1051,7 +1049,7 @@ void HighsMipSolverData::runSetup() {
   // pair list; a restart re-presolves and remaps.  Drop them here rather than
   // rely on complementarityRootProbe running again (it may be budget-skipped),
   // which would otherwise leave the search preferring an unrelated pair.
-  compl_leverage_pairs_.clear();
+  compl_probe_.leverage_pairs.clear();
   setupCandidateOneOpt();
 
   last_disptime = -kHighsInf;
@@ -1069,8 +1067,8 @@ void HighsMipSolverData::runSetup() {
   upper_bound -= mipsolver.model_->offset_;
   // Same offset round-trip as lower_bound: the probe-derived improving
   // bound is a pure objective value and survives restarts (-inf stays -inf).
-  if (compl_probe_improving_lb_ != -kHighsInf)
-    compl_probe_improving_lb_ -= mipsolver.model_->offset_;
+  if (compl_probe_.improving_lb != -kHighsInf)
+    compl_probe_.improving_lb -= mipsolver.model_->offset_;
 
   checkAddSolution();
 
@@ -1092,12 +1090,13 @@ void HighsMipSolverData::runSetup() {
   complrootlower.clear();
   complrootlpobj = -kHighsInf;
   // Re-arm the probe only when the last restart actually changed the model
-  // (compl_probe_rearm_, set by performRestart; true on the first setup).
+  // (compl_probe_.rearm, set by performRestart; true on the first setup).
   // An unchanged rebuild leaves cutoff and domain as the previous pass saw
   // them, so re-probing is provably dry. (measurements: docs/restart_policy.md)
-  if (compl_probe_rearm_) complprobeupperlimit = kHighsInf;
-  complprobetime = 0.0;  // probe budget tracker; reset per setup by design.
-  complprobeeffort_ = 0.0;
+  if (compl_probe_.rearm) compl_probe_.last_upper_limit = kHighsInf;
+  // Probe budget trackers; reset per setup by design.
+  compl_probe_.setup_time = 0.0;
+  compl_probe_.setup_effort = 0.0;
   // CONTRACT: do NOT make this budget cumulative (never-reset).  The
   // post-restart probe pass is load-bearing -- it drives the root
   // complementarity separation to a fixpoint; skipping it leaves the LP at a
@@ -1106,7 +1105,7 @@ void HighsMipSolverData::runSetup() {
   // The *_time_ timing accumulators are NOT reset here -- they are read via
   // deltas in the [root-timing] block and a mid-eval reset would clobber a
   // live delta.
-  complprobelp.reset();
+  compl_probe_.lp.reset();
   getPseudoCost() = HighsPseudocost(mipsolver);
   nodequeue.setNumCol(mipsolver.numCol());
   nodequeue.setOptimalityLimit(optimality_limit);
@@ -1896,7 +1895,7 @@ void HighsMipSolverData::performRestart() {
   HighsInt numCuts = numLpRows - numModelRows;
   // Signature of the model this restart replaces, compared after the
   // re-presolve below to decide whether the follow-up probe pass may
-  // re-arm (compl_probe_rearm_): an unchanged rebuild means an unchanged
+  // re-arm (compl_probe_.rearm): an unchanged rebuild means an unchanged
   // domain and cutoff, so the pass would be provably dry. Bounds and
   // matrix values are part of the signature (by copy) because a rebuild
   // can tighten a bound without touching any dimension or pair count --
@@ -1911,7 +1910,7 @@ void HighsMipSolverData::performRestart() {
                            lp.col_upper_, lp.row_lower_, lp.row_upper_,
                            lp.a_matrix_.value_);
   };
-  // Both signature consumers (compl_probe_rearm_, restart_sig_stalled_) are
+  // Both signature consumers (compl_probe_.rearm, restart_sig_stalled_) are
   // pair-model machinery; skip the O(nnz) bound/value deep copies on
   // pair-free models entirely.
   const bool signature_needed = !presolvedModel.bilevel_.pairs.empty() ||
@@ -1997,7 +1996,7 @@ void HighsMipSolverData::performRestart() {
   upper_bound += mipsolver.model_->offset_;
   lower_bound += mipsolver.model_->offset_;
   // -inf stays -inf (IEEE); pairs with the subtraction in runSetup.
-  compl_probe_improving_lb_ += mipsolver.model_->offset_;
+  compl_probe_.improving_lb += mipsolver.model_->offset_;
 
   // remove the current incumbent. Any incumbent is already transformed into the
   // original space and kept there
@@ -2052,7 +2051,7 @@ void HighsMipSolverData::performRestart() {
   // re-arm it. Any change (dims, nonzeros, pair counts) keeps the re-arm.
   const bool rebuild_unchanged =
       signature_needed && model_signature(presolvedModel) == prev_signature;
-  compl_probe_rearm_ = !rebuild_unchanged;
+  compl_probe_.rearm = !rebuild_unchanged;
   // An unchanged rebuild also stalls the restart trigger itself: the
   // fixing-rate level that fired this restart is untouched by a no-op
   // rebuild, so the next check re-fires on the same state, forever (see
@@ -4004,8 +4003,8 @@ void HighsMipSolverData::updateLowerBound(double new_lower_bound,
   // construction), and always <= upper_bound since only values below the
   // probe cutoff are recorded. Callers overwrite lower_bound from the node
   // queue each iteration, so the fold must happen here, not at harvest time.
-  if (compl_probe_improving_lb_ > new_lower_bound)
-    new_lower_bound = compl_probe_improving_lb_;
+  if (compl_probe_.improving_lb > new_lower_bound)
+    new_lower_bound = compl_probe_.improving_lb;
   // A node closed without an LP answer keeps its bound (noteUnsolvedNode).
   const double unsolved_lb = unsolved_node_lb_.load(std::memory_order_relaxed);
   if (unsolved_lb < new_lower_bound) new_lower_bound = unsolved_lb;

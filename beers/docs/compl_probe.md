@@ -282,7 +282,7 @@ restart=0). It must NOT be done: the post-restart probe pass is load-bearing
 -- it drives the root complementarity separation to a fixpoint. Skipping it
 leaves the LP at a degenerate vertex where root separation grinds all
 maxSepaRounds without lifting the bound (eil33 -j2 with parallel probing:
-root never converges). The per-setup reset is gated on compl_probe_rearm_:
+root never converges). The per-setup reset is gated on compl_probe_.rearm:
 the eil33 case is a CHANGED rebuild, so its re-arm is preserved.
 
 ## Parallel root pass: re-measured 2026-09-22
@@ -502,11 +502,11 @@ how `improving_lb` is built), so the two-sided value `min(zA, zB)` is free.
 `complementarityRootProbe` keeps the pairs whose `min(zA, zB)` reaches
 `complrootlpobj + BEERS_BRANCH_LEVERAGE_FRAC * root_gap` (default 0.3), best
 first, capped at `bilevel_leverage_branching` (default 8), in
-`compl_leverage_pairs_`. `selectBranchingCandidate` branches on the first one
+`compl_probe_.leverage_pairs`. `selectBranchingCandidate` branches on the first one
 still open in the node.
 
 **Why min and not the one-sided degradation.** The first implementation ranked
-by `compl_force0_degradation_` (the dual-zero child's LP jump). On mushroom
+by `compl_probe_.force0_degradation` (the dual-zero child's LP jump). On mushroom
 that promotes the *wrong* pairs: 4230 of the `error_j` pairs report a 4208
 dual-side jump while their sibling child stays at the root value, so the branch
 guarantees nothing and the tree stayed at 2233 nodes. With `min(zA, zB)`
@@ -519,7 +519,7 @@ applies), and the promotion only ever *reorders* a decision the ordinary loop
 already made (`best_lam == -1` -> skip), so a node with no violated pair still
 falls through to the all-fixed prune. Each promoted pair is rejected in both of
 its own children, so at most 8 (`kLeverageMax`) promoted branchings occur per root-to-leaf
-path. `compl_leverage_pairs_` holds indices into the current epoch's pair list
+path. `compl_probe_.leverage_pairs` holds indices into the current epoch's pair list
 and is cleared in `runSetup` (a restart remaps them).
 
 **Measured** (`-t 300 -j 1`, tip bb78631e6, idle box):
@@ -1472,5 +1472,5 @@ Carried over from the extension list of the former `architecture_flow.html`
   (`HighsMipSolverData::applyProbeProofFBBT`); the rows themselves never
   reach the cut pool. The other half of the original item, a root lower
   bound from the probe's side LPs, is built: the improving-solution bound
-  (`compl_probe_improving_lb_`) is folded into every
+  (`compl_probe_.improving_lb`) is folded into every
   `HighsMipSolverData::updateLowerBound`.

@@ -163,7 +163,8 @@ those of the forked solver object under `lp_data/` (`SolverSimplexMembers.cpp`,
 upstream members and the calls. The free Beers helpers that the forked MIP files call are declared in `mip/SeparationHelpers.h`,
 `mip/MipSolverHelpers.h`, `mip/RepairLp.h` and `mip/PropagationPreTests.h`. The Beers types and
 declarations that the forked headers need outside their classes are in `mip/ComplementarityPairCheck.h`,
-`mip/DeferredSolution.h`, `mip/MipSolverDataTypes.h`, `mip/ProbeSideThread.h`, `mip/Forward.h` and
+`mip/DeferredSolution.h`, `mip/MipSolverDataTypes.h`, `mip/ProbeSideThread.h`, `mip/Forward.h`,
+`mip/ComplProbeState.h` (the state of the complementarity probe) and
 `presolve/ComplementarityPresolveCounts.h`, which those headers include. The smaller changes to
 upstream files are patches recorded in `../third_party/highs/VENDORED.md`. If you are looking
 for it, it is here:

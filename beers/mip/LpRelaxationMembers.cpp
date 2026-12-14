@@ -173,8 +173,8 @@ bool HighsLpRelaxation::beersLpProbeEnabled() const {
   // must not change the native probe pass.  The probe's other LP copies
   // -- the pre-sniff copy (after its native warm solve) and the parallel
   // pass's side workers (each on its own thread, own LP, own engine)
-  // -- route their probe solves like complprobelp; the Beers LP engines share
-  // no mutable state.
+  // -- route their probe solves like compl_probe_.lp; the Beers LP engines
+  // share no mutable state.
   return lpsolver.simplexTakesHints(kLpHintComplProbe);
 }
 
