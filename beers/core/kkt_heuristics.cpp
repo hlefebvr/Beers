@@ -852,12 +852,16 @@ namespace beers
               lifted_->mip_solution_alt.clear();
             }
         }
-        if (builtin)
-          start_padm_lanes();
         {
           // silence native PADM solver output; each heuristic records its
           // result, and one aggregated table is printed below.
           CoutSilencer silence;
+          // The lanes start inside the silencer and join inside it
+          // (join_padm_lanes below): swapping std::cout's buffer is an
+          // unlocked write of the stream, so it must not happen while a lane
+          // runs.  Lanes write nothing to std::cout (issue #445).
+          if (builtin)
+            start_padm_lanes();
 
           // USER HEURISTICS, kFirst slot: ahead of every built-in engine.
           // Their own caps, never the pool -- so the check after them can

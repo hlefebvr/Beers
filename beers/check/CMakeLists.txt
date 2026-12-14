@@ -409,6 +409,20 @@ if(BUILD_BEERS)
   add_test(NAME beers_unit_root_solve_limits COMMAND beers-test-root-solve-limits)
   set_tests_properties(beers_unit_root_solve_limits PROPERTIES TIMEOUT 120)
 
+  # A MIP solve with output_flag=false writes nothing to std::cout, also
+  # under BEERS_VERBOSE: the PADM lanes solve their MIP blocks silenced on
+  # their own threads while the root pass redirects std::cout, and the
+  # [root-timing] block written from two of them at once corrupted the heap
+  # (issue #445).  Control: output_flag=true prints the block.
+  add_executable(beers-test-silent-mip-stdout TestSilentMipStdout.cpp)
+  target_link_libraries(beers-test-silent-mip-stdout PRIVATE beers::beers
+    Threads::Threads)
+  target_compile_features(beers-test-silent-mip-stdout PRIVATE cxx_std_17)
+  set_target_properties(beers-test-silent-mip-stdout PROPERTIES UNITY_BUILD OFF)
+  add_test(NAME beers_unit_silent_mip_stdout
+    COMMAND beers-test-silent-mip-stdout)
+  set_tests_properties(beers_unit_silent_mip_stdout PROPERTIES TIMEOUT 120)
+
   if(TARGET beers)
     # Stock mip-lp restarts after SD delivery exercise the postsolve row map
     # when rebuilding an incumbent. The optimum was verified with restarts off.
