@@ -16,14 +16,15 @@ CTest helper: which tree a -j 2 run gets.
 
 usage: check_parallel_tree_rule.py <beers> <instance-root>
 """
-import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+from beers_check_lib import environ_without, solving_report_values
+
 solver, root = sys.argv[1], Path(sys.argv[2])
-ENV = {k: v for k, v in os.environ.items() if not k.startswith("BEERS_")}
+ENV = environ_without("BEERS_")
 # The mixed model runs the internal mip-lp relaxation (solver_options.md).
 ENV["BEERS_ALLOW_MIP_LP"] = "1"
 REPORT = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations")
@@ -35,12 +36,7 @@ def run(instance, mode, threads, *args):
                        env=ENV, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, timeout=300)
     assert p.returncode == 0, p.stdout
-    report = p.stdout.rsplit("Solving report", 1)[-1]
-    values = []
-    for name in REPORT:
-        m = re.search(r"^  " + re.escape(name) + r" +(.*)$", report, re.M)
-        assert m, (name, p.stdout)
-        values.append(m.group(1))
+    values = solving_report_values(p.stdout, REPORT)
     assert values[0] == "Optimal", p.stdout
     return p.stdout, tuple(values)
 

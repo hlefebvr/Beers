@@ -61,6 +61,7 @@
 #include <beers/data/file_handling.hpp>
 
 #include "Highs.h"
+#include "SolveTestSupport.hpp"
 #include "TestUtil.hpp"
 #include "presets.h"
 
@@ -338,18 +339,11 @@ int main(int argc, char** argv) {
 
   // The solve, its stdout (the -V lines) and stderr (the LP route report
   // lines) captured in a file.
-  char path[] = "/tmp/beers-injected-incumbent-XXXXXX";
-  const int fd = mkstemp(path);
-  check(fd >= 0, "a temporary file for the solve's output");
-  if (fd < 0) return 1;
-  offer.capture_fd = fd;
-  std::fflush(stdout);
-  std::fflush(stderr);
-  const int saved = dup(1);
-  const int saved_err = dup(2);
-  dup2(fd, 1);
-  dup2(fd, 2);
-  setenv("BEERS_VERBOSE", "1", 1);
+  beers_test::VerboseCapture capture("/tmp/beers-injected-incumbent-XXXXXX");
+  check(capture.fd() >= 0, "a temporary file for the solve's output");
+  if (capture.fd() < 0) return 1;
+  offer.capture_fd = capture.fd();
+  capture.begin(true);
   beers::core::Options options;
   options.time_limit(kTimeLimit);
   options.threads(1);
@@ -360,20 +354,9 @@ int main(int argc, char** argv) {
   for (const auto& kv : options_kv)
     options.add_highs_option(kv.first, kv.second);
   solver.solve(options);
-  unsetenv("BEERS_VERBOSE");
-  std::fflush(stdout);
-  std::fflush(stderr);
-  dup2(saved, 1);
-  dup2(saved_err, 2);
-  close(saved);
-  close(saved_err);
-  close(fd);
+  capture.end();
 
-  std::ifstream in(path);
-  std::stringstream buf;
-  buf << in.rdbuf();
-  std::remove(path);
-  const std::string out = buf.str();
+  const std::string out = capture.text();
 
   for (const auto& point : offer.points)
     check(other_width || (HighsInt)point.size() == model.getNumCol(),

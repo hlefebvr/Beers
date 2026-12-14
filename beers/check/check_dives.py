@@ -22,27 +22,13 @@ Usage:
                  [--time-limit <s>] [--threads <n>] [--work-limited]
                  [--shared] [-o name=value ...]
 """
-import argparse
-import os
 import re
-import subprocess
 import sys
 
+from beers_check_lib import (environ_without, primal_bound, reference_optimum,
+                              report_row, run_solver, solver_parser)
+
 REF_TOL = 1e-4
-REF_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "reference_optima.txt")
-
-
-def reference(instance):
-    name = os.path.basename(instance)
-    try:
-        for line in open(REF_FILE):
-            parts = line.split("#", 1)[0].split()
-            if len(parts) >= 2 and parts[0] == name:
-                return float(parts[1])
-    except (OSError, ValueError):
-        pass
-    return None
 
 
 def field(line, name):
@@ -51,8 +37,7 @@ def field(line, name):
 
 
 def run(args, options):
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("BEERS_", "HIGHS_", "HBS_"))}
+    env = environ_without(("BEERS_", "HIGHS_", "HBS_"))
     env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
                BEERS_LP_NODE_LP_REPORT="1")
     if args.threads > 1:
@@ -63,14 +48,10 @@ def run(args, options):
            "-t", str(args.time_limit), "-j", str(args.threads)]
     for o in options:
         cmd += ["-o", o]
-    p = subprocess.run(cmd, capture_output=True, text=True, env=env,
-                       timeout=args.time_limit * 4 + 60)
-    out = p.stdout + p.stderr
-    r = {"rc": p.returncode, "out": out}
-    m = re.search(r"^\s+Status\s+(.+?)\s*$", out, re.M)
-    r["status"] = m.group(1) if m else None
-    m = re.search(r"^\s+Primal bound\s+(\S+)", out, re.M)
-    r["objective"] = float(m.group(1)) if m else None
+    rc, out = run_solver(cmd, env, args.time_limit)
+    r = {"rc": rc, "out": out}
+    r["status"] = report_row(out, "Status")
+    r["objective"] = primal_bound(out)
     m = re.search(r"^\s+dive: (\d+) offered, (\d+) answered, (\d+) unanswered",
                   out, re.M)
     r["dive_row"] = tuple(int(x) for x in m.groups()) if m else None
@@ -83,11 +64,8 @@ def run(args, options):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--solver", required=True)
-    ap.add_argument("--instance", required=True)
+    ap = solver_parser()
     ap.add_argument("-r", dest="reformulation", default="lp-lp")
-    ap.add_argument("--time-limit", type=int, default=60)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--work-limited", action="store_true")
     ap.add_argument("--shared", action="store_true")
@@ -120,7 +98,7 @@ def main():
     if args.shared and on["shared_loads"] <= 0:
         print("FAIL: no LP copy of the ON arm took the shared table")
         ok = False
-    ref = reference(args.instance) if args.reformulation == "lp-lp" else None
+    ref = reference_optimum(args.instance) if args.reformulation == "lp-lp" else None
     if ok and ref is not None:
         for name, r in (("ON", on),):
             if abs(r["objective"] - ref) > REF_TOL * max(1.0, abs(ref)):

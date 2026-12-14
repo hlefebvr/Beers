@@ -43,17 +43,13 @@
 #include "mip/CutSafety.h"
 #include "beers/mip/SdRootAggregate.h"
 #include "util/HighsCDouble.h"
+#include "TestUtil.hpp"
 
 using namespace beers::mip;
 
 namespace {
 
-int g_failures = 0;
-
-void check(bool ok, const char* what) {
-  std::printf("%s: %s\n", ok ? "ok" : "FAIL", what);
-  if (!ok) ++g_failures;
-}
+using beers_test::verdict_line::check;
 
 // rhs <= ref and nextafter(rhs, +inf) > ref, both decided exactly.
 void checkGeSide(double rhs, const HighsCDouble& ref, double plain,
@@ -450,6 +446,6 @@ int main() {
   closedFormBoundCase();
   coefficientOverBoxCase();
   directionCase();
-  std::printf("%s\n", g_failures ? "FAILED" : "PASS");
-  return g_failures ? 1 : 0;
+  std::printf("%s\n", beers_test::failures ? "FAILED" : "PASS");
+  return beers_test::failures ? 1 : 0;
 }

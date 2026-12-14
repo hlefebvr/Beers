@@ -17,7 +17,7 @@ import os
 import re
 import subprocess
 
-from check_kkt_bounds import load_reference_optimum
+from beers_check_lib import reference_optimum
 
 
 def field(output, pattern):
@@ -65,7 +65,7 @@ def run(binary, instance, threads, deterministic=None,
     assert proc.returncode == 0, f"solver exit {proc.returncode}\n{out}"
     assert field(out, r"^\s+Status\s+(\S.*?)\s*$") == "Optimal", out
     objective = float(field(out, r"^\s+Primal bound\s+(\S+)\s*$"))
-    reference = load_reference_optimum(instance)
+    reference = reference_optimum(instance)
     assert reference is not None, f"no independent optimum for {instance}"
     assert math.isfinite(objective) and math.isclose(
         objective, reference, rel_tol=1e-6, abs_tol=1e-6

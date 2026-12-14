@@ -27,12 +27,11 @@
 
 #include "Highs.h"
 #include "beers/util/feature_controls.h"
+#include "TestUtil.hpp"
 
 namespace core = beers::core;
 
-static void check(bool ok, const std::string& message) {
-  if (!ok) throw std::runtime_error(message);
-}
+using beers_test::throwing::check;
 
 // A value of `c` other than its default, as an option string.
 static std::string other_value(const core::FeatureControl& c) {

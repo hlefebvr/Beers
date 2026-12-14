@@ -29,6 +29,7 @@
 #include <beers/data/file_handling.hpp>
 
 #include "Highs.h"
+#include "SolveTestSupport.hpp"
 #include "TestUtil.hpp"
 #include "parallel/HighsParallel.h"
 
@@ -52,28 +53,6 @@ constexpr int kThreads = 2;
 // Far above the solve's seconds (also under ThreadSanitizer): a run that
 // waits on the unstarted worker ends here, as a time limit.
 constexpr double kTimeLimit = 300.0;
-
-// min x + y  s.t.  x + y >= 1: attaches the scheduler with kThreads threads.
-void attachScheduler() {
-  HighsLp lp;
-  lp.num_col_ = 2;
-  lp.num_row_ = 1;
-  lp.col_cost_ = {1.0, 1.0};
-  lp.col_lower_ = {0.0, 0.0};
-  lp.col_upper_ = {10.0, 10.0};
-  lp.row_lower_ = {1.0};
-  lp.row_upper_ = {kHighsInf};
-  lp.a_matrix_.format_ = MatrixFormat::kColwise;
-  lp.a_matrix_.start_ = {0, 1, 2};
-  lp.a_matrix_.index_ = {0, 0};
-  lp.a_matrix_.value_ = {1.0, 1.0};
-  Highs h;
-  h.resetGlobalScheduler(true);
-  h.setOptionValue("output_flag", false);
-  h.setOptionValue("threads", kThreads);
-  h.passModel(lp);
-  h.run();
-}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -89,7 +68,7 @@ int main(int argc, char** argv) {
                               : beers::core::RelaxationMode::LP_LP;
   const double optimum = std::strtod(argv[3], nullptr);
 
-  attachScheduler();
+  beers_test::attach_scheduler(kThreads);
   check(highs::parallel::attached_num_threads() == kThreads,
         "scheduler attached with " + std::to_string(kThreads) + " threads");
 
@@ -127,18 +106,14 @@ int main(int argc, char** argv) {
   }
 
   // The solve, its stdout (the -V lines) captured in a file.
-  char path[] = "/tmp/beers-async-unstarted-XXXXXX";
-  const int fd = mkstemp(path);
-  check(fd >= 0, "a temporary file for the solve's output");
-  if (fd < 0) {
+  beers_test::VerboseCapture capture("/tmp/beers-async-unstarted-XXXXXX");
+  check(capture.fd() >= 0, "a temporary file for the solve's output");
+  if (capture.fd() < 0) {
     release.store(true);
     tg.taskWait();
     return 1;
   }
-  std::fflush(stdout);
-  const int saved = dup(1);
-  dup2(fd, 1);
-  setenv("BEERS_VERBOSE", "1", 1);
+  capture.begin(false);
   beers::core::KktReformulation problem(
       beers::util::FileHandling::get_mps_filename(instance),
       beers::util::FileHandling::get_aux_filename(instance),
@@ -150,34 +125,21 @@ int main(int argc, char** argv) {
   // The pair tree is under test: without this a mip-lp instance with a
   // declared-binary leader and bounded duals gets the exact
   // strong-duality formulation.  (Under lp-lp the structural exact mode
-  // stays as the solver sets it.)
+  // stays as the solver sets it.)  Nor its heuristics: their early
+  // incumbents end the tree before the second worker starts.
   if (relaxation == beers::core::RelaxationMode::MIP_LP)
-    {
-      options.add_highs_option("bilevel_sd_exact_row", "off");
-      // ... nor its heuristics: their early incumbents end the tree before
-      // the second worker starts
-      for (const auto& kv : beers_test::kMipLpTreeHeuristicsOff)
-        options.add_highs_option(kv[0], kv[1]);
-    }
+    beers_test::add_pair_tree_options(options);
   const auto t0 = std::chrono::steady_clock::now();
   solver.solve(options);
   const double secs = std::chrono::duration<double>(
                           std::chrono::steady_clock::now() - t0)
                           .count();
-  unsetenv("BEERS_VERBOSE");
-  std::fflush(stdout);
-  dup2(saved, 1);
-  close(saved);
-  close(fd);
+  capture.end();
 
   release.store(true, std::memory_order_release);
   tg.taskWait();
 
-  std::ifstream in(path);
-  std::stringstream buf;
-  buf << in.rdbuf();
-  std::remove(path);
-  const std::string out = buf.str();
+  const std::string out = capture.text();
 
   check(out.find("[async-tree] workers=2 ") != std::string::npos,
         "the solve ran the asynchronous tree with two workers");

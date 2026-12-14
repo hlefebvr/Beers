@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 
+from beers_check_lib import solving_report_values
+
 solver, instances = sys.argv[1:3]
 root = pathlib.Path(instances)
 
@@ -40,13 +42,9 @@ def execute(instance, mode, threads, active_budget=False, sequential_lanes=False
         # The raw parallel=on requests the parallel tree on every model.
         assert re.search(r'^\[parallel\] threads=' + str(threads) + r' +tree-search=on',
                          run.stdout, re.M), run.stdout
-    report = run.stdout.rsplit('Solving report', 1)[-1]
-    signature = []
-    for name in ('Status', 'Primal bound', 'Dual bound', 'Nodes', 'LP iterations',
-                 'Synthetic ticks', 'Repair LPs', 'Cuts'):
-        match = re.search(r'^  ' + re.escape(name) + r' +(.*)$', report, re.M)
-        assert match, (name, run.stdout)
-        signature.append(match.group(1))
+    signature = solving_report_values(
+        run.stdout, ('Status', 'Primal bound', 'Dual bound', 'Nodes',
+                     'LP iterations', 'Synthetic ticks', 'Repair LPs', 'Cuts'))
     assert signature[0] != 'Time limit reached', run.stdout
     assert signature[3] == str(25 if active_budget else 50), run.stdout
     if active_budget:

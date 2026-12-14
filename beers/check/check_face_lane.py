@@ -13,20 +13,18 @@
 
 usage: check_face_lane.py <beers> <instance-root> <reference_optima>
 """
-import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+from beers_check_lib import SOLVE_FIELDS, environ_without, last_values
+
 solver, root, refs = sys.argv[1:4]
 INSTANCE = "benchmark-interdiction/general20-20-10-20-20-4"
-base_env = {k: v for k, v in os.environ.items()
-            if not k.startswith("BEERS_FACE_CANON")}
+base_env = environ_without("BEERS_FACE_CANON")
 base_env.update({"BEERS_LAMBDA_PROBE_STATS": "1",
                  "BEERS_LP_NODE_LP_REPORT": "1"})
-FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations",
-          "Synthetic ticks")
 
 
 def run(extra, options=()):
@@ -45,11 +43,7 @@ def run(extra, options=()):
 
 
 def outcome(text):
-    out = {}
-    for name in FIELDS:
-        found = re.findall(rf"^\s*{name}\s+(\S.*?)\s*$", text, re.M)
-        assert found, (name, text)
-        out[name] = found[-1]
+    out = last_values(text, SOLVE_FIELDS)
     fp = re.findall(r"fingerprint (\w+)", text)
     assert fp, text
     out["fingerprint"] = fp[-1]

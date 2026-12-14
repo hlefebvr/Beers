@@ -9,12 +9,11 @@
 #include "Highs.h"
 #include "beers/core/bilevel_rounding.h"
 #include "beers/data/model_ops.h"
+#include "TestUtil.hpp"
 
 using Rounding = beers::core::rounding::BilevelRounding;
 
-static void check(bool ok, const char* message) {
-  if (!ok) throw std::runtime_error(message);
-}
+using beers_test::throwing::check;
 
 static HighsLp model(int cols, int rows) {
   HighsLp lp;

@@ -57,10 +57,7 @@ void runMip(const MipCase& c) {
   }
 }
 
-void passLp(Highs& highs, const HighsLp& lp) {
-  if (highs.passModel(lp) != HighsStatus::kOk)
-    beers_test::check(false, "pass model " + lp.model_name_);
-}
+using beers_test::pass_lp;
 
 void readFile(Highs& highs, const char* file) {
   if (highs.readModel(file) != HighsStatus::kOk)
@@ -99,7 +96,7 @@ int main() {
                      lp.integrality_ = {HighsVarType::kInteger,
                                         HighsVarType::kInteger,
                                         HighsVarType::kContinuous};
-                     passLp(h, lp);
+                     pass_lp(h, lp);
                    },
                    HighsModelStatus::kOptimal,
                    0.0,
@@ -131,7 +128,7 @@ int main() {
                      lp.integrality_ = {HighsVarType::kInteger,
                                         HighsVarType::kInteger,
                                         HighsVarType::kContinuous};
-                     passLp(h, lp);
+                     pass_lp(h, lp);
                    },
                    HighsModelStatus::kOptimal,
                    -1.0,
@@ -159,7 +156,7 @@ int main() {
                          HighsVarType::kContinuous, HighsVarType::kInteger,
                          HighsVarType::kInteger, HighsVarType::kInteger,
                          HighsVarType::kSemiInteger};
-                     passLp(h, lp);
+                     pass_lp(h, lp);
                    },
                    HighsModelStatus::kInfeasible,
                    0.0,
@@ -185,7 +182,7 @@ int main() {
                      lp.integrality_ = {
                          HighsVarType::kInteger, HighsVarType::kInteger,
                          HighsVarType::kContinuous, HighsVarType::kInteger};
-                     passLp(h, lp);
+                     pass_lp(h, lp);
                    },
                    HighsModelStatus::kOptimal,
                    0.0,
@@ -208,7 +205,7 @@ int main() {
                      lp.integrality_ = {HighsVarType::kSemiContinuous,
                                         HighsVarType::kInteger,
                                         HighsVarType::kInteger};
-                     passLp(h, lp);
+                     pass_lp(h, lp);
                    },
                    HighsModelStatus::kOptimal,
                    1.0,
@@ -235,7 +232,7 @@ int main() {
                          HighsVarType::kContinuous, HighsVarType::kContinuous,
                          HighsVarType::kInteger,    HighsVarType::kInteger,
                          HighsVarType::kInteger,    HighsVarType::kInteger};
-                     passLp(h, lp);
+                     pass_lp(h, lp);
                    },
                    HighsModelStatus::kOptimal,
                    -468.0,
@@ -268,7 +265,7 @@ int main() {
                                 -4, -1, 1,  -1, -2, 1,  -1, -2, -1, -4,
                                 -1, -4, -2, -3, 1,  -1, -1, 4,  4,  -1,
                                 1,  4,  -1, -2, -1, 1,  3,  1};
-         passLp(h, lp);
+         pass_lp(h, lp);
        },
        HighsModelStatus::kInfeasible,
        0.0,
@@ -296,7 +293,7 @@ int main() {
                      lp.a_matrix_.start_ = {0, 2, 4, 5, 6, 8, 10};
                      lp.a_matrix_.index_ = {0, 1, 0, 1, 1, 1, 0, 1, 0, 1};
                      lp.a_matrix_.value_ = {-3, 1, -1, -1, -2, -1, -8, 1, -1, 10};
-                     passLp(h, lp);
+                     pass_lp(h, lp);
                    },
                    HighsModelStatus::kOptimal,
                    -4.0,
@@ -355,7 +352,7 @@ int main() {
           highs.setOptionValue("bilevel_simplex_solver", std::string(simplex));
           highs.setOptionValue("mip_feasibility_tolerance", tol);
           highs.setOptionValue("presolve", std::string(presolve));
-          passLp(highs, lp);
+          pass_lp(highs, lp);
           highs.run();
           const double obj = highs.getInfo().objective_function_value;
           std::printf("%s %s presolve %s: %s, objective %.12g\n", name.c_str(),
@@ -393,7 +390,7 @@ int main() {
     lp.sense_ = ObjSense::kMaximize;
     Highs h;
     h.setOptionValue("output_flag", false);
-    passLp(h, lp);
+    pass_lp(h, lp);
     h.setOptionValue("solver", "ipm");
     h.setOptionValue("run_crossover", "off");
     h.run();
@@ -444,7 +441,7 @@ int main() {
           h.setOptionValue("output_flag", false);
           h.setOptionValue("solver", "ipm");
           h.setOptionValue("run_crossover", std::string(crossover));
-          passLp(h, lp);
+          pass_lp(h, lp);
           const HighsStatus run_status = h.run();
           std::printf("test-duplicate-row flip %d %d crossover %s: %s\n",
                       bound_flip, lhs_flip, crossover,

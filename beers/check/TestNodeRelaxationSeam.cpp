@@ -69,6 +69,7 @@
 
 #include "ComplTestModels.hpp"
 #include "Highs.h"
+#include "SolveTestSupport.hpp"
 #include "TestUtil.hpp"
 #include "beers/node/default_node_relaxation.h"
 #include "beers/node/node_relaxation_registry.h"
@@ -610,9 +611,7 @@ int childKkt(const std::string& mask, const std::string& path,
   if (mode == "mip-lp") options.add_highs_option("bilevel_sd_exact_row", "off");
   // The same for the mip-lp heuristics: their early incumbents end the tree
   // before the seam's rules are reached.
-  if (mode == "mip-lp")
-    for (const auto& kv : beers_test::kMipLpTreeHeuristicsOff)
-      options.add_highs_option(kv[0], kv[1]);
+  if (mode == "mip-lp") beers_test::add_mip_lp_tree_heuristics_off(options);
   // The leaf-recovery scenario is pinned on the tree that follows the
   // solver object's root vertex.
   if (standardRoot) options.add_highs_option("bilevel_node_lp_cold_solves", "off");

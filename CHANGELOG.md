@@ -41,6 +41,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The C++ test programs under `beers/check` share their support code (check
+  styles, tolerance compares, check-LP reading, scheduler attach, output
+  capture) through `TestUtil.hpp`, `LpRouteTestSupport.hpp` and
+  `SolveTestSupport.hpp`, and the Python checkers share theirs (reference
+  optima, report parsing, arguments) through `beers_check_lib.py` (#483).
 - The Beers test registration is split into one file per subject under
   `beers/check/registration/`, every test registered through helpers that
   take its command and properties in one call; tests carry the labels

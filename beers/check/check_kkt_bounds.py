@@ -22,35 +22,11 @@ import re
 import subprocess
 import sys
 
+from beers_check_lib import reference_optimum
 
 TOL = 1e-6
 # Relative tolerance for matching a returned objective to a known reference optimum.
 REF_TOL = 1e-4
-# Reference optima file lives next to this script.
-REF_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "reference_optima.txt")
-
-
-def load_reference_optimum(instance_base: str):
-    """Return the known optimal objective for this instance, or None.
-
-    Looks up the instance basename in reference_optima.txt (independent CPLEX /
-    presolve-off ground truth). Used to turn the bound-consistency check into a
-    correctness/regression check for instances whose optimum we know exactly.
-    """
-    name = os.path.basename(instance_base)
-    try:
-        with open(REF_FILE) as f:
-            for line in f:
-                line = line.split("#", 1)[0].strip()
-                if not line:
-                    continue
-                parts = line.split()
-                if len(parts) >= 2 and parts[0] == name:
-                    return float(parts[1])
-    except (OSError, ValueError):
-        pass
-    return None
 
 
 def parse_args():
@@ -200,7 +176,7 @@ def check_run(args, output, returncode):
     # complementarity-clean but sub/super-optimal objectives).
     ref = args.reference_optimum
     if ref is None and args.relaxation == "lp-lp":
-        ref = load_reference_optimum(args.instance)
+        ref = reference_optimum(args.instance)
     if ref is not None:
         name = os.path.basename(args.instance)
         if status.lower() in ("infeasible", "unbounded"):

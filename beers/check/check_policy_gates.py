@@ -22,22 +22,18 @@ that silently disables one fails here instead of in a campaign:
 
 usage: check_policy_gates.py <mode> <beers> <instance-root>
 """
-import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes", "LP iterations",
-          "Synthetic ticks")
+from beers_check_lib import SOLVE_FIELDS, environ_without, last_values
 
 
 def solve(instance, env=None, args=(), time_limit=60):
     # Only the arms' own variables: none of the caller's solver variables
     # (diagnostic knobs, old names that would stop the run) reaches a run.
-    full_env = {k: v for k, v in os.environ.items()
-                if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
-                                     "HBS_"))}
+    full_env = environ_without(("BEERS_", "HIGHS_", "PADM_", "HBS_"))
     full_env.update(env or {})
     proc = subprocess.run([solver, "-i", str(instance), "-r", "lp-lp", "-j", "1",
                            "-t", str(time_limit), "-V", *args],
@@ -49,12 +45,7 @@ def solve(instance, env=None, args=(), time_limit=60):
 
 
 def outcome(text):
-    out = {}
-    for name in FIELDS:
-        found = re.findall(rf"^\s*{name}\s+(\S.*?)\s*$", text, re.M)
-        assert found, (name, text)
-        out[name] = found[-1]
-    return out
+    return last_values(text, SOLVE_FIELDS)
 
 
 def counter(text, pattern):

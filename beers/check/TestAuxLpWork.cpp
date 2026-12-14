@@ -14,12 +14,11 @@
 #include "Highs.h"
 #include "beers/data/aux_lp.h"
 #include "beers/lp_iface/BeersObjectLp.h"
+#include "TestUtil.hpp"
 
 namespace util = beers::util;
 
-static void check(bool ok, const std::string& message) {
-  if (!ok) throw std::runtime_error(message);
-}
+using beers_test::throwing::check;
 
 // n / 2 rows x_i + 2 y_i <= 1 + i % 3, every column in one row only, costs
 // -(1 + i % 7) and -(2 + i % 5), 0 <= x, y <= 1: presolve removes it all

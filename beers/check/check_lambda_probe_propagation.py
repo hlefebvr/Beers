@@ -18,18 +18,17 @@ instance.
 
 usage: check_lambda_probe_propagation.py <beers> <instance-root>
 """
-import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+from beers_check_lib import SOLVE_FIELDS, environ_without, last_values
+
 solver, root = sys.argv[1:3]
 # Only the arms' own variables: none of the caller's solver variables
 # (diagnostic knobs, old names that would stop the run) reaches a run.
-base_env = {k: v for k, v in os.environ.items()
-            if not k.startswith(("BEERS_", "HIGHS_", "PADM_",
-                                 "HBS_"))}
+base_env = environ_without(("BEERS_", "HIGHS_", "PADM_", "HBS_"))
 base_env["BEERS_LAMBDA_PROBE_STATS"] = "1"
 # The T1-6-2 case runs the internal mip-lp relaxation (solver_options.md).
 base_env["BEERS_ALLOW_MIP_LP"] = "1"
@@ -52,11 +51,7 @@ def run(args, extra):
 
 
 def outcome(text, fields):
-    out = {}
-    for name in fields:
-        found = re.findall(rf"^\s*{name}\s+(\S.*?)\s*$", text, re.M)
-        assert found, (name, text)
-        out[name] = found[-1]
+    out = last_values(text, fields)
     stats = re.findall(r"^\[lambda-probe-stats\] (.*)$", text, re.M)
     if stats:
         # the wall time and the pre-filter count are the only fields that may
@@ -76,8 +71,6 @@ def counter(text, tag, name):
     return int(found.group(1))
 
 
-BILEVEL_FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes",
-                  "LP iterations", "Synthetic ticks")
 cases = [
     ("benchmark-interdiction/general20-20-10-20-20-4", "lp-lp", True),
     ("benchmark-mixed-integer/bmilplib_110_10", "lp-lp", False),
@@ -87,9 +80,9 @@ for rel, mode, needs_pins in cases:
     instance = str(Path(root) / rel)
     args = [solver, "-i", instance, "-t", "60", "-j", "1", "-r", mode, "-V"]
     texts = {arm: run(args, env) for arm, env in ARMS.items()}
-    ref = outcome(texts["on"], BILEVEL_FIELDS)
+    ref = outcome(texts["on"], SOLVE_FIELDS)
     for arm, text in texts.items():
-        got = outcome(text, BILEVEL_FIELDS)
+        got = outcome(text, SOLVE_FIELDS)
         assert got == ref, (rel, arm, got, ref)
     shadow = texts["row-skip-shadow"]
     assert counter(shadow, "prop-row-skip-shadow", "tests") > 0, shadow

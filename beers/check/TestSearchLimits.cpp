@@ -21,6 +21,7 @@
 #include <beers/core/solver.h>
 #include <beers/data/file_handling.hpp>
 
+#include "SolveTestSupport.hpp"
 #include "TestUtil.hpp"
 
 #include <cmath>
@@ -88,9 +89,7 @@ void apiCase(const std::string& option, const std::string& value) {
   options.threads(1);
   options.add_highs_option(option, value);
   // the target must be reached before the root proves the optimum
-  if (g_mip_lp)
-    for (const auto& kv : beers_test::kMipLpTreeHeuristicsOff)
-      options.add_highs_option(kv[0], kv[1]);
+  if (g_mip_lp) beers_test::add_mip_lp_tree_heuristics_off(options);
   solver.solve(options);
   check(solver.status() == expectedStatus(option),
         what + ": status " + beers::core::Solver::exit_msg(solver.status()));

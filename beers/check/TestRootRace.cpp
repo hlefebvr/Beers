@@ -43,17 +43,13 @@
 #include "Highs.h"
 #include "beers/mip/SdRootAggregate.h"
 #include "mip/HighsLpRelaxation.h"
+#include "TestUtil.hpp"
 
 using namespace beers::mip;
 
 namespace {
 
-int g_failures = 0;
-
-void check(bool ok, const std::string& what) {
-  std::printf("%s: %s\n", ok ? "ok" : "FAIL", what.c_str());
-  if (!ok) ++g_failures;
-}
+using beers_test::verdict_line::check;
 
 // A feasible, bounded LP with enough rows that the dual simplex takes a few
 // dozen pivots: min c'x, A x <= b, 0 <= x <= 10, c < 0.
@@ -385,6 +381,6 @@ int main() {
   runCase(/*late=*/true);
   runEfCase(/*late=*/false);
   runEfCase(/*late=*/true);
-  std::printf("%s\n", g_failures ? "FAILED" : "PASS");
-  return g_failures ? 1 : 0;
+  std::printf("%s\n", beers_test::failures ? "FAILED" : "PASS");
+  return beers_test::failures ? 1 : 0;
 }

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "beers/check/BeersLpTestKernel.h"
+#include "beers/check/TestUtil.hpp"
 #include "beers/lp_iface/BeersLpRoute.h"
 #include "beers/lp_iface/BeersLpCleanupLane.h"
 #include "beers/lp_iface/BeersLpStartStore.h"
@@ -27,9 +28,7 @@
 #include "parallel/HighsParallel.h"
 
 namespace {
-void check(bool condition,const std::string& message) {
-  if (!condition) throw std::runtime_error(message);
-}
+using beers_test::throwing::check;
 LpModel smallModel(LpSense sense=LpSense::kMinimize) {
   // min x+2y, x+y>=3, x-y<=2, with a free third variable fixed by a
   // nonzero equality. A redundant ranged row exercises both logical bounds.

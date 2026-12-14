@@ -18,38 +18,17 @@
 #include "beers/util/feature_controls.h"
 #include "beers/data/aux_lp.h"
 #include "beers/check/BeersLpTestKernel.h"
+#include "beers/check/LpRouteTestSupport.hpp"
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 
 namespace {
-void check(bool condition, const std::string& message) {
-  if (!condition) throw std::runtime_error(message);
-}
-bool readCheckLp(const std::string& name, LpModel& m) {
-  Highs h;
-  h.setOptionValue("output_flag", false);
-  if (h.readModel(std::string(BEERS_CHECK_LP_DIR) + "/" + name + ".mps") ==
-      HighsStatus::kError)
-    return false;
-  HighsLp lp = h.getLp();
-  lp.integrality_.clear();
-  return BeersObjectLp::fromHighsLp(lp, m) == LpReturn::kOk;
-}
-bool near(double a, double b, double tolerance) {
-  return std::fabs(a - b) <= tolerance * std::max(1.0, std::fabs(b));
-}
-LpRouteClassCounts row(LpRouteClass cls) {
-  LpRouteCounts counts;
-  lpRouteTallyRead(counts);
-  return counts.cls[int(cls)];
-}
-struct Delta {
-  int64_t offered, answered, declined, unshaped;
-};
-Delta delta(const LpRouteClassCounts& a, const LpRouteClassCounts& b) {
-  return {b.offered - a.offered, b.answered - a.answered,
-          b.declined - a.declined, b.unshaped - a.unshaped};
-}
+using beers_test::throwing::check;
+using beers_test::near_relative;
+using beers_test::readCheckLp;
+using beers_test::row;
+using beers_test::Delta;
+using beers_test::delta;
 LpSolveResult solve(BeersObjectLp& lp, LpSolveRequest r) {
   r.hints = beers::util::aux_lp_hints(lp);
   LpSolveResult result;
@@ -107,8 +86,8 @@ void strategyCuts() {
       if (d.answered == 1 && a.route == LpSolveRoute::kSpecialised)
         ++answered;
       if (a.status != LpStatus::kOptimal) break;
-      check(near(a.objective, b.objective, 1e-7), label + ": objective");
-      check(near(engine->objectiveValue(), a.objective, 1e-9),
+      check(near_relative(a.objective, b.objective, 1e-7), label + ": objective");
+      check(near_relative(engine->objectiveValue(), a.objective, 1e-9),
             label + ": objective read");
       // A cut at the standard point: the column with the largest move
       // from its lower bound is moved a quarter of the way back.
@@ -214,14 +193,14 @@ void followerCheck() {
                              b.status == LpStatus::kUnboundedOrInfeasible)),
           label + ": status");
     if (a.status != LpStatus::kOptimal) continue;
-    check(near(a.objective, b.objective, 1e-7), label + ": objective");
+    check(near_relative(a.objective, b.objective, 1e-7), label + ": objective");
     // The values the check certifies give the answer's objective.
     check(engine->highs().primalValuesValid(), label + ": values");
     double value = models[k].offset;
     const std::vector<double>& x = engine->colValues();
     for (LpIndex j = 0; j < models[k].num_col; ++j)
       value += models[k].col_cost[size_t(j)] * x[size_t(j)];
-    check(near(value, a.objective, 1e-7), label + ": objective of the values");
+    check(near_relative(value, a.objective, 1e-7), label + ": objective of the values");
   }
   std::cout << "  follower check: " << answered << " of " << solves
             << " direction LPs answered by the engine\n";
@@ -315,7 +294,7 @@ void userDuals() {
       // A fixed column the solve made basic carries the residual of its
       // row solve (as on the object's own solve).
       for (LpIndex j = 0; j < fixed; ++j)
-        check(near(x[size_t(j)], lb[size_t(j)], 1e-9),
+        check(near_relative(x[size_t(j)], lb[size_t(j)], 1e-9),
               label + ": fixed column kept");
       const std::vector<double>& r = engine->rowValues();
       for (LpIndex i = 0; i < z.num_row; ++i)
