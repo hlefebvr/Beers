@@ -55,19 +55,19 @@ namespace beers
       {
         if (!::beers::util::beers_env_on("BEERS_STRATCUT_DIAG", false))
           return;
-        if (Dimension(data_out->mip_solution.size()) < r_.data_.num_primal_vars)
+        if (Dimension(data_out->mip_solution.size()) < v_.data.num_primal_vars)
           return;
-        if (std::string(where) == "node" && r_.heur_.sc_diag_nodes_ >= 20)
+        if (std::string(where) == "node" && heur_.sc_diag_nodes_ >= 20)
           return;
         bool structured = false;
         const Real viol = strategy_cuts::family_cut_violation(
-          r_.model_, r_.data_, data_out->mip_solution, structured);
+          v_.model, v_.data, data_out->mip_solution, structured);
         if (!structured)
           {
-            if (r_.heur_.sc_diag_nodes_ == 0)
+            if (heur_.sc_diag_nodes_ == 0)
               std::cout << "[stratcut-diag] family not present on this "
                            "instance\n";
-            r_.heur_.sc_diag_nodes_ = 21;   // suppress further prints
+            heur_.sc_diag_nodes_ = 21;   // suppress further prints
             return;
           }
         std::cout << "[stratcut-diag] " << where
@@ -75,7 +75,7 @@ namespace beers
                   << " family-cut violation=" << viol
                   << (viol > Real(1e-6) ? "  (UNDER-SEPARATED)"
                                         : "  (at closure)") << "\n";
-        if (std::string(where) == "node") ++r_.heur_.sc_diag_nodes_;
+        if (std::string(where) == "node") ++heur_.sc_diag_nodes_;
       }
 
       bool
@@ -104,9 +104,9 @@ namespace beers
         Real best_before = std::fabs(entry_bound) < Real(1e30)
           ? entry_bound : Real(1e300);
         const Real entry = best_before;
-        for (size_t i = from; i < r_.heur_.heur_results_.size(); ++i)
+        for (size_t i = from; i < heur_.heur_results_.size(); ++i)
           {
-            const auto& h = r_.heur_.heur_results_[i];
+            const auto& h = heur_.heur_results_[i];
             const Real obj = h.has_obj ? h.obj : Real(1e300);
             const char* verdict = "NONE";
             if (h.has_obj)
@@ -209,7 +209,7 @@ namespace beers
       void
       KktHeuristics::print_heuristics_table()
       {
-        if (r_.heur_.heur_results_.empty())
+        if (heur_.heur_results_.empty())
           return;
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
@@ -239,9 +239,9 @@ namespace beers
         // one the B&B received as first incumbent), not the lowest
         // objective: an uninjectable fractional candidate can carry a
         // relaxation-grade objective no feasible point beats.
-        for (const auto& h : r_.heur_.heur_results_)
+        for (const auto& h : heur_.heur_results_)
           {
-            const bool injected = h.name == r_.heur_.injected_heur_;
+            const bool injected = h.name == heur_.injected_heur_;
             std::cout << "  " << (injected ? lg::log_accent("*")
                                            : std::string(" "))
                       << " " << std::left << std::setw(17)
@@ -259,13 +259,13 @@ namespace beers
       {
         if (!::beers::util::beers_verbose()) return;
         std::vector<std::pair<std::string, long long>> rows;
-        for (const auto& h : r_.heur_.heur_results_)
+        for (const auto& h : heur_.heur_results_)
           rows.push_back({h.name, 1});
-        if (r_.heur_.padm_node_runs_)
-          rows.push_back({"padm-node", (long long)r_.heur_.padm_node_runs_});
-        for (const HeuristicManager::UserHeuristic& u : r_.heur_.user_heuristics_)
-          if (u.node_runs)
-            rows.push_back({u.name + " (nodes)", (long long)u.node_runs});
+        if (heur_.padm_node_.runs)
+          rows.push_back({"padm-node", (long long)heur_.padm_node_.runs});
+        for (const HeuristicManager::UserHeuristic& u : heur_.user_heuristics_)
+          if (u.node.runs)
+            rows.push_back({u.name + " (nodes)", (long long)u.node.runs});
         if (rows.empty()) return;
         long long total = 0;
         for (const auto& r : rows) total += r.second;

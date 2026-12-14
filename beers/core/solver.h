@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <memory>
 #include <iomanip>
 #include <vector>
 #if defined(_WIN32)
@@ -33,6 +34,8 @@ namespace beers
 {
   namespace core
   {
+    class SolverHeuristics;
+
     /**
      * @class Solver
      * @brief Delegates complementarity B&B entirely to HiGHS's MIP engine.
@@ -65,13 +68,9 @@ namespace beers
 
       using TimePoint = std::chrono::time_point<std::chrono::steady_clock>;
 
-      explicit Solver(Problem& problem)
-        : problem_(problem)
-        , status_(StatusCode::INPROGRESS)
-        , incumbent_(std::numeric_limits<Real>::infinity())
-        , best_bound_(-std::numeric_limits<Real>::infinity())
-        , nodes_explored_(0)
-      {}
+      // `problem` must outlive the solver.
+      explicit Solver(Problem& problem);
+      ~Solver();
 
       Solver() = delete;
       Solver(const Solver&) = delete;
@@ -85,10 +84,7 @@ namespace beers
       // so the caller may keep its handle to read the heuristic's own state
       // afterwards.  Throws std::invalid_argument on a null pointer.
       void
-      add_heuristic(std::shared_ptr<BilevelHeuristic> heuristic)
-      {
-        problem_.add_user_heuristic(std::move(heuristic));
-      }
+      add_heuristic(std::shared_ptr<BilevelHeuristic> heuristic);
 
       // Outcome of the last solve(). Both native solving and preparation
       // early exits set this on every non-throwing path, so after
@@ -188,6 +184,10 @@ namespace beers
 
       // ---- Data ----
       Problem&      problem_;
+      // The heuristics' state and their hook on problem_'s KKT model
+      // (solver_heuristics.h); lives as long as the solver, so the hook
+      // outlives every run_mip.
+      std::unique_ptr<SolverHeuristics> heuristics_;
       StatusCode   status_;
       Real          incumbent_;
       Real          best_bound_;

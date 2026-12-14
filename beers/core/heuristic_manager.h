@@ -1,11 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  HeuristicManager: every piece of ROOT/NODE heuristic state the KKT
-///         solve carries, extracted out of KktReformulation.  Motivation
-///         (owner question that triggered this): the reformulation had no
-///         business owning heuristic state -- KktHeuristics is a
-///         stateless behaviour view, so ALL heuristic state had accreted on
-///         the reformulation.  This struct now owns it: engine instances
+///         solve carries.  KktHeuristics is a stateless behaviour view, so
+///         this struct owns all of it: engine instances
 ///         (PADM problem, greedy, rounding, DVS), engine flags,
 ///         seeds, the root latches, the wall/pool budget state and its
 ///         methods, node-level backoff counters, and the results table.
@@ -17,9 +14,9 @@
 ///         the model's C1.d representatives.  Generic MIP heuristics live
 ///         inside HiGHS itself.
 ///
-///         KktReformulation embeds one HeuristicManager (`heur_`) and re-exports
-///         the nested types (PadmRootOptions, HeurResult) so
-///         solver.hpp and the KktHeuristics view keep their spellings.
+///         SolverHeuristics (solver_heuristics.h) owns one HeuristicManager
+///         (`heur_`) and re-exports the nested types (PadmRootOptions,
+///         HeurResult).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -89,6 +86,41 @@ namespace beers { namespace core {
     bool stop_ = false;
     std::exception_ptr error_;
     std::thread thread_;
+  };
+
+  // The skip cadence of one node heuristic: every published node point
+  // it sees is counted, and it runs on every `backoff`-th one.  An improving
+  // run resets the cadence to every point; two non-improving runs in a row
+  // double it, up to every 64th.  `secs` and `runs` are the heuristic's
+  // cumulative node budget units and run count, which its scheduler charges.
+  struct NodeCadence
+  {
+    using Real  = double;
+    using Count = int;
+
+    Real  secs = Real(0);      // cumulative node-run budget units
+    Count runs = Count(0);
+    Count seen = Count(0);     // published node points seen
+    Count backoff = Count(1);  // skip cadence after dry runs
+    Count nonimp = Count(0);   // consecutive non-improving runs
+
+    // Counts this point; true when the cadence lets the heuristic run on it.
+    bool due() { return (++seen % backoff) == 0; }
+    // An improving run.
+    void improved()
+    {
+      backoff = Count(1);
+      nonimp = Count(0);
+    }
+    // A run that did not improve: repeated dry runs double the skip cadence.
+    void dry()
+    {
+      if (++nonimp >= Count(2))
+        {
+          backoff = std::min(Count(64), backoff * Count(2));
+          nonimp = Count(0);
+        }
+    }
   };
 
   struct HeuristicManager
@@ -411,7 +443,11 @@ namespace beers { namespace core {
       // Sum of the per-engine wall accumulators, i.e. total node-heur
       // wall so far.  Cheap to recompute from the existing *_secs_ members.
       Real node_heur_wall() const
-      { return padm_node_secs_; }
+      { return padm_node_.secs; }
+      // The cumulative node pool of one node heuristic (node PADM and each
+      // user heuristic at kNode): 5 % of the branch-and-bound budget.
+      Real node_pool() const
+      { return Real(0.05) * padm_opts_.bnb_time_limit; }
       bool node_heur_pool_exhausted() const;
 
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
@@ -510,12 +546,8 @@ namespace beers { namespace core {
         std::string tag;         // "[name]": HeurCandidate::tag points here
         HeuristicSchedule sched; // snapshot taken at registration
         char letter = 'E';       // validated tree-table letter
-        // node scaffold state (node_heur_scaffold), per method
-        Real  node_secs = Real(0);
-        Count node_runs = Count(0);
-        Count node_seen = Count(0);
-        Count node_backoff = Count(1);
-        Count node_nonimp = Count(0);
+        // node cadence state (user_run_node), per method
+        NodeCadence node;
         long long node_dispatch = 0;   // kNode dispatches seen (node_freq)
         long long node_nodes = 0;      // open nodes since the last fire
         Count root_runs = Count(0);    // root / sepa / root-done calls
@@ -566,11 +598,7 @@ namespace beers { namespace core {
       static char validate_source_letter(char c, const std::string& name);
 
       Real  padm_penalty0_ = Real(64);  // scale-aware penalty; node re-seeds use it
-      Real  padm_node_secs_ = Real(0);  // cumulative node-run wall clock
-      Count padm_node_runs_ = Count(0);
-      Count padm_node_seen_ = Count(0); // published node points seen
-      Count padm_node_backoff_ = Count(1);  // skip cadence after dry runs
-      Count padm_node_nonimp_ = Count(0);   // consecutive non-improving runs
+      NodeCadence padm_node_;  // node PADM's cadence (node_heur_scaffold)
   };
 
 }}  // namespace beers::core

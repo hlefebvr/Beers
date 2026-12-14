@@ -90,7 +90,7 @@ namespace beers
       // Bounds and senses are read from `model`, which must contain the
       // primal rows/columns with the instance-data indexing (the HPR).
       Consensus
-      detect(Highs& model, const InstanceData& data);
+      detect(const Highs& model, const InstanceData& data);
 
       // -----------------------------------------------------------------
       // Analytic dual bound for the cap-row multiplier h_v (lambda of the

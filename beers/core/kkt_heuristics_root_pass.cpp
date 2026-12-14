@@ -65,7 +65,8 @@ namespace beers
       };
 
       RootHeuristicPass::RootHeuristicPass(KktHeuristics& h,
-                                           HeuristicManager& m, Highs& model,
+                                           HeuristicManager& m,
+                                           const Highs& model,
                                            const HighsCallbackOutput* data_out,
                                            HighsCallbackInput* data_in,
                                            unsigned user_bits)
@@ -1245,7 +1246,7 @@ namespace beers
         const HighsCallbackOutput* data_out, HighsCallbackInput* data_in,
         unsigned user_bits)
       {
-        RootHeuristicPass pass(*this, r_.heur_, r_.model_, data_out, data_in,
+        RootHeuristicPass pass(*this, heur_, v_.model, data_out, data_in,
                                user_bits);
         pass.run();
       }

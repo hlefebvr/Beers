@@ -17,7 +17,7 @@ namespace beers
     namespace gated_network
     {
 Consensus
-detect(Highs& model, const InstanceData& data)
+detect(const Highs& model, const InstanceData& data)
       {
         using Real  = double;
         using Index = int;

@@ -11,19 +11,17 @@
 ///         their budget/backoff scaffolding, candidate injection/polish,
 ///         and the heur_results_ reporting.
 ///
-///         Component class: KktHeuristics owns no state -- it holds a
-///         reference to the KktReformulation it works on (which declares
-///         friendship) and is instantiated ephemerally by the thin
-///         forwarders that remain in KktReformulation, so every heuristic
-///         entry point keeps its original signature and call sites.
+///         Component class: KktHeuristics owns no state -- it holds the
+///         const KktView of the reformulation it reads and a reference to
+///         the HeuristicManager it writes, both handed to it by
+///         SolverHeuristics, which instantiates it ephemerally per hook call
+///         and for the summary.
 ///
 ///         RootHeuristicPass is the one exception and deliberately so: a
 ///         heuristic ROUND does have state -- the candidate vector, the
-///         stop flags, the PADM cut rhs -- which used to live as mutable
-///         locals captured by fifteen lambdas inside one function.  It is
-///         an object with the round's lifetime, not state on the view, and
-///         it reaches the manager through a plain reference rather than
-///         through the reformulation's friendship.
+///         stop flags, the PADM cut rhs.  It is an object with the round's
+///         lifetime, not state on the view, and it reaches the manager
+///         through a plain reference.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -49,14 +47,10 @@
 
 #include "beers/mip/MipHeuristicHook.h"
 
-// The complete KktReformulation: KktHeuristics names its (private, friend-
-// accessible) nested types -- HeurCandidate, ComplKind,
-// PadmProblem, ... -- in these declarations, which requires the full type, not
-// a forward declaration.  This is one-directional: kkt_reformulation.hpp no
-// longer includes this header (it forward-declares KktHeuristics for the friend
-// and its two forwarder bodies live in kkt_heuristics.cpp), so the include
-// cycle the old class template existed to break is gone.
+// KktReformulation for its public types and KktView; the manager for the
+// state the heuristics write.
 #include <beers/core/bilevel_heuristic.h>
+#include <beers/core/heuristic_manager.h>
 #include <beers/core/kkt_reformulation.h>
 #include <beers/mip/root_primal.hpp>
 #include <beers/padm/padm_heuristic.h>
@@ -67,29 +61,26 @@ namespace beers
   {
     using RelaxationMode = beers::padm_heuristic::RelaxationMode;
 
-    // The component works through the owner's members (friendship): all
-    // heuristic state (padm_opts_, heur_results_, the node budgets and
-    // backoffs, the cached PADM problem, greedy/rounding engines)
-    // stays declared on the Reformulation, so the split moves CODE, not
-    // data.  A plain class holding a fat reference to the complete
-    // KktReformulation (compare HighsPrimalHeuristics / HighsMipSolverData&):
-    // the bodies, in the kkt_heuristics*.cpp files, see the complete owner
-    // type.
+    // The component reads the reformulation through its const view (v_)
+    // and keeps all heuristic state (padm_opts_, heur_results_, the node
+    // budgets and backoffs, the cached PADM problem, greedy/rounding
+    // engines) on the HeuristicManager (heur_) that SolverHeuristics owns.
     //
-    // LIFETIME RULE: instances are EPHEMERAL temporaries built by the
-    // forwarders.  Any lambda in these bodies that captures [this] captures
+    // LIFETIME RULE: instances are EPHEMERAL temporaries built by
+    // SolverHeuristics.  Any lambda in these bodies that captures [this] captures
     // the temporary -- today every such lambda is consumed synchronously
     // within its own call (async futures .get() in scope, publish/snapshot
     // passed synchronously), which is why this is sound.  NEVER let one
     // escape the call (stored callback, detached thread): that is a
     // use-after-destroy.  Long-lived callbacks (setup_root_heuristics)
-    // stay on KktReformulation for exactly this reason.
+    // stay on SolverHeuristics for exactly this reason.
     class KktHeuristics
     {
     public:
-      explicit KktHeuristics(KktReformulation& r) : r_(r) {}
+      KktHeuristics(const KktView& v, HeuristicManager& heur)
+        : v_(v), heur_(heur) {}
 
-      // the owner's vocabulary, so the moved bodies read unchanged
+      // the reformulation's vocabulary
       using Real          = KktReformulation::Real;
       using IntValue      = KktReformulation::IntValue;
       using Dimension     = KktReformulation::Dimension;
@@ -101,11 +92,59 @@ namespace beers
       using InstanceData  = KktReformulation::InstanceData;
       using ComplPair     = KktReformulation::ComplPair;
       using ComplKind     = KktReformulation::ComplKind;
-      using PadmProblem   = KktReformulation::PadmProblem;
-      using PadmSolver    = KktReformulation::PadmSolver;
-      using PadmNodeSolver = KktReformulation::PadmNodeSolver;
-      using GreedyHeuristic = KktReformulation::GreedyHeuristic;
-      using HeurCandidate = KktReformulation::HeurCandidate;
+      using PadmProblem   = beers::padm_heuristic::PadmReformulation;
+      using PadmSolver    = beers::padm_heuristic::PadmHeuristic;
+      // node runs re-fire on the tree cadence but are the same concrete
+      // heuristic as the root run.
+      using PadmNodeSolver = PadmSolver;
+      using GreedyHeuristic = greedy::BilevelGreedy;
+
+      // A root-heuristic candidate as the manager sees it: each heuristic
+      // computes in isolation (no data_in access) and returns one of these;
+      // the manager compares objectives and performs the single injection.
+      // Either (xy, duals) -- assembled/gated through inject_padm_point --
+      // or a full original-space vector `full` handed to setSolution
+      // verbatim (used by heuristics whose point already satisfies every
+      // model row to LP tolerance, e.g. the rounding polish LP).
+      struct HeurCandidate
+      {
+        /// WHO produced this point.  Set where the candidate is built, never
+        /// inferred from `tag`.
+        ///
+        /// The polish lane's eligibility reads this field, not the display
+        /// string: a new or renamed tag cannot silently change which
+        /// candidates get polished, and a new producer is a compile-time
+        /// decision.
+        /// kUser: a user-registered heuristic (bilevel_heuristic.h).  Its
+        /// points take part in the stop rules and the injection but NEVER
+        /// seed a built-in engine (seed_improves, the polish bar and the DVS
+        /// source all skip them).
+        enum class Producer { kUnknown, kGreedy, kPadm, kRound, kUser };
+        Producer producer = Producer::kUnknown;
+        const char* tag = "";
+        /// kUser only: the heuristic's tree-table letter.
+        char letter = 0;
+        bool found = false;
+        Real obj = Real(1e300);
+        Real secs = Real(0);
+        /// Budget units the engine spent: under BEERS_DETERMINISTIC its
+        /// deterministic work (simplex ticks at det_ticks_per_sec), wall
+        /// seconds otherwise.  Set by padm_run_root only (the
+        /// padm_nopoint_cap charge); 0 elsewhere.
+        Real effort = Real(0);
+        /// A root PADM lane that a wall limit (its safety net or the -t
+        /// deadline) cut before its tick budget: its point depends on
+        /// timing and is not offered (padm_run_lane, the lane join).
+        bool wall_cut = false;
+        RealVector xy, duals, full;
+        // Memo of the MIP side's acceptance verdict on this point (see
+        // HighsCallbackInput::trySolution), so a candidate that the
+        // bound short-circuit already put to the gate is not certified --
+        // and its dual-repair LP not re-solved -- when the injection
+        // comes round to it.
+        enum class Cert { kUnknown, kRejected, kAccepted };
+        Cert cert = Cert::kUnknown;
+      };
 
 
       // The primal columns the B&B model carries as INTEGER after build --
@@ -220,8 +259,8 @@ namespace beers
       // The MIP core invokes run_heuristics at its native heuristic call
       // points (beers/mip/MipHeuristicHook.h), publishing the
       // postsolved LP point for each in data_out->mip_solution.  The
-      // user-solution callback is no longer the mechanism -- KktReformulation
-      // installs an adapter (heur_hook_) through Highs::setMipHeuristicHook --
+      // user-solution callback is not the mechanism -- SolverHeuristics
+      // installs an adapter (hook_) through Highs::setMipHeuristicHook --
       // but the injection channel is unchanged: candidates go through
       // data_in->trySolution / setSolution with the solver's certifier
       // installed for the duration of the call.
@@ -503,15 +542,15 @@ namespace beers
       //                         pool/cadence gates; false = skip silently
       //                         (nothing charged, no cadence bookkeeping).
       //   invoke(pool, obj)     run the engine within its budget, charge
-      //                         secs_acc, bump runs, attempt the injection.
+      //                         cadence.secs, bump cadence.runs, attempt
+      //                         the injection.
       //                         Returns >0 injected (obj = injected
       //                         objective, for the log), 0 dry, <0 aborted
       //                         (pool charged, but NO backoff bookkeeping --
       //                         the padm throw path's semantics).
       void
       node_heur_scaffold(bool enabled, const HighsCallbackOutput* data_out,
-                         const char* tag, Real& secs_acc, Count& runs,
-                         Count& seen, Count& backoff, Count& nonimp,
+                         const char* tag, NodeCadence& cadence,
                          const std::function<bool()>& prepare,
                          const std::function<int(Real, Real&)>& invoke);
 
@@ -890,7 +929,8 @@ namespace beers
       print_heuristics_summary() const;
 
     private:
-      KktReformulation& r_;
+      const KktView v_;
+      HeuristicManager& heur_;
     }; // class KktHeuristics
 
     // ---- ONE heuristic round --------------------------------------------
@@ -938,7 +978,8 @@ namespace beers
       using PadmBuildInputs = KktHeuristics::PadmBuildInputs;
       using PadmLaneSpec    = KktHeuristics::PadmLaneSpec;
 
-      RootHeuristicPass(KktHeuristics& h, HeuristicManager& m, Highs& model,
+      RootHeuristicPass(KktHeuristics& h, HeuristicManager& m,
+                        const Highs& model,
                         const HighsCallbackOutput* data_out,
                         HighsCallbackInput* data_in,
                         unsigned user_bits =
@@ -1069,7 +1110,7 @@ namespace beers
       // ---- collaborators -------------------------------------------------
       KktHeuristics&             h_;
       HeuristicManager&          m_;
-      Highs&                     model_;
+      const Highs&               model_;
       const HighsCallbackOutput* data_out_;
       HighsCallbackInput*        data_in_;
       const RootPrimalConfig&    rpc_;

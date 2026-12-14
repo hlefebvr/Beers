@@ -56,7 +56,7 @@ namespace beers
         PadmBuildInputs in;
         in.int_cols = certified_integer_primal_cols();
         padm_dual_bound_snapshot(in.dual_lb, in.dual_ub);
-        in.num_pinned = r_.ll_presolve_.pinned_dual_ids().size();
+        in.num_pinned = v_.ll_presolve.pinned_dual_ids().size();
         padm_primal_bound_snapshot(in.primal_lb, in.primal_ub);
         return in;
       }
@@ -66,7 +66,7 @@ namespace beers
                                          const PadmBuildInputs* in) const
       {
         std::unique_ptr<PadmProblem> p(
-          new PadmProblem(r_.data_));
+          new PadmProblem(v_.data));
         // Output stays OFF regardless of -V.  -V is the HOST solve's
         // verbosity; PADM's two block LPs are internal machinery re-solved
         // once per ADM iteration, so forwarding it printed a full HiGHS
@@ -81,7 +81,7 @@ namespace beers
         // The LPs inside a block solve go to the solver the host's simplex
         // solver controls select, as the host's own LPs do.
         p->set_solver_controls(
-          simplex_solver_controls(r_.feature_controls()));
+          simplex_solver_controls(v_.features));
         p->build_models();
         if (!in)
           {
@@ -103,24 +103,24 @@ namespace beers
       void
       KktHeuristics::ensure_padm_problem()
       {
-        if (r_.heur_.padm_problem_) return;
+        if (heur_.padm_problem_) return;
         // same thread count as the host solve: HiGHS has one global thread
         // scheduler and a mismatching LP solve breaks later ones
-        r_.heur_.padm_problem_ = build_padm_instance(
-          IntValue(r_.heur_.padm_opts_.threads), nullptr);
+        heur_.padm_problem_ = build_padm_instance(
+          IntValue(heur_.padm_opts_.threads), nullptr);
       }
 
       KktHeuristics::Real
       KktHeuristics::padm_penalty_auto() const
       {
         Real ul_scale = Real(0);
-        for (Count p = 0; p < r_.data_.cu.num_nonzeros(); ++p)
-          ul_scale = std::max(ul_scale, std::fabs(r_.data_.cu.value(p)));
-        for (Count p = 0; p < r_.data_.du.num_nonzeros(); ++p)
-          ul_scale = std::max(ul_scale, std::fabs(r_.data_.du.value(p)));
+        for (Count p = 0; p < v_.data.cu.num_nonzeros(); ++p)
+          ul_scale = std::max(ul_scale, std::fabs(v_.data.cu.value(p)));
+        for (Count p = 0; p < v_.data.du.num_nonzeros(); ++p)
+          ul_scale = std::max(ul_scale, std::fabs(v_.data.du.value(p)));
         Real ll_scale = Real(0);
-        for (Count p = 0; p < r_.data_.dl.num_nonzeros(); ++p)
-          ll_scale = std::max(ll_scale, std::fabs(r_.data_.dl.value(p)));
+        for (Count p = 0; p < v_.data.dl.num_nonzeros(); ++p)
+          ll_scale = std::max(ll_scale, std::fabs(v_.data.dl.value(p)));
         return Real(64) * std::max(Real(1), ul_scale)
           / std::max(Real(1), ll_scale);
       }
@@ -189,10 +189,10 @@ namespace beers
         padm_options
           .time_limit(wall_cap)
           .tick_limit(budget_ticks)
-          .max_iteration(IntValue(r_.heur_.padm_opts_.max_iteration))
+          .max_iteration(IntValue(heur_.padm_opts_.max_iteration))
           .initial_penalty_param(penalty0)
-          .terminate_first_feasible(r_.heur_.padm_opts_.mode == 1)
-          .objective_cut(r_.heur_.padm_opts_.mode == 3)
+          .terminate_first_feasible(heur_.padm_opts_.mode == 1)
+          .objective_cut(heur_.padm_opts_.mode == 3)
           // bounding is the B&B host's job
           .compute_hpr_bound(false)
           .probe_tick_limit(probe_ticks)
@@ -209,15 +209,15 @@ namespace beers
                     const char* row,
                     bool alt_seed)
       {
-        HeuristicManager::HeurRunning live_mark(r_.heur_, "PADM");
+        HeuristicManager::HeurRunning live_mark(heur_, "PADM");
         HeurCandidate cand;
         cand.tag = tag;
         cand.producer = HeurCandidate::Producer::kPadm;
-        if (Dimension(data_out->mip_solution.size()) != ::beers::util::hgs_num_vars(r_.model_))
+        if (Dimension(data_out->mip_solution.size()) != ::beers::util::hgs_num_vars(v_.model))
           return cand;  // no root point available
 
-        RealVector root_primals(r_.data_.num_primal_vars);
-        for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
+        RealVector root_primals(v_.data.num_primal_vars);
+        for (Index v = 0; v < v_.data.num_primal_vars; ++v)
           root_primals[v] = data_out->mip_solution[v];
 
         // Penalty policy: the root run OPENS LOW (standalone value 1, better
@@ -225,24 +225,24 @@ namespace beers
         // user -Q value pins both.  The scale-aware value buys fast
         // feasibility at the cost of freezing the first basin.
         // (2026-08-09 measurements: docs/heuristics.md)
-        const bool user_penalty = r_.heur_.padm_opts_.initial_penalty > Real(0);
+        const bool user_penalty = heur_.padm_opts_.initial_penalty > Real(0);
         const Real penalty_auto = user_penalty ? Real(0) : padm_penalty_auto();
-        const Real penalty0 = user_penalty ? r_.heur_.padm_opts_.initial_penalty : Real(1);
+        const Real penalty0 = user_penalty ? heur_.padm_opts_.initial_penalty : Real(1);
         // Node runs keep the scale-aware start: node LP re-seeds are
         // genuinely near-complementary, where the low-penalty ramp would
         // only stall.
-        r_.heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
+        heur_.padm_penalty0_ = user_penalty ? penalty0 : penalty_auto;
 
-        Real time_cap = r_.heur_.padm_opts_.time_limit;
+        Real time_cap = heur_.padm_opts_.time_limit;
         // the budget of this run without the no-point override (below)
         Real point_cap = Real(-1);
         if (time_cap <= Real(0))
           {
-            time_cap = r_.heur_.heur_pool_ > Real(0)
-              ? r_.heur_.heur_pool_left()
-              : Real(0.1) * r_.heur_.padm_opts_.bnb_time_limit;
+            time_cap = heur_.heur_pool_ > Real(0)
+              ? heur_.heur_pool_left()
+              : Real(0.1) * heur_.padm_opts_.bnb_time_limit;
             if (min_cap > time_cap)
-              point_cap = r_.heur_.heur_budget(time_cap, Real(1), data_out);
+              point_cap = heur_.heur_budget(time_cap, Real(1), data_out);
             // `min_cap` is the caller's "no point exists yet" override: the
             // completions may have spent the whole soft pool without
             // producing anything, and a PADM run floored at 1 s is not an
@@ -250,7 +250,7 @@ namespace beers
             // wall clock actually left.
             time_cap = std::max(time_cap, min_cap);
           }
-        time_cap = r_.heur_.heur_budget(time_cap, Real(1), data_out);
+        time_cap = heur_.heur_budget(time_cap, Real(1), data_out);
 
         PadmRunSpec spec;
         spec.time_cap = time_cap;
@@ -258,14 +258,14 @@ namespace beers
         // later, so a cap built from d->running_time would be counted from a
         // clock that stopped before the engines ahead of it ran.
         spec.wall_anchor = std::chrono::steady_clock::now();
-        spec.wall_left = r_.heur_.wall_left(data_out);
+        spec.wall_left = heur_.wall_left(data_out);
         spec.wall_cap = det_effort() ? std::max(Real(0), spec.wall_left)
                                      : time_cap;
-        spec.effort_left = r_.heur_.bnb_time_left(data_out);
+        spec.effort_left = heur_.bnb_time_left(data_out);
         spec.penalty0 = penalty0;
         spec.penalty_auto = penalty_auto;
         spec.rescue = !user_penalty;
-        spec.threads = IntValue(r_.heur_.padm_opts_.threads);
+        spec.threads = IntValue(heur_.padm_opts_.threads);
         // Deterministic mode: the budget binds INSIDE a block solve, as on
         // the lanes and node PADM.  The terminator judges the tick budget
         // only between solves, and the wall limit here is the -t deadline,
@@ -294,13 +294,13 @@ namespace beers
         // starts in improvement mode -- seeded at that point and with the
         // 1st model cut below its value.  Folding it into the pass best
         // makes later improvement rounds cut against it too.
-        const bool seeded = r_.heur_.have_greedy_seed_;
-        const Real greedy_cut_rhs = r_.heur_.greedy_seed_obj_
-          - Real(1e-4) * std::max(Real(1), std::fabs(r_.heur_.greedy_seed_obj_));
+        const bool seeded = heur_.have_greedy_seed_;
+        const Real greedy_cut_rhs = heur_.greedy_seed_obj_
+          - Real(1e-4) * std::max(Real(1), std::fabs(heur_.greedy_seed_obj_));
         if (seeded)
           {
-            r_.heur_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
-            pass_best = std::min(pass_best, r_.heur_.greedy_seed_obj_);
+            heur_.padm_problem_->add_or_update_objective_cut(greedy_cut_rhs);
+            pass_best = std::min(pass_best, heur_.greedy_seed_obj_);
           }
         // PADM (alt) runs on the same persistent instance, which carries both
         // blocks' bases.  Inheriting the main run's END state coupled the
@@ -317,34 +317,34 @@ namespace beers
         if (alt_seed)
           {
             const bool installed =
-              r_.heur_.padm_problem_->restore_warm_state();
+              heur_.padm_problem_->restore_warm_state();
             if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
               std::cerr << "[padm-alt-warm] installed=" << installed << "\n";
           }
         else
           {
-            r_.heur_.padm_problem_->drop_warm_state();
+            heur_.padm_problem_->drop_warm_state();
             spec.record_warm = true;
           }
         // Primal seed: the root (x, y), opening with the 2nd problem, as the
         // standalone PADM does.
-        spec.seed = seeded ? &r_.heur_.greedy_seed_xy_ : &root_primals;
+        spec.seed = seeded ? &heur_.greedy_seed_xy_ : &root_primals;
         spec.seed_first = true;
         spec.cut = seeded;
         spec.cut_rhs = greedy_cut_rhs;
 
         PadmRunResult res =
-          padm_run_core(r_.heur_.padm_problem_, spec, pass_best, padm_t0);
+          padm_run_core(heur_.padm_problem_, spec, pass_best, padm_t0);
         cand.secs = res.secs;   // also without a point: the no-point cap charges it
         cand.effort = res.effort;
-        r_.heur_.charge_heur_spent(det_effort() ? res.effort : res.secs);
+        heur_.charge_heur_spent(det_effort() ? res.effort : res.secs);
         if (res.gave_up)
           {
-            r_.heur_.record_heur_result({row, false, Real(0), res.secs});
+            heur_.record_heur_result({row, false, Real(0), res.secs});
             return cand;
           }
 
-        r_.heur_.record_heur_result(
+        heur_.record_heur_result(
           {row, res.found, res.found ? res.obj : Real(0), res.secs});
         if (!res.found)
           return cand;
@@ -361,7 +361,7 @@ namespace beers
                                    std::chrono::steady_clock::time_point t0)
       {
         PadmRunResult res;
-        const Index n_duals = r_.data_.num_ll_duals();
+        const Index n_duals = v_.data.num_ll_duals();
         const auto since = [](std::chrono::steady_clock::time_point a) {
           return std::chrono::duration<Real>(
             std::chrono::steady_clock::now() - a).count();
@@ -517,7 +517,7 @@ namespace beers
         res.wall_cut =
           padm.stop_limit() == PadmSolver::StopLimit::WALL;
         res.found = padm.best_upper_bound() < Real(1e40)
-          && Index(xy.size()) >= r_.data_.num_primal_vars
+          && Index(xy.size()) >= v_.data.num_primal_vars
           && Index(duals.size()) == n_duals;
         if (!res.found)
           return res;
@@ -542,15 +542,15 @@ namespace beers
         L.root_point = &root_point;
         // The pass-entry soft pool -- not its leftovers, and never charged
         // back -- clamped like every engine to the effort and wall left.
-        Real cap = r_.heur_.padm_opts_.time_limit;
+        Real cap = heur_.padm_opts_.time_limit;
         if (cap <= Real(0))
-          cap = r_.heur_.heur_pool_ > Real(0)
-            ? r_.heur_.heur_pool_
-            : Real(0.1) * r_.heur_.padm_opts_.bnb_time_limit;
-        L.time_cap = r_.heur_.heur_budget(cap, Real(1), data_out);
-        L.effort_left = r_.heur_.bnb_time_left(data_out);
+          cap = heur_.heur_pool_ > Real(0)
+            ? heur_.heur_pool_
+            : Real(0.1) * heur_.padm_opts_.bnb_time_limit;
+        L.time_cap = heur_.heur_budget(cap, Real(1), data_out);
+        L.effort_left = heur_.bnb_time_left(data_out);
         L.wall_anchor = std::chrono::steady_clock::now();
-        L.wall_left = r_.heur_.wall_left(data_out);
+        L.wall_left = heur_.wall_left(data_out);
         L.build = &build;
         L.stop = stop;
         return L;
@@ -559,7 +559,7 @@ namespace beers
       KktHeuristics::HeurCandidate
       KktHeuristics::padm_run_lane(const PadmLaneSpec& L)
       {
-        HeuristicManager::HeurRunning live_mark(r_.heur_, "PADM");
+        HeuristicManager::HeurRunning live_mark(heur_, "PADM");
         HeurCandidate cand;
         cand.tag = L.tag;
         cand.producer = HeurCandidate::Producer::kPadm;
@@ -579,19 +579,19 @@ namespace beers
             problem->set_stop_flag(L.stop);
             if (!problem->stop_requested())
               {
-                const Index n_duals = r_.data_.num_ll_duals();
+                const Index n_duals = v_.data.num_ll_duals();
                 const bool seed_first = !L.seed_duals;
                 const RealVector& root = *L.root_point;
                 RealVector seed;
                 if (seed_first)
                   seed.assign(root.begin(),
-                              root.begin() + r_.data_.num_primal_vars);
+                              root.begin() + v_.data.num_primal_vars);
                 else
-                  seed.assign(root.begin() + r_.first_dual_var_idx_,
-                              root.begin() + r_.first_dual_var_idx_ + n_duals);
+                  seed.assign(root.begin() + v_.first_dual_var_idx,
+                              root.begin() + v_.first_dual_var_idx + n_duals);
 
                 const bool user_penalty =
-                  r_.heur_.padm_opts_.initial_penalty > Real(0);
+                  heur_.padm_opts_.initial_penalty > Real(0);
                 const bool scale_aware = L.scale_aware;
                 PadmRunSpec spec;
                 spec.seed = &seed;
@@ -599,7 +599,7 @@ namespace beers
                 spec.penalty_auto =
                   user_penalty ? Real(0) : padm_penalty_auto();
                 spec.penalty0 = user_penalty
-                  ? r_.heur_.padm_opts_.initial_penalty
+                  ? heur_.padm_opts_.initial_penalty
                   : (scale_aware ? spec.penalty_auto : Real(1));
                 // A rescue shares this run's work account and global
                 // deadline, including replacement model construction.
@@ -671,38 +671,37 @@ namespace beers
         // built the persistent instance; node PADM is not a root heuristic,
         // so it builds the instance at its first run instead (prepare below).
         const bool lazy_build =
-          (!r_.heur_.builtin_root_ || !r_.heur_.padm_opts_.root)
-          && !r_.heur_.padm_problem_
-          && !r_.heur_.padm_lazy_failed_;
+          (!heur_.builtin_root_ || !heur_.padm_opts_.root)
+          && !heur_.padm_problem_
+          && !heur_.padm_lazy_failed_;
         node_heur_scaffold(
-          r_.heur_.padm_opts_.node_freq > 0
-            && (bool(r_.heur_.padm_problem_) || lazy_build), data_out,
-          "[padm-node]", r_.heur_.padm_node_secs_, r_.heur_.padm_node_runs_,
-          r_.heur_.padm_node_seen_, r_.heur_.padm_node_backoff_, r_.heur_.padm_node_nonimp_,
+          heur_.padm_opts_.node_freq > 0
+            && (bool(heur_.padm_problem_) || lazy_build), data_out,
+          "[padm-node]", heur_.padm_node_,
           [&] {
             // no dedup: PADM re-seeds from every point
-            if (!r_.heur_.padm_problem_)
+            if (!heur_.padm_problem_)
               {
                 // latched: a build that fails is not retried every fire
                 try { ensure_padm_problem(); }
                 catch (const std::exception&) {}
-                if (!r_.heur_.padm_problem_)
+                if (!heur_.padm_problem_)
                   {
-                    r_.heur_.padm_lazy_failed_ = true;
+                    heur_.padm_lazy_failed_ = true;
                     return false;
                   }
                 // the opening penalty padm_run_root would have left behind
                 const bool user_penalty =
-                  r_.heur_.padm_opts_.initial_penalty > Real(0);
-                r_.heur_.padm_penalty0_ = user_penalty
-                  ? r_.heur_.padm_opts_.initial_penalty
+                  heur_.padm_opts_.initial_penalty > Real(0);
+                heur_.padm_penalty0_ = user_penalty
+                  ? heur_.padm_opts_.initial_penalty
                   : padm_penalty_auto();
               }
-            return bool(r_.heur_.padm_problem_);
+            return bool(heur_.padm_problem_);
           },
           [&](Real pool, Real& injected_obj) -> int {
-            RealVector node_primals(r_.data_.num_primal_vars);
-            for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
+            RealVector node_primals(v_.data.num_primal_vars);
+            for (Index v = 0; v < v_.data.num_primal_vars; ++v)
               node_primals[v] = data_out->mip_solution[v];
 
             // pin the objective cut to the incumbent: any point PADM finds
@@ -710,7 +709,7 @@ namespace beers
             const Real ub = data_out->mip_primal_bound;
             const bool have_ub = std::fabs(ub) < Real(1e30);
             if (have_ub)
-              r_.heur_.padm_problem_->add_or_update_objective_cut(
+              heur_.padm_problem_->add_or_update_objective_cut(
                 ub - Real(1e-4) * std::max(Real(1), std::fabs(ub)));
 
             // BEERS_PADM_NODE_TRACE: per-run start-point census and outcome
@@ -721,17 +720,17 @@ namespace beers
             long tr_both = 0, tr_lnz = 0, tr_snz = 0;
             if (trace_on)
               {
-                const auto& lp = r_.model_.getLp();
+                const auto& lp = v_.model.getLp();
                 for (Index v = 0; v < Index(lp.num_col_) &&
                        v < Index(data_out->mip_solution.size()); ++v)
                   tr_obj += lp.col_cost_[v] * data_out->mip_solution[v];
-                for (size_t k = 0; k < r_.compl_pairs_.size(); ++k)
+                for (size_t k = 0; k < v_.compl_pairs.size(); ++k)
                   {
-                    const auto& p = r_.compl_pairs_[k];
+                    const auto& p = v_.compl_pairs[k];
                     const double x = data_out->mip_solution[p.first];
-                    const double s = r_.compl_at_upper_[k]
-                      ? double(r_.compl_bound_val_[k]) - x
-                      : x - double(r_.compl_bound_val_[k]);
+                    const double s = v_.compl_at_upper[k]
+                      ? double(v_.compl_bound_val[k]) - x
+                      : x - double(v_.compl_bound_val[k]);
                     const double l = std::fabs(data_out->mip_solution[p.second]);
                     tr_lmass += l;
                     if (l > 1e-6) ++tr_lnz;
@@ -741,8 +740,8 @@ namespace beers
                   }
               }
             const auto padm_t0 = std::chrono::steady_clock::now();
-            const long long clamp_hits0 = r_.heur_.padm_problem_->clamp_hits();
-            PadmNodeSolver padm(*r_.heur_.padm_problem_);
+            const long long clamp_hits0 = heur_.padm_problem_->clamp_hits();
+            PadmNodeSolver padm(*heur_.padm_problem_);
             typename PadmNodeSolver::Options padm_options;
             // The wall-clock budget this run would have got.  The time limit
             // is frequently the binding stop, so deterministic mode must
@@ -750,7 +749,7 @@ namespace beers
             // to synthetic ticks) rather than drop it.
             // (measurement: docs/determinism.md)
             const Real padm_budget_secs =
-              r_.heur_.heur_budget(pool - r_.heur_.padm_node_secs_, Real(1), data_out);
+              heur_.heur_budget(pool - heur_.padm_node_.secs, Real(1), data_out);
             // Deterministic mode has no relative wall cap: the global
             // deadline is the only wall stop, so the work budget must bind
             // inside a block solve too.  Judged only between solves, one
@@ -773,17 +772,17 @@ namespace beers
             const double padm_budget_ticks = det_effort()
               ? double(padm_budget_secs) * det_ticks_per_sec() : 0.0;
             const double padm_clamp_factor =
-              have_ub || r_.heur_.padm_problem_->first_block_is_mip()
+              have_ub || heur_.padm_problem_->first_block_is_mip()
                 ? 1.0 : kNodePadmSafetyClampFactor;
             padm_options
               .time_limit(det_effort()
-                ? std::max(Real(0), r_.heur_.wall_left(data_out))
+                ? std::max(Real(0), heur_.wall_left(data_out))
                 : padm_budget_secs)
               .tick_limit(padm_budget_ticks)
               .clamp_every_solve(det_effort())
               .clamp_factor(padm_clamp_factor)
               .max_iteration(IntValue(20))
-              .initial_penalty_param(r_.heur_.padm_penalty0_)
+              .initial_penalty_param(heur_.padm_penalty0_)
               .terminate_first_feasible(false)
               .objective_cut(false)
               .compute_hpr_bound(false)
@@ -806,8 +805,8 @@ namespace beers
                   Real(effort_secs(padm.ticks_used(), padm_t0));
                 const Real failed_secs =
                   std::max(Real(0), std::min(failed_raw, padm_budget_secs));
-                r_.heur_.padm_node_secs_ += failed_secs;
-                ++r_.heur_.padm_node_runs_;
+                heur_.padm_node_.secs += failed_secs;
+                ++heur_.padm_node_.runs;
                 return -1;  // aborted: no cadence bookkeeping
               }
 
@@ -817,14 +816,14 @@ namespace beers
             // (flat-nominal-charge dead end: docs/determinism.md)
             const Real padm_secs = Real(effort_secs(padm.ticks_used(),
                                                     padm_t0));
-            r_.heur_.padm_node_secs_ += padm_secs;
-            ++r_.heur_.padm_node_runs_;
+            heur_.padm_node_.secs += padm_secs;
+            ++heur_.padm_node_.runs;
             if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
-              std::cout << "[padm-node-dbg] run=" << r_.heur_.padm_node_runs_
+              std::cout << "[padm-node-dbg] run=" << heur_.padm_node_.runs
                         << " incumbent=" << (have_ub ? 1 : 0)
                         << " clamp=" << (det_effort() ? padm_clamp_factor : 0.0)
                         << "x clamp_hits="
-                        << (r_.heur_.padm_problem_->clamp_hits() - clamp_hits0)
+                        << (heur_.padm_problem_->clamp_hits() - clamp_hits0)
                         << " budget_ticks=" << padm_budget_ticks
                         << " ticks_used=" << padm.ticks_used()
                         << " iters=" << padm.iteration()
@@ -842,12 +841,12 @@ namespace beers
                 "ptobj=%.10g pairs=%zu both=%ld lnz=%ld snz=%ld lmass=%.6g "
                 "maxprod=%.3g budget=%.4g penalty0=%.4g | it=%lld status=%d "
                 "stop=%s pupd=%lld best=%.10g ticks=%.4g effort=%.4g wall=%.4g\n",
-                (long long)r_.heur_.padm_node_runs_,
+                (long long)heur_.padm_node_.runs,
                 (long long)data_out->mip_node_count,
                 (long long)data_out->mip_node_depth, double(ub), tr_obj,
-                r_.compl_pairs_.size(), tr_both, tr_lnz, tr_snz, tr_lmass,
+                v_.compl_pairs.size(), tr_both, tr_lnz, tr_snz, tr_lmass,
                 tr_maxprod, double(padm_budget_secs),
-                double(r_.heur_.padm_penalty0_), (long long)padm.iteration(),
+                double(heur_.padm_penalty0_), (long long)padm.iteration(),
                 int(padm.status_code()),
                 PadmNodeSolver::stop_limit_name(padm.stop_limit()),
                 (long long)padm.penalty_updates(),
@@ -859,8 +858,8 @@ namespace beers
             const RealVector& duals = padm.incumbent_solution_2nd();
             const bool improved = padm.best_upper_bound() < Real(1e40)
               && (!have_ub || padm.best_upper_bound() < ub)
-              && Index(xy.size()) >= r_.data_.num_primal_vars
-              && Index(duals.size()) == r_.data_.num_ll_duals();
+              && Index(xy.size()) >= v_.data.num_primal_vars
+              && Index(duals.size()) == v_.data.num_ll_duals();
             bool injected = false;
             if (improved)
               injected = inject_padm_point(xy, duals, data_in, "[padm-node]");
@@ -897,22 +896,22 @@ namespace beers
         // apply_padm_dual_bounds is doing anything on this instance.
         if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           {
-            const Index n_duals = r_.data_.num_ll_duals();
+            const Index n_duals = v_.data.num_ll_duals();
             // split the misses by cause: a column LL presolve PINNED to 0 vs
             // any other dual-block tightening (the closed form,
             // the SD-exact M_v).  Both are adopted by
             // apply_padm_dual_bounds; the split says which source was biting.
             std::vector<char> is_pin(n_duals, 0);
-            for (Index k : r_.ll_presolve_.pinned_dual_ids())
+            for (Index k : v_.ll_presolve.pinned_dual_ids())
               if (k >= 0 && k < n_duals) is_pin[k] = 1;
             Index n_viol = Index(0), n_viol_pin = Index(0);
             Real  max_viol = Real(0);
             for (Index k = 0; k < n_duals; ++k)
               {
-                const Index col = r_.first_dual_var_idx_ + k;
+                const Index col = v_.first_dual_var_idx + k;
                 const Real v = std::max(
-                  ::beers::util::hgs_lb(r_.model_, col) - sol[col],
-                  sol[col] - ::beers::util::hgs_ub(r_.model_, col));
+                  ::beers::util::hgs_lb(v_.model, col) - sol[col],
+                  sol[col] - ::beers::util::hgs_ub(v_.model, col));
                 if (v > Real(1e-9))
                   {
                     ++n_viol;
@@ -941,30 +940,30 @@ namespace beers
       KktHeuristics::split_kkt_solution(const RealVector& full,
                          RealVector& xy, RealVector& duals) const
       {
-        const Index n_primal = r_.data_.num_primal_vars;
-        const Index n_duals = r_.data_.ll_num_primal_constraints
-          + r_.data_.ll_num_var_with_lb + r_.data_.ll_num_var_with_ub;
-        if (Index(full.size()) < r_.first_dual_var_idx_ + n_duals)
+        const Index n_primal = v_.data.num_primal_vars;
+        const Index n_duals = v_.data.ll_num_primal_constraints
+          + v_.data.ll_num_var_with_lb + v_.data.ll_num_var_with_ub;
+        if (Index(full.size()) < v_.first_dual_var_idx + n_duals)
           { xy.clear(); duals.clear(); return; }
         xy.assign(full.begin(), full.begin() + n_primal);
-        duals.assign(full.begin() + r_.first_dual_var_idx_,
-                     full.begin() + r_.first_dual_var_idx_ + n_duals);
+        duals.assign(full.begin() + v_.first_dual_var_idx,
+                     full.begin() + v_.first_dual_var_idx + n_duals);
       }
 
       KktHeuristics::RealVector
       KktHeuristics::assemble_kkt_solution(const RealVector& xy, const RealVector& duals)
       {
-        RealVector sol(::beers::util::hgs_num_vars(r_.model_), Real(0));
-        for (Index v = 0; v < r_.data_.num_primal_vars; ++v)
+        RealVector sol(::beers::util::hgs_num_vars(v_.model), Real(0));
+        for (Index v = 0; v < v_.data.num_primal_vars; ++v)
           sol[v] = xy[v];
-        const Index n_duals = r_.data_.num_ll_duals();
+        const Index n_duals = v_.data.num_ll_duals();
         for (Index k = 0; k < n_duals; ++k)
-          sol[r_.first_dual_var_idx_ + k] = duals[k];
+          sol[v_.first_dual_var_idx + k] = duals[k];
 
         // bilevel_sd_exact_row fired: fill the product columns of the exact
         // rows directly from the incoming xy/duals -- no LP solve, no side
         // model.  The list is empty otherwise.
-        for (const auto& pr : r_.sd_exact_products_)
+        for (const auto& pr : v_.sd_exact_products)
           sol[pr.col] = (duals[pr.row] - pr.lo)
                         * (pr.complemented ? Real(1) - xy[pr.x_col]
                                            : xy[pr.x_col]);

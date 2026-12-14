@@ -24,6 +24,7 @@
 #include <string>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <condition_variable>
 #include <limits>
@@ -56,7 +57,6 @@
 #include <beers/data/variable_vector.hpp>
 #include <beers/core/ll_presolve.h>
 #include <beers/core/ul_presolve.h>
-#include <beers/core/heuristic_manager.h>
 #include <beers/core/sd_exact_row.h>
 #include <beers/core/strategy_cuts.h>
 #include <beers/core/dual_bound_provider.h>
@@ -73,16 +73,6 @@ namespace beers
   namespace core
   {
     using RelaxationMode = beers::padm_heuristic::RelaxationMode;
-
-    // heuristics component (kkt_heuristics.h): a plain class that holds a
-    // reference to this object and works on its members through the
-    // friendship.  Only forward-declared here -- its two construction sites
-    // (the HeurHookAdapter override and the print_heuristics_summary
-    // forwarder) have their bodies in kkt_heuristics.cpp, where the complete
-    // type is available.  This one-directional dependency is what lets the
-    // header stop including the heuristics header (the old class template
-    // existed only to break that include cycle).
-    class KktHeuristics;
 
     /// What the run's option list said about the tree search, as
     /// apply_run_options() derived it.
@@ -112,12 +102,10 @@ namespace beers
                         highs_options,
                       bool strict);
 
+    struct KktView;
+
     class KktReformulation
     {
-      // heuristics component (kkt_heuristics.h): stateless, works on this
-      // object's members through the friendship
-      friend class KktHeuristics;
-
     public:
       using Self = KktReformulation;
 
@@ -330,25 +318,18 @@ namespace beers
 
       // Run HiGHS native MIP B&B (complementarity branching inside HiGHS)
       // with the options configure() set: the time limit is the only one
-      // written here.
+      // written here.  `after_solve`, when set, runs right after the HiGHS
+      // solve and before the BEERS_WRITE_SOL dump; the solver appends the
+      // heuristics section to the solving report there.
       MIPSolverExitCode
-      run_mip(Real time_limit);
+      run_mip(Real time_limit,
+              const std::function<void()>& after_solve = {});
 
       Real         mip_obj_val()    const { return ::beers::util::hgs_obj_val(model_); }
       Real         mip_dual_bound() const { return ::beers::util::hgs_mip_dual_bound(model_); }
       int64_t      mip_node_count() const { return ::beers::util::hgs_mip_node_count(model_); }
 
       Real construction_time() const { return Real(construction_time_); }
-
-      // Re-base the heuristic wall budgets on the REDUCED B&B budget (-t
-      // minus preparation).  heur_.padm_opts_.bnb_time_limit is captured at
-      // setup_root_heuristics time -- before prep_total exists -- and every
-      // heuristic cap of the form bnb_time_limit - running_time measures
-      // against the HiGHS MIP timer, which only starts after prep; left
-      // unadjusted, a prep-heavy run lets a root-callback heuristic
-      // overshoot the -t contract by up to its own cap (review finding).
-      // Call right before run_mip, alongside publish_prep_time.
-      void set_heuristic_time_budget(Real bnb_budget);
 
       // Publish the preparation wall time (total + named phases) onto the
       // B&B model so HighsMipSolver::cleanupSolve folds it into the solving
@@ -376,43 +357,6 @@ namespace beers
       Count
       add_strategy_value_root_cuts(Real bnb_time_limit, Count threads,
                                    Real wall_cap = kHighsInf);
-
-      // PADM root-heuristic options and the results table now live on
-      // HeuristicManager (core/heuristic_manager.h) -- the aliases keep
-      // solver.hpp's and the KktHeuristics view's spellings.
-      using PadmRootOptions = HeuristicManager::PadmRootOptions;
-      using HeurResult      = HeuristicManager::HeurResult;
-
-      // Build greedy with its C1.d dominated-multiplier shift list (see the
-      // block comment inside); disables greedy when no lower level is
-      // detected.
-      void
-      install_greedy(const PadmRootOptions& opts);
-
-      // The C1.d commits greedy must move its duals onto (see
-      // install_greedy); shared with the user heuristics' follower_response
-      // service, which builds its own BilevelGreedy.
-      std::vector<greedy::BilevelGreedy::DomShift>
-      greedy_dom_shift() const;
-
-      // ---- user-defined heuristics (bilevel_heuristic.h) ------------------
-      // Register before solve(); forwarded to the HeuristicManager.
-      void
-      add_user_heuristic(std::shared_ptr<BilevelHeuristic> h);
-      std::size_t num_user_heuristics() const
-      { return heur_.user_heuristics_.size(); }
-      std::vector<std::string> user_heuristic_names() const
-      {
-        std::vector<std::string> n;
-        for (const auto& u : heur_.user_heuristics_) n.push_back(u.name);
-        return n;
-      }
-      // Root-heuristic manager setup: registers the single user-solution
-      // callback under which every root heuristic (PADM, greedy
-      // follower-response, LP-point rounding) runs as an isolated peer; the
-      // manager collects their candidates and injects the best one.
-      void
-      setup_root_heuristics(const PadmRootOptions& opts);
 
       // ---------------------------------------------------------------------
       // Strong-duality valid inequality: the -R root-aggregation template
@@ -515,6 +459,35 @@ namespace beers
       // contradictory synthesized report after the real one.
       bool model_is_mip() const;
 
+      // The product columns of enable_sd_exact_mode(): col carries
+      // (lambda_row - lo) * (1 - x_col) when complemented (positive
+      // coupling entry), else (lambda_row - lo) * x_col; [lo, hi] is the
+      // dual box the McCormick row was built with.
+      struct SdExactProduct
+      {
+        Index col = -1;
+        Index row = -1;
+        Index x_col = -1;
+        bool complemented = false;
+        Real lo = 0;
+        Real hi = 0;
+      };
+
+      // The read-only view the heuristics work on (KktView below): the
+      // instance, the built model, the pair lists and the presolve facts.
+      // Valid while this object lives; the scalars in it are copied, so
+      // take a view after build_model.
+      KktView heuristic_view() const;
+
+      // The two settings the heuristics make on the KKT model: the node
+      // query frequency (the MIP core publishes the node LP point at every
+      // K-th evaluated open node, 0: never) and the heuristic hook the MIP
+      // core calls back through (Highs::setMipHeuristicHook; not owned).
+      void set_mip_node_query_frequency(long long k)
+      { model_.setMipNodeQueryFrequency(k); }
+      void set_mip_heuristic_hook(MipHeuristicHook* hook)
+      { model_.setMipHeuristicHook(hook); }
+
     private:
 
       // Register complementarity conditions with HiGHS for native branching.
@@ -604,103 +577,6 @@ namespace beers
       // the follower).
       void relax_all_vars();
 
-      // ---------------------------------------------------------------------
-      // PADM root heuristic internals
-      // ---------------------------------------------------------------------
-
-      using PadmProblem =
-        beers::padm_heuristic::PadmReformulation;
-      using PadmSolver =
-        beers::padm_heuristic::PadmHeuristic;
-
-      using GreedyHeuristic =
-        greedy::BilevelGreedy;
-
-      // PADM plumbing, the root/node heuristics, and their reporting live
-      // in KktHeuristics (kkt_heuristics.hpp), a stateless component that
-      // works on this object directly; the only entry points from here are
-      // the heur_hook_ adapter and the print_heuristics_summary forwarder
-      // below.  The const_cast in the latter is sound: the const entry
-      // point forwards to a body that was a const member here before the
-      // move.  CAUTION: this also means the compiler no longer enforces
-      // const-ness through that path -- a future mutation of r_ inside a
-      // body reached from the const forwarder compiles silently.  Keep the
-      // const entry point's body read-only.
-
-      // node runs re-fire on the tree cadence but are the same concrete
-      // heuristic as the root run.
-      using PadmNodeSolver = PadmSolver;
-
-      // A root-heuristic candidate as the manager sees it: each heuristic
-      // computes in isolation (no data_in access) and returns one of these;
-      // the manager compares objectives and performs the single injection.
-      // Either (xy, duals) -- assembled/gated through inject_padm_point --
-      // or a full original-space vector `full` handed to setSolution
-      // verbatim (used by heuristics whose point already satisfies every
-      // model row to LP tolerance, e.g. the rounding polish LP).
-      struct HeurCandidate
-      {
-        /// WHO produced this point.  Set where the candidate is built, never
-        /// inferred from `tag`.
-        ///
-        /// The polish lane's eligibility used to be recovered from the
-        /// display string (`tag.rfind("[greedy", 0) == 0`), which was correct
-        /// but silent: a new or renamed tag changed which candidates get
-        /// polished with no compile-time signal, and the failure mode is a
-        /// lane quietly losing its polish.  That happened twice -- the
-        /// since-removed parallel greedy lanes, and the off arm of
-        /// the former greedy-only rounding-candidate switch.  A typed field
-        /// makes the next one a compile error.
-        /// kUser: a user-registered heuristic (bilevel_heuristic.h).  Its
-        /// points take part in the stop rules and the injection but NEVER
-        /// seed a built-in engine (seed_improves, the polish bar and the DVS
-        /// source all skip them).
-        enum class Producer { kUnknown, kGreedy, kPadm, kRound, kUser };
-        Producer producer = Producer::kUnknown;
-        const char* tag = "";
-        /// kUser only: the heuristic's tree-table letter.
-        char letter = 0;
-        bool found = false;
-        Real obj = Real(1e300);
-        Real secs = Real(0);
-        /// Budget units the engine spent: under BEERS_DETERMINISTIC its
-        /// deterministic work (simplex ticks at det_ticks_per_sec), wall
-        /// seconds otherwise.  Set by padm_run_root only (the
-        /// padm_nopoint_cap charge); 0 elsewhere.
-        Real effort = Real(0);
-        /// A root PADM lane that a wall limit (its safety net or the -t
-        /// deadline) cut before its tick budget: its point depends on
-        /// timing and is not offered (padm_run_lane, the lane join).
-        bool wall_cut = false;
-        RealVector xy, duals, full;
-        // Memo of the MIP side's acceptance verdict on this point (see
-        // HighsCallbackInput::trySolution), so a candidate that the
-        // bound short-circuit already put to the gate is not certified --
-        // and its dual-repair LP not re-solved -- when the injection
-        // comes round to it.
-        enum class Cert { kUnknown, kRejected, kAccepted };
-        Cert cert = Cert::kUnknown;
-      };
-
-      // Adapter the MIP core calls back through (Highs::setMipHeuristicHook,
-      // installed by setup_root_heuristics).  Not owned by HiGHS; this
-      // object outlives the model_ member it is installed on, so the
-      // pointer can never dangle during a run.
-      struct HeurHookAdapter final : MipHeuristicHook
-      {
-        Self* owner = nullptr;
-        // Body in kkt_heuristics.cpp (constructs the complete KktHeuristics).
-        // A heuristic failing must never propagate into the MIP search: this
-        // is the ONLY frame between the handlers and
-        // HighsMipSolverData::queryExternalSolution, so it catches and
-        // swallows LOUDLY -- see the fuller note with the definition.
-        void
-        runHeuristics(MipHeuristicCallPoint call_point,
-                      const HighsCallbackOutput& data_out,
-                      HighsCallbackInput& data_in) override;
-      };
-      HeurHookAdapter heur_hook_;
-
       Highs model_;
       // Wall time of the constructor (instance parsing); charged to the
       // "instance load" preparation phase by the solver's timing report.
@@ -761,36 +637,42 @@ namespace beers
       sd_exact::NetworkFacts network_facts_;
       bool network_facts_computed_ = false;
       bool bilevel_presolve_done_ = false;
-      // The product columns of enable_sd_exact_mode(): col carries
-      // (lambda_row - lo) * (1 - x_col) when complemented (positive
-      // coupling entry), else (lambda_row - lo) * x_col; [lo, hi] is the
-      // dual box the McCormick row was built with.
-      struct SdExactProduct
-      {
-        Index col = -1;
-        Index row = -1;
-        Index x_col = -1;
-        bool complemented = false;
-        Real lo = 0;
-        Real hi = 0;
-      };
       std::vector<SdExactProduct> sd_exact_products_;
-
-      // ALL root/node heuristic state -- engines, flags, seeds, latches,
-      // budgets, node backoff, results -- lives on the manager (see
-      // core/heuristic_manager.h).  The friend KktHeuristics view reaches it
-      // as r_.heur_.<name>; nothing else may.
-      HeuristicManager heur_;
-
-      // Heuristics fire-count summary -- body in kkt_heuristics.cpp (it
-      // constructs the complete KktHeuristics and forwards).
-      void
-      print_heuristics_summary() const;
 
       RelaxationMode relaxation_mode_;
 
 
     }; // class KktReformulation
+
+    // What the heuristics read from a KktReformulation, and nothing they
+    // can write: built by KktReformulation::heuristic_view().
+    struct KktView
+    {
+      using Real      = KktReformulation::Real;
+      using Index     = KktReformulation::Index;
+      using Count     = KktReformulation::Count;
+      using ComplPair = KktReformulation::ComplPair;
+
+      const KktReformulation::InstanceData& data;
+      const Highs& model;
+      Index first_dual_var_idx;
+      // column-based (var-bound) pairs, with the reference bound of each
+      // pair's residual in lockstep (true = upper, and its value)
+      const std::vector<ComplPair>& compl_pairs;
+      const std::vector<char>& compl_at_upper;
+      const std::vector<Real>& compl_bound_val;
+      // (row_idx, dual_col) constraint pairs
+      const std::vector<ComplPair>& compl_row_pairs;
+      const LLPresolve& ll_presolve;
+      const std::vector<KktReformulation::SdExactProduct>& sd_exact_products;
+      const FeatureControlFields& features;
+
+      // The C1.d commits greedy must move its duals onto (see
+      // SolverHeuristics::install_greedy); shared with the user heuristics'
+      // follower_response service, which builds its own BilevelGreedy.
+      std::vector<greedy::BilevelGreedy::DomShift>
+      greedy_dom_shift() const;
+    };
   } // namespace core
 } // namespace beers
 

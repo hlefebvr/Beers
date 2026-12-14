@@ -41,6 +41,22 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The heuristics read the KKT reformulation through a const view
+  (`KktView`) instead of a friend declaration, and their state, hook and
+  setup live on `SolverHeuristics`, which the `Solver` owns; node PADM and the
+  user node heuristics share one node cadence type (part of #463). For library
+  users: `KktReformulation` no longer has `add_user_heuristic`,
+  `num_user_heuristics`, `user_heuristic_names`, `setup_root_heuristics`,
+  `set_heuristic_time_budget`, `install_greedy`, `greedy_dom_shift` (now on
+  `KktView`) or the `PadmRootOptions`/`HeurResult` aliases (now on
+  `SolverHeuristics`); user heuristics are registered through
+  `Solver::add_heuristic` as before. `KktReformulation::run_mip()` called
+  directly prints no heuristics summary (the solver passes it as the
+  `after_solve` callback). The heuristic state (registered user heuristics,
+  latches, results, engines, budgets) belongs to one `Solver`: a second
+  `Solver` on the same reformulation starts clean instead of inheriting the
+  first one's registrations, and destroying the `Solver` takes the heuristic
+  hook off the KKT model.
 - The Beers memory limits, reported tallies and log display state of
   `HighsMipSolverData` are held in three Beers structs, `MipLimits`,
   `MipCounters` and `MipDisplay` under `beers/mip` (#478).

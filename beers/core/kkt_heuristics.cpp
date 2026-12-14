@@ -1,15 +1,11 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  Call-point dispatch of KktHeuristics (run_heuristics and the
-///         root-LP, root-done, separation-round and DVS no-point entries)
-///         plus the two KktReformulation forwarders that construct it --
-///         the HeurHookAdapter::runHeuristics override and
-///         print_heuristics_summary.  The other KktHeuristics and
-///         RootHeuristicPass bodies are in the kkt_heuristics_*.cpp files;
-///         all of them include the complete KktReformulation, so the
-///         bodies see the owner's members directly (the fat-reference
-///         style); the header carries the declarations and their contract
-///         comments.
+///         root-LP, root-done, separation-round and DVS no-point entries).
+///         SolverHeuristics (solver_heuristics.cpp) constructs it.  The
+///         other KktHeuristics and RootHeuristicPass bodies are in the
+///         kkt_heuristics_*.cpp files; the header carries the declarations
+///         and their contract comments.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -63,13 +59,13 @@ namespace beers
                      HighsCallbackInput* data_in)
       {
         // ONE anchor per callback: every wall cap below reads
-        // r_.heur_.wall_left(), which measures from here.  See note_callback_entry.
-        r_.heur_.note_callback_entry(data_out);
+        // heur_.wall_left(), which measures from here.  See note_callback_entry.
+        heur_.note_callback_entry(data_out);
         // Before any engine (and any PADM instance) is built on this call.
         adopt_effective_bounds(data_out);
         // User heuristics' reset hook, once per solve, before their first
         // run() (none registered: never entered).
-        if (!r_.heur_.user_heuristics_.empty() && !r_.heur_.user_solve_started_)
+        if (!heur_.user_heuristics_.empty() && !heur_.user_solve_started_)
           user_solve_start(data_out);
         switch (call_point)
           {
@@ -94,7 +90,7 @@ namespace beers
         if (a.size() != b.size())
           return true;
         Real tol = Real(1e-6);
-        r_.model_.getOptionValue("mip_feasibility_tolerance", tol);
+        v_.model.getOptionValue("mip_feasibility_tolerance", tol);
         for (size_t i = 0; i < a.size(); ++i)
           if (std::fabs(a[i] - b[i]) > tol)
             return true;
@@ -105,9 +101,9 @@ namespace beers
       KktHeuristics::root_lp_heuristics(const HighsCallbackOutput* data_out,
                          HighsCallbackInput* data_in)
       {
-        if (r_.heur_.heur_root_done_)
+        if (heur_.heur_root_done_)
           return;
-        r_.heur_.heur_root_seed_ = data_out->mip_solution;
+        heur_.heur_root_seed_ = data_out->mip_solution;
         // Two latches, because "the portfolio has had its shot" and "the
         // portfolio completed" are different questions and the two consumers
         // ask different ones.
@@ -126,13 +122,13 @@ namespace beers
         // root_done_heuristics exactly one more attempt, from the
         // cut-strengthened end-of-root vertex.  Bounded (both call points
         // fire at most once per root) and free on the success path.
-        r_.heur_.heur_root_attempted_ = true;
+        heur_.heur_root_attempted_ = true;
         // With the built-in root heuristics off the pass holds only the user
         // heuristics; with none of those either there is nothing to run.
-        if (r_.heur_.builtin_root_
-            || r_.heur_.has_user(unsigned(HeuristicCallPoint::kRoot)))
+        if (heur_.builtin_root_
+            || heur_.has_user(unsigned(HeuristicCallPoint::kRoot)))
           run_root_heuristic_pass(data_out, data_in);
-        r_.heur_.heur_root_done_ = true;
+        heur_.heur_root_done_ = true;
       }
 
       void
@@ -146,38 +142,38 @@ namespace beers
       KktHeuristics::root_done_portfolio(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in)
       {
-        if (!r_.heur_.heur_root_done_)
+        if (!heur_.heur_root_done_)
           {
             // defensive: kFirstRootLp did not fire (it publishes nothing
             // when the first root LP came back without a usable point)
-            r_.heur_.heur_root_seed_ = data_out->mip_solution;
-            r_.heur_.heur_root_attempted_ = true;   // before the pass, as above
+            heur_.heur_root_seed_ = data_out->mip_solution;
+            heur_.heur_root_attempted_ = true;   // before the pass, as above
             // The first pass, run late: a user heuristic of either root bit
             // takes part.
             const unsigned bits = HeuristicCallPoint::kRoot
                                   | HeuristicCallPoint::kRootDone;
-            if (r_.heur_.builtin_root_ || r_.heur_.has_user(bits))
+            if (heur_.builtin_root_ || heur_.has_user(bits))
               run_root_heuristic_pass(data_out, data_in, bits);
-            r_.heur_.heur_root_done_ = true;        // after the pass, as above
-            if (r_.heur_.builtin_root_)
+            heur_.heur_root_done_ = true;        // after the pass, as above
+            if (heur_.builtin_root_)
               dvs_nopoint(data_out, data_in, true);
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
           return;   // an incumbent exists: the tree improves it from here
         bool after_pass = false;
-        if (seed_differs(data_out->mip_solution, r_.heur_.heur_root_seed_)
-            && (r_.heur_.builtin_root_
-                || r_.heur_.has_user(unsigned(HeuristicCallPoint::kRootDone))))
+        if (seed_differs(data_out->mip_solution, heur_.heur_root_seed_)
+            && (heur_.builtin_root_
+                || heur_.has_user(unsigned(HeuristicCallPoint::kRootDone))))
           {
             // a second pass from a different root point (the same point
             // would replay the first pass)
-            r_.heur_.heur_root_seed_ = data_out->mip_solution;
+            heur_.heur_root_seed_ = data_out->mip_solution;
             run_root_heuristic_pass(data_out, data_in,
                                     unsigned(HeuristicCallPoint::kRootDone));
             after_pass = true;
           }
-        if (r_.heur_.builtin_root_)
+        if (heur_.builtin_root_)
           dvs_nopoint(data_out, data_in, after_pass);
       }
 
@@ -200,7 +196,7 @@ namespace beers
         if (t >= 0.0)
           return t;
         return std::min(30.0,
-          0.1 * double(r_.heur_.padm_opts_.nominal_time_limit));
+          0.1 * double(heur_.padm_opts_.nominal_time_limit));
       }
 
       // bilevel_dvs_no_point (default ON, feature_controls.h): the root is done (this call point is
@@ -215,28 +211,28 @@ namespace beers
                                   HighsCallbackInput* data_in,
                                   bool after_pass)
       {
-        if (!r_.heur_.features_.bilevel_dvs_no_point || r_.heur_.dvs_nopoint_done_)
+        if (!heur_.features_.bilevel_dvs_no_point || heur_.dvs_nopoint_done_)
           return;
-        r_.heur_.dvs_nopoint_done_ = true;
+        heur_.dvs_nopoint_done_ = true;
         // data_out is the ENTRY snapshot: a portfolio pass run in this same
         // callback may have injected a point it does not show yet.
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30)
-            || (after_pass && r_.heur_.last_pass_found_))
+            || (after_pass && heur_.last_pass_found_))
           return;
         // the end-of-root bound is at least as tight as the first root
         // LP's (the fallback stops at it, to the solver's gap)
         if (std::fabs(data_out->mip_dual_bound) < Real(1e30))
-          r_.heur_.root_dual_bound_ = data_out->mip_dual_bound;
+          heur_.root_dual_bound_ = data_out->mip_dual_bound;
         std::vector<HeurCandidate> cands;
-        r_.heur_.clear_heur_results();
+        heur_.clear_heur_results();
         // up to 30 s: the Heuristics row is live meanwhile on a terminal,
         // as in the root portfolio pass (stopped before the injection)
         ::beers::util::LiveRow live_row(
-          "Heuristics", [this] { return r_.heur_.heur_progress_text(); });
+          "Heuristics", [this] { return heur_.heur_progress_text(); });
         dvs_from_rootlp(cands, data_out, dvs_nopoint_cap(), true, true,
                    "dvs-nopoint");
         live_row.stop();
-        if (r_.heur_.heur_results_.empty())
+        if (heur_.heur_results_.empty())
           return;
         inject_best(cands, data_in, data_out->mip_primal_bound);
         print_heuristics_table();
@@ -273,7 +269,7 @@ namespace beers
       KktHeuristics::sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in)
       {
-        if (!r_.heur_.heur_root_attempted_)
+        if (!heur_.heur_root_attempted_)
           return;   // the portfolio owns the first shot -- its TURN, not its
                     // success: a portfolio that threw has still had it
         // ONE candidate vector and ONE inject_best for the round: the
@@ -283,11 +279,11 @@ namespace beers
         std::vector<HeurCandidate> cands;
         // This lane APPENDS to heur_results_ (only the portfolio pass clears
         // it), so attribution has to start where the lane did.
-        const size_t attr_from = r_.heur_.heur_results_.size();
+        const size_t attr_from = heur_.heur_results_.size();
         bool ran = false;
-        if (r_.heur_.builtin_root_)
+        if (heur_.builtin_root_)
           ran = sepa_round_builtin(data_out, cands);
-        if (!r_.heur_.user_heuristics_.empty())
+        if (!heur_.user_heuristics_.empty())
           ran = sepa_round_user(data_out, data_in, cands) || ran;
         if (!ran)
           return;
@@ -314,26 +310,26 @@ namespace beers
         // EVERY separation round and paid ensure_rounding(), an O(nnz)
         // decode_key, a sepa_round_sigmas_ insert and a root_dual_bound_
         // overwrite, to then inject_best over an empty vector.
-        if (!r_.heur_.greedy_enabled_)
+        if (!heur_.greedy_enabled_)
           return false;
         if (Dimension(data_out->mip_solution.size())
-            != ::beers::util::hgs_num_vars(r_.model_))
+            != ::beers::util::hgs_num_vars(v_.model))
           return false;   // no point published
         // Same sizing as the portfolio pass, via the one shared formula: this
         // lane used to re-grow the pool with the root-work multiplier of its
         // own, so by the late separation rounds it disagreed with the pass
         // about how big the budget was.  With the fraction-of-limit pool the
         // re-grow is a no-op, which is the point.
-        r_.heur_.heur_pool_ = std::max(r_.heur_.heur_pool_, r_.heur_.heur_pool_size());
-        if (r_.heur_.heur_pool_ > Real(0) && r_.heur_.heur_pool_left() <= Real(0))
+        heur_.heur_pool_ = std::max(heur_.heur_pool_, heur_.heur_pool_size());
+        if (heur_.heur_pool_ > Real(0) && heur_.heur_pool_left() <= Real(0))
           return false;
         ensure_rounding();
         const std::string key =
-          r_.heur_.rounding_->decode_key(data_out->mip_solution);
-        if (!r_.heur_.sepa_round_sigmas_.insert(key).second)
+          heur_.rounding_->decode_key(data_out->mip_solution);
+        if (!heur_.sepa_round_sigmas_.insert(key).second)
           return false;   // face already tried at an earlier round
-        r_.heur_.root_dual_bound_ = data_out->mip_dual_bound;
-        if (r_.heur_.greedy_enabled_)
+        heur_.root_dual_bound_ = data_out->mip_dual_bound;
+        if (heur_.greedy_enabled_)
           {
             // fresh thread: aux solves must not run on the engine thread
             // (thread-local scheduler mismatch; see polish_candidate)
@@ -352,64 +348,6 @@ namespace beers
             // that is 35 s against a 1.75 s solve.
           }
         return true;   // the caller injects
-      }
-
-      // ---- KktReformulation forwarders that construct KktHeuristics -------
-      // These two member bodies moved out of kkt_reformulation.hpp: that
-      // header now only forward-declares KktHeuristics (for the friend
-      // declaration), so its inline bodies could no longer construct the
-      // complete type.  Here both types are complete.
-
-      void
-      KktReformulation::HeurHookAdapter::runHeuristics(
-          MipHeuristicCallPoint call_point,
-          const HighsCallbackOutput& data_out,
-          HighsCallbackInput& data_in)
-      {
-        // A heuristic failing must never propagate into the MIP search.
-        // This is the ONLY frame between the handlers and
-        // HighsMipSolverData::queryExternalSolution: run_heuristics is a
-        // bare switch and the four handlers all do throwing work
-        // (build_models, ensure_padm_problem, build_polish, allocations),
-        // so without this an out-of-memory in a heuristic unwinds through
-        // the middle of the search with the certifier armed and the node
-        // stack live.  Swallowed LOUDLY -- a silent catch would turn a
-        // reproducible failure into "the heuristics just never fire".
-        //
-        // Deliberately NOT cleared here: data_in.user_has_solution.
-        // Clearing it would throw away a point an EARLIER producer armed
-        // just because a later one failed.  Safe to leave armed because
-        // the CONSUMER certifies -- queryExternalSolution's tail runs
-        // `if (!certifyUserSolution(data_in.user_solution)) return;` before
-        // addIncumbent -- so even a half-written vector from a producer
-        // that threw mid-setSolution is rejected there, not trusted.
-        // NB the arming itself carries no verdict: HighsCallbackInput::
-        // setSolution sets user_has_solution unconditionally.  Do not add a
-        // fast path that skips certification on the strength of this flag.
-        try
-          {
-            KktHeuristics(*owner).run_heuristics(call_point, &data_out,
-                                                 &data_in);
-          }
-        catch (const std::exception& e)
-          {
-            std::cerr << "[heur] call point " << int(call_point)
-                      << " aborted: " << e.what()
-                      << " -- search continues without it\n";
-          }
-        catch (...)
-          {
-            std::cerr << "[heur] call point " << int(call_point)
-                      << " aborted: unknown exception"
-                      << " -- search continues without it\n";
-          }
-      }
-
-      void
-      KktReformulation::print_heuristics_summary() const
-      {
-        KktHeuristics(const_cast<KktReformulation&>(*this))
-          .print_heuristics_summary();
       }
 
   } // namespace core

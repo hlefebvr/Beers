@@ -64,7 +64,7 @@ namespace beers
       // applies to the instance at all.
       // -----------------------------------------------------------------
       double
-      family_cut_violation(Highs& model,
+      family_cut_violation(const Highs& model,
                            const InstanceData& data,
                            const std::vector<double>& sol,
                            bool& structured);

@@ -52,23 +52,23 @@ namespace beers
       bool
       KktHeuristics::greedy_compute_root(const HighsCallbackOutput* data_out)
       {
-        HeuristicManager::HeurRunning live_mark(r_.heur_, "Completion");
+        HeuristicManager::HeurRunning live_mark(heur_, "Completion");
         // Runs on the async lane.  greedy_secs_ is lane-local until the
         // join (the caller reads it only through greedy_candidate, after
         // .get()); reset it here so an early bail-out cannot leave a STALE
         // time from a previous run for the join-side charge to re-bill.
-        r_.heur_.greedy_secs_ = Real(0);
-        if (!r_.heur_.greedy_)
+        heur_.greedy_secs_ = Real(0);
+        if (!heur_.greedy_)
           return false;
-        if (Index(data_out->mip_solution.size()) < r_.data_.num_primal_vars)
+        if (Index(data_out->mip_solution.size()) < v_.data.num_primal_vars)
           return false;
 
         const Real ub = data_out->mip_primal_bound;
         const Real incumbent =
           (std::fabs(ub) < Real(1e30)) ? ub : Real(1e300);
 
-        std::vector<Real> leader(r_.data_.ul_num_primal_vars, Real(0));
-        for (Index v = 0; v < r_.data_.ul_num_primal_vars; ++v)
+        std::vector<Real> leader(v_.data.ul_num_primal_vars, Real(0));
+        for (Index v = 0; v < v_.data.ul_num_primal_vars; ++v)
           leader[v] = data_out->mip_solution[v];
         // BUDGET.  The COMPLETION is UNCAPPED: bounded by the wall deadline
         // (and the effort left) and by nothing else.  It is one follower LP
@@ -80,8 +80,8 @@ namespace beers
         // on the MAIN thread at the join (greedy_candidate), not here: this
         // function runs on the async lane, and heur_spent_ is main-writer
         // only (see the field's note in heuristic_manager.h).
-        const Real cap = r_.heur_.heur_budget(
-          r_.heur_.padm_opts_.bnb_time_limit, Real(1), data_out);
+        const Real cap = heur_.heur_budget(
+          heur_.padm_opts_.bnb_time_limit, Real(1), data_out);
         // Stop greedy the moment its point attains the root bound: the rule
         // the pass applies between heuristics, applied inside the one
         // heuristic that would otherwise keep sweeping to fill its budget.
@@ -104,10 +104,10 @@ namespace beers
         // computeNewUpperLimit would accept, so the sweep that stops is work
         // the solver was going to call finished.
         const Real target =
-          (std::fabs(r_.heur_.root_dual_bound_) < Real(1e30))
-            ? r_.heur_.root_dual_bound_
+          (std::fabs(heur_.root_dual_bound_) < Real(1e30))
+            ? heur_.root_dual_bound_
                 + Real(std::max(opt_gap_tol()
-                                  * std::fabs(double(r_.heur_.root_dual_bound_)),
+                                  * std::fabs(double(heur_.root_dual_bound_)),
                                 abs_gap_tol()))
             : -std::numeric_limits<Real>::infinity();
         const auto t0 = std::chrono::steady_clock::now();
@@ -121,13 +121,13 @@ namespace beers
         // left.  `cap` is tick-denominated and HiGHS enforces against a wall
         // clock, so without this the LPs are never bounded by the real
         // remaining time (see BilevelGreedy::set_wall_deadline).
-        r_.heur_.greedy_->set_wall_deadline(r_.heur_.wall_left(data_out));
-        r_.heur_.greedy_->set_tick_budget(det_effort()
+        heur_.greedy_->set_wall_deadline(heur_.wall_left(data_out));
+        heur_.greedy_->set_tick_budget(det_effort()
           ? double(cap) * det_ticks_per_sec() : 0.0);
         bool found = false;
         try
           {
-            found = r_.heur_.greedy_->run(leader, incumbent, cap, target);
+            found = heur_.greedy_->run(leader, incumbent, cap, target);
           }
         catch (const std::exception& e)
           {
@@ -135,20 +135,20 @@ namespace beers
                       << "\n";
             found = false;
           }
-        r_.heur_.greedy_secs_ = std::chrono::duration<Real>(
+        heur_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           {
             // The completion's budget line: what it was given, what it
             // booked, and where the work went (follower / HPR / dual LP).
-            const auto& g = *r_.heur_.greedy_;
+            const auto& g = *heur_.greedy_;
             std::cerr << "[greedy-budget] cap=" << cap
-                      << "s pool_left=" << r_.heur_.heur_pool_left()
+                      << "s pool_left=" << heur_.heur_pool_left()
                       << "s tick_limit=" << (det_effort()
                            ? double(cap) * det_ticks_per_sec() : 0.0)
                       << " ticks_used=" << g.ticks_used()
                       << " work=" << g.ticks_used() / det_ticks_per_sec()
-                      << "s wall=" << r_.heur_.greedy_secs_ << "s found="
+                      << "s wall=" << heur_.greedy_secs_ << "s found="
                       << (found ? 1 : 0);
             static const char* const kName[3] = {"foll", "hpr", "dual"};
             for (int k = 0; k < 3; ++k)
@@ -170,39 +170,39 @@ namespace beers
         HeurCandidate c;
         c.tag = tag;
         c.producer = HeurCandidate::Producer::kGreedy;
-        c.secs = r_.heur_.greedy_secs_;
+        c.secs = heur_.greedy_secs_;
         // The lane's pool charge lands HERE: every lane join is followed by
         // exactly one greedy_candidate call on the main thread, so this is
         // once per run, after the future's synchronization, and it cannot
         // race the seed-pass rewind (greedy_compute_root resets greedy_secs_
         // on entry, so a bailed-out lane charges 0).
-        c.effort = r_.heur_.greedy_ && r_.heur_.greedy_secs_ > Real(0)
-          ? Real(r_.heur_.greedy_->ticks_used() / det_ticks_per_sec()) : Real(0);
-        r_.heur_.charge_heur_spent(det_effort() ? c.effort : c.secs);
-        if (!r_.heur_.greedy_)
+        c.effort = heur_.greedy_ && heur_.greedy_secs_ > Real(0)
+          ? Real(heur_.greedy_->ticks_used() / det_ticks_per_sec()) : Real(0);
+        heur_.charge_heur_spent(det_effort() ? c.effort : c.secs);
+        if (!heur_.greedy_)
           return c;
-        const Real obj = found ? r_.heur_.greedy_->best_obj() : Real(0);
-        r_.heur_.record_heur_result({row, found, obj, r_.heur_.greedy_secs_});
+        const Real obj = found ? heur_.greedy_->best_obj() : Real(0);
+        heur_.record_heur_result({row, found, obj, heur_.greedy_secs_});
         // The completion's own accounting, on stderr.
         if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
             ::beers::util::beers_verbose())
           std::cerr << "[greedy-sel] totals: checked "
-                    << r_.heur_.greedy_->sel_checked() << ", violated "
-                    << r_.heur_.greedy_->sel_violated() << ", selected "
-                    << r_.heur_.greedy_->sel_ok() << ", fallback "
-                    << r_.heur_.greedy_->sel_fallback() << "\n";
+                    << heur_.greedy_->sel_checked() << ", violated "
+                    << heur_.greedy_->sel_violated() << ", selected "
+                    << heur_.greedy_->sel_ok() << ", fallback "
+                    << heur_.greedy_->sel_fallback() << "\n";
         if (::beers::util::beers_env_on("BEERS_FC_DEBUG", false))
-          std::cerr << "[greedy-root] seed=" << r_.heur_.greedy_->completion_seed()
-                    << " coupling_rows=" << r_.heur_.greedy_->fc_num_elastic()
-                    << " hpr=" << r_.heur_.greedy_->hpr_secs()
-                    << "s total=" << r_.heur_.greedy_secs_ << "s\n";
+          std::cerr << "[greedy-root] seed=" << heur_.greedy_->completion_seed()
+                    << " coupling_rows=" << heur_.greedy_->fc_num_elastic()
+                    << " hpr=" << heur_.greedy_->hpr_secs()
+                    << "s total=" << heur_.greedy_secs_ << "s\n";
         if (!found)
           return c;
 
-        RealVector xy(r_.heur_.greedy_->best_primal().begin(),
-                       r_.heur_.greedy_->best_primal().end());
-        RealVector duals(r_.heur_.greedy_->best_duals().begin(),
-                          r_.heur_.greedy_->best_duals().end());
+        RealVector xy(heur_.greedy_->best_primal().begin(),
+                       heur_.greedy_->best_primal().end());
+        RealVector duals(heur_.greedy_->best_duals().begin(),
+                          heur_.greedy_->best_duals().end());
         // NO SIGN GUESS.  This used to negate the whole dual vector and keep
         // whichever sign gave the smaller |strong-duality residual|.  That is
         // self-defeating three times over:

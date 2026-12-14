@@ -65,10 +65,10 @@ namespace beers
         // running after it, get node-level heuristic effort.
         const Real node_heur_start =
           Real(::beers::util::beers_env_number("BEERS_NODE_HEUR_START", 5));
-        if (!r_.heur_.node_heur_off_ && r_.heur_.heur_clock(data_out) >= node_heur_start)
+        if (!heur_.node_heur_off_ && heur_.heur_clock(data_out) >= node_heur_start)
           {
-            r_.heur_.node_heur_ran_this_call_ = false;
-            r_.heur_.node_heur_improved_this_call_ = false;
+            heur_.node_heur_ran_this_call_ = false;
+            heur_.node_heur_improved_this_call_ = false;
             padm_run_node(data_out, data_in);
             // Hard-stop bookkeeping: only genuine RUNS (past each
             // heuristic's budget/backoff/dedup guards) count toward the
@@ -86,17 +86,17 @@ namespace beers
             // streak only runs once there is a solution to improve on.
             const bool have_incumbent =
               std::fabs(data_out->mip_primal_bound) < Real(1e30);
-            if (r_.heur_.node_heur_dry_max_ > Count(0) &&
-                r_.heur_.node_heur_ran_this_call_ && have_incumbent)
+            if (heur_.node_heur_dry_max_ > Count(0) &&
+                heur_.node_heur_ran_this_call_ && have_incumbent)
               {
-                if (r_.heur_.node_heur_improved_this_call_)
-                  r_.heur_.node_heur_dry_streak_ = Count(0);
-                else if (++r_.heur_.node_heur_dry_streak_ >= r_.heur_.node_heur_dry_max_)
+                if (heur_.node_heur_improved_this_call_)
+                  heur_.node_heur_dry_streak_ = Count(0);
+                else if (++heur_.node_heur_dry_streak_ >= heur_.node_heur_dry_max_)
                   {
-                    r_.heur_.node_heur_off_ = true;
+                    heur_.node_heur_off_ = true;
                     if (::beers::util::beers_verbose())
                       std::cout << "[node-heur] no improvement in "
-                                << r_.heur_.node_heur_dry_streak_
+                                << heur_.node_heur_dry_streak_
                                 << " consecutive node passes -- disabling "
                                    "node heuristics for the rest of the "
                                    "solve\n";
@@ -107,64 +107,58 @@ namespace beers
         // bookkeeping and kill switch -- they have their own budget, their
         // own warm-up (HeuristicSchedule::node_start) and keep running after
         // the built-in node heuristics latch off.
-        if (!r_.heur_.user_heuristics_.empty())
+        if (!heur_.user_heuristics_.empty())
           user_run_node(data_out, data_in);
       }
 
       void
       KktHeuristics::ensure_rounding()
       {
-        if (!r_.heur_.rounding_)
+        if (!heur_.rounding_)
           {
-            r_.heur_.rounding_.reset(new rounding::BilevelRounding(
-              r_.model_, r_.compl_pairs_, r_.compl_row_pairs_,
-              r_.compl_at_upper_, r_.compl_bound_val_));
-            if (!r_.heur_.eff_lb_.empty())
-              r_.heur_.rounding_->set_column_bounds(&r_.heur_.eff_lb_,
-                                                    &r_.heur_.eff_ub_);
+            heur_.rounding_.reset(new rounding::BilevelRounding(
+              v_.model, v_.compl_pairs, v_.compl_row_pairs,
+              v_.compl_at_upper, v_.compl_bound_val));
+            if (!heur_.eff_lb_.empty())
+              heur_.rounding_->set_column_bounds(&heur_.eff_lb_,
+                                                    &heur_.eff_ub_);
           }
       }
 
       void
       KktHeuristics::node_heur_scaffold(bool enabled, const HighsCallbackOutput* data_out,
-                         const char* tag, Real& secs_acc, Count& runs,
-                         Count& seen, Count& backoff, Count& nonimp,
+                         const char* tag, NodeCadence& cadence,
                          const std::function<bool()>& prepare,
                          const std::function<int(Real, Real&)>& invoke)
       {
         if (!enabled)
           return;
         if (Dimension(data_out->mip_solution.size())
-            != ::beers::util::hgs_num_vars(r_.model_))
+            != ::beers::util::hgs_num_vars(v_.model))
           return;  // no point published for this dive
-        const Real pool = Real(0.05) * r_.heur_.padm_opts_.bnb_time_limit;
-        if (secs_acc >= pool || r_.heur_.node_heur_pool_exhausted())
+        const Real pool = heur_.node_pool();
+        if (cadence.secs >= pool || heur_.node_heur_pool_exhausted())
           return;
-        if ((++seen % backoff) != 0)
+        if (!cadence.due())
           return;
         if (!prepare())
           return;
-        r_.heur_.node_heur_ran_this_call_ = true;  // committed to a real run
-        const Real secs_before = secs_acc;
+        heur_.node_heur_ran_this_call_ = true;  // committed to a real run
+        const Real secs_before = cadence.secs;
         Real injected_obj = Real(0);
         const int outcome = invoke(pool, injected_obj);
         if (outcome > 0)
           {
-            r_.heur_.node_heur_improved_this_call_ = true;
-            backoff = Count(1);
-            nonimp = Count(0);
+            heur_.node_heur_improved_this_call_ = true;
+            cadence.improved();
             if (::beers::util::beers_verbose())
-              std::cout << tag << " run " << runs
+              std::cout << tag << " run " << cadence.runs
                         << ": certified candidate " << injected_obj << " ("
-                        << (secs_acc - secs_before) << "s, pool " << secs_acc
-                        << "/" << pool << "s)\n";
+                        << (cadence.secs - secs_before) << "s, pool "
+                        << cadence.secs << "/" << pool << "s)\n";
           }
-        else if (outcome == 0 && ++nonimp >= Count(2))
-          {
-            // self-throttle: repeated dry runs double the skip cadence
-            backoff = std::min(Count(64), backoff * Count(2));
-            nonimp = Count(0);
-          }
+        else if (outcome == 0)
+          cadence.dry();  // self-throttle on repeated dry runs
         // outcome < 0: engine aborted; pool already charged by invoke, no
         // cadence bookkeeping.
       }

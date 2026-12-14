@@ -940,7 +940,8 @@ KktReformulation::add_complementarity_pairs()
       }
 
 MIPSolverExitCode
-KktReformulation::run_mip(Real time_limit)
+KktReformulation::run_mip(Real time_limit,
+                          const std::function<void()>& after_solve)
       {
         ::beers::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);
         // NOTE: nothing forces presolve or restarts off. Every published
@@ -955,9 +956,8 @@ KktReformulation::run_mip(Real time_limit)
             std::cout << "[write-model] KKT model written to " << wp << "\n";
           }
         ::beers::util::hgs_optimize(model_);
-        // Append the heuristics fire-count section to the solving report just
-        // emitted by the HiGHS solve above.
-        print_heuristics_summary();
+        if (after_solve)
+          after_solve();
         // Diagnostic: dump the full KKT-space solution (all columns) so it
         // can serve as a reference point for cut-validity checks
         // (BEERS_COMPL_CUT_CHECK_SOL in ComplementarityCuts).
@@ -973,12 +973,6 @@ KktReformulation::run_mip(Real time_limit)
             std::cout << "[write-sol] solution written to " << sp << "\n";
           }
         return ::beers::util::hgs_status(model_);
-      }
-
-void
-KktReformulation::set_heuristic_time_budget(Real bnb_budget)
-      {
-        heur_.set_budget_after_preparation(bnb_budget);
       }
 
 void
@@ -1040,7 +1034,7 @@ KktReformulation::add_strategy_value_root_cuts(Real bnb_time_limit, Count thread
 
 
 std::vector<greedy::BilevelGreedy::DomShift>
-KktReformulation::greedy_dom_shift() const
+KktView::greedy_dom_shift() const
       {
         // Hand greedy the C1.d commits so the duals it reads off its
         // private follower LP can be moved onto the KKT model's dual
@@ -1055,139 +1049,33 @@ KktReformulation::greedy_dom_shift() const
         // row; greedy does the same thing to every one of them,
         // lambda_r += mu_j/|a| with mu_j := 0.  The block the dual index
         // lands in IS the side, so nothing downstream has to be told.
-        std::vector<typename GreedyHeuristic::DomShift> dom_shift;
-        const Index lb_off = data_.ll_num_primal_constraints;
-        const Index ub_off = lb_off + data_.ll_num_var_with_lb;
-        for (Count p = 0; p < Count(data_.ll_var_with_lb_idxs.size()); ++p)
+        std::vector<greedy::BilevelGreedy::DomShift> dom_shift;
+        const Index lb_off = data.ll_num_primal_constraints;
+        const Index ub_off = lb_off + data.ll_num_var_with_lb;
+        for (Count p = 0; p < Count(data.ll_var_with_lb_idxs.size()); ++p)
           {
-            const Index v = data_.ll_var_with_lb_idxs[p];
-            if (!ll_presolve_.dominated_lb_pinned(v)) continue;
-            const Index r = ll_presolve_.dominated_lb_row(v);
+            const Index v = data.ll_var_with_lb_idxs[p];
+            if (!ll_presolve.dominated_lb_pinned(v)) continue;
+            const Index r = ll_presolve.dominated_lb_row(v);
             if (r >= 0) dom_shift.push_back({lb_off + Index(p), v, r});
           }
-        for (Count p = 0; p < Count(data_.ll_var_with_ub_idxs.size()); ++p)
+        for (Count p = 0; p < Count(data.ll_var_with_ub_idxs.size()); ++p)
           {
-            const Index v = data_.ll_var_with_ub_idxs[p];
-            if (!ll_presolve_.dominated_ub_pinned(v)) continue;
-            const Index r = ll_presolve_.dominated_ub_row(v);
+            const Index v = data.ll_var_with_ub_idxs[p];
+            if (!ll_presolve.dominated_ub_pinned(v)) continue;
+            const Index r = ll_presolve.dominated_ub_row(v);
             if (r >= 0) dom_shift.push_back({ub_off + Index(p), v, r});
           }
         return dom_shift;
       }
 
-void
-KktReformulation::install_greedy(const PadmRootOptions& opts)
+KktView
+KktReformulation::heuristic_view() const
       {
-        if (heur_.greedy_enabled_)
-          {
-            heur_.greedy_.reset(
-              new GreedyHeuristic(model_, data_, greedy_dom_shift()));
-            if (!heur_.greedy_->ok())
-              {
-                if (::beers::util::beers_verbose())
-                  std::cout << "[greedy-root] no lower level detected; "
-                               "disabled\n";
-                heur_.greedy_.reset();
-                heur_.greedy_enabled_ = false;
-              }
-            else if (opts.root && heur_.greedy_->fc_num_elastic() > 0 &&
-                     ::beers::util::beers_verbose())
-              std::cout << "[greedy-root] completion tie-break armed ("
-                        << heur_.greedy_->fc_num_elastic()
-                        << " coupling upper-level rows)\n";
-          }
-
-      }
-
-void
-KktReformulation::add_user_heuristic(std::shared_ptr<BilevelHeuristic> h)
-      {
-        if (!h)
-          throw std::invalid_argument("add_heuristic: null heuristic");
-        heur_.add_user_heuristic(std::move(h));
-      }
-
-void
-KktReformulation::setup_root_heuristics(const PadmRootOptions& opts)
-      {
-        // bilevel_root_heuristics: the bilevel side reads the manager's flag,
-        // the MIP side (CLNS, root overlay) the KKT model's option.
-        heur_.builtin_root_ = features_.bilevel_root_heuristics;
-        // no node queries unless a node engine below asks for them
-        model_.setMipNodeQueryFrequency(0);
-        heur_.configure_root_engines(data_, opts, features_);
-        // bilevel_root_heuristics=off: no completion engine is
-        // ever built (nor the sepa lane that shares it).  PADM stays
-        // configured -- node PADM is not a root heuristic -- and builds its
-        // persistent instance at the first node run instead (padm_run_node).
-        if (!heur_.builtin_root_)
-          heur_.greedy_enabled_ = false;
-        const bool user_heurs = !heur_.user_heuristics_.empty();
-
-        if (!opts.root && opts.node_freq == 0 && !heur_.greedy_enabled_ &&
-            !heur_.rounding_enabled_
-            && !user_heurs)
-          return;
-        // The same heuristics run in both relaxations (issue #104): under
-        // mip-lp each engine keeps the integer leader columns integral on
-        // its own -- the completion rounds its leader seed, the polish fixes
-        // integer columns at rounded values, the dual vertex search walks
-        // at a fixed rounded point of them, PADM's first block keeps their
-        // integrality (a MIP), and a user point passes the integrality
-        // pre-gate -- and every candidate ends in the MIP's own acceptance,
-        // which checks integrality.
-        if (relaxation_mode_ != RelaxationMode::LP_LP &&
-            ::beers::util::beers_verbose())
-          {
-            // the leader columns the engines keep integral
-            const std::vector<HighsVarType>& integrality =
-              model_.getLp().integrality_;
-            Index n_int = 0;
-            for (Index j = 0; j < data_.ul_num_primal_vars
-                   && j < Index(integrality.size()); ++j)
-              if (integrality[j] != HighsVarType::kContinuous)
-                ++n_int;
-            std::cout << "[heuristics] enabled under mip-lp: " << n_int
-                      << " integer leader column" << (n_int == 1 ? "" : "s")
-                      << "\n";
-          }
-        heur_.padm_opts_ = opts;
-
-        install_greedy(opts);
-
-        // the MIP core publishes the node LP point at every K-th evaluated
-        // open node, K the model's node query frequency (read in the fork's
-        // runSetup), whichever hook is installed
-        // Node PADM (bilevel_padm_node) does not depend on root PADM: with
-        // the root run off it builds its instance at its first node run.
-        if (opts.node_freq > 0)
-          model_.setMipNodeQueryFrequency(opts.node_freq);
-        else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))
-          {
-            // No built-in node engine publishes node points: the kNode user
-            // heuristics own the cadence -- the smallest node_freq among
-            // them, in evaluated open nodes (HeuristicSchedule::node_freq).
-            long long k = 0;
-            for (const auto& u : heur_.user_heuristics_)
-              if (!u.disabled && (u.sched.call_points
-                                  & unsigned(HeuristicCallPoint::kNode)))
-                {
-                  const long long f = std::max(1, u.sched.node_freq);
-                  k = k == 0 ? f : std::min(k, f);
-                }
-            heur_.user_node_pub_freq_ = std::max(1LL, k);
-            model_.setMipNodeQueryFrequency(heur_.user_node_pub_freq_);
-          }
-        // First-class invocation: the MIP core drives the heuristics
-        // through the MipHeuristicHook at its native call points
-        // (first root LP before separation, per incumbent-less separation
-        // round, end of root, node cadence) -- see run_heuristics in
-        // kkt_heuristics.hpp.  This replaces the kCallbackMipUserSolution
-        // route, whose only seeded root call point was END of root: a
-        // separation loop that ate the whole budget starved the heuristics
-        // outright (neos-934278_0_100 with root cuts).
-        heur_hook_.owner = this;
-        model_.setMipHeuristicHook(&heur_hook_);
+        return KktView{data_, model_, first_dual_var_idx_,
+                       compl_pairs_, compl_at_upper_, compl_bound_val_,
+                       compl_row_pairs_, ll_presolve_, sd_exact_products_,
+                       features_};
       }
 
 void

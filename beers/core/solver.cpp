@@ -9,6 +9,7 @@
 // -----------------------------------------------------------------------------
 
 #include <beers/core/solver.h>
+#include <beers/core/solver_heuristics.h>
 
 #include <beers/util/feature_controls.h>
 
@@ -27,6 +28,23 @@ namespace beers
 {
   namespace core
   {
+Solver::Solver(Problem& problem)
+        : problem_(problem)
+        , heuristics_(new SolverHeuristics(problem))
+        , status_(StatusCode::INPROGRESS)
+        , incumbent_(std::numeric_limits<Real>::infinity())
+        , best_bound_(-std::numeric_limits<Real>::infinity())
+        , nodes_explored_(0)
+      {}
+
+Solver::~Solver() = default;
+
+void
+Solver::add_heuristic(std::shared_ptr<BilevelHeuristic> heuristic)
+      {
+        heuristics_->add_user_heuristic(std::move(heuristic));
+      }
+
 void
 Solver::solve(const Options& options)
       {
@@ -382,7 +400,7 @@ Solver::setup_heuristics(const Options& options,
             throw std::invalid_argument(
                 "padm_node_freq must be at least 1; switch node PADM off "
                 "with the option bilevel_padm_node=off");
-          typename Problem::PadmRootOptions padm_opts;
+          SolverHeuristics::PadmRootOptions padm_opts;
           padm_opts.root = features.bilevel_padm_root;
           padm_opts.mode = options.padm_mode();
           padm_opts.initial_penalty = options.padm_penalty();
@@ -393,14 +411,14 @@ Solver::setup_heuristics(const Options& options,
           padm_opts.threads         = configured_threads();
           padm_opts.node_freq =
               features.bilevel_padm_node ? options.padm_node_freq() : 0;
-          problem_.setup_root_heuristics(padm_opts);
+          heuristics_->setup_root_heuristics(padm_opts);
         }
         // Registered user heuristics, one row in the open reformulation
         // block (none registered: nothing printed).
-        if (problem_.num_user_heuristics() > 0)
+        if (heuristics_->num_user_heuristics() > 0)
           {
             std::string names;
-            for (const std::string& n : problem_.user_heuristic_names())
+            for (const std::string& n : heuristics_->user_heuristic_names())
               names += (names.empty() ? "" : ", ") + n;
             std::cout << ::beers::util::log_row("User heuristics",
                                                          names);
@@ -866,7 +884,7 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
         // prep) from bnb_time_limit, so leaving the full -t there would let
         // a root-callback heuristic overshoot the wall-clock contract by up
         // to its own cap on prep-heavy runs.
-        problem_.set_heuristic_time_budget(bnb_budget);
+        heuristics_->set_heuristic_time_budget(bnb_budget);
 
         // A plain-LP model never reaches the root, so no Root block will
         // open and nothing downstream would close the Single-level
@@ -875,7 +893,10 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
         if (!solves_as_mip)
           std::cout << ::beers::util::log_phase_close() << "\n";
 
-        MIPSolverExitCode rc = problem_.run_mip(bnb_budget);
+        // The heuristics fire-count section is appended to the solving
+        // report the HiGHS solve emits.
+        MIPSolverExitCode rc = problem_.run_mip(
+          bnb_budget, [this] { heuristics_->print_heuristics_summary(); });
 
         switch (rc)
           {

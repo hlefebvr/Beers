@@ -55,9 +55,9 @@ namespace beers
       KktHeuristics::certified_integer_primal_cols() const
       {
         std::vector<Index> cols;
-        const HighsLp& lp = r_.model_.getLp();
+        const HighsLp& lp = v_.model.getLp();
         for (Index j = 0; j < Index(lp.integrality_.size()) &&
-                          j < r_.data_.num_primal_vars; ++j)
+                          j < v_.data.num_primal_vars; ++j)
           if (lp.integrality_[j] != HighsVarType::kContinuous)
             cols.push_back(j);
         return cols;
@@ -75,12 +75,12 @@ namespace beers
       KktHeuristics::padm_dual_bound_snapshot(RealVector& lb,
                                               RealVector& ub) const
       {
-        const Index n_duals = r_.data_.num_ll_duals();
+        const Index n_duals = v_.data.num_ll_duals();
         lb.assign(n_duals, Real(0));
         ub.assign(n_duals, Real(0));
         for (Index k = 0; k < n_duals; ++k)
           {
-            const Index col = r_.first_dual_var_idx_ + k;
+            const Index col = v_.first_dual_var_idx + k;
             lb[k] = eff_lb(col);
             ub[k] = eff_ub(col);
           }
@@ -92,26 +92,26 @@ namespace beers
       {
         lb.clear();
         ub.clear();
-        if (r_.heur_.eff_lb_.empty()) return;
-        const Index n = r_.data_.num_primal_vars;
-        lb.assign(r_.heur_.eff_lb_.begin(), r_.heur_.eff_lb_.begin() + n);
-        ub.assign(r_.heur_.eff_ub_.begin(), r_.heur_.eff_ub_.begin() + n);
+        if (heur_.eff_lb_.empty()) return;
+        const Index n = v_.data.num_primal_vars;
+        lb.assign(heur_.eff_lb_.begin(), heur_.eff_lb_.begin() + n);
+        ub.assign(heur_.eff_ub_.begin(), heur_.eff_ub_.begin() + n);
       }
 
       KktHeuristics::Real
       KktHeuristics::eff_lb(Index col) const
       {
-        return r_.heur_.eff_lb_.empty()
-                 ? ::beers::util::hgs_lb(r_.model_, col)
-                 : r_.heur_.eff_lb_[col];
+        return heur_.eff_lb_.empty()
+                 ? ::beers::util::hgs_lb(v_.model, col)
+                 : heur_.eff_lb_[col];
       }
 
       KktHeuristics::Real
       KktHeuristics::eff_ub(Index col) const
       {
-        return r_.heur_.eff_ub_.empty()
-                 ? ::beers::util::hgs_ub(r_.model_, col)
-                 : r_.heur_.eff_ub_[col];
+        return heur_.eff_ub_.empty()
+                 ? ::beers::util::hgs_ub(v_.model, col)
+                 : heur_.eff_ub_[col];
       }
 
       // ---- the leader-lifted root point ------------------------------------
@@ -143,7 +143,7 @@ namespace beers
       // twin, the same value is a leader decision the follower has to
       // respond to.
       // Twin classes among `free_followers` (cost-free follower columns) and
-      // the leader columns, into r_.heur_.twin_leaders_ / twin_followers_.
+      // the leader columns, into heur_.twin_leaders_ / twin_followers_.
       // A column's key is an order-independent hash of its entries, its
       // cost and its integrality, computed without allocation.  The
       // follower keys go into one sorted array; a sorted copy of a column
@@ -153,9 +153,9 @@ namespace beers
       void
       KktHeuristics::detect_twins(const std::vector<Index>& free_followers)
       {
-        HeuristicManager& m = r_.heur_;
-        const HighsLp& lp = r_.model_.getLp();
-        const Index n_ul = r_.data_.ul_num_primal_vars;
+        HeuristicManager& m = heur_;
+        const HighsLp& lp = v_.model.getLp();
+        const Index n_ul = v_.data.ul_num_primal_vars;
         HighsSparseMatrix colwise;
         const HighsSparseMatrix* a = &lp.a_matrix_;
         if (!a->isColwise())
@@ -257,20 +257,20 @@ namespace beers
       bool
       KktHeuristics::leader_lift(const RealVector& point, RealVector& lifted)
       {
-        HeuristicManager& m = r_.heur_;
+        HeuristicManager& m = heur_;
         if (!m.leader_twins_found_)
           {
             m.leader_twins_found_ = true;
-            const HighsLp& lp = r_.model_.getLp();
-            const Index n_ul = r_.data_.ul_num_primal_vars;
-            const Index n_pv = r_.data_.num_primal_vars;
+            const HighsLp& lp = v_.model.getLp();
+            const Index n_ul = v_.data.ul_num_primal_vars;
+            const Index n_pv = v_.data.num_primal_vars;
             if (n_ul > 0
                 && n_pv > n_ul && Index(lp.num_col_) >= n_pv)
               {
                 RealVector fcost(n_pv, Real(0));
-                for (Count p = 0; p < r_.data_.dl.num_nonzeros(); ++p)
-                  if (r_.data_.dl.index(p) < n_pv)
-                    fcost[r_.data_.dl.index(p)] = r_.data_.dl.value(p);
+                for (Count p = 0; p < v_.data.dl.num_nonzeros(); ++p)
+                  if (v_.data.dl.index(p) < n_pv)
+                    fcost[v_.data.dl.index(p)] = v_.data.dl.value(p);
                 // the follower side first: cost-free follower columns; with
                 // none there is nothing to compare and nothing to build
                 std::vector<Index> free_followers;
@@ -294,10 +294,10 @@ namespace beers
               }
           }
         if (m.twin_leaders_.empty()
-            || Dimension(point.size()) != ::beers::util::hgs_num_vars(r_.model_))
+            || Dimension(point.size()) != ::beers::util::hgs_num_vars(v_.model))
           return false;
         double tol = 1e-6;
-        r_.model_.getOptionValue("mip_feasibility_tolerance", tol);
+        v_.model.getOptionValue("mip_feasibility_tolerance", tol);
         RealVector out(point);
         int moved = 0;
         for (std::size_t k = 0; k < m.twin_leaders_.size(); ++k)
@@ -326,19 +326,19 @@ namespace beers
       void
       KktHeuristics::adopt_effective_bounds(const HighsCallbackOutput* data_out)
       {
-        if (!r_.heur_.eff_lb_.empty()) return;   // once
+        if (!heur_.eff_lb_.empty()) return;   // once
         if (!data_out || !data_out->effective_col_lower ||
             !data_out->effective_col_upper)
           return;
-        const HighsLp& lp = r_.model_.getLp();
+        const HighsLp& lp = v_.model.getLp();
         const std::vector<double>& pl = *data_out->effective_col_lower;
         const std::vector<double>& pu = *data_out->effective_col_upper;
         const Index n = Index(lp.num_col_);
         if (Index(pl.size()) != n || Index(pu.size()) != n) return;
         RealVector lb(lp.col_lower_), ub(lp.col_upper_);
-        const Index n_pv = r_.data_.num_primal_vars;
-        const Index d0 = r_.first_dual_var_idx_;
-        const Index d1 = d0 + Index(r_.data_.num_ll_duals());
+        const Index n_pv = v_.data.num_primal_vars;
+        const Index d0 = v_.first_dual_var_idx;
+        const Index d1 = d0 + Index(v_.data.num_ll_duals());
         Count primal = 0, dual = 0, other = 0, pins = 0;
         for (Index j = 0; j < n; ++j)
           {
@@ -353,8 +353,8 @@ namespace beers
             lb[j] = nl;
             ub[j] = nu;
           }
-        r_.heur_.eff_lb_ = std::move(lb);
-        r_.heur_.eff_ub_ = std::move(ub);
+        heur_.eff_lb_ = std::move(lb);
+        heur_.eff_ub_ = std::move(ub);
         const bool log =
           ::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
           ::beers::util::beers_verbose();
@@ -369,21 +369,21 @@ namespace beers
         // then (ensure_rounding / the DVS construction); an instance built
         // EARLIER is reset or re-pointed here.  Greedy exists since setup,
         // so its LPs are updated in place.
-        if (r_.heur_.dvs_) r_.heur_.dvs_.reset();
-        if (r_.heur_.rounding_ &&
-            !r_.heur_.rounding_->set_column_bounds(&r_.heur_.eff_lb_,
-                                                   &r_.heur_.eff_ub_))
-          r_.heur_.rounding_.reset();
-        if (r_.heur_.greedy_ && r_.heur_.greedy_->ok())
+        if (heur_.dvs_) heur_.dvs_.reset();
+        if (heur_.rounding_ &&
+            !heur_.rounding_->set_column_bounds(&heur_.eff_lb_,
+                                                   &heur_.eff_ub_))
+          heur_.rounding_.reset();
+        if (heur_.greedy_ && heur_.greedy_->ok())
           {
             Index nl = 0, nf = 0;
-            r_.heur_.greedy_->apply_column_bounds(r_.heur_.eff_lb_,
-                                                  r_.heur_.eff_ub_,
-                                                  r_.first_dual_var_idx_,
+            heur_.greedy_->apply_column_bounds(heur_.eff_lb_,
+                                                  heur_.eff_ub_,
+                                                  v_.first_dual_var_idx,
                                                   nl, nf);
             double gate_tol = 1e-6;
-            r_.model_.getOptionValue("mip_feasibility_tolerance", gate_tol);
-            r_.heur_.greedy_->set_gate_tolerance(Real(gate_tol));
+            v_.model.getOptionValue("mip_feasibility_tolerance", gate_tol);
+            heur_.greedy_->set_gate_tolerance(Real(gate_tol));
             if (log)
               std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
                         << " follower column(s) tightened\n";
@@ -417,7 +417,7 @@ namespace beers
       {
         RealVector lb, ub;
         padm_dual_bound_snapshot(lb, ub);
-        restrict_padm_duals(p, lb, ub, r_.ll_presolve_.pinned_dual_ids().size());
+        restrict_padm_duals(p, lb, ub, v_.ll_presolve.pinned_dual_ids().size());
       }
 
   } // namespace core
