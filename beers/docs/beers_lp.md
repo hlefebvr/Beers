@@ -2417,7 +2417,7 @@ solve without a
 simplex clean-up (the analytic centre) and the LP presolve in front of the
 cold route are not simplex solves and are not counted. The ctests
 `beers_lp_builtin_simplex_*` require the count recorded in
-`beers/check/CMakeLists.txt` (0 on every case) with `beers-lp`, and no
+`beers/check/registration/lp_engine.cmake` (0 on every case) with `beers-lp`, and no
 `LP routes` block with `bilevel_simplex_solver=highs`. Counts and iterations
 are deterministic in serial runs; seconds are wall time. The tally is
 diagnostics only: nothing reads it to decide.

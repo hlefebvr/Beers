@@ -218,7 +218,7 @@
  
    # An individual test can be added with the command below but the approach
    # above with a single add_test for all the unit tests automatically detects all
-@@ -200,378 +177,41 @@
+@@ -200,378 +177,56 @@
    # Catch2 installation. So add tests manually if there is no build issues.
    # catch_discover_tests(unit_test)
  
@@ -622,6 +622,21 @@
 -        target_link_libraries(cublas_gpu_start ${CUDA_LIBRARY})
 -    endif()
 -
++# Upstream's suite and its runs carry the label upstream (ctest -LE upstream
++# leaves them out); the LP agreement tests are Beers unit tests
++# (beers/check/registration/helpers.cmake names the labels).
++foreach(_test unit-test-build unit_tests_all beers_lp_conformance_highs_suite)
++  if(TEST ${_test})
++    set_property(TEST ${_test} APPEND PROPERTY LABELS upstream)
++  endif()
++endforeach()
++foreach(_mode run optimizelp)
++  if(TEST beers_untuned_lp_agreement_${_mode})
++    set_property(TEST beers_untuned_lp_agreement_${_mode} APPEND PROPERTY
++                 LABELS beers_unit)
++  endif()
++endforeach()
++
 +# Every test in this directory runs a program linked against the library,
 +# which unit-test-build may relink.
 +get_property(_check_tests DIRECTORY PROPERTY TESTS)

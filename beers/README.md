@@ -282,9 +282,17 @@ CMake is the only build system; there is no Bazel or Meson build.
 ctest --test-dir build -R beers        # the bilevel test cases
 ```
 
-Tests live in [`check`](check), every case named `beers_*`:
+Tests live in [`check`](check), every case named `beers_*`. They are registered in
+[`check/registration`](check/registration), one file per subject, through the helpers in
+`helpers.cmake`. Each case carries the label of its kind: `beers_instance` (its command runs the `beers`
+executable) or `beers_unit` (it does not: a test program, some of which solve whole instances
+through the library, a checker's self-test, a repository check). `beers_timing` marks the
+cases that run alone, the user-heuristic cases under the wall-clock lock and the named checks
+of a wall-clock limit; other cases that read the clock do not carry it. Upstream's suite
+carries `upstream`. `ctest -L beers_unit`, `ctest -LE upstream`
+and `ctest -L beers_timing` select by them.
 
-- **Unit-test binaries** (`add_executable` in `check/CMakeLists.txt`), among them `TestUserHeuristics`
+- **Unit-test binaries** (`beers_test_executable` in `check/registration/`), among them `TestUserHeuristics`
   (user-defined heuristics: registration order and slots, node dispatch, the per-call cap,
   exception isolation, accepted / rejected / invalid candidates, an unchanged built-in log
   with no-op registrations; `beers_user_heur_*`),

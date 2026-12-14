@@ -166,7 +166,7 @@ function(highs_cxx_test FILE_NAME)
     # Runs after unit-test-build, which may relink the library
     # (third_party/highs/check/CMakeLists.txt).
     set_tests_properties(cxx_${COMPONENT_NAME}_${TEST_NAME} PROPERTIES
-                         FIXTURES_REQUIRED unit_test_build)
+                         FIXTURES_REQUIRED unit_test_build LABELS upstream)
   endif()
   message(STATUS "Configuring test ${FILE_NAME}: ...DONE")
 endfunction()
