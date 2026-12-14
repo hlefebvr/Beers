@@ -826,7 +826,7 @@ void HighsMipSolverData::init() {
   maxTreeSizeLog2 = 0;
   numRestarts = 0;
   numRestartsRoot = 0;
-  pair_inc_restarts_ = 0;
+  pair_restart_.incumbent_restarts = 0;
   numImprovingSols = 0;
   pruned_treeweight = 0;
   avgrootlpiters = 0;
@@ -1867,7 +1867,7 @@ void HighsMipSolverData::performRestart() {
   ++numRestarts;
   // Any restart hands the current cutoff to the rebuilt root, so a pending
   // guessed-cutoff request is spent.
-  guessed_cutoff_restart_ub_.store(kHighsInf, std::memory_order_relaxed);
+  pair_restart_.dropGuessedCutoffRequest();
   // [pair-restart] rebuild line: model size before and after every rebuild
   // of a pair-carrying model (whichever trigger fired); pair-free models skip
   // the bookkeeping entirely.
@@ -1910,9 +1910,9 @@ void HighsMipSolverData::performRestart() {
                            lp.col_upper_, lp.row_lower_, lp.row_upper_,
                            lp.a_matrix_.value_);
   };
-  // Both signature consumers (compl_probe_.rearm, restart_sig_stalled_) are
-  // pair-model machinery; skip the O(nnz) bound/value deep copies on
-  // pair-free models entirely.
+  // Both signature consumers (compl_probe_.rearm,
+  // pair_restart_.rebuild_stalled) are pair-model machinery; skip the O(nnz)
+  // bound/value deep copies on pair-free models entirely.
   const bool signature_needed = !presolvedModel.bilevel_.pairs.empty() ||
                                 !presolvedModel.bilevel_.row_pairs.empty();
   const auto prev_signature =
@@ -2055,13 +2055,13 @@ void HighsMipSolverData::performRestart() {
   // An unchanged rebuild also stalls the restart trigger itself: the
   // fixing-rate level that fired this restart is untouched by a no-op
   // rebuild, so the next check re-fires on the same state, forever (see
-  // restart_sig_stalled_ in the header).  Scoped to pair-carrying models:
+  // PairRestartState::rebuild_stalled).  Scoped to pair-carrying models:
   // the churn is driven by pair machinery (pair resolutions and pinned
   // members that presolve cannot bake into the rebuild), and stock MIP
   // behavior must not change on pair-free models.
   if (rebuild_unchanged && (!mipsolver.model_->bilevel_.pairs.empty() ||
                             !mipsolver.model_->bilevel_.row_pairs.empty()))
-    restart_sig_stalled_ = true;
+    pair_restart_.rebuild_stalled = true;
   if (pair_diag)
     highsLogUser(
         mipsolver.options_mip_->log_options, HighsLogType::kInfo,

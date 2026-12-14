@@ -261,6 +261,7 @@ set(highs_sources
     ../beers/mip/LambdaCleanup.cpp
     ../beers/mip/LambdaCleanupTrace.cpp
     ../beers/mip/LambdaProbe.cpp
+    ../beers/mip/PairRestartState.cpp
     ../beers/mip/SdRootAggregate.cpp
     ../beers/mip/SdCapBoundCuts.cpp
     ../beers/node/cut_handover.cpp
@@ -453,6 +454,7 @@ set(highs_headers
     ../beers/mip/LambdaCleanup.h
     ../beers/mip/LambdaCleanupTrace.h
     ../beers/mip/LambdaProbe.h
+    ../beers/mip/PairRestartState.h
     ../beers/mip/SdRootAggregate.h
     ../beers/mip/MipHeuristicHook.h
     ../beers/mip/ComplementarityPairCheck.h

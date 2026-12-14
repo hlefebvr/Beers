@@ -2168,7 +2168,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       det_budget ? compl_probe_.setup_effort : compl_probe_.setup_time;
   const double total_spent =
       det_budget ? compl_probe_.total_effort
-                 : compl_probe_.total_time + cutoff_check_wall_;
+                 : compl_probe_.total_time + pair_restart_.check_wall;
   // Cumulative admission budget across probe passes: deterministic LP and
   // propagation work for bilevel Det1, wall seconds otherwise. Probing re-fires on incumbent improvements while the
   // tree is empty (root processing, post-restart), and a single

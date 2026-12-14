@@ -279,7 +279,7 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   guessed_cutoff_last_ub_ = ub_after + offset;
   guessed_cutoff_last_lb_ = lb + offset;
   if (ub - ub_after >= kIncumbentRestartGapShare * (ub - lb))
-    guessed_cutoff_restart_ub_.store(ub_after, std::memory_order_relaxed);
+    pair_restart_.requestGuessedCutoffRestart(ub_after);
   if (::beers::core::root_primal_log())
     printf("[guessed-cutoff] at work %lld node %lld: allowance %lld setup "
            "%lld sub-MIP LP iterations %lld guess %.10g lb %.10g ub_before "

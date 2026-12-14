@@ -875,14 +875,16 @@ bool TreeSearchDriver::run() {
     decided.clear();
     check_touched_domain = false;
     check_closed_tree = false;
-    if (mipdata_->isPurePairModel() || !mipdata_->restart_sig_stalled_)
+    if (mipdata_->isPurePairModel() ||
+        !mipdata_->pair_restart_.rebuild_stalled)
       return true;
     char buf[200];
-    if (!mipdata_->cutoffCheckApplies()) {
+    if (!mipdata_->pair_restart_.cutoffCheckApplies(
+            *mip_.model_, mipdata_->getDomain(), mipdata_->feastol)) {
       std::snprintf(buf, sizeof buf,
                     ", no check: %d of %d columns tightened since the "
                     "unchanged rebuild",
-                    (int)mipdata_->cutoff_tightened_cols_,
+                    (int)mipdata_->pair_restart_.check_tightened_cols,
                     (int)mip_.model_->num_col_);
       decided = buf;
       return true;
@@ -891,12 +893,12 @@ bool TreeSearchDriver::run() {
     // that one has not been checked.
     const double checked_ub = mipdata_->upper_bound;
     const bool decides = mipdata_->incumbentCutoffDecides();
-    const bool ran_pass = mipdata_->cutoff_check_time_ >= 0.0;
+    const bool ran_pass = mipdata_->pair_restart_.check_time >= 0.0;
     check_touched_domain = ran_pass;
-    if (mipdata_->cutoff_open_pairs_ < 0)
+    if (mipdata_->pair_restart_.check_open_pairs < 0)
       std::snprintf(buf, sizeof buf, ", %.1f%% of the integer columns fixed",
                     mipdata_->percentageInactiveIntegers());
-    else if (mipdata_->cutoff_open_pairs_ == 0)
+    else if (mipdata_->pair_restart_.check_open_pairs == 0)
       std::snprintf(buf, sizeof buf,
                     ", no open pairs, %.1f%% of the integer columns fixed",
                     mipdata_->percentageInactiveIntegers());
@@ -904,19 +906,19 @@ bool TreeSearchDriver::run() {
       std::snprintf(buf, sizeof buf,
                     ", %d of %d open pairs resolved, %d of them by the "
                     "probe pass under the cutoff (%.2fs)",
-                    (int)mipdata_->cutoff_decided_pairs_,
-                    (int)mipdata_->cutoff_open_pairs_,
-                    (int)mipdata_->cutoff_probe_pairs_,
-                    mipdata_->cutoff_check_time_);
+                    (int)mipdata_->pair_restart_.check_decided_pairs,
+                    (int)mipdata_->pair_restart_.check_open_pairs,
+                    (int)mipdata_->pair_restart_.check_probe_pairs,
+                    mipdata_->pair_restart_.check_time);
     else
       std::snprintf(buf, sizeof buf,
                     ", %d of %d open pairs resolved in the global domain, "
                     "no probe pass",
-                    (int)mipdata_->cutoff_decided_pairs_,
-                    (int)mipdata_->cutoff_open_pairs_);
+                    (int)mipdata_->pair_restart_.check_decided_pairs,
+                    (int)mipdata_->pair_restart_.check_open_pairs);
     decided = buf;
     std::snprintf(buf, sizeof buf, ", %d of %d columns tightened",
-                  (int)mipdata_->cutoff_tightened_cols_,
+                  (int)mipdata_->pair_restart_.check_tightened_cols,
                   (int)mip_.model_->num_col_);
     decided += buf;
     auto closeTree = [&]() {
@@ -930,7 +932,7 @@ bool TreeSearchDriver::run() {
     };
     // The pass proved that no solution beats the incumbent: the tree is
     // done, and a restart would only re-prove it at the rebuilt root.
-    if (decides && mipdata_->cutoff_check_proved_) {
+    if (decides && mipdata_->pair_restart_.check_proved) {
       closeTree();
       return false;
     }
@@ -947,7 +949,8 @@ bool TreeSearchDriver::run() {
     // pins stay out: the global domain takes row bounds only at the root.
     // (measurements: restart_policy.md)
     HighsDomain& gdom = mipdata_->getDomain();
-    for (const HighsDomainChange& d : mipdata_->cutoff_check_decisions_) {
+    for (const HighsDomainChange& d :
+         mipdata_->pair_restart_.check_decisions) {
       if (gdom.infeasible()) break;
       if (!d.isRow) gdom.changeBound(d, HighsDomain::Reason::unspecified());
     }
@@ -997,7 +1000,7 @@ bool TreeSearchDriver::run() {
                      (pair_restart_ref_ub - pair_restart_ref_lb),
                  log_sgn * (pair_restart_ref_lb + off),
                  double(mipdata_->pruned_treeweight), decided.c_str());
-    ++mipdata_->pair_inc_restarts_;
+    ++mipdata_->pair_restart_.incumbent_restarts;
     return true;
   };
   // Main solve loop
@@ -1186,7 +1189,7 @@ bool TreeSearchDriver::run() {
     const bool incumbent_trigger_here =
         (!async_tree && max_num_workers == 1) ||
         (async_tree && num_workers == 1 &&
-         (mipdata_->mixedPairRestartPolicy() ||
+         (mipdata_->mixedPairRestartState() ||
           mipdata_->guessedCutoffApplies()));
     if (incumbent_trigger_here && incumbentRestartDue()) {
       performRestart();
@@ -1713,7 +1716,7 @@ bool TreeSearchDriver::run() {
       // that was not bounded against it.
       if (!submip && !st.restart && !st.stop.load() && open > 0 &&
           !abandoned && mipdata_->upper_bound == bounded_ub &&
-          (mipdata_->mixedPairRestartPolicy() ||
+          (mipdata_->mixedPairRestartState() ||
            mipdata_->guessedCutoffApplies()) &&
           [&] {
             check_site = " at a pause";
