@@ -18,6 +18,9 @@ namespace mip {
 class TreeSearchDriver;
 struct ComplBranchingState;
 struct ComplBranchCandidate;
+struct ProbePassConfig;
+struct ProbePassOutputs;
+struct ProbeProof;
 }  // namespace mip
 }  // namespace beers
 

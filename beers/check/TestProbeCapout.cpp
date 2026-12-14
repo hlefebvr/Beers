@@ -56,6 +56,7 @@
 #include <vector>
 
 #include "Highs.h"
+#include "beers/mip/ProbePass.h"
 #include "TestUtil.hpp"
 #include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"
@@ -237,13 +238,13 @@ void capoutMissRun(const char* label, std::pair<int, double> retry_refute) {
   HighsDomain dom(data.getDomain());
   std::atomic<bool> cancel{false};
   std::vector<HighsDomainChange> out;
-  HighsMipSolverData::ProbePassConfig config;
+  beers::mip::ProbePassConfig config;
   config.effort_gates = false;
   std::fflush(nullptr);
   const std::streamoff census_offset = censusSize();
   const bool proved =
       data.probePass(dom, lp, cutoff, order, /*stall_limit=*/1000, cancel, out,
-                     config, HighsMipSolverData::ProbePassOutputs());
+                     config, beers::mip::ProbePassOutputs());
   std::fflush(nullptr);
 
   // --- Outcome: no closure claimed (an improving point exists), the refute

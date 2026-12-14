@@ -17,7 +17,7 @@ perturbation on + the first-crossing exact check exits refuted solves in
 ~37ms (800 evals, 274 fixings, 21.5s, instance solves in ~100s).
 It is always on; the switch that turned it off was removed 2026-09-17.
 
-## Futility-budget calibration (from HighsMipSolverData.cpp, probePass)
+## Futility-budget calibration (from ProbePass.cpp, ProbePass)
 
 Default 30 effort-seconds, set by calibration (2026-08-06): the tick rate
 spreads ~9x between a dense probe LP (xuLarge800-2, 825k nz in 1k rows: 10
@@ -37,7 +37,7 @@ the dual half of probing is structurally dead on that instance and the
 s-side refutation power lives only in higher-order combinations single-pair
 probing cannot harvest.
 
-## Futility gate: objective-quality signals are dead ends (from HighsMipSolverData.cpp, probePass/futileAbort)
+## Futility gate: objective-quality signals are dead ends (from ProbePass.cpp, ProbePass::futileAbort)
 
 WALL-based on purpose; objective-quality signals were tried first and are
 family-dependent dead ends (measured, 2026-08-06):
@@ -115,13 +115,13 @@ general20-30-20-20-20-1, xuLarge800-4, xuLarge600-10, interKP-500-100-4-3,
 interdiction40-2 and neos-873061_50_50; the guard never fires outside `bab*` in
 an 11-instance scan.
 
-## Primal witness cache: what it skips (from HighsMipSolverData.cpp, probePass)
+## Primal witness cache: what it skips (from ProbePass.cpp, ProbePass)
 
 The full-optimality "prove obj<cutoff then discard" solve was the measured
 78-88% cost sink of a probe pass; a witnessed side skips it at a
 vector-compare cost.
 
-## Frozen-base probing measurements (from HighsMipSolverData.cpp, probePass)
+## Frozen-base probing measurements (from ProbePass.cpp, ProbePass)
 
 The O(n+m) rewind cuts the measured ~47 chained iters/probe toward the
 ~19-iter restore floor without the ~m^2 LU copy that made getIterate-restore
@@ -139,7 +139,7 @@ just-solved opposite side, which IS the new base optimum, so the chained
 re-anchor solve is near-free. Rewinding to a stale anchor after a decision
 was a measured blow-up: 35 -> 70 iters/solve.
 
-## Per-eval propagation measurements (from HighsMipSolverData.cpp, probePass/evalSide)
+## Per-eval propagation measurements (from ProbePass.cpp, ProbePass::evalSide)
 
 On LP-decided regimes per-eval propagation delivers neither propagation
 refutations nor stronger bounds, yet costs ~37% of the pass wall (dense-KKT
@@ -149,7 +149,7 @@ walls 11-34%, and under the root time budget scans further -- on
 xuLarge900-1/1000-9 it found 88/135 MORE fixings and turned a 900-1 timeout
 into a solve. Mode 1 is the pre-2026-07 behavior.
 
-## Decision-cascade propagation measurements (from HighsMipSolverData.cpp, probePass/applyDecision)
+## Decision-cascade propagation measurements (from ProbePass.cpp, ProbePass::applyDecision)
 
 The dense-KKT fixpoint after each applied decision was measured at 52% of
 the xu pass wall (24.4s of 46.5s on xuLarge1000-1: 349 decisions x ~70ms
@@ -345,8 +345,8 @@ each on a private domain (detached from the pools) and an LP copy in
 side-thread mode (`HighsLpRelaxation::setSideThreadMode`).
 
 **The LPs a side worker solves on.**  Its own copy of the main probe LP,
-and the pre-sniff copy probePass makes of it (`sniff_lp`).  Nothing else in
-probePass or its callees constructs a `HighsLpRelaxation`.  The copy
+and the pre-sniff copy `ProbePass::runPreSniff` makes of it (`sniff_lp`).
+Nothing else in the pass or its callees constructs a `HighsLpRelaxation`.  The copy
 constructor carries side-thread mode and the proof context (baseline domain
 and cutoff): a copy of a side-thread LP is made and solved on that thread.
 The pre-sniff copy of a side LP gets its own private profiler.  Binding a

@@ -160,7 +160,8 @@ Route units (`beers/lp_iface/`; all but `BeersLpRoutes.h` private to
 
 MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
 `beersLpProbe*`, the face lane `FaceLaneEnv`),
-`HighsMipSolverData::probePass` (rebase policy, `ProbeEnvConfig`),
+`ProbePass` (the rebase policy, `ProbePass::resolveBaseIfDue`) with
+`ComplProbeSettings.h` (`ProbeEnvConfig`),
 `HighsSearch` / `HighsNodeQueue` (`LpStartTag` per open node),
 `LambdaCleanup` and `LambdaCleanupTrace` (the cleanup trace for
 `beers-lp-cleanup-replay`).

@@ -41,7 +41,7 @@ rows). Rejected:
 
 ## Probe dual-side skip — sound, modest xuLarge win (removed)
 
-LP-backed complementarity probing (`HighsMipSolverData::probePass` / `evalSide`)
+LP-backed complementarity probing (`beers::mip::ProbePass`, `ProbePass::evalSide`)
 re-solves the full monolith for each forced side. Measured with a since
 removed probe statistic that split forced solves by block: on pure two-block
 instances the

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <vector>
 
+#include "beers/mip/ProbePass.h"
 #include "beers/util/det_effort.hpp"
 #include "mip/HighsMipSolverData.h"
 
@@ -171,13 +172,14 @@ bool HighsMipSolverData::incumbentCutoffDecides() {
   if (compl_probe_.lp) compl_probe_.lp->setObjectiveLimit(upper_limit);
   const std::vector<size_t> order = complementarityProbeOrder();
   std::atomic<bool> no_cancel{false};
-  ProbePassConfig cfg;
+  beers::mip::ProbePassConfig cfg;
   cfg.count_only = true;
   cfg.deadline = mipsolver.options_mip_->time_limit;
   const bool proved =
       probePass(dom, compl_probe_.lp.get(), upper_limit, order,
                 complProbeStallLimit(num_pairs), no_cancel,
-                pair_restart_.check_decisions, cfg, ProbePassOutputs());
+                pair_restart_.check_decisions, cfg,
+                beers::mip::ProbePassOutputs());
   if (det_budget)
     compl_probe_.total_effort +=
         ((compl_probe_.lp ? compl_probe_.lp->effort() - lp_work0 : 0.0) +
