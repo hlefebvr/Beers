@@ -166,3 +166,6 @@ synth_gatebud_lb               1.0
 # two discriminating for the feature.
 tree-25_1-3-3_001             13.0
 rndgraph-25_1-3-3_002         15.0
+# Issue #459 regression (root closed by the CLNS ladder at seed 4); Optimal
+# on seeds 0-9 under lp-lp and mip-lp.
+rndgraph-25_2-2-2_015         19.0

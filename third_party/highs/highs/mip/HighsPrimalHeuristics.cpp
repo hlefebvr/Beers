@@ -389,6 +389,10 @@ class HeuristicNeighbourhood {
 };
 
 void HighsPrimalHeuristics::rootReducedCost(HighsMipWorker& worker) {
+  // An incumbent found since the last root LP evaluation (the CLNS ladder,
+  // say) can leave the global domain infeasible; localdom's backtrack would
+  // clear that inherited infeasibility and leave stale activities (#459)
+  if (worker.getGlobalDomain().infeasible()) return;
   if (complementarityPresent(mipsolver)) return;
   std::vector<std::pair<double, HighsDomainChange>> lurkingBounds =
       mipsolver.mipdata_->redcostfixing.getLurkingBounds(

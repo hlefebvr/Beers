@@ -251,6 +251,8 @@ Pins every pair that the incumbent and the root LP point decide the same way, an
 
 A ladder retries an exhaustively searched neighbourhood with the least confident pins dropped.
 
+An incumbent found since the last root LP evaluation (the ladder's, or a rounding or shifting point, or a user-callback solution) can lower the cutoff so far that propagation leaves the global domain infeasible: no better point exists. The stock root heuristics that copy the global domain then return at once, as root reduced-cost fixing does since #459, and the next root LP evaluation ends the root.
+
 ### 3.9 Root done
 
 If there is still no incumbent: the λ overlay again, a second heuristic pass from the cut-strengthened point, then DVS in feasibility mode once (at most 30 s).
