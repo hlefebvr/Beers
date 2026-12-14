@@ -264,6 +264,7 @@ PadmBlock::impose_integrality(const std::vector<Index>& cols)
       model_.setOptionValue("presolve_rule_off", rule_off);
     }
   mip_ = mip_ || !cols.empty();
+  mip_unchanged_ = false;  // another model
 }
 
 PadmBlock::Index
