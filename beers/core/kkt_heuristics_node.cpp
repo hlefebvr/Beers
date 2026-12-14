@@ -65,10 +65,11 @@ namespace beers
         // running after it, get node-level heuristic effort.
         const Real node_heur_start =
           Real(::beers::util::beers_env_number("BEERS_NODE_HEUR_START", 5));
-        if (!heur_.node_heur_off_ && heur_.heur_clock(data_out) >= node_heur_start)
+        if (!heur_.latches.node_heur_off_
+            && heur_.budget.heur_clock(data_out) >= node_heur_start)
           {
-            heur_.node_heur_ran_this_call_ = false;
-            heur_.node_heur_improved_this_call_ = false;
+            heur_.latches.node_heur_ran_this_call_ = false;
+            heur_.latches.node_heur_improved_this_call_ = false;
             padm_run_node(data_out, data_in);
             // Hard-stop bookkeeping: only genuine RUNS (past each
             // heuristic's budget/backoff/dedup guards) count toward the
@@ -86,17 +87,18 @@ namespace beers
             // streak only runs once there is a solution to improve on.
             const bool have_incumbent =
               std::fabs(data_out->mip_primal_bound) < Real(1e30);
-            if (heur_.node_heur_dry_max_ > Count(0) &&
-                heur_.node_heur_ran_this_call_ && have_incumbent)
+            if (heur_.latches.node_heur_dry_max_ > Count(0) &&
+                heur_.latches.node_heur_ran_this_call_ && have_incumbent)
               {
-                if (heur_.node_heur_improved_this_call_)
-                  heur_.node_heur_dry_streak_ = Count(0);
-                else if (++heur_.node_heur_dry_streak_ >= heur_.node_heur_dry_max_)
+                if (heur_.latches.node_heur_improved_this_call_)
+                  heur_.latches.node_heur_dry_streak_ = Count(0);
+                else if (++heur_.latches.node_heur_dry_streak_
+                         >= heur_.latches.node_heur_dry_max_)
                   {
-                    heur_.node_heur_off_ = true;
+                    heur_.latches.node_heur_off_ = true;
                     if (::beers::util::beers_verbose())
                       std::cout << "[node-heur] no improvement in "
-                                << heur_.node_heur_dry_streak_
+                                << heur_.latches.node_heur_dry_streak_
                                 << " consecutive node passes -- disabling "
                                    "node heuristics for the rest of the "
                                    "solve\n";
@@ -107,20 +109,20 @@ namespace beers
         // bookkeeping and kill switch -- they have their own budget, their
         // own warm-up (HeuristicSchedule::node_start) and keep running after
         // the built-in node heuristics latch off.
-        if (!heur_.user_heuristics_.empty())
+        if (!heur_.user.heuristics.empty())
           user_run_node(data_out, data_in);
       }
 
       void
       KktHeuristics::ensure_rounding()
       {
-        if (!heur_.rounding_)
+        if (!heur_.rounding.engine)
           {
-            heur_.rounding_.reset(new rounding::BilevelRounding(
+            heur_.rounding.engine.reset(new rounding::BilevelRounding(
               v_.model, v_.compl_pairs, v_.compl_row_pairs,
               v_.compl_at_upper, v_.compl_bound_val));
             if (!heur_.eff_lb_.empty())
-              heur_.rounding_->set_column_bounds(&heur_.eff_lb_,
+              heur_.rounding.engine->set_column_bounds(&heur_.eff_lb_,
                                                     &heur_.eff_ub_);
           }
       }
@@ -136,20 +138,22 @@ namespace beers
         if (Dimension(data_out->mip_solution.size())
             != ::beers::util::hgs_num_vars(v_.model))
           return;  // no point published for this dive
-        const Real pool = heur_.node_pool();
-        if (cadence.secs >= pool || heur_.node_heur_pool_exhausted())
+        const Real pool = heur_.budget.node_pool();
+        if (cadence.secs >= pool
+            || heur_.budget.node_heur_pool_exhausted(heur_.node_heur_wall()))
           return;
         if (!cadence.due())
           return;
         if (!prepare())
           return;
-        heur_.node_heur_ran_this_call_ = true;  // committed to a real run
+        // committed to a real run
+        heur_.latches.node_heur_ran_this_call_ = true;
         const Real secs_before = cadence.secs;
         Real injected_obj = Real(0);
         const int outcome = invoke(pool, injected_obj);
         if (outcome > 0)
           {
-            heur_.node_heur_improved_this_call_ = true;
+            heur_.latches.node_heur_improved_this_call_ = true;
             cadence.improved();
             if (::beers::util::beers_verbose())
               std::cout << tag << " run " << cadence.runs

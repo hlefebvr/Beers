@@ -86,7 +86,7 @@ namespace beers
       RootHeuristicPass::run()
       {
         h_.stratcut_diag("root", data_out_);
-        m_.clear_heur_results();
+        m_.results.clear_heur_results();
         // The pass runs for tens of seconds on hard roots and its table can
         // only print once every engine is back (the injected row's star is
         // decided last).  On a terminal the Heuristics row is live meanwhile:
@@ -94,11 +94,11 @@ namespace beers
         // the injection, whose incumbent can start a probe with a row of its
         // own.
         ::beers::util::LiveRow live_row(
-          "Heuristics", [this] { return m_.heur_progress_text(); });
+          "Heuristics", [this] { return m_.results.heur_progress_text(); });
         note_entry_state();
         // Options::builtin_root_heuristics(false): no built-in engine runs
         // and none is built -- the round is the user heuristics' slots.
-        const bool builtin = m_.builtin_root_;
+        const bool builtin = m_.latches.builtin_root_;
         // The leader-lifted root point, the second seed of the completion,
         // the DVS root-LP runs and PADM (KktHeuristics::leader_lift).  Null
         // on a model without twins, and whenever the lift moves nothing.
@@ -138,13 +138,13 @@ namespace beers
             // (see the coupling gate in
             // kkt_reformulation.hpp for the two measured instances).  The two
             // engines are the same in either order; only the order changes.
-            m_.have_greedy_seed_ = false;
+            m_.greedy.have_greedy_seed_ = false;
             // Pool state at the start of the SEED-DEPENDENT block, so a
             // second seed pass (below) can be handed exactly the budget
             // the first one saw instead of the first one's leftovers --
             // otherwise the alternate pass's budget would depend on how
             // long the primary happened to take.
-            heur_spent_before_seed_pass_ = m_.heur_spent_;
+            heur_spent_before_seed_pass_ = m_.budget.heur_spent_;
 
             // ORDER: completion, then PADM.  There is no longer a second
             // order to choose between -- the coupling gate disables greedy
@@ -209,10 +209,10 @@ namespace beers
       bool
       RootHeuristicPass::run_user_slot(RootSlot slot)
       {
-        if (m_.user_heuristics_.empty())
+        if (m_.user.heuristics.empty())
           return false;
         bool ran = false;
-        for (HeuristicManager::UserHeuristic& u : m_.user_heuristics_)
+        for (UserHeuristicState::UserHeuristic& u : m_.user.heuristics)
           {
             if (u.disabled || (u.sched.call_points & user_bits_) == 0
                 || u.sched.root_slot != slot)
@@ -272,7 +272,7 @@ namespace beers
         // overlay on the root LP point before this callback, and the tree
         // may already hold an incumbent at the root bound -- then the whole
         // portfolio is pure cost (the tree closes at the root).
-        stopped_at_bound_ = m_.features_.bilevel_root_dual_overlay
+        stopped_at_bound_ = m_.options.features.bilevel_root_dual_overlay
           && h_.at_root_bound(double(data_out_->mip_primal_bound));
         if (stopped_at_bound_ && ::beers::core::root_primal_log())
           std::fprintf(stderr, "[root-stack] skip-at-bound incumbent=%.10g "
@@ -281,12 +281,12 @@ namespace beers
                        double(m_.root_dual_bound_));
 
         // The SOFT budget for the whole consecutive chain (see
-        // m_.heur_pool_size).  A fraction of the user's time limit, not a
-        // multiple of the root work: the budget exists to protect the TREE,
-        // and how hard the root LP was says nothing about how much of the
-        // limit the tree needs.
-        m_.heur_spent_ = Real(0);
-        m_.heur_pool_ = m_.heur_pool_size();
+        // HeuristicBudget::heur_pool_size).  A fraction of the user's time
+        // limit, not a multiple of the root work: the budget exists to
+        // protect the TREE, and how hard the root LP was says nothing about
+        // how much of the limit the tree needs.
+        m_.budget.heur_spent_ = Real(0);
+        m_.budget.heur_pool_ = m_.budget.heur_pool_size();
       }
 
       //
@@ -426,14 +426,14 @@ namespace beers
       // allowance is already spent is not truncation -- it is the same
       // between-engine decision, made against the deadline instead of
       // against the soft pool.
-      // Forwards to the ONE definition (HeuristicManager::wall_left,
+      // Forwards to the ONE definition (HeuristicBudget::wall_left,
       // anchored at note_callback_entry).  This used to be the only live
       // wall read in the chain; the other three sites read the stale
       // snapshot.
       RootHeuristicPass::Real
       RootHeuristicPass::wall_left_now() const
       {
-        return m_.wall_left(data_out_);
+        return m_.budget.wall_left(data_out_);
       }
 
       void
@@ -446,9 +446,9 @@ namespace beers
             stop_ = true;   // the time is up; a point cannot buy more
             return;
           }
-        if (!(m_.heur_pool_ > Real(0)))
+        if (!(m_.budget.heur_pool_ > Real(0)))
           return;                      // no pool: no stop
-        if (m_.heur_spent_ < m_.heur_pool_)
+        if (m_.budget.heur_spent_ < m_.budget.heur_pool_)
           return;                      // still inside the budget
         if (!have_point())
           return;                      // a point outranks the budget
@@ -491,10 +491,10 @@ namespace beers
       void
       RootHeuristicPass::start_padm_lanes()
       {
-        const bool lanes_on = m_.features_.bilevel_padm_lanes;
+        const bool lanes_on = m_.options.features.bilevel_padm_lanes;
         lanes_seq_ = lanes_on && ::beers::util::beers_env_on(
                                      "BEERS_TEST_PADM_LANES_SEQUENTIAL", false);
-        const int host_threads = int(m_.padm_opts_.threads);
+        const int host_threads = int(m_.options.padm_root.threads);
         n_lanes_ = 0;
         if (lanes_seq_)
           n_lanes_ = 2;
@@ -507,7 +507,7 @@ namespace beers
             constexpr double max_nnz = 5e6;
             const double nnz = double(model_.getLp().a_matrix_.numNz());
             std::string skip;
-            if (!m_.padm_opts_.root)
+            if (!m_.options.padm_root.root)
               skip = "PADM off";
             else if (stopped_at_bound_)
               skip = "incumbent at the root bound";
@@ -655,7 +655,7 @@ namespace beers
         const bool is_greedy =
           c.found && c.producer == HeurCandidate::Producer::kGreedy;
         cands_.push_back(std::move(c));
-        if (!m_.rounding_enabled_ || !is_greedy)
+        if (!m_.latches.rounding_enabled_ || !is_greedy)
           return;
         // Now that the candidate is in `cands`, both predicates mean
         // something.  Nothing to free once it already sits on the root
@@ -713,10 +713,10 @@ namespace beers
         // pushed yet, so it reads as "best in hand, excluding me".
         if (gc.found && seed_improves(gc.obj))
           {
-            m_.have_greedy_seed_   = true;
-            m_.greedy_seed_obj_    = gc.obj;
-            m_.greedy_seed_xy_     = gc.xy;
-            m_.greedy_seed_duals_  = gc.duals;
+            m_.greedy.have_greedy_seed_   = true;
+            m_.greedy.greedy_seed_obj_    = gc.obj;
+            m_.greedy.greedy_seed_xy_     = gc.xy;
+            m_.greedy.greedy_seed_duals_  = gc.duals;
           }
       }
 
@@ -733,7 +733,7 @@ namespace beers
         // was skipped by exactly this engine, and the completion plus its
         // polish were spent on a root the tree closes without them.  The
         // other four engines have always honoured it.
-        if (!m_.greedy_enabled_ || stopped_at_bound_ || stop_)
+        if (!m_.latches.greedy_enabled_ || stopped_at_bound_ || stop_)
           return;
         HeurCandidate gc = complete_from(seed, tag, row);
         // The leader-lifted second seed (docs/heuristics.md): only when the
@@ -786,7 +786,7 @@ namespace beers
       RootHeuristicPass::Real
       RootHeuristicPass::nopoint_allowance_left() const
       {
-        const Real m = m_.bnb_time_left(data_out_);
+        const Real m = m_.budget.bnb_time_left(data_out_);
         return std::min(m, std::max(Real(0), Real(padm_nopoint_cap_)
                                                - padm_nopoint_spent_));
       }
@@ -811,7 +811,7 @@ namespace beers
         // guard is re-taken on BOTH seeds.  It used to be duplicated into
         // two twins, and the second one had to be told about the first's
         // guard by hand.
-        if (!m_.padm_opts_.root || stopped_at_bound_ || stop_)
+        if (!m_.options.padm_root.root || stopped_at_bound_ || stop_)
           return;
         // PADM runs UNCONDITIONALLY when the chain reaches it.  With no
         // point in hand it is also handed the whole remaining effort
@@ -847,7 +847,8 @@ namespace beers
       void
       RootHeuristicPass::run_padm_lifted()
       {
-        if (!lifted_ || m_.have_greedy_seed_ || !m_.padm_opts_.root)
+        if (!lifted_ || m_.greedy.have_greedy_seed_
+            || !m_.options.padm_root.root)
           return;
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
         if (stopped_at_bound_ || stop_ || wall_left_now() <= Real(0))
@@ -888,9 +889,9 @@ namespace beers
       void
       RootHeuristicPass::run_dvs_lane()
       {
-        const bool dvs_rootlp = m_.features_.bilevel_dvs_root_lp;
+        const bool dvs_rootlp = m_.options.features.bilevel_dvs_root_lp;
         const double dvs_rootlp_time = rpc_.dvs_time;
-        const bool completion_opens = m_.greedy_enabled_;
+        const bool completion_opens = m_.latches.greedy_enabled_;
         // Skip the lane when the root LP itself was expensive: the lane's
         // cold start LP costs about as much as the root LP, so a root LP
         // of more than rootlp_cost_max x the lane cap (in effort seconds:
@@ -922,7 +923,7 @@ namespace beers
         // configuration NOW, ahead of PADM's no-point override, instead
         // of at the end of root.
         // The early no-point fallback is the no-point search, run early.
-        const bool early_fb = m_.features_.bilevel_dvs_no_point;
+        const bool early_fb = m_.options.features.bilevel_dvs_no_point;
         const double root_eff =
           double(data_out_->synthetic_ticks) / double(det_ticks_per_sec());
         const bool skip_root_cost = root_eff > rootlp_cost_max * dvs_rootlp_time;
@@ -951,7 +952,8 @@ namespace beers
         // DVS instance: the no-point run below depends on it.
         const std::string rootlp_result =
           skip_root_cost ? std::string("skip-root-cost")
-          : m_.dvs_ ? std::string(m_.dvs_->stats().result) : std::string();
+          : m_.dvs.engine ? std::string(m_.dvs.engine->stats().result)
+                        : std::string();
         // The root-LP run again from the leader-lifted root point, when the
         // run from the root point missed the root bound, and before the run
         // without a point.  The lifted run costs about as much as the
@@ -977,8 +979,8 @@ namespace beers
               return;
           }
         if (early_fb && (cands_.size() == n0 || !cands_.back().found)
-            && !have_point() && !m_.dvs_nopoint_done_
-            && (skip_root_cost || m_.dvs_))
+            && !have_point() && !m_.dvs.dvs_nopoint_done_
+            && (skip_root_cost || m_.dvs.engine))
           {
             const char* res = rootlp_result.c_str();
             // the COLD START ran out (a start or gap LP hit the cap);
@@ -988,7 +990,7 @@ namespace beers
             if (skip_root_cost || std::strcmp(res, "gap-lp-fail") == 0
                 || std::strcmp(res, "dual-start-fail") == 0)
               {
-                m_.dvs_nopoint_done_ = true;
+                m_.dvs.dvs_nopoint_done_ = true;
                 // This fallback is the lane's biggest single spend
                 // (dvs_nopoint_cap, up to 30 s), so the lane counts as
                 // having run and run()'s wall re-take charges it.  The flag
@@ -1059,15 +1061,15 @@ namespace beers
             HighsCallbackOutput alt = *data_out_;
             alt.mip_solution = data_out_->mip_solution_alt;
             alt.mip_solution_alt.clear();
-            const Real spent_primary = m_.heur_spent_;
-            m_.heur_spent_ = heur_spent_before_seed_pass_;
+            const Real spent_primary = m_.budget.heur_spent_;
+            m_.budget.heur_spent_ = heur_spent_before_seed_pass_;
             // Save the primary pass's greedy seed: node PADM must keep
             // seeing it, so the alternate pass only borrows the slot.
-            const bool  save_have = m_.have_greedy_seed_;
-            const Real  save_obj  = m_.greedy_seed_obj_;
-            RealVector  save_xy   = m_.greedy_seed_xy_;
-            RealVector  save_du   = m_.greedy_seed_duals_;
-            m_.have_greedy_seed_ = false;
+            const bool  save_have = m_.greedy.have_greedy_seed_;
+            const Real  save_obj  = m_.greedy.greedy_seed_obj_;
+            RealVector  save_xy   = m_.greedy.greedy_seed_xy_;
+            RealVector  save_du   = m_.greedy.greedy_seed_duals_;
+            m_.greedy.have_greedy_seed_ = false;
             // Same order decision as the primary pass, for the same
             // reason: the alternate pass is the primary pass on a second
             // root point, and it is where the 933966 loss was actually
@@ -1076,15 +1078,15 @@ namespace beers
             run_greedy(&alt, "[greedy-alt]", "greedy-alt",
                        "[round-cand-alt]");
             run_padm(&alt, "[padm-alt]", "padm-alt", true);
-            m_.have_greedy_seed_  = save_have;
-            m_.greedy_seed_obj_   = save_obj;
-            m_.greedy_seed_xy_    = std::move(save_xy);
-            m_.greedy_seed_duals_ = std::move(save_du);
+            m_.greedy.have_greedy_seed_  = save_have;
+            m_.greedy.greedy_seed_obj_   = save_obj;
+            m_.greedy.greedy_seed_xy_    = std::move(save_xy);
+            m_.greedy.greedy_seed_duals_ = std::move(save_du);
             // Charge BOTH passes to the pool (the alternate pass ran
             // on a rewound counter only so that its budget matched).
-            m_.heur_spent_ =
+            m_.budget.heur_spent_ =
               spent_primary
-              + (m_.heur_spent_ - heur_spent_before_seed_pass_);
+              + (m_.budget.heur_spent_ - heur_spent_before_seed_pass_);
           }
       }
 
@@ -1127,7 +1129,7 @@ namespace beers
                 // still carries the value it held.
                 const bool dropped = stop_raised || c.wall_cut;
                 const bool keep = c.found && !dropped;
-                m_.record_heur_result(
+                m_.results.record_heur_result(
                   {lane_defs_[k].row, keep, keep ? c.obj : Real(0), c.secs});
                 if (::beers::util::beers_verbose())
                   {
@@ -1198,9 +1200,10 @@ namespace beers
       void
       RootHeuristicPass::note_pass_found()
       {
-        m_.last_pass_found_ = false;
+        m_.latches.last_pass_found_ = false;
         for (const HeurCandidate& c : cands_)
-          m_.last_pass_found_ = m_.last_pass_found_ || in_hand(c);
+          m_.latches.last_pass_found_ =
+            m_.latches.last_pass_found_ || in_hand(c);
       }
 
       void
@@ -1219,8 +1222,9 @@ namespace beers
                         << " attained: remaining root heuristics skipped)\n";
               break;
             case StopReason::kBudget:
-              std::cout << "  (heuristic budget " << m_.heur_pool_
-                        << "s spent (" << m_.heur_spent_ << "s), wall left "
+              std::cout << "  (heuristic budget " << m_.budget.heur_pool_
+                        << "s spent (" << m_.budget.heur_spent_
+                        << "s), wall left "
                         << wall_left_now() << "s: chain stopped)\n";
               break;
             case StopReason::kNone:
@@ -1235,7 +1239,8 @@ namespace beers
         // results, but a line on the log all the same.  Keying this on the
         // table alone left that line stranded mid-table.
         data_in_->user_printed_log =
-          !m_.heur_results_.empty() || stop_reason() != StopReason::kNone;
+          !m_.results.heur_results_.empty()
+          || stop_reason() != StopReason::kNone;
       }
 
       // The one call point: one object, one round, and it dies here -- so

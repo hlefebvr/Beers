@@ -648,7 +648,7 @@ Mechanism:
   cannot remove an objective cut, and a reused instance would carry warm
   bases, so a lane stays cold on the second (`root_done_portfolio`) pass
   only by rebuilding.  `padm_run_lane` touches no manager state -- no
-  `padm_problem_`, no pool draw, no table row, no injection; the MIP thread
+  `PadmState::problem`, no pool draw, no table row, no injection; the MIP thread
   records the rows at the join.  By default a lane writes nothing to
   `std::cout` (block output off; PADM's progress lines go to stderr only
   under `BEERS_PADM_DEBUG`); every exception (bad_alloc on a giant

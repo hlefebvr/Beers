@@ -59,13 +59,15 @@ namespace beers
                      HighsCallbackInput* data_in)
       {
         // ONE anchor per callback: every wall cap below reads
-        // heur_.wall_left(), which measures from here.  See note_callback_entry.
-        heur_.note_callback_entry(data_out);
+        // heur_.budget.wall_left(), which measures from here.  See
+        // note_callback_entry.
+        heur_.budget.note_callback_entry(data_out);
         // Before any engine (and any PADM instance) is built on this call.
         adopt_effective_bounds(data_out);
         // User heuristics' reset hook, once per solve, before their first
         // run() (none registered: never entered).
-        if (!heur_.user_heuristics_.empty() && !heur_.user_solve_started_)
+        if (!heur_.user.heuristics.empty()
+            && !heur_.user.user_solve_started_)
           user_solve_start(data_out);
         switch (call_point)
           {
@@ -89,8 +91,7 @@ namespace beers
       {
         if (a.size() != b.size())
           return true;
-        Real tol = Real(1e-6);
-        v_.model.getOptionValue("mip_feasibility_tolerance", tol);
+        const Real tol = heur_.options.feasibility_tol;
         for (size_t i = 0; i < a.size(); ++i)
           if (std::fabs(a[i] - b[i]) > tol)
             return true;
@@ -101,9 +102,9 @@ namespace beers
       KktHeuristics::root_lp_heuristics(const HighsCallbackOutput* data_out,
                          HighsCallbackInput* data_in)
       {
-        if (heur_.heur_root_done_)
+        if (heur_.latches.heur_root_done_)
           return;
-        heur_.heur_root_seed_ = data_out->mip_solution;
+        heur_.latches.heur_root_seed_ = data_out->mip_solution;
         // Two latches, because "the portfolio has had its shot" and "the
         // portfolio completed" are different questions and the two consumers
         // ask different ones.
@@ -122,13 +123,13 @@ namespace beers
         // root_done_heuristics exactly one more attempt, from the
         // cut-strengthened end-of-root vertex.  Bounded (both call points
         // fire at most once per root) and free on the success path.
-        heur_.heur_root_attempted_ = true;
+        heur_.latches.heur_root_attempted_ = true;
         // With the built-in root heuristics off the pass holds only the user
         // heuristics; with none of those either there is nothing to run.
-        if (heur_.builtin_root_
-            || heur_.has_user(unsigned(HeuristicCallPoint::kRoot)))
+        if (heur_.latches.builtin_root_
+            || heur_.user.has_user(unsigned(HeuristicCallPoint::kRoot)))
           run_root_heuristic_pass(data_out, data_in);
-        heur_.heur_root_done_ = true;
+        heur_.latches.heur_root_done_ = true;
       }
 
       void
@@ -142,38 +143,41 @@ namespace beers
       KktHeuristics::root_done_portfolio(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in)
       {
-        if (!heur_.heur_root_done_)
+        if (!heur_.latches.heur_root_done_)
           {
             // defensive: kFirstRootLp did not fire (it publishes nothing
             // when the first root LP came back without a usable point)
-            heur_.heur_root_seed_ = data_out->mip_solution;
-            heur_.heur_root_attempted_ = true;   // before the pass, as above
+            heur_.latches.heur_root_seed_ = data_out->mip_solution;
+            // before the pass, as above
+            heur_.latches.heur_root_attempted_ = true;
             // The first pass, run late: a user heuristic of either root bit
             // takes part.
             const unsigned bits = HeuristicCallPoint::kRoot
                                   | HeuristicCallPoint::kRootDone;
-            if (heur_.builtin_root_ || heur_.has_user(bits))
+            if (heur_.latches.builtin_root_ || heur_.user.has_user(bits))
               run_root_heuristic_pass(data_out, data_in, bits);
-            heur_.heur_root_done_ = true;        // after the pass, as above
-            if (heur_.builtin_root_)
+            // after the pass, as above
+            heur_.latches.heur_root_done_ = true;
+            if (heur_.latches.builtin_root_)
               dvs_nopoint(data_out, data_in, true);
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
           return;   // an incumbent exists: the tree improves it from here
         bool after_pass = false;
-        if (seed_differs(data_out->mip_solution, heur_.heur_root_seed_)
-            && (heur_.builtin_root_
-                || heur_.has_user(unsigned(HeuristicCallPoint::kRootDone))))
+        if (seed_differs(data_out->mip_solution, heur_.latches.heur_root_seed_)
+            && (heur_.latches.builtin_root_
+                || heur_.user.has_user(
+                     unsigned(HeuristicCallPoint::kRootDone))))
           {
             // a second pass from a different root point (the same point
             // would replay the first pass)
-            heur_.heur_root_seed_ = data_out->mip_solution;
+            heur_.latches.heur_root_seed_ = data_out->mip_solution;
             run_root_heuristic_pass(data_out, data_in,
                                     unsigned(HeuristicCallPoint::kRootDone));
             after_pass = true;
           }
-        if (heur_.builtin_root_)
+        if (heur_.latches.builtin_root_)
           dvs_nopoint(data_out, data_in, after_pass);
       }
 
@@ -196,7 +200,7 @@ namespace beers
         if (t >= 0.0)
           return t;
         return std::min(30.0,
-          0.1 * double(heur_.padm_opts_.nominal_time_limit));
+          0.1 * double(heur_.budget.nominal_time_limit));
       }
 
       // bilevel_dvs_no_point (default ON, feature_controls.h): the root is done (this call point is
@@ -211,28 +215,29 @@ namespace beers
                                   HighsCallbackInput* data_in,
                                   bool after_pass)
       {
-        if (!heur_.features_.bilevel_dvs_no_point || heur_.dvs_nopoint_done_)
+        if (!heur_.options.features.bilevel_dvs_no_point
+            || heur_.dvs.dvs_nopoint_done_)
           return;
-        heur_.dvs_nopoint_done_ = true;
+        heur_.dvs.dvs_nopoint_done_ = true;
         // data_out is the ENTRY snapshot: a portfolio pass run in this same
         // callback may have injected a point it does not show yet.
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30)
-            || (after_pass && heur_.last_pass_found_))
+            || (after_pass && heur_.latches.last_pass_found_))
           return;
         // the end-of-root bound is at least as tight as the first root
         // LP's (the fallback stops at it, to the solver's gap)
         if (std::fabs(data_out->mip_dual_bound) < Real(1e30))
           heur_.root_dual_bound_ = data_out->mip_dual_bound;
         std::vector<HeurCandidate> cands;
-        heur_.clear_heur_results();
+        heur_.results.clear_heur_results();
         // up to 30 s: the Heuristics row is live meanwhile on a terminal,
         // as in the root portfolio pass (stopped before the injection)
         ::beers::util::LiveRow live_row(
-          "Heuristics", [this] { return heur_.heur_progress_text(); });
+          "Heuristics", [this] { return heur_.results.heur_progress_text(); });
         dvs_from_rootlp(cands, data_out, dvs_nopoint_cap(), true, true,
                    "dvs-nopoint");
         live_row.stop();
-        if (heur_.heur_results_.empty())
+        if (heur_.results.heur_results_.empty())
           return;
         inject_best(cands, data_in, data_out->mip_primal_bound);
         print_heuristics_table();
@@ -269,7 +274,7 @@ namespace beers
       KktHeuristics::sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in)
       {
-        if (!heur_.heur_root_attempted_)
+        if (!heur_.latches.heur_root_attempted_)
           return;   // the portfolio owns the first shot -- its TURN, not its
                     // success: a portfolio that threw has still had it
         // ONE candidate vector and ONE inject_best for the round: the
@@ -279,11 +284,11 @@ namespace beers
         std::vector<HeurCandidate> cands;
         // This lane APPENDS to heur_results_ (only the portfolio pass clears
         // it), so attribution has to start where the lane did.
-        const size_t attr_from = heur_.heur_results_.size();
+        const size_t attr_from = heur_.results.heur_results_.size();
         bool ran = false;
-        if (heur_.builtin_root_)
+        if (heur_.latches.builtin_root_)
           ran = sepa_round_builtin(data_out, cands);
-        if (!heur_.user_heuristics_.empty())
+        if (!heur_.user.heuristics.empty())
           ran = sepa_round_user(data_out, data_in, cands) || ran;
         if (!ran)
           return;
@@ -310,7 +315,7 @@ namespace beers
         // EVERY separation round and paid ensure_rounding(), an O(nnz)
         // decode_key, a sepa_round_sigmas_ insert and a root_dual_bound_
         // overwrite, to then inject_best over an empty vector.
-        if (!heur_.greedy_enabled_)
+        if (!heur_.latches.greedy_enabled_)
           return false;
         if (Dimension(data_out->mip_solution.size())
             != ::beers::util::hgs_num_vars(v_.model))
@@ -320,16 +325,18 @@ namespace beers
         // own, so by the late separation rounds it disagreed with the pass
         // about how big the budget was.  With the fraction-of-limit pool the
         // re-grow is a no-op, which is the point.
-        heur_.heur_pool_ = std::max(heur_.heur_pool_, heur_.heur_pool_size());
-        if (heur_.heur_pool_ > Real(0) && heur_.heur_pool_left() <= Real(0))
+        heur_.budget.heur_pool_ =
+          std::max(heur_.budget.heur_pool_, heur_.budget.heur_pool_size());
+        if (heur_.budget.heur_pool_ > Real(0)
+            && heur_.budget.heur_pool_left() <= Real(0))
           return false;
         ensure_rounding();
         const std::string key =
-          heur_.rounding_->decode_key(data_out->mip_solution);
-        if (!heur_.sepa_round_sigmas_.insert(key).second)
+          heur_.rounding.engine->decode_key(data_out->mip_solution);
+        if (!heur_.latches.sepa_round_sigmas_.insert(key).second)
           return false;   // face already tried at an earlier round
         heur_.root_dual_bound_ = data_out->mip_dual_bound;
-        if (heur_.greedy_enabled_)
+        if (heur_.latches.greedy_enabled_)
           {
             // fresh thread: aux solves must not run on the engine thread
             // (thread-local scheduler mismatch; see polish_candidate)

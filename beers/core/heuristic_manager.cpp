@@ -1,9 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Out-of-line bodies for HeuristicManager's budget helpers (see
-///         heuristic_manager.h): the root-heuristic wall/tick pool sizing and
-///         draw-down (heur_pool_size/heur_budget/wall_left/heur_clock, ...).
-///         All heuristic STATE and the one-line accessors stay in the header.
+/// @brief  Out-of-line body of HeuristicManager::configure_root_engines (see
+///         heuristic_manager.h).  The budget, the engine state and the
+///         results table have their own files.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -14,177 +13,6 @@
 
 namespace beers::core
 {
-ServiceThread::~ServiceThread()
-      {
-        {
-          std::lock_guard<std::mutex> lk(mx_);
-          stop_ = true;
-        }
-        cv_.notify_all();
-        if (thread_.joinable()) thread_.join();
-      }
-
-void
-ServiceThread::run(const std::function<void()>& job)
-      {
-        std::lock_guard<std::mutex> call(call_mx_);
-        std::unique_lock<std::mutex> lk(mx_);
-        if (!thread_.joinable()) thread_ = std::thread([this] { loop(); });
-        job_ = &job;
-        done_ = false;
-        error_ = nullptr;
-        cv_.notify_all();
-        cv_.wait(lk, [this] { return done_; });
-        if (error_) std::rethrow_exception(error_);
-      }
-
-void
-ServiceThread::loop()
-      {
-        std::unique_lock<std::mutex> lk(mx_);
-        for (;;)
-          {
-            cv_.wait(lk, [this] { return stop_ || job_ != nullptr; });
-            if (job_ == nullptr) return;   // stop_ and nothing pending
-            const std::function<void()>* job = job_;
-            job_ = nullptr;
-            lk.unlock();
-            std::exception_ptr error;
-            try { (*job)(); }
-            catch (...) { error = std::current_exception(); }
-            lk.lock();
-            error_ = error;
-            done_ = true;
-            cv_.notify_all();
-          }
-      }
-
-HeuristicManager::Real
-HeuristicManager::heur_pool_left() const
-      {
-        return std::max(Real(0), heur_pool_ - heur_spent_);
-      }
-
-HeuristicManager::Real
-HeuristicManager::heur_pool_size() const
-      {
-        // Strict parse: a word (off, ...) warns and keeps 0.05.  A number
-        // <= 0 stops the run at startup (retired_environment_error).
-        const Real frac =
-          Real(::beers::util::beers_env_number("BEERS_HEUR_POOL_FRAC",
-                                                      0.05));
-        return std::max(Real(2), frac * padm_opts_.bnb_time_limit);
-      }
-
-HeuristicManager::Real
-HeuristicManager::heur_clock(const HighsCallbackOutput* d)
-      {
-        return det_effort()
-          ? Real(d->synthetic_ticks) / det_ticks_per_sec()
-          : Real(d->running_time);
-      }
-
-void
-HeuristicManager::note_callback_entry(const HighsCallbackOutput* d)
-      {
-        heur_wall_at_entry_ = Real(d->running_time);
-        heur_wall_anchor_   = std::chrono::steady_clock::now();
-        heur_wall_valid_    = true;
-      }
-
-HeuristicManager::Real
-HeuristicManager::wall_left(const HighsCallbackOutput* d) const
-      {
-        const Real limit = wall_budget_ >= Real(0)
-          ? wall_budget_ : padm_opts_.bnb_time_limit;
-        if (!heur_wall_valid_)              // no entry recorded: fall back to
-          return limit                      // the snapshot, never worse than
-                 - Real(d->running_time);   // the old behaviour
-        return limit - heur_wall_at_entry_
-          - std::chrono::duration<Real>(
-              std::chrono::steady_clock::now() - heur_wall_anchor_).count();
-      }
-
-HeuristicManager::Real
-HeuristicManager::heur_budget(Real cap, Real floor,
-                       const HighsCallbackOutput* d) const
-      {
-        // Keep the nominal work allowance independent of elapsed wall time.
-        // Each engine separately receives the live global hard deadline.
-        // Wall mode retains its optional phase-cap clamp.
-        const Real tick_left = bnb_time_left(d);
-        Real left = tick_left;
-        if (!det_effort())
-          {
-            left = std::min(left, std::max(Real(0), wall_left(d)));
-          }
-        return std::max(floor, std::min(cap, left));
-      }
-
-HeuristicManager::UserHeuristic&
-HeuristicManager::add_user_heuristic(std::shared_ptr<BilevelHeuristic> h)
-      {
-        UserHeuristic u;
-        u.h = std::move(h);
-        u.name = u.h->name();
-        if (u.name.empty())
-          u.name = "user";
-        // Names key the table's injection star and the attribution lines,
-        // so two entries must never share one.
-        {
-          const std::string base = u.name;
-          int k = 2;
-          auto taken = [&](const std::string& n) {
-            for (const UserHeuristic& o : user_heuristics_)
-              if (o.name == n) return true;
-            return false;
-          };
-          while (taken(u.name))
-            u.name = base + "#" + std::to_string(k++);
-        }
-        u.tag = "[" + u.name + "]";
-        u.sched = u.h->schedule();
-        u.letter = validate_source_letter(u.sched.source_letter, u.name);
-        user_heuristics_.push_back(std::move(u));
-        return user_heuristics_.back();
-      }
-
-bool
-HeuristicManager::has_user(unsigned call_point_bits) const
-      {
-        for (const UserHeuristic& u : user_heuristics_)
-          if (!u.disabled && (u.sched.call_points & call_point_bits) != 0)
-            return true;
-        return false;
-      }
-
-char
-HeuristicManager::validate_source_letter(char c, const std::string& name)
-      {
-        // Every letter a built-in MipSolutionSource prints (HighsMipSolverData::
-        // solutionSourceToString), upstream's and the fork's, both cases --
-        // 'U' included ("Unbounded").  A user letter must not be mistaken
-        // for any of them, so the default is 'E' (external).
-        static const std::string kBuiltin = "ABCDFGHIJLNOPRSTUWXZlpuz";
-        const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-                           || (c >= '0' && c <= '9');
-        if (alnum && kBuiltin.find(c) == std::string::npos)
-          return c;
-        std::cerr << "[user-heur] " << name << ": source letter '"
-                  << (c ? std::string(1, c) : std::string("\\0"))
-                  << "' is not available (used by a built-in source, or not "
-                     "alphanumeric); using 'E'\n";
-        return 'E';
-      }
-
-bool
-HeuristicManager::node_heur_pool_exhausted() const
-      {
-        return node_heur_wall() >=
-               kNodeHeurPoolFrac * padm_opts_.bnb_time_limit;
-      }
-
-
 // Decide which root engines run, and under what gates, from the instance's
 // own shape (the leader/follower coupling fraction) and the PADM options.
 // Lives here rather than on the reformulation because every value it writes
@@ -194,7 +22,6 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
                                          const PadmRootOptions& opts,
                                          const FeatureControlFields& features)
       {
-        features_ = features;
         // Greedy follower-response heuristic, peer of PADM, at every thread
         // count.  It runs FIRST, ahead of PADM: it targets large
         // pure-continuous LP-LP models where PADM does not complete a single
@@ -210,7 +37,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         // air04-0.1 at -j 4 that was 396 s of a 400 s limit in root PADM,
         // 31 tree nodes, time limit -- against 11.5 s with greedy first.
         // bilevel_greedy=off opts out.
-        greedy_enabled_ = features.bilevel_greedy;
+        latches.greedy_enabled_ = features.bilevel_greedy;
 
         // ---- Coupling gate -------------------------------------------------
         // Greedy completes a fixed leader to the follower's response.  What
@@ -293,14 +120,14 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           const Index ul_rows = Index(data.ul_num_primal_constraints);
           const Index ll_rows = Index(data.ll_num_primal_constraints);
           const Index total_rows = ul_rows + ll_rows;
-          coupling_frac_ = total_rows > 0
+          greedy.coupling_frac_ = total_rows > 0
             ? Real(coupling_rows.size()) / Real(total_rows) : Real(0);
           if (::beers::util::beers_env_on("BEERS_COUPLING_DIAG", false))
             std::cout << "[coupling] ul_rows=" << ul_rows
                       << " ul_rows_with_ll_vars=" << coupling_rows.size()
                       << " ll_rows=" << ll_rows
                       << " total=" << total_rows
-                      << " coupling_frac=" << coupling_frac_ << "\n";
+                      << " coupling_frac=" << greedy.coupling_frac_ << "\n";
           // The SWEEP threshold: unchanged at 0.10, where the hit table put
           // it.  Raising it would hand the sweep back to instances whose
           // fraction lies in (0.10, 0.15], which no measurement asked for.
@@ -311,7 +138,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           // nothing, and its four improvements did not survive a re-run with
           // it disabled -- so `coupling_gated` now decides only whether
           // greedy runs AT ALL (see the completion gate below).
-          const bool coupling_gated = coupling_frac_ > coupling_max;
+          const bool coupling_gated = greedy.coupling_frac_ > coupling_max;
           // The gate now stops the COMPLETION too, not just the sweep, and
           // that is a REVERT: before the follower-completion merge
           // `coupling > coupling_max` disabled greedy-root entirely.  The
@@ -347,21 +174,22 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
           // after PADM above 0.15 if it is off above 0.10 -- and that path
           // has since been DELETED.  The chain has one order: completion,
           // then PADM.
-          const bool completion_gated = coupling_gated && greedy_enabled_;
+          const bool completion_gated =
+            coupling_gated && latches.greedy_enabled_;
           if (completion_gated)
             {
               if (opts.root && ::beers::util::beers_verbose())
-                std::cout << "[greedy-root] disabled: " << coupling_frac_
+                std::cout << "[greedy-root] disabled: " << greedy.coupling_frac_
                           << " of all rows are upper-level rows containing "
                              "lower-level variables (> " << coupling_max
                           << ")\n";
-              greedy_enabled_ = false;
+              latches.greedy_enabled_ = false;
             }
         }
 
         // LP-point rounding (side-fix + polish), the cheapest peer: one
         // warm LP per root point.  bilevel_rounding=off opts out.
-        rounding_enabled_ = features.bilevel_rounding;
+        latches.rounding_enabled_ = features.bilevel_rounding;
         // The two rounding lanes did OPPOSITE jobs and the 434 attribution
         // sweep separated them cleanly.  Only ONE is left:
         //

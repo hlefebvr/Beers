@@ -199,7 +199,7 @@ object), so they apply to it on every simplex solver:
   fire's remaining effort x `BEERS_TICKS_PER_SEC`)), not on a callback on a
   concrete `Highs`;
 - one wall deadline per FIRE (`BilevelRounding::run`'s `wall_left`, from
-  `HeuristicManager::wall_left`) is shared by all its solves; in deterministic
+  `HeuristicBudget::wall_left`) is shared by all its solves; in deterministic
   mode it is the `-t` wall left only, because the current contract above
   supersedes the relative `kHeurWallFactor` nets (#30 removed them from DVS,
   the user services and the PADM lanes in deterministic mode; #31's
@@ -220,7 +220,7 @@ Under `BEERS_DETERMINISTIC` an auxiliary LP that can run into its budget stops
 on WORK: a `kCallbackSimplexInterrupt` callback compares the model's
 `cumulativeSyntheticTick()` with a per-solve stop tick.  Its `time_limit` is
 only a wall safety net, and every site clamps that net to the `-t` wall left
-(`HeuristicManager::wall_left`).  The nets are NOT uniform (in this tree:
+(`HeuristicBudget::wall_left`).  The nets are NOT uniform (in this tree:
 the relative parts apply in wall mode only, see above):
 
 | Site | Wall net under `BEERS_DETERMINISTIC` |
@@ -249,14 +249,14 @@ offset for every request.
 
 ## Size effort budgets from deterministic quantities only
 
-`padm_opts_.bnb_time_limit` is `-t` minus the WALL preparation time
+`HeuristicBudget::bnb_time_limit` is `-t` minus the WALL preparation time
 (`set_heuristic_time_budget`), so any budget sized from it moves with machine
 load in its last digits.  That is invisible until a heuristic runs to the
 cap: then the stop tick of its last LP moves with it.  mine-90-10_50_50 at
 `-j 1 -t 60` showed exactly that in the no-point DVS fallback (lp_iters
 82,068-82,084, `result=time-nofeas`); the wall safety net never bound.
-`dvs_nopoint_cap()` now reads `padm_opts_.nominal_time_limit`, the `-t` as
-given, and `beers_dvs_nopoint_repro` repeats that run three times.
+`dvs_nopoint_cap()` reads `HeuristicBudget::nominal_time_limit`, the `-t`
+as given, and `beers_dvs_nopoint_repro` repeats that run three times.
 
 Still sized from `bnb_time_limit` (effort budgets that can carry load-dependent
 digits when they bind exactly; in this tree wall mode only, since
@@ -269,7 +269,7 @@ work):
   left of the soft root pool, which is drawn down in WALL seconds by the
   engines ahead of PADM, so the cap carries their wall time -- the accepted
   cost of the 2026-09-19 decision recorded at `charge_heur_spent` in
-  `heuristic_manager.h`;
+  `heuristic_budget.h`;
 - the PADM lane cap, `heur_pool_` = max(2, 0.05 x `bnb_time_limit`)
   (`BEERS_HEUR_POOL_FRAC`; the lane launch): the pass-entry pool, never drawn
   down, whose load-dependent digits come from the wall-reduced

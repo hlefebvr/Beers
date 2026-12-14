@@ -1937,7 +1937,7 @@ gap is 1.13x the branch before seed-paired (2 of 5 seeds lose it) and up to 1.5x
 panels: the same binary and seed gave 1.42 and 1.93 % on seed 2 in different panels (within
 a panel both launch orders agree), so treat nw04 deltas below ~1.5x as noise. A 5 % node
 heuristic pool recovered 1 of 5 seeds (gap 0.95x). The pool stays at 2 %
-(`kNodeHeurPoolFrac`, `heuristic_manager.h`):
+(`kNodeHeurPoolFrac`, `heuristic_budget.h`):
 the cost is the budget binding as written, not a measurement error.
 
 ---

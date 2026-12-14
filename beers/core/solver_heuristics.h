@@ -35,8 +35,8 @@ namespace beers
     public:
       using Real            = KktReformulation::Real;
       using Index           = KktReformulation::Index;
-      using PadmRootOptions = HeuristicManager::PadmRootOptions;
-      using HeurResult      = HeuristicManager::HeurResult;
+      using PadmRootOptions = ::beers::core::PadmRootOptions;
+      using HeurResult      = HeuristicResults::HeurResult;
 
       // `problem` must outlive this object.
       explicit SolverHeuristics(KktReformulation& problem);
@@ -52,11 +52,11 @@ namespace beers
       void
       add_user_heuristic(std::shared_ptr<BilevelHeuristic> h);
       std::size_t num_user_heuristics() const
-      { return heur_.user_heuristics_.size(); }
+      { return heur_.user.heuristics.size(); }
       std::vector<std::string> user_heuristic_names() const
       {
         std::vector<std::string> n;
-        for (const auto& u : heur_.user_heuristics_) n.push_back(u.name);
+        for (const auto& u : heur_.user.heuristics) n.push_back(u.name);
         return n;
       }
 
@@ -69,7 +69,7 @@ namespace beers
       setup_root_heuristics(const PadmRootOptions& opts);
 
       // Re-base the heuristic wall budgets on the REDUCED B&B budget (-t
-      // minus preparation).  padm_opts_.bnb_time_limit is captured at
+      // minus preparation).  The budget's bnb_time_limit is captured at
       // setup_root_heuristics time -- before prep_total exists -- and every
       // heuristic cap of the form bnb_time_limit - running_time measures
       // against the HiGHS MIP timer, which only starts after prep; left

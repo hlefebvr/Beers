@@ -62,8 +62,8 @@ namespace beers
     using RelaxationMode = beers::padm_heuristic::RelaxationMode;
 
     // The component reads the reformulation through its const view (v_)
-    // and keeps all heuristic state (padm_opts_, heur_results_, the node
-    // budgets and backoffs, the cached PADM problem, greedy/rounding
+    // and keeps all heuristic state (options, budget, latches, results
+    // table, the node cadences, the cached PADM problem, greedy/rounding
     // engines) on the HeuristicManager (heur_) that SolverHeuristics owns.
     //
     // LIFETIME RULE: instances are EPHEMERAL temporaries built by
@@ -360,10 +360,10 @@ namespace beers
       // ---- user-defined heuristics (bilevel_heuristic.h) -----------------
       //
       // Everything below runs only when the caller registered a heuristic
-      // (HeuristicManager::user_heuristics_ non-empty); every dispatch site
+      // (UserHeuristicState::heuristics non-empty); every dispatch site
       // is guarded on that, which is what keeps a solve without
       // registrations byte-identical.
-      using UserHeuristic = HeuristicManager::UserHeuristic;
+      using UserHeuristic = UserHeuristicState::UserHeuristic;
       // Hard cap on the certifications one root / sepa call of a user
       // heuristic buys at its end (both modes), and on the unexamined user
       // candidates one inject_best certifies.
@@ -791,11 +791,11 @@ namespace beers
         const PadmBuildInputs* build = nullptr;
         const std::atomic<bool>* stop = nullptr;
       };
-      // Thread-safe by construction: reads data_ and padm_opts_ (both fixed
+      // Thread-safe by construction: reads data_ and the options (both fixed
       // during the pass) and the spec, builds and destroys its own
       // instance on the calling thread (threads = 1: run it on a fresh
       // thread, whose HiGHS scheduler is its own), prints nothing to
-      // std::cout, and touches no manager state -- no padm_problem_, no
+      // std::cout, and touches no manager state -- no PadmState::problem, no
       // heur_spent_, no heuristics-table row, no injection.  Every failure,
       // bad_alloc included, returns an empty candidate.
       HeurCandidate
@@ -813,8 +813,8 @@ namespace beers
                      const PadmBuildInputs& build) const;
 
       // Greedy compute step (thread-safe: reads data_out and data_, solves
-      // its own follower LP, writes only into greedy_; never touches data_in
-      // or model_), so it runs on its own async thread.
+      // its own follower LP, writes only into GreedyState::engine; never
+      // touches data_in or model_), so it runs on its own async thread.
       // Threshold is the host primal bound only; the final best-of decision
       // against PADM's injected objective happens in the inject step.
       bool

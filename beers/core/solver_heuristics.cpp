@@ -34,7 +34,7 @@ SolverHeuristics::~SolverHeuristics()
 void
 SolverHeuristics::set_heuristic_time_budget(Real bnb_budget)
       {
-        heur_.set_budget_after_preparation(bnb_budget);
+        heur_.budget.set_budget_after_preparation(bnb_budget);
       }
 
 void
@@ -47,23 +47,23 @@ SolverHeuristics::print_heuristics_summary()
 void
 SolverHeuristics::install_greedy(const PadmRootOptions& opts)
       {
-        if (heur_.greedy_enabled_)
+        if (heur_.latches.greedy_enabled_)
           {
             const KktView v = problem_.heuristic_view();
-            heur_.greedy_.reset(
+            heur_.greedy.engine.reset(
               new greedy::BilevelGreedy(v.model, v.data, v.greedy_dom_shift()));
-            if (!heur_.greedy_->ok())
+            if (!heur_.greedy.engine->ok())
               {
                 if (::beers::util::beers_verbose())
                   std::cout << "[greedy-root] no lower level detected; "
                                "disabled\n";
-                heur_.greedy_.reset();
-                heur_.greedy_enabled_ = false;
+                heur_.greedy.engine.reset();
+                heur_.latches.greedy_enabled_ = false;
               }
-            else if (opts.root && heur_.greedy_->fc_num_elastic() > 0 &&
+            else if (opts.root && heur_.greedy.engine->fc_num_elastic() > 0 &&
                      ::beers::util::beers_verbose())
               std::cout << "[greedy-root] completion tie-break armed ("
-                        << heur_.greedy_->fc_num_elastic()
+                        << heur_.greedy.engine->fc_num_elastic()
                         << " coupling upper-level rows)\n";
           }
 
@@ -74,7 +74,7 @@ SolverHeuristics::add_user_heuristic(std::shared_ptr<BilevelHeuristic> h)
       {
         if (!h)
           throw std::invalid_argument("add_heuristic: null heuristic");
-        heur_.add_user_heuristic(std::move(h));
+        heur_.user.add_user_heuristic(std::move(h));
       }
 
 void
@@ -82,7 +82,7 @@ SolverHeuristics::setup_root_heuristics(const PadmRootOptions& opts)
       {
         // bilevel_root_heuristics: the bilevel side reads the manager's flag,
         // the MIP side (CLNS, root overlay) the KKT model's option.
-        heur_.builtin_root_ =
+        heur_.latches.builtin_root_ =
           problem_.feature_controls().bilevel_root_heuristics;
         // no node queries unless a node engine below asks for them
         problem_.set_mip_node_query_frequency(0);
@@ -92,12 +92,13 @@ SolverHeuristics::setup_root_heuristics(const PadmRootOptions& opts)
         // ever built (nor the sepa lane that shares it).  PADM stays
         // configured -- node PADM is not a root heuristic -- and builds its
         // persistent instance at the first node run instead (padm_run_node).
-        if (!heur_.builtin_root_)
-          heur_.greedy_enabled_ = false;
-        const bool user_heurs = !heur_.user_heuristics_.empty();
+        if (!heur_.latches.builtin_root_)
+          heur_.latches.greedy_enabled_ = false;
+        const bool user_heurs = !heur_.user.heuristics.empty();
 
-        if (!opts.root && opts.node_freq == 0 && !heur_.greedy_enabled_ &&
-            !heur_.rounding_enabled_
+        if (!opts.root && opts.node_freq == 0 &&
+            !heur_.latches.greedy_enabled_ &&
+            !heur_.latches.rounding_enabled_
             && !user_heurs)
           return;
         // The same heuristics run in both relaxations (issue #104): under
@@ -123,7 +124,10 @@ SolverHeuristics::setup_root_heuristics(const PadmRootOptions& opts)
                       << " integer leader column" << (n_int == 1 ? "" : "s")
                       << "\n";
           }
-        heur_.padm_opts_ = opts;
+        heur_.options = HeuristicOptions::resolve(
+          opts, problem_.feature_controls(), problem_.kkt_model());
+        heur_.budget.bnb_time_limit     = opts.bnb_time_limit;
+        heur_.budget.nominal_time_limit = opts.nominal_time_limit;
 
         install_greedy(opts);
 
@@ -134,21 +138,22 @@ SolverHeuristics::setup_root_heuristics(const PadmRootOptions& opts)
         // the root run off it builds its instance at its first node run.
         if (opts.node_freq > 0)
           problem_.set_mip_node_query_frequency(opts.node_freq);
-        else if (heur_.has_user(unsigned(HeuristicCallPoint::kNode)))
+        else if (heur_.user.has_user(unsigned(HeuristicCallPoint::kNode)))
           {
             // No built-in node engine publishes node points: the kNode user
             // heuristics own the cadence -- the smallest node_freq among
             // them, in evaluated open nodes (HeuristicSchedule::node_freq).
             long long k = 0;
-            for (const auto& u : heur_.user_heuristics_)
+            for (const auto& u : heur_.user.heuristics)
               if (!u.disabled && (u.sched.call_points
                                   & unsigned(HeuristicCallPoint::kNode)))
                 {
                   const long long f = std::max(1, u.sched.node_freq);
                   k = k == 0 ? f : std::min(k, f);
                 }
-            heur_.user_node_pub_freq_ = std::max(1LL, k);
-            problem_.set_mip_node_query_frequency(heur_.user_node_pub_freq_);
+            heur_.user.user_node_pub_freq_ = std::max(1LL, k);
+            problem_.set_mip_node_query_frequency(
+              heur_.user.user_node_pub_freq_);
           }
         // The MIP core drives the heuristics through the MipHeuristicHook
         // at its native call points (first root LP before separation, per

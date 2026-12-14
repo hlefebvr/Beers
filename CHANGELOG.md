@@ -66,6 +66,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 - The Beers memory limits, reported tallies and log display state of
   `HighsMipSolverData` are held in three Beers structs, `MipLimits`,
   `MipCounters` and `MipDisplay` under `beers/mip` (#478).
+- The heuristic state on `HeuristicManager` is held in parts: the budget
+  (`HeuristicBudget`), the one-shot latches (`HeuristicLatches`), the root
+  heuristics table (`HeuristicResults`) and one state struct per engine
+  (PADM, greedy, rounding, DVS, user heuristics); the heuristic options (the
+  PADM options, the feature controls, the KKT model's feasibility tolerance,
+  gap tolerances and value limit) are resolved once at the heuristic setup
+  into `HeuristicOptions` instead of being read from the model at each call
+  (#487).
 - The C++ test programs under `beers/check` share their support code (check
   styles, tolerance compares, check-LP reading, scheduler attach, output
   capture) through `TestUtil.hpp`, `LpRouteTestSupport.hpp` and

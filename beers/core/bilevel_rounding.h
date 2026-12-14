@@ -94,7 +94,7 @@ namespace beers
         // fixed at ROUNDED values, so a fractional-integer candidate may
         // polish infeasible -- which just discards it, never unsounds it.
         //
-        // wall_left: the -t wall the caller has left (HeuristicManager::
+        // wall_left: the -t wall the caller has left (HeuristicBudget::
         // wall_left); it is the deadline of the whole FIRE, counted from
         // run()'s entry and shared by every polish solve of the fire.
         // +inf = no deadline.

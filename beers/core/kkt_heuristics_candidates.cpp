@@ -173,12 +173,13 @@ namespace beers
                   std::cerr << "[heur-inject] " << c.tag << " obj " << c.obj
                             << " CREATED (entry-bound inf)\n";
                 // "[round-cand]" -> "round-cand" (table row name)
-                heur_.injected_heur_ = c.tag;
-                if (heur_.injected_heur_.size() >= 2 &&
-                    heur_.injected_heur_.front() == '[' &&
-                    heur_.injected_heur_.back() == ']')
-                  heur_.injected_heur_ =
-                    heur_.injected_heur_.substr(1, heur_.injected_heur_.size() - 2);
+                heur_.results.injected_heur_ = c.tag;
+                if (heur_.results.injected_heur_.size() >= 2 &&
+                    heur_.results.injected_heur_.front() == '[' &&
+                    heur_.results.injected_heur_.back() == ']')
+                  heur_.results.injected_heur_ =
+                    heur_.results.injected_heur_.substr(
+                      1, heur_.results.injected_heur_.size() - 2);
                 return;
               }
           }
@@ -191,7 +192,7 @@ namespace beers
                        const HighsCallbackOutput* data_out,
                        const char* tag)
       {
-        HeuristicManager::HeurRunning live_mark(heur_, "Polish");
+        HeuristicResults::HeurRunning live_mark(heur_.results, "Polish");
         HeurCandidate pc;
         pc.tag = tag;
         pc.producer = HeurCandidate::Producer::kRound;
@@ -239,7 +240,8 @@ namespace beers
         // effort budgets from deterministic quantities only").
         constexpr Real kPolishScanRatio = Real(1.086);
         const Real cap =
-          heur_.heur_budget(Real(5) * kPolishScanRatio, Real(1), data_out);
+          heur_.budget.heur_budget(Real(5) * kPolishScanRatio, Real(1),
+                                   data_out);
 
         const auto t0 = std::chrono::steady_clock::now();
         {
@@ -253,9 +255,11 @@ namespace beers
             // ("global scheduler has already been initialized").  A fresh
             // thread gets its own thread-local executor (this is also why
             // the greedy/rounding async lanes are safe).
-            const Real wall_left = heur_.wall_left(data_out);
+            const Real wall_left = heur_.budget.wall_left(data_out);
             auto fut = std::async(std::launch::async,
-              [&] { return heur_.rounding_->run(vec, cap, wall_left); });
+              [&] {
+                return heur_.rounding.engine->run(vec, cap, wall_left);
+              });
             bool ok = false;
             try { ok = fut.get(); }
             catch (const std::exception&) {}
@@ -264,9 +268,11 @@ namespace beers
                         << " in=" << vec_fingerprint(vec)
                         << " found=" << (ok ? 1 : 0)
                         << " obj=" << std::setprecision(17)
-                        << double(ok ? heur_.rounding_->best_obj() : Real(1e300))
+                        << double(ok ? heur_.rounding.engine->best_obj()
+                                     : Real(1e300))
                         << " out="
-                        << (ok ? vec_fingerprint(heur_.rounding_->best_full())
+                        << (ok ? vec_fingerprint(
+                                   heur_.rounding.engine->best_full())
                                : 0ULL)
                         << " src_obj=" << double(c.obj) << "\n";
             if (!ok)
@@ -278,15 +284,16 @@ namespace beers
                 // vanished from both channels.  Measured on co-100_0_100: a
                 // greedy candidate produced, the polish run, and no
                 // round-cand line in the table or the attribution.
-                pc.effort = Real(heur_.rounding_->effort_used() / det_ticks_per_sec());
+                pc.effort = Real(heur_.rounding.engine->effort_used()
+                                 / det_ticks_per_sec());
                 pc.secs = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - t0).count();
-                heur_.record_heur_result(
+                heur_.results.record_heur_result(
                   {std::string(tag).substr(1, std::strlen(tag) - 2),
                    false, Real(0), pc.secs});
                 return pc;
               }
-            const Real obj = heur_.rounding_->best_obj();
+            const Real obj = heur_.rounding.engine->best_obj();
             const Real tol =
               Real(1e-6) * std::max(Real(1), std::fabs(best_obj));
             // only worth keeping when it strictly improves on everything
@@ -295,16 +302,17 @@ namespace beers
               {
                 pc.found = true;
                 pc.obj = obj;
-                pc.full = heur_.rounding_->best_full();
+                pc.full = heur_.rounding.engine->best_full();
                 // Also keep the split halves: PADM's seed consumer
                 // (warmstart_1st) takes xy/duals, not `full`.
                 split_kkt_solution(pc.full, pc.xy, pc.duals);
               }
           }
-        pc.effort = Real(heur_.rounding_->effort_used() / det_ticks_per_sec());
+        pc.effort = Real(heur_.rounding.engine->effort_used()
+                         / det_ticks_per_sec());
         pc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        heur_.record_heur_result(
+        heur_.results.record_heur_result(
           {std::string(tag).substr(1, std::strlen(tag) - 2),
            pc.found, pc.found ? pc.obj : Real(0), pc.secs});
         return pc;
