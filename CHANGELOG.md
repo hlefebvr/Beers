@@ -46,6 +46,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The instance tests compare their answer with the instance's optimum for
+  their relaxation: `beers/check/reference_optima.txt` has a relaxation
+  column, holds the mip-lp optima the registrations wrote as literals and
+  the optima of the most-used test instances, and `check_kkt_bounds.py`
+  fails an Optimal, Infeasible or Unbounded answer it cannot judge; its
+  unused `--solver-backend` is gone.
 - The public pair branching header `beers/mip/ComplementarityBranching.h`
   reaches 4 headers instead of 100: the pair value struct has its own header,
   `beers/mip/ComplementarityPairValue.h`, and the branching header no longer

@@ -11,16 +11,17 @@
    primal start (BEERS_LP_CLEANUP primal_starts > 0), and the run must reach
    the reference optimum.
 
-usage: check_face_lane.py <beers> <instance-root> <reference_optima>
+usage: check_face_lane.py <beers> <instance-root>
 """
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-from beers_check_lib import SOLVE_FIELDS, environ_without, last_values
+from beers_check_lib import (SOLVE_FIELDS, environ_without, last_values,
+                             reference_optimum)
 
-solver, root, refs = sys.argv[1:4]
+solver, root = sys.argv[1:3]
 INSTANCE = "benchmark-interdiction/general20-20-10-20-20-4"
 base_env = environ_without("BEERS_FACE_CANON")
 base_env.update({"BEERS_LAMBDA_PROBE_STATS": "1",
@@ -56,11 +57,7 @@ def lane_counter(text, name):
     return int(found[-1])
 
 
-reference = None
-for line in Path(refs).read_text().splitlines():
-    parts = line.split()
-    if len(parts) == 2 and parts[0] == Path(INSTANCE).name:
-        reference = float(parts[1])
+reference = reference_optimum(INSTANCE, "lp-lp")
 assert reference is not None
 
 plain = run({})

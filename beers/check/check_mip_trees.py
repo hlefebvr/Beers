@@ -2,8 +2,8 @@
 """
 CTest helper: the integer-tree route.  The instance is solved with the
 given reformulation and extra options.  The run must prove an optimum
-(under -r lp-lp the reference optimum when reference_optima.txt knows the
-instance; its optima are the lp-lp ones) and must have answered tree node
+(the reference optimum when reference_optima.txt knows the instance
+under the reformulation) and must have answered tree node
 LPs on the engine: the `mip` row of the solving report's LP routes block
 with answered > 0 and a BEERS_LP_NODE_MIP_TREE line.
 
@@ -109,7 +109,7 @@ def main():
         if on["main_loads"] < 2:
             print("FAIL: the ON arm did not rebuild the route after the restart")
             ok = False
-    ref = reference_optimum(args.instance) if args.reformulation == "lp-lp" else None
+    ref = reference_optimum(args.instance, args.reformulation)
     if ok and ref is not None:
         for name, r in (("ON", on),):
             if abs(r["objective"] - ref) > REF_TOL * max(1.0, abs(ref)):

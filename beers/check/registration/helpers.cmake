@@ -171,12 +171,13 @@ endfunction()
 #                     [<property keyword of beers_test>...])
 #
 # Solves <instance> (relative to BEERS_INSTANCE_ROOT) with the beers
-# executable under check_kkt_bounds.py, which judges the reference optimum of
-# reference_optima.txt, the solver's status and exit code, and the
-# --require / --forbid patterns of the arguments.  The relaxation is lp-lp
-# unless the arguments name another (--relaxation mip-lp); a mip-lp run gets
-# BEERS_ALLOW_MIP_LP=1, the switch of the internal relaxation
-# (solver_options.md), after its other ENVIRONMENT entries.  The test
+# executable under check_kkt_bounds.py, which judges the answer against the
+# instance's optimum under the run's relaxation in reference_optima.txt
+# (which a run that ends Optimal must have), the solver's status and exit
+# code, and the --require / --forbid patterns of the arguments.  The
+# relaxation is lp-lp unless the arguments name another (--relaxation
+# mip-lp); a mip-lp run gets BEERS_ALLOW_MIP_LP=1, the switch of the internal
+# relaxation (solver_options.md), after its other ENVIRONMENT entries.  The test
 # declares the solver's thread count (--threads N) as PROCESSORS.
 #
 # NODE_LIMIT <n> among the arguments stands for the node limit
@@ -235,9 +236,7 @@ function(beers_instance_test NAME INSTANCE TIME_LIMIT)
     COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
             --kkt-solver     "$<TARGET_FILE:beers>"
             --instance       "${BEERS_INSTANCE_ROOT}/${INSTANCE}"
-            --solver-backend highs
             --time-limit     ${TIME_LIMIT}
-            --relaxation     lp-lp
             ${_args}
     ${_props})
 endfunction()

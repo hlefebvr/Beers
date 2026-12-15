@@ -1,16 +1,20 @@
-# Reference optimal objectives for the LP-LP relaxation (relaxation=lp-lp).
+# Reference optimal objectives of the check instances, per relaxation.
 #
-# Ground truth from the independent CPLEX SOS1-KKT solver (sos1_kkt_solver) and
-# cross-checked against HiGHS with presolve OFF (`-p off` since 2026-09-20;
-# before that an environment switch). Consumed by
-# check_kkt_bounds.py: for any instance listed here it asserts the returned
-# objective equals this value (and that the solver does NOT report Infeasible),
-# turning the bound-consistency test into a real correctness/regression test.
+# Format:  <instance-basename>  <relaxation>  <optimal-objective>
 #
-# Only list instances whose optimum is known exactly (converged in CPLEX and/or
-# presolve-off). Do NOT list instances that only hit the time limit.
+# <relaxation> is the -r argument of the run, lp-lp or mip-lp; an instance's
+# optimum differs between the two.  Read by beers_check_lib.reference_optimum
+# (check_kkt_bounds.py and the route checkers) and by TestCutValidity.cpp: a
+# run of a listed instance must reach this value and must not report
+# Infeasible.  check_kkt_bounds.py fails a run that ends Optimal, Infeasible
+# or Unbounded on an instance without an entry for its relaxation.
 #
-# Format:  <instance-basename>  <expected-optimal-objective>
+# Only list instances whose optimum is known exactly.  Do NOT list instances
+# that only hit the time limit.  Each block says where its values come from.
+#
+# This block: ground truth from the independent CPLEX SOS1-KKT solver
+# (sos1_kkt_solver) and cross-checked against HiGHS with presolve OFF (`-p off`
+# since 2026-09-20; before that an environment switch).
 #
 # Regression coverage:
 #   - T1-*   : the pure-integer family that presolve wrongly reported Infeasible
@@ -19,31 +23,31 @@
 #   - general*: big-M interdiction, previously silently super/sub-optimal.
 #   - bmilplib_*: the mixed-integer family broken by the (now-disabled) Phase 2.
 
-T1-6-2                      -134.688889
-bmilplib_110_10             -216.680918
-bmilplib_410_8              -163.319412
-miblp_20_20_50_0110_15_5    -285.819983
-miblp_20_20_50_0110_15_6    -566.719901
-general20-20-20-20-20-2       71.210526
-general20-20-20-20-20-5      -49.633141
-general20-20-20-20-20-8      106.373973
-general20-20-10-20-20-4     -201.513514
+T1-6-2                       lp-lp   -134.688889
+bmilplib_110_10              lp-lp   -216.680918
+bmilplib_410_8               lp-lp   -163.319412
+miblp_20_20_50_0110_15_5     lp-lp   -285.819983
+miblp_20_20_50_0110_15_6     lp-lp   -566.719901
+general20-20-20-20-20-2      lp-lp     71.210526
+general20-20-20-20-20-5      lp-lp    -49.633141
+general20-20-20-20-20-8      lp-lp    106.373973
+general20-20-10-20-20-4      lp-lp   -201.513514
 
 # Synthetic lower-level-presolve instances (hand-built, optima derived by hand;
 # see the derivation comments in beers/check/CMakeLists.txt).
-synth_dualfix                  0.0
+synth_dualfix                lp-lp           0.0
 # synth_objconst: synth_dualfix plus an objective-row RHS entry of -7.0, i.e.
 # a leader objective CONSTANT of +7.  Same optimum shifted by exactly that
 # constant, so a loader that drops HighsLp::offset_ reports 0.0 and fails.
-synth_objconst                 7.0
+synth_objconst               lp-lp           7.0
 # synth_uh_response: UL min Y - Z + 2W - 100 (objective-row RHS +100), X, Z
 # in [0,1]; LL max Y + W s.t. Y <= X, Y + X/2 <= 1.5, W <= Z, W + Z/2 <= 1.5,
 # Y, W >= 0.  Y = X, W = Z on [0,1], so the leader objective is X + Z - 100:
 # X = Z = 0, -100.
-synth_uh_response           -100.0
-synth_deadrow                  0.0
-synth_elastic                  4.0
-synth_emptyd                  -2.0
+synth_uh_response            lp-lp        -100.0
+synth_deadrow                lp-lp           0.0
+synth_elastic                lp-lp           4.0
+synth_emptyd                 lp-lp          -2.0
 # synth_release (C1.b ub-side bound RELEASE): UL min X - Y1 - Y2, X in [0,1];
 # LL max Y2 (Y1 objective-indifferent) s.t. RA: X + 3*Y1 + Y2 <= 8,
 # Y1,Y2 in [0,5].  FBBT tightens Y1's ub-interval to 8/3 < 5 (release; Y1's
@@ -51,17 +55,17 @@ synth_emptyd                  -2.0
 # columns, so dominated_bounds bails and the release is the sole pin.
 # Follower Y2 = 5, optimistic leader picks Y1 = 1 at X = 0, so UL =
 # (4/3)*X - 6 is minimized at X = 0, optimum -6.
-synth_release                 -6.0
+synth_release                lp-lp          -6.0
 # synth_c1c (C1.c elastic-chain flip): UL min -X + Y + 2*S + Z, X in [0,1];
 # LL max -10*S + Z s.t. RF1: -X + 5*Y - S <= 2, RC: X + Z <= 6, Y in [1,10],
 # S >= 0, Z in [0,5].  FBBT floors S at 2 > 0, so mu_lb_S := 0 pins
 # lambda_RF1 = 10 and RF1 flips to '='; RC stays a live inequality (control).
 # Follower Y = 1, S = 3-X, Z = 5; UL = 12 - 3*X is minimized at X = 1.
-synth_c1c                      9.0
+synth_c1c                    lp-lp           9.0
 # synth_glstand (duality fixing): UL min -X + Y, X in [0,4]; LL min 3*Y
 # s.t. RF: -X + Y <= 0, Y in [0,5].  Duality fixing pins Y at lb 0
 # (follower min 3*Y); UL = -X is minimized at X = 4.
-synth_glstand                 -4.0
+synth_glstand                lp-lp          -4.0
 # synth_optimistic (optimistic ties next to presolve rules; see CMakeLists).
 # Seven independent blocks, leader Xk, follower Yk; follower MIN objective
 # 0 on every Y except Y4 (+1) and Y7 (-1); every row is a follower row.
@@ -82,18 +86,18 @@ synth_glstand                 -4.0
 #      exactly at X7 = 0, where row and bound are both tight).  Unique
 #      follower Y7 = 2 - X7 -> -2.
 # Optimistic total -16.5 (pessimistic: B1-B5 contribute 0 -> -2.5).
-synth_optimistic             -16.5
+synth_optimistic             lp-lp         -16.5
 # synth_ulfix (bilevel_presolve_compl_dual_fixing): UL min XP + 2*XQ - XC - Y1 s.t. leader rows
 # U1: XP + XQ <= 3, U2: XP + 2*XQ <= 4, XP, XQ in [0,5], XC in [0,3]; LL min
 # 0*Y1 s.t. RL: XC + Y1 <= 4, Y1 in [0,5].  XP, XQ are decoupled with
 # nonnegative cost -> 0.  Follower tie: optimistic Y1 = 4 - XC, so the
 # leader objective is -XC - (4 - XC) = -4 for every XC.
-synth_ulfix                   -4.0
+synth_ulfix                  lp-lp          -4.0
 # synth_dualfix_inf: synth_ulfix's shape with XF in [-5, +inf), cost 0,
 # coefficient -1 in both leader rows (no up-lock, no upper bound) and XP in
 # [0,5], cost 1.  XF can always absorb U1/U2, XP = 0; follower tie as in
 # synth_ulfix -> -4.
-synth_dualfix_inf             -4.0
+synth_dualfix_inf            lp-lp          -4.0
 
 # Zero-link SD-template carrier (root SD aggregation delivery contract; see
 # TestSdRootAggDelivery.cpp and the CMake comment).  Derivation by hand:
@@ -106,7 +110,7 @@ synth_dualfix_inf             -4.0
 # optimistic and pessimistic readings coincide.  Substituting it, RU1 becomes
 # X <= 1 and the leader objective is -2*X + 1, decreasing in X, so X = 1 and
 # the optimum is -2 + 1 = -1.
-synth_nolink                  -1.0
+synth_nolink                 lp-lp          -1.0
 
 # SD link-gate C1/C2 coverage (the root gate in SdRootAggregate).
 # Constructed so the one lower-level link is covered ONLY by the complementarity-
@@ -124,13 +128,13 @@ synth_nolink                  -1.0
 # so C1 covers the link and the default (mix on) installs it.  Both gate paths
 # must return 2.0 -- the _classicgate arm (BEERS_SD_GATE_MIX=0) proves the C1
 # acceptance changes no optimum.
-synth_gatemix                  2.0
+synth_gatemix                lp-lp           2.0
 
 # Gated network where the exact SD row, the reachability and closed-form dual
 # bounds, the C1.d pins and the lazy capacity cuts all fire (#182).  Optimum by
 # brute force: every binary leader point within the leader budget, follower LP
 # solved exactly; leader objective = follower value (zero-sum).
-synth_sdjoint                  0.5
+synth_sdjoint                lp-lp           0.5
 
 # Gate budget row with an idle column (issue #181).  All four: a gated
 # network (cap rows a_v + y_v <= 1, edge rows a_head - a_tail - x_g <= 0,
@@ -153,10 +157,10 @@ synth_sdjoint                  0.5
 # y_T = 1 leaves one gate, a sum 1; every other choice gives 3 or 4.  Optimum
 # 1; before the fix the cut assumed two gate units and the solver returned
 # Optimal 3.
-synth_gatebud_clean            2.0
-synth_gatebud_attract          0.0
-synth_gatebud_forced           0.0
-synth_gatebud_lb               1.0
+synth_gatebud_clean          lp-lp           2.0
+synth_gatebud_attract        lp-lp           0.0
+synth_gatebud_forced         lp-lp           0.0
+synth_gatebud_lb             lp-lp           1.0
 
 # Gated-network interdiction (BOBILib network-interdiction/inter-fire), vendored
 # so the bilevel_sd_exact_row regression net runs without an external checkout. Optima
@@ -164,8 +168,100 @@ synth_gatebud_lb               1.0
 # baseline incumbent, which reaches the same primal but cannot close the gap
 # within 30s (dual 7.97 and 7.0 respectively) -- that gap is what makes these
 # two discriminating for the feature.
-tree-25_1-3-3_001             13.0
-rndgraph-25_1-3-3_002         15.0
+tree-25_1-3-3_001            lp-lp          13.0
+rndgraph-25_1-3-3_002        lp-lp          15.0
 # Issue #459 regression (root closed by the CLNS ladder at seed 4); Optimal
 # on seeds 0-9 under lp-lp and mip-lp.
-rndgraph-25_2-2-2_015         19.0
+rndgraph-25_2-2-2_015        lp-lp          19.0
+
+# The optima the instance tests' registrations (beers/check/registration/)
+# state for their instances; the derivations of the synthetic ones stay in
+# the comments there (by hand, or by brute force over the binary leader
+# points).
+OR10x100-0.50_10.dat-50              lp-lp       26100.1384554
+rndgraph-50_1-3-3_002                lp-lp                   9
+rndgraph-50_1-3-3_012                lp-lp   9.857142857142858
+synth_intbound_fbbt                  lp-lp      4.454545454545
+synth_release_dualred_inf            lp-lp                  -1
+synth_release_dualred_opt            lp-lp     47.333333333333
+synth_sd_capguard                    lp-lp                   1
+synth_sd_fold_tolerance_inf          lp-lp                 7.6
+synth_sd_fold_tolerance_lit          lp-lp               -54.5
+synth_sd_margin_doubleton            lp-lp    -37.571428571429
+synth_sd_rowwise_lb01997             lp-lp                  69
+synth_sd_rowwise_lb02104             lp-lp                13.4
+synth_sd_rowwise_mix10714            lp-lp                  47
+synth_sd_rowwise_ub02086             lp-lp                 -61
+synth_sd_rowwise_ub03936             lp-lp                 -16
+synth_sdcover_free                   lp-lp                   4
+synth_sdcover_llrow                  lp-lp                   5
+synth_sdcover_llrow_declared         lp-lp                   5
+synth_sdcover_objleg                 lp-lp                   6
+synth_sdcover_rhsleg                 lp-lp                   4
+synth_sdcover_ulrow                  lp-lp                   5
+
+K5050W12.KNP                         mip-lp               4562
+T1-6-2                               mip-lp     -134.666666667
+interKP-400-100-4-4                  mip-lp               4755
+interdiction45-3                     mip-lp      558.691176471
+miblp_20_15_50_0110_10_10            mip-lp        -165.947368
+miblp_20_20_50_0110_15_5             mip-lp        -274.985580
+rndgraph-50_1-3-3_012                mip-lp  9.857142857142858
+synth_compl_row_int_round            mip-lp                 -4
+synth_compl_row_int_scale            mip-lp                  2
+synth_intbound_fbbt                  mip-lp                  5
+synth_intbound_frac                  mip-lp                  5
+synth_presolve_rowpair_live_inf      mip-lp               -8.8
+synth_presolve_rowpair_live_opt      mip-lp    34.888888888889
+synth_presolve_rowpair_live_tall     mip-lp    -1.714285714286
+synth_release_dualred_inf            mip-lp                 -1
+synth_release_dualred_opt            mip-lp    47.333333333333
+synth_root_probe_nested              mip-lp                -32
+synth_sd_capguard_c5                 mip-lp                1.5
+synth_sd_exact_mixed_a               mip-lp              -15.5
+synth_sd_exact_mixed_b               mip-lp                -14
+synth_sd_fold_tolerance_inf          mip-lp                7.6
+synth_sd_fold_tolerance_lit          mip-lp              -54.5
+synth_sd_fold_tolerance_opt          mip-lp              -38.7
+synth_sd_margin_doubleton            mip-lp                -37
+synth_sd_margin_singleton_a          mip-lp                 43
+synth_sd_margin_singleton_b          mip-lp                 -2
+synth_sd_reach_declared_a            mip-lp                  5
+synth_sd_reach_declared_b            mip-lp                3.5
+synth_sd_rowwise_lb02104             mip-lp               13.4
+synth_sdcover_free                   mip-lp                  4
+synth_sdcover_llrow                  mip-lp                  5
+synth_sdcover_llrow_declared         mip-lp                  6
+synth_sdcover_objleg                 mip-lp                  6
+synth_sdcover_rhsleg                 mip-lp                  4
+synth_sdcover_ulrow                  mip-lp                  5
+synth_simple_probing_box             mip-lp                 30
+synth_simple_probing_nan             mip-lp                 -9
+synth_simple_probing_tight           mip-lp              -24.2
+tree-25_1-3-3_001                    mip-lp                 13
+weish11.dat-50                       mip-lp      595.905882353
+
+# The Optimal values of the beers executable from two builds, at commits
+# 646cb1ea40 and 56f58f647b (-t 3600 -j 1 --seed 0), equal in both, and
+# equal again with presolve off (-p off) and with the built-in simplex
+# (--simplex highs).
+# These are regression anchors, not an independent solver's answer.  No
+# entry, because no run proved an optimum within 3600 s: exp-1-500-5-5_0_100
+# and interKP-400-100-4-3 under mip-lp.  Not attempted: h80x6320d_0_100 and,
+# under mip-lp, OR10x500-0.50_6.dat-0 (their tests end on node limits).
+hp1.dat-100                          lp-lp       1494.22463768
+interdiction55-10                    lp-lp       174.486486486
+miblp_20_15_50_0110_10_10            lp-lp      -208.526315789
+interKP-400-100-4-3                  lp-lp       5671.99000435
+K5050W12.KNP                         lp-lp        4465.1754386
+OR10x500-0.50_6.dat-0                lp-lp       107501.607277
+ns1688347_0_100                      lp-lp              34.998
+neos-1337307_50_50                   lp-lp             -201272
+
+hp1.dat-100                          mip-lp               1536
+bmilplib_110_10                      mip-lp               -191
+bmilplib_410_8                       mip-lp     -123.635496183
+general20-20-10-20-20-4              mip-lp     -189.162162162
+rndgraph-25_1-3-3_002                mip-lp                 15
+synth_sd_exact_general_int           mip-lp                -15
+interdiction55-10                    mip-lp                178

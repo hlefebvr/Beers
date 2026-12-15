@@ -55,7 +55,6 @@ beers_test(NAME beers_unit_silent_mip_stdout
 beers_instance_test(beers_miblp_20_20_50_0110_15_5_miplp_restarts
   "benchmark-pure-integer/miblp_20_20_50_0110_15_5" 30
   --relaxation mip-lp --threads 1 --require-optimal
-  --reference-optimum -274.985580
   --require "^.pair-restart. #2 ")
 
 # Restart presolve reduces the appended SD rows with the rest of the model
@@ -99,7 +98,7 @@ beers_instance_test(beers_h80x6320d_0_100_miplp_heuristics_on
 beers_instance_test(beers_T1-6-2_miplp_heuristic_completion
   "benchmark-pure-integer/T1-6-2" 30
   --relaxation mip-lp --threads 1 --solver-arg=-V
-  --require-optimal --reference-optimum -134.666666667
+  --require-optimal
   --require "^[[]heuristics[]] enabled under mip-lp: 50 integer leader columns$"
   --require "^ +[*] +Completion +-134[.]666")
 # PADM: on K5050W12.KNP (50 integer leader columns) its first block is a
@@ -107,7 +106,7 @@ beers_instance_test(beers_T1-6-2_miplp_heuristic_completion
 beers_instance_test(beers_K5050W12.KNP_miplp_heuristic_padm
   "benchmark-interdiction/K5050W12.KNP" 30
   --relaxation mip-lp --threads 1 --solver-arg=-V
-  --require-optimal --reference-optimum 4562
+  --require-optimal
   --require "^[[]heuristics[]] enabled under mip-lp: 50 integer leader columns$"
   --require "^ +[*] +PADM +4562 ")
 # The dual vertex search: on bmilplib_410_8 (410 integer leader columns,
@@ -132,7 +131,7 @@ beers_instance_test(beers_bmilplib_410_8_miplp_heuristic_dvs
 # follower's dual polyhedron (205 moves measured).
 beers_instance_test(beers_tree-25_1-3-3_001_dvs_integer_walk
   "benchmark-network-interdiction/tree-25_1-3-3_001" 30
-  --threads 1 --solver-arg=-V --require-optimal --reference-optimum 13
+  --threads 1 --solver-arg=-V --require-optimal
   --require "^[[]dvs-seeded[]] src=[^ ]+ src_obj=21 start=21 .* moves=[1-9][0-9]* .* int_fixed=24 int_row_viol=0$")
 # Incumbent restarts of pair models with integer columns
 # (bilevel_mixed_pair_restarts, restart_policy.md, issue #87).  On
@@ -246,7 +245,6 @@ beers_instance_test(beers_weish11.dat-50_miplp_incumbent_check_probe
   --relaxation mip-lp --threads 1
   ${BEERS_MIPLP_TREE_HEUR_OFF_SA} --require-optimal
   --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
-  --reference-optimum 595.905882353
   --solver-arg=--seed --solver-arg=7
   --require "(?s)[(]unchanged[)]$.*^.pair-restart. incumbent check at node [0-9]+: (?-s:.*), [1-9][0-9]* of [0-9]+ open pairs resolved, [1-9][0-9]* of them by the probe pass under the cutoff(?-s:.*) no restart$.*^.pair-restart. incumbent trigger at node [0-9]+: (?-s:.*), no check: [0-9]+ of [0-9]+ columns tightened since the unchanged rebuild$")
 # The same check at a pause of the asynchronous tree (four threads), on
@@ -306,7 +304,6 @@ beers_instance_test(beers_interKP-400-100-4-4_miplp_guessed_cutoff
   --relaxation mip-lp --threads 1
   ${BEERS_MIPLP_TREE_HEUR_OFF_SA} --require-optimal
   --solver-arg=-o --solver-arg=bilevel_sd_exact_row=off
-  --reference-optimum 4755
   --solver-arg=--seed --solver-arg=6
   NODE_LIMIT 50000
   --require "(?s)[(]unchanged[)]$.*^.pair-restart. guessed-cutoff check at node [0-9]+: incumbent 4755, the probe proves no better solution. tree closed$")

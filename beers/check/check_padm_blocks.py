@@ -132,7 +132,7 @@ def main():
                 print(f"FAIL: objectives differ: DEFAULT {on['objective']!r} "
                       f"{name} {r['objective']!r}")
                 ok = False
-    ref = reference_optimum(args.instance)
+    ref = reference_optimum(args.instance, "lp-lp")
     if ok and ref is not None:
         for name, r in runs:
             if abs(r["objective"] - ref) > REF_TOL * max(1.0, abs(ref)):

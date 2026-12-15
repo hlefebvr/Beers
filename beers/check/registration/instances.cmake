@@ -35,7 +35,7 @@ beers_instance_test(beers_OR10x100-0.50_10.dat-50_warm_root
   --solver-arg=-V
   --require "^  SD root block .*EF: aggregated row derived"
   --require "^[[]sd-root-agg[]] root LP seeded with the first LP's basis [(]1 later rows basic[)]$"
-  --require-optimal --reference-optimum 26100.1384554)
+  --require-optimal)
 # The second root seed is the plain LP's optimum (the presolved model
 # without the strong-duality rows), which does not depend on which optimal
 # vertex the root LP returns: on OR10x100-0.50_10.dat-50 PADM (alt) from it
@@ -47,7 +47,7 @@ foreach(_seed 0 3)
     --solver-arg=-V --solver-arg=--seed --solver-arg=${_seed}
     --require "^[[]sd-root-agg[]] plain LP [(]second root seed[)]: optimal"
     --require "^ +[*] PADM [(]alt[)] +27383[.]95"
-    --require-optimal --reference-optimum 26100.1384554)
+    --require-optimal)
 endforeach()
 # One facet per link, one family on every link: the corner is the
 # extended formulation's exact projection, so the strong-duality block
@@ -58,7 +58,7 @@ beers_instance_test(beers_general20-20-10-20-20-4_single_facet
   --require "^  SD root block .*one facet per link, the corner is the projection. 1 corner row appended"
   --require "^[[]sd-root-agg[]] one facet per link [(][0-9]+ links[)]: the projection row is the corner, no LP here$"
   --forbid  "^[[]sd-root-agg[]] (test at the first LP optimum|EF cold solve)"
-  --require-optimal --reference-optimum -201.513514)
+  --require-optimal)
 
 # Pseudocost branching rule — verifies correct bounds when pseudocost scoring
 # selects complementarity pairs.

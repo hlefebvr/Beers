@@ -193,9 +193,10 @@ main(int argc, char** argv)
       {
         if (line.empty() || line[0] == '#') continue;
         std::istringstream ls(line);
-        std::string name;
+        std::string name, relaxation;
         double val;
-        if ((ls >> name >> val) && name == base) { ref_opt = val; break; }
+        if ((ls >> name >> relaxation >> val) && name == base &&
+            relaxation == "lp-lp") { ref_opt = val; break; }
       }
   }
   check(std::isfinite(ref_opt),

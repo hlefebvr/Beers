@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 CTest helper: the dive route.  The instance is solved with the given
-reformulation and extra options.  The run must prove an optimum (under
--r lp-lp the reference optimum when reference_optima.txt knows the
-instance) and must have answered heuristic-search node LPs on the engine:
+reformulation and extra options.  The run must prove an optimum (the
+reference optimum when reference_optima.txt knows the instance under the
+reformulation) and must have answered heuristic-search node LPs on the engine:
 the `dive` row of the solving report's LP routes block with answered > 0
 and BEERS_LP_NODE_DIVE lines.
 
@@ -98,7 +98,7 @@ def main():
     if args.shared and on["shared_loads"] <= 0:
         print("FAIL: no LP copy of the ON arm took the shared table")
         ok = False
-    ref = reference_optimum(args.instance) if args.reformulation == "lp-lp" else None
+    ref = reference_optimum(args.instance, args.reformulation)
     if ok and ref is not None:
         for name, r in (("ON", on),):
             if abs(r["objective"] - ref) > REF_TOL * max(1.0, abs(ref)):

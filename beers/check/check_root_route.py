@@ -2,7 +2,7 @@
 """
 CTest helper: the root route.  The instance is solved with the given
 extra options.  The run must prove an optimum (the reference optimum when
-reference_optima.txt knows the instance) and must have answered root
+reference_optima.txt knows the instance under the relaxation) and must have answered root
 re-solves on the engine: the `root` row of the solving report's LP routes
 block with answered > 0, and the BEERS_LP_NODE_ROOT line.  With --integer-root the
 main MIP's root (a model with integer columns or without pairs, e.g. under
@@ -79,7 +79,7 @@ def main():
     if not on["root_row"] or on["root_row"][1] <= 0:
         print("FAIL: the ON arm answered no root re-solve on the engine (vacuous)")
         ok = False
-    ref = reference_optimum(args.instance)
+    ref = reference_optimum(args.instance, args.relaxation)
     if ok and ref is not None:
         for name, r in arms:
             if abs(r["objective"] - ref) > REF_TOL * max(1.0, abs(ref)):

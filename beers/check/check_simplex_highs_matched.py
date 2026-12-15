@@ -5,7 +5,8 @@ engine (bilevel_simplex_solver=beers-lp, the default) and the built-in HiGHS
 simplex (bilevel_simplex_solver=highs), must end with the same status and
 objective, and the BEERS-LP arm must have answered node LPs on the engine (BEERS_LP_NODE_LP_REPORT=1, BEERS_LP_NODE_SPARSE status=opt:<k> with
 k > 0).  When
-reference_optima.txt knows the instance, both arms must match it.
+reference_optima.txt knows the instance under the relaxation, both arms
+must match it.
 
 Usage:
   check_simplex_highs_matched.py --solver <beers> --instance <path>
@@ -55,7 +56,7 @@ def main():
     if ok and abs(on[1] - off[1]) > REL_TOL * max(1.0, abs(off[1])):
         print(f"FAIL: objectives differ: BEERS-LP {on[1]!r} HIGHS {off[1]!r}")
         ok = False
-    ref = reference_optimum(args.instance)
+    ref = reference_optimum(args.instance, args.relaxation)
     if ok and ref is not None:
         for name, r in (("BEERS-LP", on), ("HIGHS", off)):
             if abs(r[1] - ref) > REF_TOL * max(1.0, abs(ref)):

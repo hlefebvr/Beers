@@ -3,7 +3,9 @@
 The checkers import it by name: Python puts the directory of the script it
 runs first on the module path.
 
-  reference_optimum(instance)       the instance's entry of reference_optima.txt
+  reference_optimum(instance, relaxation)
+                                    the instance's entry of reference_optima.txt
+                                    for the relaxation (lp-lp or mip-lp)
   environ_without(prefixes)         the caller's environment without the
                                     variables whose names start with a prefix
   solver_parser()                   argparse with --solver, --instance and
@@ -23,8 +25,8 @@ import os
 import re
 import subprocess
 
-# Reference optima of the check instances (independent CPLEX / presolve-off
-# ground truth), next to this module.
+# Reference optima of the check instances per relaxation, next to this
+# module (its header says where each group of entries comes from).
 REFERENCE_OPTIMA = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "reference_optima.txt")
 
@@ -33,17 +35,19 @@ SOLVE_FIELDS = ("Status", "Primal bound", "Dual bound", "Nodes",
                 "LP iterations", "Synthetic ticks")
 
 
-def reference_optimum(instance):
-    """The known optimum of `instance` (by its basename), or None."""
+def reference_optimum(instance, relaxation):
+    """The known optimum of `instance` (by its basename) under
+    `relaxation`, or None."""
     name = os.path.basename(instance)
-    try:
-        with open(REFERENCE_OPTIMA) as f:
-            for line in f:
-                parts = line.split("#", 1)[0].split()
-                if len(parts) >= 2 and parts[0] == name:
-                    return float(parts[1])
-    except (OSError, ValueError):
-        pass
+    with open(REFERENCE_OPTIMA) as f:
+        for line in f:
+            parts = line.split("#", 1)[0].split()
+            if parts and (len(parts) != 3 or
+                          parts[1] not in ("lp-lp", "mip-lp")):
+                raise ValueError("%s: malformed line %r"
+                                 % (REFERENCE_OPTIMA, line))
+            if parts[:2] == [name, relaxation]:
+                return float(parts[2])
     return None
 
 

@@ -167,7 +167,7 @@ beers_instance_test(beers_lp_cold_solves_general20-20-10-20-20-4_lp-lp
 beers_instance_test(beers_lp_cold_solves_miblp_20_15_50_0110_10_10_mip-lp
   "benchmark-pure-integer/miblp_20_15_50_0110_10_10" 60
   --relaxation mip-lp --threads 1 --require-optimal
-  --reference-optimum -165.947368 --solver-arg=-V
+  --solver-arg=-V
   --require "^ +cold: [0-9]+ offered, [1-9][0-9]* answered, 0 unanswered")
 
 # The split between the built-in simplex and the node-LP engine.  With
@@ -430,7 +430,6 @@ beers_test(NAME beers_lp_probe_capout_missrun_neos-1337307
   COMMAND ${Python3_EXECUTABLE} "${BEERS_SCRIPT}"
             --kkt-solver     "$<TARGET_FILE:beers>"
             --instance       "${_beers_neos5050}"
-            --solver-backend highs
             --time-limit     60
             --relaxation     lp-lp
             --require-optimal
@@ -501,7 +500,6 @@ beers_test(NAME beers_face_lane_start
   COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/check_face_lane.py"
     "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/reference_optima.txt"
   TIMEOUT 600)
 
 # Each simplex solver on the same instance: the Beers LP engine (default)

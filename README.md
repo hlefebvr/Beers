@@ -90,10 +90,10 @@ Every bilevel case is named `beers_*`. The suite is about sixty unit-test binari
 sign conventions and rules, strong-duality certificates and their refusals, cut validity and
 rounding, root aggregate delivery, complementarity branching policies, user-defined heuristics,
 Beers LP, the parallel tree) plus end-to-end solves checked against
-[`beers/check/reference_optima.txt`](beers/check/reference_optima.txt): 30 instances — 11
-from four benchmark families (interdiction, network interdiction, pure-integer, mixed-integer)
-and 19 hand-built synthetic ones whose optima are *derived* in that file's and the tests'
-comments. Plus
+[`beers/check/reference_optima.txt`](beers/check/reference_optima.txt), which lists
+an optimum per instance and relaxation: benchmark instances, whose values are regression
+anchors computed by Beers itself, and hand-built synthetic ones whose optima are *derived* in
+that file's and the tests' comments. Plus
 malformed `.aux` files that must be *refused* rather than silently reinterpreted. Most cases
 run a second arm with the reduction under test switched off, so a reduction is proven to change
 no optimum rather than merely not to crash.
