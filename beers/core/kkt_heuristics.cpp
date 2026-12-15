@@ -239,7 +239,7 @@ namespace beers
         live_row.stop();
         if (heur_.results.heur_results_.empty())
           return;
-        inject_best(cands, data_in, data_out->mip_primal_bound);
+        injector_.inject_best(cands, data_in, data_out->mip_primal_bound);
         report_.print_heuristics_table();
         data_in->user_printed_log = true;
       }
@@ -292,7 +292,7 @@ namespace beers
           ran = sepa_round_user(data_out, data_in, cands) || ran;
         if (!ran)
           return;
-        inject_best(cands, data_in, data_out->mip_primal_bound);
+        injector_.inject_best(cands, data_in, data_out->mip_primal_bound);
         report_.emit_attribution("sepa", data_out->mip_primal_bound,
                                  attr_from);
         for (const HeurCandidate& c : cands)

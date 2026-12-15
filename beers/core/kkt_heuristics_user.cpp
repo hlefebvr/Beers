@@ -285,7 +285,7 @@ namespace beers
             // the response's leader: x rounded / clamped to its box
             std::vector<double> xy(fr.leader);
             xy.insert(xy.end(), fr.y.begin(), fr.y.end());
-            return offer(h_.assemble_kkt_solution(xy, fr.duals));
+            return offer(h_.injector_.assemble_kkt_solution(xy, fr.duals));
           }
 
           const std::string& last_reason() const override { return reason_; }
@@ -337,7 +337,7 @@ namespace beers
             best_ = std::min(best_, double(c.obj));
             // The integrality pre-gate every candidate passes: a fractional
             // integer column is a PRIMAL fault no repair can reach.
-            if (!h_.point_integral(c.full))
+            if (!h_.injector_.point_integral(c.full))
               return reject("fractional on the model's integer columns");
             if (buffer_)
               {
@@ -357,16 +357,17 @@ namespace beers
             // BEERS_DETERMINISTIC its effort account, charged below with the
             // certification's work (repair LP ticks + the per-certification
             // floor, re-arming included).
-            if (certified_ >= KktHeuristics::kUserMaxCertifications)
+            if (certified_ >= CandidateInjector::kUserMaxCertifications)
               return reject("certification limit reached ("
-                            + std::to_string(KktHeuristics::kUserMaxCertifications)
+                            + std::to_string(
+                                CandidateInjector::kUserMaxCertifications)
                             + " per call)");
             if (ctx_.det ? ctx_.effort_left <= 0.0 : ctx_.time_left() <= 0.0)
               return reject("no budget left for the certification");
             ++certified_;
             const double cert0 = in_->user_solution_cert_ticks;
             int tries = 1;
-            const bool accepted_now = h_.try_candidate(c, in_);
+            const bool accepted_now = h_.injector_.try_candidate(c, in_);
             if (!accepted_now && !armed_.empty())
               {
                 // the rejection disarmed the buffer: restore the best point
@@ -858,7 +859,8 @@ namespace beers
                 HeurCandidate& c = (*buffer)[idx[q]];
                 if (!stop)
                   stop = m.budget.wall_left(data_out) <= Real(0)
-                         || q >= std::size_t(kUserMaxCertifications)
+                         || q >= std::size_t(
+                                   CandidateInjector::kUserMaxCertifications)
                          || (q > 0
                              && (ctx.det
                                    ? ctx.effort_left <= 0.0
@@ -872,7 +874,7 @@ namespace beers
                     continue;
                   }
                 const double cert0 = data_in->user_solution_cert_ticks;
-                const bool accepted = try_candidate(c, data_in);
+                const bool accepted = injector_.try_candidate(c, data_in);
                 // charged: the repair LP's ticks, plus one tick per KKT
                 // nonzero for the work that is not simplex work (the
                 // postsolve and the feasibility check, O(nnz) passes; a

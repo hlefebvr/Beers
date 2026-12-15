@@ -253,5 +253,153 @@ namespace beers
         return c;
       }
 
+      KktHeuristics::HeurCandidate
+      KktHeuristics::polish_candidate(const HeurCandidate& src,
+                       const std::vector<HeurCandidate>& cands,
+                       const HighsCallbackOutput* data_out,
+                       const char* tag)
+      {
+        HeuristicResults::HeurRunning live_mark(heur_.results, "Polish");
+        HeurCandidate pc;
+        pc.tag = tag;
+        pc.producer = HeurCandidate::Producer::kRound;
+        if (!src.found)
+          return pc;
+        // The improvement bar only counts INTEGRAL candidates: a fractional
+        // one (uninjectable, see candidate_integral) carries a relaxation-
+        // grade objective that would block recording the feasible point its
+        // own polish produces -- exactly the case where the polish lane is
+        // most valuable.  With no integral candidate the bar is +inf and any
+        // feasible polish is kept.
+        // `src` counts toward the bar, and it is NOT yet in `cands`: the
+        // caller polishes at the point of production and pushes afterwards.
+        // Scanning only `cands` made the very first call see an empty vector
+        // and return without polishing -- which silently dropped the primary
+        // pass's polish entirely and cost opm2-z7-s2_0_100 its -11259.2248389.
+        Real best_obj = injector_.candidate_integral(src) ? src.obj : Real(1e300);
+        for (const auto& c : cands)
+          if (c.found && c.producer != HeurCandidate::Producer::kUser
+              && injector_.candidate_integral(c))
+            best_obj = std::min(best_obj, c.obj);
+        ensure_rounding();
+
+        // 5 s.  The cap was cut to 2 s on 2026-09-18 to contain round-cand's
+        // cost after round-relax was removed; that was the wrong axis and it
+        // is reverted here together with the producer gate below.
+        //
+        // What the cut cost: opm2-z7-s2_0_100 is the ONE instance in 434
+        // where this lane changes the reported answer, and it runs
+        // 1.73 / 1.80 / 1.08 s at caps 5 / 2 / 1 -- reporting
+        // -11259.2248389 at 5 s and 2 s but -11026.9913784 at 1 s, i.e. back
+        // to greedy-root's raw point.  A global cap taxes the lane that WORKS
+        // in order to shorten the lane that cannot, and leaves the shipped
+        // value one sample point from the cliff.  The producer gate removes
+        // the futile work instead, so the cap no longer has to.
+        //
+        // The 5 s are effort seconds of the clock the cap was sized on.
+        // Since 2026-11-16 the polish LP (presolve off) also books its PRICE /
+        // CHUZC / CHUZR scans, so the same solve books more work:
+        // honest / old = 1.086, the median over the 189 root polish runs of
+        // the 2026-11-16 root census (326 cells, p10 1.038, p90 1.150).  The
+        // cap keeps its allowance at that one measured ratio.  At 5 x 1 the
+        // scan term cut air04_0_100's polish 5 of 5 seeds (old work 4.66-4.98
+        // of 5.0) and its root incumbent with it (docs/determinism.md, "Size
+        // effort budgets from deterministic quantities only").
+        constexpr Real kPolishScanRatio = Real(1.086);
+        const Real cap =
+          heur_.budget.heur_budget(Real(5) * kPolishScanRatio, Real(1),
+                                   data_out);
+
+        const auto t0 = std::chrono::steady_clock::now();
+        // Heuristics report: the row, the point in hand at the start, and
+        // the stop (its per-call cap, else its own end).
+        const std::string row = std::string(tag).substr(1, std::strlen(tag) - 2);
+        const bool had_point = heur_.facts.point_in_hand(data_out->mip_primal_bound);
+        const auto polish_stop = [&](Real effort) {
+          return effort >= cap ? MipHeuristicTally::kCap
+                               : MipHeuristicTally::kOwn;
+        };
+        // the units its cap is in: effort, or wall seconds in wall mode
+        const auto polish_units = [&] {
+          return det_effort() ? pc.effort : pc.secs;
+        };
+        {
+            const HeurCandidate& c = src;
+            const RealVector vec = c.full.empty()
+              ? injector_.assemble_kkt_solution(c.xy, c.duals)
+              : c.full;
+            // NEVER solve an aux Highs on the engine's thread: its
+            // thread-local scheduler handle is the engine's j-thread
+            // executor and a threads=1 instance errors against it
+            // ("global scheduler has already been initialized").  A fresh
+            // thread gets its own thread-local executor (this is also why
+            // the greedy/rounding async lanes are safe).
+            const Real wall_left = heur_.budget.wall_left(data_out);
+            auto fut = std::async(std::launch::async,
+              [&] {
+                return heur_.rounding.engine->run(vec, cap, wall_left);
+              });
+            bool ok = false;
+            try { ok = fut.get(); }
+            catch (const std::exception&) {}
+            if (round2_diff_on())
+              std::cerr << "[round2-diff] phase=cand src=" << c.tag
+                        << " in=" << vec_fingerprint(vec)
+                        << " found=" << (ok ? 1 : 0)
+                        << " obj=" << std::setprecision(17)
+                        << double(ok ? heur_.rounding.engine->best_obj()
+                                     : Real(1e300))
+                        << " out="
+                        << (ok ? vec_fingerprint(
+                                   heur_.rounding.engine->best_full())
+                               : 0ULL)
+                        << " src_obj=" << double(c.obj) << "\n";
+            if (!ok)
+              {
+                // Record the FAILURE too.  The loop form this replaced used
+                // `continue` and fell through to the accounting below; an
+                // early return here skipped pc.secs AND the heur_results_ row,
+                // so the expensive failure -- cap spent, nothing found --
+                // vanished from both channels.  Measured on co-100_0_100: a
+                // greedy candidate produced, the polish run, and no
+                // round-cand line in the table or the attribution.
+                pc.effort = Real(heur_.rounding.engine->effort_used()
+                                 / det_ticks_per_sec());
+                pc.secs = std::chrono::duration<Real>(
+                  std::chrono::steady_clock::now() - t0).count();
+                heur_.results.record_heur_result(
+                  {row, false, Real(0), pc.secs});
+                heur_.results.tally_run(row, polish_units(), pc.secs, false,
+                                        polish_stop(pc.effort), had_point,
+                                        MipHeuristicTally::kNoAccount);
+                return pc;
+              }
+            const Real obj = heur_.rounding.engine->best_obj();
+            const Real tol =
+              Real(1e-6) * std::max(Real(1), std::fabs(best_obj));
+            // only worth keeping when it strictly improves on everything
+            // already found (its source face optimum included)
+            if (obj < best_obj - tol && obj < pc.obj)
+              {
+                pc.found = true;
+                pc.obj = obj;
+                pc.full = heur_.rounding.engine->best_full();
+                // Also keep the split halves: PADM's seed consumer
+                // (warmstart_1st) takes xy/duals, not `full`.
+                injector_.split_kkt_solution(pc.full, pc.xy, pc.duals);
+              }
+          }
+        pc.effort = Real(heur_.rounding.engine->effort_used()
+                         / det_ticks_per_sec());
+        pc.secs = std::chrono::duration<Real>(
+          std::chrono::steady_clock::now() - t0).count();
+        heur_.results.record_heur_result(
+          {row, pc.found, pc.found ? pc.obj : Real(0), pc.secs});
+        heur_.results.tally_run(row, polish_units(), pc.secs, pc.found,
+                                polish_stop(pc.effort), had_point,
+                                MipHeuristicTally::kNoAccount);
+        return pc;
+      }
+
   } // namespace core
 } // namespace beers

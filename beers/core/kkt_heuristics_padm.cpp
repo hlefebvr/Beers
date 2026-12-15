@@ -941,7 +941,8 @@ namespace beers
               && Index(duals.size()) == v_.data.num_ll_duals();
             bool injected = false;
             if (improved)
-              injected = inject_padm_point(xy, duals, data_in, "[padm-node]");
+              injected = injector_.inject_padm_point(xy, duals, data_in,
+                                                     "[padm-node]");
             injected_obj = padm.best_upper_bound();
             // Heuristics report: the pool charge above is the run's effort.
             heur_.results.tally_run(
@@ -956,113 +957,6 @@ namespace beers
               heur_.results.tally_accepted("padm-node", injected_obj);
             return injected ? 1 : 0;
           });
-      }
-
-
-      bool
-      KktHeuristics::inject_padm_point(const RealVector& xy, const RealVector& duals,
-                          HighsCallbackInput* data_in, const char* tag)
-      {
-        // Integer columns: a fractional point would pass setSolution (kOk
-        // means "recorded", not "feasible") and be rejected later by
-        // solutionFeasible.  It is a PRIMAL fault, out of the dual repair's
-        // reach, so refusing it here can never discard a rescuable point --
-        // and it saves the certification.
-        data_in->user_solution_source = HeuristicReport::source_for_tag(tag ? tag : "");
-        if (!point_integral(xy))
-          {
-            if (::beers::util::beers_verbose())
-              std::cout << tag << " point fractional on the model's integer "
-                        << "columns; skipping injection\n";
-            return false;
-          }
-
-        RealVector sol = assemble_kkt_solution(xy, duals);
-
-        // Diagnostic (BEERS_PADM_DEBUG): how far the candidate's DUAL block
-        // falls outside the KKT model's dual column bounds.  A nonzero count
-        // here is the user-solution gate's "bound = ..." violation before it
-        // happens, attributed to PADM -- the measurement that says whether
-        // apply_padm_dual_bounds is doing anything on this instance.
-        if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
-          {
-            const Index n_duals = v_.data.num_ll_duals();
-            // split the misses by cause: a column LL presolve PINNED to 0 vs
-            // any other dual-block tightening (the closed form,
-            // the SD-exact M_v).  Both are adopted by
-            // apply_padm_dual_bounds; the split says which source was biting.
-            std::vector<char> is_pin(n_duals, 0);
-            for (Index k : v_.ll_presolve.pinned_dual_ids())
-              if (k >= 0 && k < n_duals) is_pin[k] = 1;
-            Index n_viol = Index(0), n_viol_pin = Index(0);
-            Real  max_viol = Real(0);
-            for (Index k = 0; k < n_duals; ++k)
-              {
-                const Index col = v_.first_dual_var_idx + k;
-                const Real v = std::max(
-                  ::beers::util::hgs_lb(v_.model, col) - sol[col],
-                  sol[col] - ::beers::util::hgs_ub(v_.model, col));
-                if (v > Real(1e-9))
-                  {
-                    ++n_viol;
-                    if (is_pin[k]) ++n_viol_pin;
-                    max_viol = std::max(max_viol, v);
-                  }
-              }
-            std::cout << tag << " dual-bound check: " << n_viol
-                      << " column(s) out of bounds (" << n_viol_pin
-                      << " LL-presolve pins), max " << max_viol << "\n";
-          }
-
-        // No report on a negative verdict.  trySolution now runs the full
-        // certification gate, and that gate already emits the ONLY useful
-        // description of the failure -- the "User-supplied solution has ...
-        // violations: bound / integrality / row / complementarity (dual
-        // re-derivation: ...)" warning, with the actual numbers, from
-        // HighsMipSolverData.  A second line here says less than that one and
-        // describes a condition that no longer exists: it read "HiGHS rejected
-        // the solution vector" back when this call was setSolution, which
-        // merely RECORDED the point and could only fail on a malformed vector.
-        return data_in->trySolution(HighsInt(sol.size()), sol.data());
-      }
-
-      void
-      KktHeuristics::split_kkt_solution(const RealVector& full,
-                         RealVector& xy, RealVector& duals) const
-      {
-        const Index n_primal = v_.data.num_primal_vars;
-        const Index n_duals = v_.data.ll_num_primal_constraints
-          + v_.data.ll_num_var_with_lb + v_.data.ll_num_var_with_ub;
-        if (Index(full.size()) < v_.first_dual_var_idx + n_duals)
-          { xy.clear(); duals.clear(); return; }
-        xy.assign(full.begin(), full.begin() + n_primal);
-        duals.assign(full.begin() + v_.first_dual_var_idx,
-                     full.begin() + v_.first_dual_var_idx + n_duals);
-      }
-
-      KktHeuristics::RealVector
-      KktHeuristics::assemble_kkt_solution(const RealVector& xy, const RealVector& duals)
-      {
-        RealVector sol(::beers::util::hgs_num_vars(v_.model), Real(0));
-        for (Index v = 0; v < v_.data.num_primal_vars; ++v)
-          sol[v] = xy[v];
-        const Index n_duals = v_.data.num_ll_duals();
-        for (Index k = 0; k < n_duals; ++k)
-          sol[v_.first_dual_var_idx + k] = duals[k];
-
-        // bilevel_sd_exact_row fired: fill the product columns of the exact
-        // rows directly from the incoming xy/duals -- no LP solve, no side
-        // model.  The list is empty otherwise.
-        for (const auto& pr : v_.sd_exact_products)
-          sol[pr.col] = (duals[pr.row] - pr.lo)
-                        * (pr.complemented ? Real(1) - xy[pr.x_col]
-                                           : xy[pr.x_col]);
-        // No other auxiliary column exists: bound pairs sit on y directly
-        // and the model carries no z auxiliaries (the static lin_sd block is
-        // deleted), so the primal and dual copies above and the products are
-        // the whole point.
-
-        return sol;
       }
 
   } // namespace core

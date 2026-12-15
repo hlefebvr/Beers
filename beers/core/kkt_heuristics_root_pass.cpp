@@ -327,9 +327,9 @@ namespace beers
         // own claim to "only skip work the solver was going to declare
         // finished anyway".
         for (HeurCandidate& c : cands_)
-          if (in_hand(c) && h_.candidate_integral(c)
+          if (in_hand(c) && h_.injector_.candidate_integral(c)
               && m_.facts.at_root_bound(c.obj, m_.options)
-              && h_.try_candidate(c, data_in_))
+              && h_.injector_.try_candidate(c, data_in_))
             return true;
         return false;
       }
@@ -1218,7 +1218,7 @@ namespace beers
         Real chain_src = std::numeric_limits<Real>::infinity();
         for (const HeurCandidate& c : cands_)
           if (c.found && c.producer != HeurCandidate::Producer::kUser
-              && h_.candidate_integral(c) && c.obj < chain_src)
+              && h_.injector_.candidate_integral(c) && c.obj < chain_src)
             chain_src = c.obj;
         if (!stopped_at_bound_)
           h_.dvs_root(cands_, data_out_);
@@ -1254,7 +1254,7 @@ namespace beers
       void
       RootHeuristicPass::publish()
       {
-        h_.inject_best(cands_, data_in_, entry_primal_bound_);
+        h_.injector_.inject_best(cands_, data_in_, entry_primal_bound_);
         h_.report_.print_heuristics_table();
         // Per-engine attribution (BEERS_HEUR_ATTR), after the injection so
         // the two channels agree about who won.  heur_results_ was cleared

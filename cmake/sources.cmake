@@ -277,6 +277,7 @@ set(highs_sources
     ../beers/core/bilevel_greedy.cpp
     ../beers/core/bilevel_heuristic.cpp
     ../beers/core/bilevel_rounding.cpp
+    ../beers/core/candidate_injector.cpp
     ../beers/core/dual_vertex_search.cpp
     ../beers/core/dual_bound_provider.cpp
     ../beers/core/feature_controls.cpp
@@ -289,7 +290,6 @@ set(highs_sources
     ../beers/core/heuristic_report.cpp
     ../beers/core/kkt_heuristics.cpp
     ../beers/core/kkt_heuristics_bounds.cpp
-    ../beers/core/kkt_heuristics_candidates.cpp
     ../beers/core/kkt_heuristics_dvs.cpp
     ../beers/core/kkt_heuristics_greedy.cpp
     ../beers/core/kkt_heuristics_node.cpp
@@ -496,6 +496,7 @@ set(highs_headers
     ../beers/core/bilevel_greedy.h
     ../beers/core/bilevel_heuristic.h
     ../beers/core/bilevel_rounding.h
+    ../beers/core/candidate_injector.h
     ../beers/core/dual_vertex_search.h
     ../beers/core/dual_bound_provider.h
     ../beers/core/gated_network_structure.h

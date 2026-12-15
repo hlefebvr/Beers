@@ -152,7 +152,7 @@ namespace beers
             dc.found = true;
             dc.obj = Real(heur_.dvs.engine->best_obj());
             dc.full = heur_.dvs.engine->best_full();
-            split_kkt_solution(dc.full, dc.xy, dc.duals);
+            injector_.split_kkt_solution(dc.full, dc.xy, dc.duals);
           }
         dc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
@@ -244,7 +244,7 @@ namespace beers
             // user points never seed a built-in engine
             if (c.producer == HeurCandidate::Producer::kUser)
               continue;
-            if (c.found && candidate_integral(c) && c.obj < beat
+            if (c.found && injector_.candidate_integral(c) && c.obj < beat
                 && (!src || c.obj < src->obj))
               src = &c;
           }
@@ -278,7 +278,7 @@ namespace beers
             return;
           }
         const RealVector z = src->full.empty()
-          ? assemble_kkt_solution(src->xy, src->duals) : src->full;
+          ? injector_.assemble_kkt_solution(src->xy, src->duals) : src->full;
         DualVertexSearch::Params P;
         P.time_cap = rpc.dvs_time;
         P.dry_secs = rpc.dvs_seeded_dry;
