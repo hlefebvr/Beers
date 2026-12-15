@@ -103,6 +103,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   pairs shared by the final check and the rejected-leaf scan; the strong-duality
   link coverage rule is one function used by the root gate and the stored-box
   policy. Behaviour unchanged.
+- `beers_floor_during_submip` becomes `beers_submip_call_starting_stopped`:
+  the test helper trips the free-memory floor at a guessed-cutoff call's start
+  and holds the call until a worker has latched it, so the test checks without
+  a clock race that a call starting with the tree's stop set ends at once
+  (#473); `beers_floor_during_submip_root`, the floor tripping while the call
+  works, keeps its wall-clock bound and its `beers_timing` label. The other
+  tests with a wall-clock bound among their checks carry `beers_timing`, and
+  the interrupt-latency case of the unit tests raises the flag at a fixed
+  simplex interrupt point of the solve and requires Interrupted.
 - `BEERS_NODE_HEUR_START` is read once per solve with the other heuristic
   options, so the warning for a non-numeric value prints once, during
   preparation, also in a solve where no node heuristic runs; the

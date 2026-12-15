@@ -35,8 +35,10 @@ beers_test(NAME beers_unit_lp_factor COMMAND beers-test-lp-factor)
 beers_test_executable(beers-test-lp-dual-simplex TestBeersLpDualSimplex.cpp
   DEFINITIONS
     BEERS_CHECK_LP_DUMP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lp_dumps")
+# The limits part (also run by "hand") bounds a time limit's overrun on
+# the wall clock (testTimeLimitOverrun: 0.1 s plus 0.5 s).
 beers_test(NAME beers_unit_lp_dual_simplex COMMAND beers-test-lp-dual-simplex
-  TIMEOUT 3000)
+  TIMEOUT 3000 TIMING)
 beers_test_executable(beers-test-lp-primal TestBeersLpPrimal.cpp
   DEFINITIONS
     BEERS_CHECK_LP_DIR="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances")
@@ -49,7 +51,7 @@ beers_test(NAME beers_unit_lp_primal COMMAND beers-test-lp-primal
 # accept the full pass rejects, at least one comparison.  Synthetic
 # sequences.
 beers_test(NAME beers_unit_lp_verify_cache COMMAND beers-test-lp-dual-simplex
-  TIMEOUT 120
+  TIMEOUT 120 TIMING
   ENVIRONMENT "BEERS_TEST_LP_PARTS=hand,random,cost,rows;BEERS_TEST_LP_VERIFY_CROSSCHECK=1")
 # M11b: engines on concurrent threads share no state (bitwise traces).
 beers_test_executable(beers-test-lp-threads TestBeersLpThreads.cpp THREADS)
@@ -593,10 +595,12 @@ beers_test_executable(beers-unit-tests BeersTestMain.cpp
     BEERS_INSTANCE_ROOT="${BEERS_INSTANCE_ROOT}")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-highs"
   "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-beers-lp")
+# Both runs bound the latency of an interrupt raised during a solve on
+# the wall clock (TestBeersObjectLpCalls.cpp: under 0.5 s).
 beers_test(NAME beers_unit_tests COMMAND beers-unit-tests
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-highs"
-  TIMEOUT 3000)
+  TIMEOUT 3000 TIMING)
 beers_test(NAME beers_unit_tests_beers_lp
   COMMAND beers-unit-tests --simplex-solver beers-lp "~[highs_simplex_resolve]"
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/beers-unit-tests-beers-lp"
-  TIMEOUT 3000 LABELS beers_lp_conformance)
+  TIMEOUT 3000 LABELS beers_lp_conformance TIMING)

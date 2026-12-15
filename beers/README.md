@@ -302,8 +302,9 @@ Tests live in [`check`](check), every case named `beers_*`. They are registered 
 `helpers.cmake`. Each case carries the label of its kind: `beers_instance` (its command runs the `beers`
 executable) or `beers_unit` (it does not: a test program, some of which solve whole instances
 through the library, a checker's self-test, a repository check). `beers_timing` marks the
-cases that run alone, the user-heuristic cases under the wall-clock lock and the named checks
-of a wall-clock limit; other cases that read the clock do not carry it. Upstream's suite
+cases that run alone, the user-heuristic cases under the wall-clock lock, the named checks
+of a wall-clock limit, and the programs and scripts with a wall-clock bound among their
+checks. Upstream's suite
 carries `upstream`. `ctest -L beers_unit`, `ctest -LE upstream`
 and `ctest -L beers_timing` select by them.
 

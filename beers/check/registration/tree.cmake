@@ -543,31 +543,56 @@ beers_test(NAME beers_async_tree_memory
                    "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
   TIMEOUT 600 PROCESSORS 2)
 
-# The free-memory floor ends a running guessed-cutoff sub-MIP call in the
-# asynchronous tree (issue #288): the workers test the floor at each pass
-# of their loop, and their stop ends the call through the tree's stop
-# flag.  rss_ballast (LD_PRELOAD) raises the solver's resident
-# set past the floor's 1 GB gate when the script sees the call start.
-# PROCESSORS 4: the -j 4 run keeps four threads busy, so ctest runs it
-# alone on a smaller machine.  The memory probe reads /proc: Linux only.
+# A guessed-cutoff sub-MIP call that starts with the tree's stop set ends
+# at once, before it counts an LP iteration (issue #288: in the
+# asynchronous tree the workers test the free-memory floor at each pass of
+# their loop, and their stop ends the call through the tree's stop flag).
+# floor_hold (LD_PRELOAD) raises the solver's resident set past the
+# floor's 1 GB gate at the call's start and holds the call until a worker
+# has tripped the floor, so the call starts with the stop set whatever the
+# machine's speed.  The polls inside a sub-MIP that is already working are
+# covered by beers_floor_during_submip_root, which is a timing test.  The
+# run switches the tree's restarts off: decided at the tree's wall-clock
+# pauses, one can put the tree back on one worker just before the call.
+# One race is left: the other workers test the floor only while their
+# loops run, and a worker task the scheduler did not hand over stays
+# queued until worker 0 wakes it at the top of its loop.  When the call
+# comes before that, the three scheduler threads sleep and no worker reads
+# the floor (seen in 3 of 264 runs: the hold then ends after 120 s and the
+# test fails).  A solver-side seam would close it: worker 0 waking every
+# queued worker before it starts a call.  PROCESSORS 4: the -j 4 run keeps
+# four threads busy, so ctest runs it alone on a smaller machine.  The
+# memory probe reads /proc, and floor_hold interposes glibc functions:
+# Linux only.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_library(beers_rss_ballast MODULE rss_ballast.cpp)
   target_link_libraries(beers_rss_ballast PRIVATE Threads::Threads)
-  beers_test(NAME beers_floor_during_submip
+  add_library(beers_floor_hold MODULE floor_hold.cpp)
+  target_link_libraries(beers_floor_hold PRIVATE Threads::Threads)
+  beers_test(NAME beers_submip_call_starting_stopped
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_floor_during_submip.py"
                      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
-                     "$<TARGET_FILE:beers_rss_ballast>"
+                     "$<TARGET_FILE:beers_floor_hold>" entry
     TIMEOUT 600 PROCESSORS 4)
-  # The same run with a bound on the stop delay (issue #325): the stop
-  # comes while the call's sub-MIP is in its complementarity root probe,
-  # which polls the tree's stop flag, so the call ends within 1 s of the
-  # moment the floor can trip (measured 0.1 to 0.3 s on an idle machine;
-  # 1.6 to 1.7 s for a probe that runs to its end).
+  # The free-memory floor trips while the call's sub-MIP works and ends
+  # the call promptly (issues #288, #325): the ballast is placed from a
+  # thread of its own once the script has read the call's start line, and
+  # the stop delay is bounded: the stop comes while the call's sub-MIP is
+  # in its complementarity root probe, which polls the tree's stop flag,
+  # so the call ends within 1 s of the moment the floor can trip (measured
+  # 0.1 to 0.3 s on an idle machine; 1.6 to 1.7 s for a probe that runs to
+  # its end).  It races a floor reading (one per 0.25 s of solve time)
+  # against the call's work and bounds a wall-clock delay, so it runs
+  # alone (RUN_SERIAL TIMING).  Holding the call at the probe's entry, as
+  # the case above holds it at its start, kept the other threads from
+  # their loops in about one run in fifteen; a deterministic form needs
+  # the solver to say at which sub-MIP LP iteration or probe evaluation
+  # the floor latch was set (a -V line at the call's end), or a test hook
+  # that sets the latch at a given evaluation of the call's root probe.
   beers_test(NAME beers_floor_during_submip_root
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_floor_during_submip.py"
                      "$<TARGET_FILE:beers>" "${BEERS_INSTANCE_ROOT}"
-                     "$<TARGET_FILE:beers_rss_ballast>" 1.0
-    # It bounds a wall-clock delay, so it runs alone (RUN_SERIAL).
+                     "$<TARGET_FILE:beers_rss_ballast>" delay 1.0
     TIMEOUT 600 PROCESSORS 4 RUN_SERIAL TIMING)
 endif()
 

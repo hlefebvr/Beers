@@ -80,7 +80,10 @@ beers_test(NAME beers_unit_conflict_validity COMMAND beers-test-conflict-validit
 # before or during the partition gives the trivial partition, no limit
 # the full one.
 beers_test_executable(beers-test-clique-partition TestCliquePartition.cpp)
-beers_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition)
+# The stop checks compare wall-clock times: a 0.01 s limit, and a control
+# that must take more than five times that.
+beers_test(NAME beers_unit_clique_partition COMMAND beers-test-clique-partition
+  TIMING)
 # Validity of cuts and domain reductions (upstream HiGHS #3177, #3179,
 # #3220, #3320, #3540, #3241 with #3474 and #3481): redundant variable
 # bounds and per-path bound substitutions in the cut transformation, the

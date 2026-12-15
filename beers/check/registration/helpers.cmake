@@ -111,12 +111,13 @@ endfunction()
 #   beers_unit      the command does not run the beers executable: a test
 #                   program (some of them solve whole instances through the
 #                   library), a checker's self-test, a repository check
-#   beers_timing    with TIMING: the tests that run alone (RUN_SERIAL), the
-#                   user-heuristic cases under the wall-clock lock, and the
+#   beers_timing    with TIMING: the tests that run alone (RUN_SERIAL),
+#                   the user-heuristic cases under the wall-clock lock, the
 #                   named checks of a wall-clock limit (the overrun units,
 #                   PADM's wall mode, the rounding's persistent wall
-#                   allowance, the user heuristic's deadline).  Other tests
-#                   that read the clock do not carry it.
+#                   allowance, the user heuristic's deadline), and the
+#                   programs and scripts with a wall-clock bound among
+#                   their checks.
 # The upstream suite in third_party/highs/check carries the label upstream.
 function(beers_test)
   cmake_parse_arguments(PARSE_ARGV 0 _bt "${_BEERS_TEST_FLAGS}"

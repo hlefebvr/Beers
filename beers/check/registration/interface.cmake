@@ -10,9 +10,11 @@
 beers_test_executable(beers-test-follower-unboundedness
   TestFollowerUnboundedness.cpp)
 beers_test(NAME beers_unit_follower_unboundedness COMMAND beers-test-follower-unboundedness)
+# The script gives each of its solves a wall-clock timeout (5 to 25 s).
 beers_test(NAME beers_follower_unboundedness_cli
            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/check_follower_unboundedness.py"
-                   "$<TARGET_FILE:beers>")
+                   "$<TARGET_FILE:beers>"
+  TIMING)
 
 # Compile the actual certificate routine with unsafe arithmetic flags.
 # Rename its public symbol so these binaries cannot use the safe library copy.
