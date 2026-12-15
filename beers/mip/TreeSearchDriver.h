@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "beers/mip/PairRestartCheck.h"
 #include "lp_data/HighsOptions.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
@@ -63,6 +64,9 @@ class TreeSearchDriver {
   double& solution_objective_;
   const bool submip;
   HighsMipWorker& master_worker;
+  // The incumbent restart check of this tree search (the serial round loop
+  // and the asynchronous tree's pauses).
+  PairRestartCheck restart_check_;
 
   highs::parallel::TaskGroup tg;
   HighsInt max_num_workers = 1;

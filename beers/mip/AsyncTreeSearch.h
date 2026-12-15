@@ -16,7 +16,6 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -40,8 +39,7 @@ namespace mip {
 // syncGlobalDomain, syncGlobalPseudoCost, resetGlobalDomain, syncSepaStats)
 // and its restart vote (checkRestart, recordRestartVote, performRestart),
 // as a friend of TreeSearchDriver.  The incumbent restart check of the
-// serial loop (incumbentRestartDue in TreeSearchDriver::run) comes in as its
-// call and the three locals the check shares with its caller.
+// serial loop (the driver's PairRestartCheck) comes in as a reference.
 //
 // Threads.  Worker 0 runs on the thread that calls run(); workers 1..k-1
 // are tasks of the driver's task group (tg).  handOver() runs before the
@@ -56,8 +54,7 @@ namespace mip {
 //     refills; worker 0 reads and writes every W[i] at a pause, while every
 //     other worker that has entered its loop is parked (a worker that enters
 //     during a pause parks before it touches W), and votes on W[0].
-//   * incumbentRestartDue, check_site, check_touched_domain,
-//     check_closed_tree: worker 0 only, at a pause.
+//   * restart_check: worker 0 only, at a pause.
 //   * prephase_peak (written by handOver()), stock_votes and
 //     async_bb_interval (const, set by the constructor): read-only while
 //     the workers run (async_bb_interval by every worker
@@ -95,10 +92,7 @@ namespace mip {
 //   * in_worker_loop (AsyncTreeSearch.cpp): thread-local.
 class AsyncTreeSearch {
  public:
-  AsyncTreeSearch(TreeSearchDriver& driver,
-                  std::function<bool()> incumbentRestartDue,
-                  const char*& check_site, bool& check_touched_domain,
-                  bool& check_closed_tree);
+  AsyncTreeSearch(TreeSearchDriver& driver, PairRestartCheck& restart_check);
   bool run();
 
  private:
@@ -141,13 +135,8 @@ class AsyncTreeSearch {
   double& solution_objective_;
   const bool submip;
   highs::parallel::TaskGroup& tg;
-  // The driver's incumbent restart check and the locals it shares with its
-  // caller: the log text of the check site, whether the check touched the
-  // global domain, whether it closed the tree.
-  std::function<bool()> incumbentRestartDue;
-  const char*& check_site;
-  bool& check_touched_domain;
-  bool& check_closed_tree;
+  // The driver's incumbent restart check.
+  PairRestartCheck& restart_check;
 
   // The number of workers and the workers (mipdata_->workers).
   const HighsInt k;

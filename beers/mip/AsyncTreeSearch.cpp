@@ -40,10 +40,7 @@ constexpr double heartbeat_secs = 5.0;
 }  // namespace
 
 AsyncTreeSearch::AsyncTreeSearch(TreeSearchDriver& driver,
-                                 std::function<bool()> incumbentRestartDue_,
-                                 const char*& check_site_,
-                                 bool& check_touched_domain_,
-                                 bool& check_closed_tree_)
+                                 PairRestartCheck& restart_check_)
     : driver_(driver),
       mip_(driver.mip_),
       mipdata_(driver.mipdata_),
@@ -52,10 +49,7 @@ AsyncTreeSearch::AsyncTreeSearch(TreeSearchDriver& driver,
       solution_objective_(driver.solution_objective_),
       submip(driver.submip),
       tg(driver.tg),
-      incumbentRestartDue(std::move(incumbentRestartDue_)),
-      check_site(check_site_),
-      check_touched_domain(check_touched_domain_),
-      check_closed_tree(check_closed_tree_),
+      restart_check(restart_check_),
       k(driver.num_workers),
       W(mipdata_->workers),
       tally(mipdata_->limits_.async_queue_tally_),
@@ -495,9 +489,9 @@ void AsyncTreeSearch::flushPendingQueries() {
 
 // The driver's incumbent restart check, its log lines naming the pause.
 bool AsyncTreeSearch::incumbentRestartDueAtPause() {
-  check_site = " at a pause";
-  const bool due = incumbentRestartDue();
-  check_site = "";
+  restart_check.setSite(" at a pause");
+  const bool due = restart_check.due();
+  restart_check.setSite("");
   return due;
 }
 
@@ -611,20 +605,20 @@ void AsyncTreeSearch::pauseAndSync() {
   // that was not bounded against it.
   if (!submip && !st.restart && !st.stop.load() && open > 0 &&
       !abandoned && mipdata_->upper_bound == bounded_ub &&
-      (mipdata_->mixedPairRestartState() ||
+      (mipdata_->mixedPairRestartsApply() ||
        mipdata_->guessedCutoffApplies()) &&
       incumbentRestartDueAtPause()) {
     st.restart = true;
     st.stop.store(true);
   }
-  if (!st.restart && check_touched_domain &&
+  if (!st.restart && restart_check.touchedDomain() &&
       !mipdata_->getDomain().infeasible()) {
     driver_.resetGlobalDomain(/*force=*/true, /*resetWorkers=*/true);
-    check_touched_domain = false;
+    restart_check.clearTouched();
   }
   // A check whose probe pass proved that no better solution exists
   // closes the tree.
-  if (!st.restart && check_closed_tree) {
+  if (!st.restart && restart_check.closedTree()) {
     std::lock_guard<std::mutex> lk(st.gmx);
     for (HighsInt i = 0; i < k; ++i) st.pub[i]->clear();
     std::fill(st.pubcount.begin(), st.pubcount.end(), 0);

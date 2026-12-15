@@ -15,8 +15,9 @@
  * The decisions that read it need the solver's options, bounds and global
  * domain and are members of HighsMipSolverData (MipSolverDataRestart.cpp:
  * restartAllowed, pairIncumbentRestartDue, consumeGuessedCutoffRestart,
- * incumbentCutoffDecides); the tree search driver logs them and applies the
- * check's decisions (TreeSearchDriver::run).  cutoffCheckApplies is a
+ * incumbentCutoffDecides); the tree search's restart check
+ * (PairRestartCheck, beers/mip/PairRestartCheck.h) logs them and applies the
+ * check's decisions.  cutoffCheckApplies is a
  * member here: it reads only this state, the model's bounds and the global
  * domain it is given.  The rationale and the measurements are in
  * docs/restart_policy.md.

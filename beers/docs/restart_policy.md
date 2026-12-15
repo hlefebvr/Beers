@@ -7,8 +7,9 @@ The state of the policy is `beers::mip::PairRestartState`
 (`beers/mip/PairRestartState.h`, the member `pair_restart_` of
 `HighsMipSolverData`, with the test whether the incumbent cutoff check
 applies); the decisions that read it are in
-`beers/mip/MipSolverDataRestart.cpp`, and the tree search driver
-(`TreeSearchDriver::run`) checks them, logs them and applies the decisions of
+`beers/mip/MipSolverDataRestart.cpp`, and the restart check of the tree
+search (`beers::mip::PairRestartCheck`, `beers/mip/PairRestartCheck.h`, owned
+by `TreeSearchDriver`) checks them, logs them and applies the decisions of
 the incumbent cutoff check.
 
 ## Current policy (2026-10-01): pure-pair models restart only on a large tree improvement

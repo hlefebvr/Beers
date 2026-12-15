@@ -28,7 +28,7 @@ bool HighsMipSolverData::isPurePairModel() const {
           !mipsolver.model_->bilevel_.row_pairs.empty());
 }
 
-bool HighsMipSolverData::mixedPairRestartState() const {
+bool HighsMipSolverData::mixedPairRestartsApply() const {
   return mipsolver.options_mip_->bilevel_mixed_pair_restarts &&
          !mipsolver.submip && numintegercols > 0 &&
          (!mipsolver.model_->bilevel_.pairs.empty() ||
@@ -49,11 +49,11 @@ static constexpr double kMaxTreeWeightMixedRestart = 0.1;
 // large improvement found in the TREE gives presolve and the cutoff-driven
 // root probe a new cutoff.  bilevel_pair_restarts=off turns it off.
 // Pair models with integer columns take it too under
-// mixedPairRestartState (bilevel_mixed_pair_restarts).
+// mixedPairRestartsApply (bilevel_mixed_pair_restarts).
 // (measurements: docs/restart_policy.md)
 bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
                                                  double ref_lb) const {
-  const bool mixed = mixedPairRestartState();
+  const bool mixed = mixedPairRestartsApply();
   if (mipsolver.submip) return false;
   if (!(mixed || (mipsolver.options_mip_->bilevel_pair_restarts &&
                   isPurePairModel())))
