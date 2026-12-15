@@ -33,6 +33,7 @@
 
 #include "beers/lp_iface/LpRequestDump.h"
 #include "presets.h"
+#include "TerminalFooter.h"
 
 // Process exit status.  Every non-throwing path used to return 0, so a
 // benchmark harness could not tell a proven optimum from a wall-clock
@@ -335,6 +336,9 @@ main(int argc, char** argv)
   // Anchors the phase clock (log_layout.hpp): every block's close line
   // reports elapsed since here.
   beers::util::log_clock_start();
+  // The live terminal footer draws the run's progress from the first block
+  // title on (an interactive terminal only, never under -V).
+  beers::app::install_terminal_footer();
 
   while (true)
     {

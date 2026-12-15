@@ -15,7 +15,7 @@ if (BUILD_CXX_EXE)
   # ----------------------------------------------------------------------
   if(BUILD_BEERS)
     add_executable(beers)
-    target_sources(beers PRIVATE RunBeers.cpp presets.cpp)
+    target_sources(beers PRIVATE RunBeers.cpp presets.cpp TerminalFooter.cpp)
 
     set_target_properties(beers PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
@@ -23,7 +23,10 @@ if (BUILD_CXX_EXE)
     set_target_properties(beers PROPERTIES UNITY_BUILD OFF)
 
     target_compile_features(beers PRIVATE cxx_std_17)
-    target_link_libraries(beers PRIVATE beers::beers)
+    # The terminal footer's redraw thread: pthread_create is referenced
+    # from the executable itself (glibc < 2.34 keeps it in libpthread).
+    find_package(Threads REQUIRED)
+    target_link_libraries(beers PRIVATE beers::beers Threads::Threads)
 
     if (NOT BUILD_STATIC_EXE)
       if(APPLE)

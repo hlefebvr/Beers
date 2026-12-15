@@ -1,9 +1,10 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  The process-global state behind log_layout.hpp: the log clock, the
-///         open phase and the terminal footer.  Defined once, in the library,
-///         so the beers executable and libbeers share it (see
-///         log_now()).
+///         open phase and the progress state a host program's live display
+///         draws (the beers executable's terminal footer, beers/app).
+///         Defined once, in the library, so the beers executable and
+///         libbeers share it (see log_now()).
 // -----------------------------------------------------------------------------
 #include "beers/util/log_layout.hpp"
 
@@ -11,19 +12,10 @@
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
-#include <csignal>
-#include <cstring>
 #include <mutex>
-#include <thread>
 #include <vector>
 
-#if !defined(_WIN32)
-#include <sys/ioctl.h>
-#include <unistd.h>
-#endif
-
 #include "beers/util/env_flag.hpp"
-#include "beers/util/CondVarWait.h"
 
 namespace beers::util
 {
@@ -86,20 +78,6 @@ namespace beers::util
 
   namespace
   {
-    void term_size(int& rows, int& cols)
-    {
-      rows = 24;
-      cols = 80;
-#if !defined(_WIN32)
-      struct winsize ws;
-      if (::ioctl(1, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0)
-        {
-          rows = ws.ws_row;
-          cols = ws.ws_col;
-        }
-#endif
-    }
-
     // Terminal columns a string takes: code points outside escape sequences.
     // Every glyph the footer uses is one column wide.
     int visible_width(const std::string& s)
@@ -167,21 +145,21 @@ namespace beers::util
     }
 
     // ------------------------------------------------------------------
-    // The footer: the terminal's last row, pinned by a scroll region
-    // (DECSTBM 1..rows-1) so that every other line of output -- blocks,
-    // close lines, the tree table -- scrolls above it exactly as without
-    // it.  One thread redraws it every 100 ms, each redraw a single write
-    // that saves the cursor, draws the row and restores the cursor, so it
-    // never lands inside another writer's line.
+    // The progress state behind the footer: the stage, what it is doing,
+    // the live row and the tree view's points.  The host program's
+    // LiveDisplay draws it (live_frame); the tree view's final table is
+    // composed here, at log_footer_stop, for every log.
     // ------------------------------------------------------------------
     struct Footer
     {
       std::mutex m;
+      // The display protocol (log_footer_stage, log_footer_stop): `starting`
+      // while a display's start() runs, which a stop waits for (`cv`);
+      // `started` is the display that is live, the one a stop stops.
       std::condition_variable cv;
-      std::thread thread;
-      bool running = false;
+      bool starting = false;
+      LiveDisplay* started = nullptr;
       bool stop = false;
-      int rows = 0, cols = 0;           // size the region was set for
       std::string stage;
       double stage_t0 = 0.0;
       double time_limit = 0.0;          // <= 0 or huge: not shown
@@ -189,7 +167,6 @@ namespace beers::util
       std::string live_label;           // LiveRow: its row label ...
       std::function<std::string()> live_status;  // ... and status
       double live_t0 = 0.0;             // ... and when it started
-      int reserved = 0;                 // pinned rows: footer (+ chart)
       // The BEERS_BNB_PLOT chart: pinned above the footer once the tree
       // starts, fed by log_plot_point().
       bool plot = false;                // the tree view's table is on
@@ -221,16 +198,11 @@ namespace beers::util
       return *f;
     }
 
-    // The escape sequence that gives the terminal back: region reset, footer
-    // row cleared, cursor where it was.  Kept as a fixed buffer so the
-    // signal handler can write() it.
-    char g_restore[1024];
-    volatile std::sig_atomic_t g_restore_len = 0;
-
-    void write_all(const std::string& s)
+    // The host program's display; none unless the host installs one.
+    std::atomic<LiveDisplay*>& live_display()
     {
-      std::fputs(s.c_str(), stdout);
-      std::fflush(stdout);
+      static std::atomic<LiveDisplay*> display{nullptr};
+      return display;
     }
 
     // Incumbent rows the pinned table shows while the tree runs (the most
@@ -270,67 +242,11 @@ namespace beers::util
       return 2 + (table_pinned(f, rows) ? plot_rows(f, rows) : 0);
     }
 
-    // (Re)pins the bottom rows: the footer, plus the chart when it is on.
-    // Growing the pinned area first prints that many newlines inside the
-    // current region (scrolling it if the cursor is at its bottom) and
-    // moves back up, so no line of output ends up under the pinned rows.
-    void set_region_locked(Footer& f)
-    {
-      int rows, cols;
-      term_size(rows, cols);
-      const int want = reserved_rows(f, rows);   // [table,] rule, footer
-      std::string s;
-      if (f.rows != 0)
-        for (int r = std::max(1, f.rows - f.reserved + 1); r <= f.rows; ++r)
-          s += "\0337\033[" + std::to_string(r) + ";1H\033[2K\0338";
-      const int grow = f.rows == 0 ? want
-                       : rows == f.rows ? std::max(0, want - f.reserved)
-                                        : 0;
-      if (grow > 0)
-        s += std::string(grow, '\n') + "\033[" + std::to_string(grow) + "A";
-      f.rows = rows;
-      f.cols = cols;
-      f.reserved = want;
-      s += "\0337\033[1;" + std::to_string(rows - want) + "r\0338";
-      write_all(s);
-      std::string r = "\0337\033[r";
-      for (int k = rows - want + 1; k <= rows; ++k)
-        r += "\033[" + std::to_string(k) + ";1H\033[2K";
-      r += "\0338";
-      g_restore_len = 0;
-      std::memcpy(g_restore, r.data(), std::min(r.size(), sizeof(g_restore)));
-      g_restore_len = (std::sig_atomic_t)std::min(r.size(), sizeof(g_restore));
-    }
-
-    void restore_terminal()
-    {
-      if (g_restore_len > 0)
-        {
-          std::fwrite(g_restore, 1, (size_t)g_restore_len, stdout);
-          std::fflush(stdout);
-          g_restore_len = 0;
-        }
-    }
-
-    extern "C" void footer_on_signal(int sig)
-    {
-#if !defined(_WIN32)
-      if (g_restore_len > 0)
-        {
-          ssize_t w = ::write(1, g_restore, (size_t)g_restore_len);
-          (void)w;
-          g_restore_len = 0;
-        }
-#endif
-      std::signal(sig, SIG_DFL);
-      std::raise(sig);
-    }
-
     // " ●  23s in Root · total 31s / 300s  › Heuristics · PADM running":
     // a pulsing dot, then all text grey (the footer is context, not
     // content): the time in the current stage, the total, and what the
     // stage is doing, which is cut first when the row is narrow.
-    std::string compose_locked(Footer& f, int frame)
+    std::string compose_locked(const Footer& f, int cols, int frame)
     {
       // Both clocks tick on the same whole second of the run clock: each
       // rounded on its own changed at different moments (the stage's zero
@@ -359,7 +275,7 @@ namespace beers::util
       // other frame (~0.8 s a beat).
       static const char* const kPulse[] = {"\u00b7", "\u2022", "\u25cf",
                                            "\u2022"};
-      const int avail = f.cols - 1;   // never the last column: no autowrap
+      const int avail = cols - 1;     // never the last column: no autowrap
       std::string text = "  " + times;
       const int room = avail - 2 - visible_width(text);
       if (!what.empty() && room > 6)
@@ -700,59 +616,6 @@ namespace beers::util
       for (auto& l : out) l = cut_to_styled(l, cols - 1);
       return out;
     }
-
-    void footer_loop()
-    {
-      Footer& f = footer();
-      std::unique_lock<std::mutex> lk(f.m);
-      for (int frame = 0; !f.stop; ++frame)
-        {
-          int rows, cols;
-          term_size(rows, cols);
-          if (rows != f.rows || cols != f.cols ||
-              f.reserved != reserved_rows(f, rows))
-            set_region_locked(f);
-          // The pinned area, top down: the tree view's table (and chart), a
-          // thin rule separating the footer from everything above it, the
-          // footer.
-          std::string w = "\0337";
-          int r = f.rows - f.reserved + 1;
-          if (table_pinned(f, f.rows))
-            for (const std::string& l : compose_plot(f, f.rows, f.cols, true, false))
-              w += "\033[" + std::to_string(r++) + ";1H\033[2K" + l;
-          std::string rule;
-          for (int c = 0; c < f.cols - 1; ++c) rule += "\u2500";
-          w += "\033[" + std::to_string(r++) + ";1H\033[2K" + log_dim(rule);
-          w += "\033[" + std::to_string(f.rows) + ";1H\033[2K" +
-               compose_locked(f, frame) + "\0338";
-          write_all(w);
-          beers::util::condVarWaitFor(f.cv, lk, std::chrono::milliseconds(100),
-                                [&f] { return f.stop; });
-        }
-    }
-
-    void footer_start_locked(Footer& f)
-    {
-      int rows, cols;
-      term_size(rows, cols);
-      if (rows < 4) return;   // no room for a pinned row
-      set_region_locked(f);
-      static const bool at_exit = [] {
-        std::atexit([] { (void)log_footer_stop(); });
-        return true;
-      }();
-      (void)at_exit;
-#if !defined(_WIN32)
-      for (int sig : {SIGINT, SIGTERM, SIGHUP, SIGQUIT})
-        {
-          struct sigaction old;
-          if (::sigaction(sig, nullptr, &old) == 0 && old.sa_handler == SIG_DFL)
-            std::signal(sig, footer_on_signal);
-        }
-#endif
-      f.running = true;
-      f.thread = std::thread(footer_loop);
-    }
   }  // namespace
 
   bool live_rows_enabled()
@@ -760,16 +623,69 @@ namespace beers::util
     return log_styled() && !beers_verbose();
   }
 
+  void set_live_display(LiveDisplay* display)
+  {
+    live_display().store(display);
+  }
+
+  int live_reserved_rows(int rows)
+  {
+    Footer& f = footer();
+    std::lock_guard<std::mutex> lk(f.m);
+    return reserved_rows(f, rows);
+  }
+
+  LiveFrame live_frame(int rows, int cols, int frame)
+  {
+    Footer& f = footer();
+    std::lock_guard<std::mutex> lk(f.m);
+    LiveFrame out;
+    out.reserved_rows = reserved_rows(f, rows);
+    if (table_pinned(f, rows))
+      out.pinned = compose_plot(f, rows, cols, true, false);
+    out.footer = compose_locked(f, cols, frame);
+    return out;
+  }
+
   void log_footer_stage(const std::string& stage)
   {
     if (!live_rows_enabled()) return;
     Footer& f = footer();
-    std::lock_guard<std::mutex> lk(f.m);
-    if (f.stop) return;   // a stop is in progress (the report is next)
-    f.stage = stage;
-    f.stage_t0 = log_now();
-    f.detail.clear();
-    if (!f.running) footer_start_locked(f);
+    LiveDisplay* display = nullptr;
+    {
+      std::lock_guard<std::mutex> lk(f.m);
+      if (f.stop) return;   // a stop is in progress (the report is next)
+      f.stage = stage;
+      f.stage_t0 = log_now();
+      f.detail.clear();
+      if (f.started || f.starting) return;
+      display = live_display().load();
+      if (!display) return;
+      f.starting = true;
+    }
+    // Outside the lock: the display reads the state (live_reserved_rows).
+    // A stop meanwhile waits for `starting` to clear, which every exit of
+    // start() does: a start() that throws leaves nothing started.
+    bool ok = false;
+    try
+      {
+        ok = display->start();
+      }
+    catch (...)
+      {
+        {
+          std::lock_guard<std::mutex> lk(f.m);
+          f.starting = false;
+        }
+        f.cv.notify_all();
+        throw;
+      }
+    {
+      std::lock_guard<std::mutex> lk(f.m);
+      f.starting = false;
+      if (ok) f.started = display;
+    }
+    f.cv.notify_all();
   }
 
   // The tree view replaces the tree table everywhere but under -V (which
@@ -780,9 +696,11 @@ namespace beers::util
     return !beers_verbose();
   }
 
+  // The chart only with a display installed: without one there is no
+  // terminal size to fit it to, and the solve logs what a piped log gets.
   bool log_tree_chart()
   {
-    if (!live_rows_enabled()) return false;
+    if (!live_rows_enabled() || !live_display().load()) return false;
     static const bool plot = beers_env_on("BEERS_BNB_PLOT", false);
     return plot;
   }
@@ -858,34 +776,37 @@ namespace beers::util
   std::string log_footer_stop()
   {
     Footer& f = footer();
+    LiveDisplay* display = nullptr;
     {
-      std::lock_guard<std::mutex> lk(f.m);
+      std::unique_lock<std::mutex> lk(f.m);
       if (f.stop) return std::string();
-      f.stop = true;
+      f.stop = true;   // no start begins from here on
+      f.cv.wait(lk, [&f] { return !f.starting; });
+      display = f.started;
     }
-    f.cv.notify_all();
-    if (f.thread.joinable()) f.thread.join();
+    // The display's last frame is drawn and the terminal given back before
+    // the table is composed; `rows` x `cols` is the size it drew for.
+    int rows = 0, cols = 0;
+    if (display) display->stop(rows, cols);
     std::lock_guard<std::mutex> lk(f.m);
-    restore_terminal();
     // The final table (and chart), for the caller to log: it stays in the
     // scrollback -- or, piped, is the tree's whole record in the log.  No
     // terminal, no width to fit.
     std::string table;
     if (f.plot && !f.points.empty())
       {
-        const int cols = f.cols > 0 ? f.cols : 100000;
-        for (const std::string& l : compose_plot(f, f.rows, cols, true, true))
+        const int width = cols > 0 ? cols : 100000;
+        for (const std::string& l : compose_plot(f, rows, width, true, true))
           table += l + "\n";
       }
     // Back to the state before the first title, so a later solve in the
     // same process (a test binary, another library caller) gets its own footer
     // and tree view.
-    f.running = false;
+    f.started = nullptr;
     f.stop = false;
     f.plot = f.chart = false;
     f.points.clear();
     f.incumbents.clear();
-    f.rows = f.cols = f.reserved = 0;
     f.stage.clear();
     f.detail.clear();
     f.has_follower = f.follower_line = false;

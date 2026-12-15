@@ -32,6 +32,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 #if !defined(_WIN32)
 #include <unistd.h>
 #endif
@@ -274,34 +275,86 @@ namespace beers { namespace util {
     return log_dim(" (" + text + ")");
   }
 
-  /// The terminal footer: a status line pinned to the last row (a scroll
-  /// region keeps every other line of output scrolling above it, unchanged)
-  /// and redrawn every 100 ms --
-  ///   " ●  23s in Root · total 31s / 300s  › Heuristics · PADM running"
-  /// Interactive terminals only and never under -V (live_rows_enabled());
-  /// piped output -- every benchmark log -- never sees it.  It starts with
-  /// the first block title, follows every title (log_title) and the
-  /// handover to the tree, and stops before the Solving report and at exit
-  /// or a fatal signal, giving the terminal back.
+  /// The progress state of a run, for a live display: the stage (the last
+  /// block title) and its clock, what the stage is doing, the time limit,
+  /// the live row and the tree view's table.  The library records it and
+  /// draws nothing: a host program that wants a live view installs a
+  /// LiveDisplay (the beers executable's terminal footer, beers/app), which
+  /// reads the state through live_frame().  Interactive terminals only and
+  /// never under -V (live_rows_enabled()); piped output -- every benchmark
+  /// log -- never sees it.  The display starts with the first block title,
+  /// follows every title (log_title) and the handover to the tree, and
+  /// stops before the Solving report (log_footer_stop).
   bool live_rows_enabled();
   void log_footer_stage(const std::string& stage);
+
+  /// A host program's live display.  The library calls start() at a block
+  /// title while live_rows_enabled() and no display is live or starting, and
+  /// stop() from log_footer_stop() on the display that started; each on the
+  /// thread that calls those functions, never with the progress state
+  /// locked, so the display may read it meanwhile (live_frame,
+  /// live_reserved_rows).  The two never overlap: a stop marks the state
+  /// stopping (no start begins), waits for a start() in progress to return,
+  /// and then stops the display that start() reported live; a start that
+  /// returned false or threw leaves none live (the exception reaches the
+  /// caller of the title).
+  class LiveDisplay
+  {
+  public:
+    virtual ~LiveDisplay() = default;
+    /// Starts drawing; false when it cannot (the next title asks again).
+    /// One that throws must leave the terminal as it found it.
+    virtual bool start() = 0;
+    /// Draws no further frame and gives the terminal back before it
+    /// returns.  `rows` x `cols`: the terminal size of its last frame (0 x 0
+    /// when it drew none), which the tree view's final table is fitted to.
+    virtual void stop(int& rows, int& cols) = 0;
+  };
+  /// Installs the display (nullptr: none, the default).  Call before the
+  /// first block title; the display must outlive every solve and the
+  /// process's exit handlers.
+  void set_live_display(LiveDisplay* display);
+
+  /// One frame of the live view, for a terminal of `rows` x `cols`, read in
+  /// one piece under the progress state's lock.
+  struct LiveFrame
+  {
+    /// Bottom rows the view takes: `pinned`, a rule and the footer line.
+    int reserved_rows = 0;
+    /// The tree view's table (and chart), top down; empty while it does not
+    /// fit or does not record.
+    std::vector<std::string> pinned;
+    /// The status line, styled, at most `cols` - 1 columns wide.
+    std::string footer;
+  };
+  /// The frame; `frame` counts the display's redraws (it paces the pulse).
+  /// Runs the live row's status(), so the caller's thread is the one that
+  /// status() runs on.
+  LiveFrame live_frame(int rows, int cols, int frame);
+  /// LiveFrame::reserved_rows alone, without composing the frame (and
+  /// without running status()); callable from any thread, also from
+  /// LiveDisplay::start().
+  int live_reserved_rows(int rows);
+
   /// What the stage is doing, when no LiveRow says it (the tree's snapshot).
   void log_footer_detail(const std::string& text);
   void log_footer_time_limit(double secs);
-  /// Gives the terminal back and returns the tree view's final table (and
-  /// chart), for the caller to log through its own channel; empty when
-  /// nothing was recorded.  Resets the footer for a later solve.
+  /// Stops the live display, if one started (LiveDisplay::stop gives the
+  /// terminal back), and returns the tree view's final table (and chart),
+  /// for the caller to log through its own channel; empty when nothing was
+  /// recorded.  Resets the progress state for a later solve.
   std::string log_footer_stop();
   /// Whether the tree view is recording (log_plot_begin ran): only then
   /// does it replace the tree table.
   bool log_tree_recording();
   /// The tree view replaces HiGHS's tree table in every log but -V's (which
   /// keeps it as the diagnostic view): a table with a row for the root, one
-  /// per strict improvement and one for the final state.  On a terminal it
-  /// is pinned above the footer and live while the tree runs; piped, it is
-  /// printed once, final, at the end of the Branch-and-bound block (the
-  /// dashboard's log_stats.py reads it there).  BEERS_BNB_PLOT=1 adds a chart
-  /// under it on a terminal: incumbent and bound against time.
+  /// per strict improvement and one for the final state.  With a live
+  /// display it is pinned above the footer and live while the tree runs; it
+  /// is printed once, final, at the end of the Branch-and-bound block (the
+  /// dashboard's log_stats.py reads it there in a piped log).
+  /// BEERS_BNB_PLOT=1 adds a chart under it on a terminal with a display
+  /// installed (log_tree_chart): incumbent and bound against time.
   /// log_plot_begin() when the tree starts (or the root ends the solve);
   /// log_plot_point() with the current bounds (original sense) as often as
   /// they are read.
@@ -321,7 +374,8 @@ namespace beers { namespace util {
   /// and status() ("Heuristics · PADM running, 2 done").  The row itself
   /// prints once, in its final form, when the work is done.  One at a time;
   /// one started while another is live stays silent.  status() runs on the
-  /// footer's thread, so what it reads must be safe to read concurrently.
+  /// display's thread (live_frame), so what it reads must be safe to read
+  /// concurrently.
   class LiveRow
   {
   public:

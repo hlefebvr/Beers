@@ -110,6 +110,18 @@ beers_instance_test(beers_memory_limit_stop
   --expect-exit 7
   --require "Status +Memory limit reached")
 
+# The live display hook (beers/util/log_layout.hpp) with stdout on a
+# pseudo-terminal: without a display the tree view's end-of-solve output is
+# the piped log's (no chart); with one the chart fits the display's size; a
+# stop racing a start waits for it.
+if(UNIX AND NOT APPLE)
+  beers_test_executable(beers-test-live-display TestLiveDisplay.cpp THREADS)
+  target_link_libraries(beers-test-live-display PRIVATE util)
+  beers_test(NAME beers_unit_live_display
+             COMMAND beers-test-live-display
+             TIMEOUT 60)
+endif()
+
 # The feature controls (beers/util/feature_controls.h): option records
 # bound to their own object's fields, the retired-environment errors, the
 # documentation table checked against the registry, and the command line

@@ -125,7 +125,7 @@ and `beers/app/CMakeLists.txt`.
 | `beers/lp/` | Beers LP, the project's own dual simplex and the default simplex solver |
 | `beers/node/` | The node relaxation of the tree search |
 | `beers/lp_iface/`, `beers/util/` | The solver-neutral LP interface; small utilities |
-| `beers/app/` | The `beers` driver (`RunBeers.cpp`) and the presets |
+| `beers/app/` | The `beers` driver (`RunBeers.cpp`), the presets and the live terminal footer (`TerminalFooter.cpp`) |
 | `beers/check/` | The bilevel test suite and its vendored instances |
 | `beers/docs/` | Specifications, subsystem designs, and the research record — including measured *negative* results |
 | `beers/examples/`, `beers/cmake/`, `beers/tools/` | The user-heuristic example; build helpers (version, pristine-LP reference); maintenance scripts |

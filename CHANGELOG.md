@@ -41,6 +41,16 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The live terminal footer, its redraw thread, its exit handler and its
+  handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT belong to the `beers`
+  executable (`beers/app/TerminalFooter.cpp`); the library keeps the progress
+  state and exposes it to a host program through `util::LiveDisplay` and
+  `util::live_frame` (part of #463). For library users: a program that calls
+  `Solver::solve` with stdout on a terminal no longer gets the footer, the
+  redraw thread or the signal handlers, and with `BEERS_BNB_PLOT=1` it no
+  longer gets the chart under the tree view's final table; the table stays,
+  as in a piped log, not cut to the terminal width. The command-line program
+  is unchanged.
 - The complementarity separator's statistics (`BEERS_CUT_DIAG`,
   `BEERS_CANDSTAT`, `BEERS_FLOORSTAT`, `BEERS_COMPL_GLOBAL_STATS` and the
   `[depthstat-cut]` lines of `BEERS_DEPTHSTAT`) belong to the MIP solve, its
