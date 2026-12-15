@@ -17,6 +17,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
+- The test `beers_layers` (`beers/check/check_layers.py`) checks the
+  include edges between the directories of `beers/` against a table in
+  layer order, with the back edges of today listed one by one; that
+  `beers/lp` includes only itself and the standard library; that
+  `beers/lp` and the neutral units of `beers/lp_iface` name nothing of
+  the built-in solver; and that the `beers/util` headers include only the
+  standard library and two vendored leaf headers.
 - On a terminal, the banner opens with a cheers emoji (🍻); piped output
   is unchanged.
 - Unit tests of the gated network structure detector

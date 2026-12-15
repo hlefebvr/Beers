@@ -153,6 +153,18 @@ beers_test(
             --root "${PROJECT_SOURCE_DIR}" --self-test
 )
 
+# The include edges between the directories of beers/ follow the layer
+# order, with the back edges listed one by one; beers/lp includes only
+# itself and the standard library; beers/lp and the neutral units of
+# beers/lp_iface name nothing of the built-in solver; the beers/util headers
+# include only the standard library and two vendored leaf headers.
+beers_test(
+  NAME beers_layers
+  COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/check_layers.py"
+            --root "${PROJECT_SOURCE_DIR}" --self-test
+)
+
 # The split between the vendored HiGHS block (third_party/highs) and the
 # Beers tree: the manifest covers the tree, no vendored file includes a
 # beers/ header outside the documented exceptions, and every vendored file
