@@ -35,10 +35,9 @@ namespace mip {
 // Held once per HighsMipSolverData (its counters_).  No decision reads these
 // members; the solving report and the log lines do.  The atomic members are
 // written by the workers of the asynchronous tree (guessed_cutoff_lp_
-// iterations_ by worker 0 only).  HighsMipSolverData::init
-// resets the rejected-point, leaf, node-rule and capacity-cut counters; the
-// tree driver sizes worker_busy_time_ and clears async_frontier_ before it
-// records a stop; the other members are cumulative over the solve.
+// iterations_ by worker 0 only).  The tree driver sizes worker_busy_time_
+// and clears async_frontier_ before it records a stop; the other members
+// are cumulative over the solve.
 struct MipCounters {
   // Aggregate per-separator cut totals: name -> (cuts added, calls).
   // Filled by HighsSeparation::flushCutStats (root object + per-worker),

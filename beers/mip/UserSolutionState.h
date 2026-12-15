@@ -22,6 +22,7 @@
 #ifndef BEERS_MIP_USER_SOLUTION_STATE_H_
 #define BEERS_MIP_USER_SOLUTION_STATE_H_
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -84,6 +85,51 @@ struct UserSolutionState {
   int64_t deferred_node_discarded_ = 0;  // left at a limit or a restart
   int64_t deferred_node_syncs_ = 0;      // syncs that replayed any
   int64_t deferred_node_max_per_sync_ = 0;
+
+  // Queues the node point of a tree worker under the parallel lock, the
+  // newest kept: an older point is staler (its node has moved on).  The
+  // queue holds at most kMaxDeferredNodeQueries points, fewer when that
+  // many would exceed kMaxDeferredNodeDoubles.
+  void deferNodeQuery(DeferredNodeQuery&& q) {
+    // (copies: std::min binds references, which would odr-use the members)
+    const size_t max_points = kMaxDeferredNodeQueries;
+    const size_t max_doubles = kMaxDeferredNodeDoubles;
+    const size_t cap = std::max<size_t>(
+        1, std::min(max_points, max_doubles / q.point.size()));
+    std::lock_guard<std::mutex> lk(deferred_node_mx_);
+    while (deferred_node_queries_.size() >= cap) {
+      deferred_node_queries_.pop_front();
+      ++deferred_node_evicted_;
+    }
+    deferred_node_queries_.push_back(std::move(q));
+    ++deferred_node_buffered_;
+  }
+  // The queued points, oldest first; the queue is left empty.
+  std::deque<DeferredNodeQuery> takeDeferredNodeQueries() {
+    std::deque<DeferredNodeQuery> pending;
+    {
+      std::lock_guard<std::mutex> lk(deferred_node_mx_);
+      pending.swap(deferred_node_queries_);
+    }
+    return pending;
+  }
+  // The tally of one sync that replayed `done` of the taken points and left
+  // `left` at a limit.
+  void noteDeferredReplay(size_t done, size_t left) {
+    std::lock_guard<std::mutex> lk(deferred_node_mx_);
+    deferred_node_replayed_ += done;
+    ++deferred_node_syncs_;
+    deferred_node_max_per_sync_ =
+        std::max<int64_t>(deferred_node_max_per_sync_, done);
+    deferred_node_discarded_ += left;
+  }
+  // Drops the queued points (a restart re-presolves: points in the old
+  // column space are void).
+  void discardDeferredNodeQueries() {
+    std::lock_guard<std::mutex> lk(deferred_node_mx_);
+    deferred_node_discarded_ += deferred_node_queries_.size();
+    deferred_node_queries_.clear();
+  }
 
   // Effective original-space column boxes for the heuristic hook
   // (computeEffectiveOrigBounds): computed once, at the first kFirstRootLp

@@ -46,6 +46,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The state types of the MIP data own their behaviour: the complementarity cut
+  regimes are a `CutPhase` enum with their transitions on `CutGlobalizeState`,
+  the memory-stop latches are methods of `MipLimits`, the deferred node-query
+  queue operations are methods of `UserSolutionState`, and `init()` no longer
+  assigns the Beers counters the values they start with. Behaviour unchanged.
 - The complementarity pair check is written once in
   `beers/mip/ComplementarityPairCheck.h`: the pair residual, the plain measure,
   the named verdicts of the presolved gate, the incumbent gate, the rejected-leaf

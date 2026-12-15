@@ -475,17 +475,17 @@ void ComplementarityCuts::poolGlobalCut(SepCtx& ctx,
     for (double& v : vals) v = -v;
     rhs = -rhs;
   }
-  switch (ctx.mip.mipdata_->cut_globalize_.globalize_phase_.load(std::memory_order_relaxed)) {
-    case 0:  // probing: hold in this worker's buffer until the regime is known
+  switch (ctx.mip.mipdata_->cut_globalize_.globalizePhase()) {
+    case CutPhase::kProbing:  // hold in this worker's buffer until the regime is known
       gbuf_inds_.push_back(std::move(inds));
       gbuf_vals_.push_back(std::move(vals));
       gbuf_rhs_.push_back(rhs);
       gbuf_is_bpc_.push_back(is_bpc ? uint8_t{1} : uint8_t{0});
       break;
-    case 1:  // active
+    case CutPhase::kActive:
       addGlobalCutToPool(ctx, inds, vals, rhs, is_bpc);
       break;
-    default:  // 2 = disabled
+    default:  // disabled
       break;
   }
 }
@@ -520,23 +520,13 @@ void ComplementarityCuts::drainGlobalBuffer(bool pool, SepCtx& ctx) {
 //    depth is still shut off rather than locked active by a lucky start.
 void ComplementarityCuts::decideGlobalizePhase(SepCtx& ctx) {
   auto& md = *ctx.mip.mipdata_;
-  int cur = md.cut_globalize_.globalize_phase_.load(std::memory_order_relaxed);
-  if (cur == 2) return;  // terminal
-  const int64_t att = md.cut_globalize_.globalize_attempts_.load();
   const HighsInt nworkers =
       std::max(HighsInt{1}, static_cast<HighsInt>(md.workers.size()));
-  if (att < static_cast<int64_t>(kGlobalizeMinAttempts) * nworkers) return;
-  const bool pathological =
-      md.cut_globalize_.globalize_margin_dead_.load() > kGlobalizeMaxMarginDead * att;
-  if (pathological) {
-    // Advance to disabled from wherever we are (probing or active).
-    while (cur != 2 && !md.cut_globalize_.globalize_phase_.compare_exchange_weak(cur, 2)) {
-    }
-    drainGlobalBuffer(/*pool=*/false, ctx);
-  } else {
-    if (cur == 0) md.cut_globalize_.globalize_phase_.compare_exchange_strong(cur, 1);
-    drainGlobalBuffer(/*pool=*/md.cut_globalize_.globalize_phase_.load() == 1, ctx);
-  }
+  bool pool = false;
+  if (md.cut_globalize_.decideGlobalize(
+          static_cast<int64_t>(kGlobalizeMinAttempts) * nworkers,
+          kGlobalizeMaxMarginDead, pool))
+    drainGlobalBuffer(pool, ctx);
 }
 
 // Per-family split of this separator's output.  The base class' cut count is
@@ -1765,7 +1755,7 @@ bool ComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
   const double gs = s_val + double(dv_s);
   const double glam = l_val + double(dv_l);
   ++gstats.attempts;
-  ++mip.mipdata_->cut_globalize_.globalize_attempts_;
+  mip.mipdata_->cut_globalize_.noteGlobalizeAttempt();
   if (cdiag.enabled) {
     ++cdiag.g_attempt;
     cdiag.g_absdvs += std::abs(double(dv_s));
@@ -1778,7 +1768,7 @@ bool ComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
   // margin-death rate drives the probing-window regime decision.
   if (gs <= feastol || glam <= feastol) {
     ++gstats.margin_dead;
-    ++mip.mipdata_->cut_globalize_.globalize_margin_dead_;
+    mip.mipdata_->cut_globalize_.noteGlobalizeMarginDead();
   }
   decideGlobalizePhase(ctx);
   if (gs > feastol && glam > feastol) {
@@ -2144,7 +2134,7 @@ void ComplementarityCuts::separateLpSolution(
   // them. Root cuts are exempt -- they are measured/decided separately and are
   // not the churn source. See CutGlobalizeState::cutuse_*.
   if (!atRoot &&
-      mip.mipdata_->cut_globalize_.cutuse_phase_.load(std::memory_order_relaxed) == 2)
+      mip.mipdata_->cut_globalize_.cutUsePhase() == CutPhase::kDisabled)
     return;
 
   // nodeDepth() is the search depth of the node being separated, refreshed
@@ -2238,8 +2228,9 @@ void ComplementarityCuts::separateLpSolution(
   // unpooled) until resetSepa.  (Pool plumbing: addGlobalCutToPool /
   // poolGlobalCut / drainGlobalBuffer / decideGlobalizePhase members.)
   {
-    const int cur = mip.mipdata_->cut_globalize_.globalize_phase_.load(std::memory_order_relaxed);
-    if (cur != 0) drainGlobalBuffer(/*pool=*/cur == 1, ctx);
+    const CutPhase cur = mip.mipdata_->cut_globalize_.globalizePhase();
+    if (cur != CutPhase::kProbing)
+      drainGlobalBuffer(/*pool=*/cur == CutPhase::kActive, ctx);
   }
 
   // Bound-product cuts over the FULL violated list (before the candidate
@@ -2295,7 +2286,7 @@ void ComplementarityCuts::separateLpSolution(
 
   const bool globalize =
       !atRoot && mip.options_mip_->bilevel_node_cut_globalization &&
-      mip.mipdata_->cut_globalize_.globalize_phase_.load(std::memory_order_relaxed) != 2 &&
+      mip.mipdata_->cut_globalize_.globalizePhase() != CutPhase::kDisabled &&
       (HighsInt)sol.row_value.size() == numRow &&
       cutpool.getNumAvailableCuts() <= mip.options_mip_->mip_pool_soft_limit;
 

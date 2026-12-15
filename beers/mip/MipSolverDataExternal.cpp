@@ -52,19 +52,7 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
   if (locked) {
     // Copied before taking the lock: the source is this worker's.
     beers::mip::UserSolutionState::DeferredNodeQuery q{depth, *defer_src};
-    // (copies: std::min binds references, which would odr-use the members)
-    const size_t max_points = beers::mip::UserSolutionState::kMaxDeferredNodeQueries;
-    const size_t max_doubles = beers::mip::UserSolutionState::kMaxDeferredNodeDoubles;
-    const size_t cap = std::max<size_t>(
-        1, std::min(max_points, max_doubles / q.point.size()));
-    std::lock_guard<std::mutex> lk(user_solutions_.deferred_node_mx_);
-    // Newest kept: an older point is staler (its node has moved on).
-    while (user_solutions_.deferred_node_queries_.size() >= cap) {
-      user_solutions_.deferred_node_queries_.pop_front();
-      ++user_solutions_.deferred_node_evicted_;
-    }
-    user_solutions_.deferred_node_queries_.push_back(std::move(q));
-    ++user_solutions_.deferred_node_buffered_;
+    user_solutions_.deferNodeQuery(std::move(q));
     return;
   }
   user_solutions_.usersol_query_depth_ = depth;
@@ -77,11 +65,8 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
 
 void HighsMipSolverData::runDeferredNodeQueries() {
   assert(!parallelLockActive());
-  std::deque<beers::mip::UserSolutionState::DeferredNodeQuery> pending;
-  {
-    std::lock_guard<std::mutex> lk(user_solutions_.deferred_node_mx_);
-    pending.swap(user_solutions_.deferred_node_queries_);
-  }
+  std::deque<beers::mip::UserSolutionState::DeferredNodeQuery> pending =
+      user_solutions_.takeDeferredNodeQueries();
   if (pending.empty()) return;
   // Newest first: the queue holds at most kMaxDeferredNodeQueries points
   // (the newest; older ones were evicted on arrival), so one sync replays
@@ -101,12 +86,7 @@ void HighsMipSolverData::runDeferredNodeQueries() {
     user_solutions_.usersol_query_depth_ = -1;
     user_solutions_.usersol_node_point_ = nullptr;
   }
-  std::lock_guard<std::mutex> lk(user_solutions_.deferred_node_mx_);
-  user_solutions_.deferred_node_replayed_ += done;
-  ++user_solutions_.deferred_node_syncs_;
-  user_solutions_.deferred_node_max_per_sync_ =
-      std::max<int64_t>(user_solutions_.deferred_node_max_per_sync_, done);
-  user_solutions_.deferred_node_discarded_ += pending.size() - done;
+  user_solutions_.noteDeferredReplay(done, pending.size() - done);
 }
 
 // The presolved model's column boxes, mapped back to ORIGINAL space, for the

@@ -168,7 +168,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   // node's LP bound before the cut round so we can tell at the end whether the
   // round actually lifted it. See recordCutRound() at the return below.  The
   // option bilevel_cut_use_detector=off never measures, so the phase stays
-  // undecided (0) and node cuts are never stopped.
+  // undecided (CutPhase::kProbing) and node cuts are never stopped.
   const bool cutuse_measure =
       mipdata.mipsolver.options_mip_->bilevel_cut_use_detector && compl_mode &&
       mipdata.num_nodes != 0 && lp->scaledOptimal(lp->getStatus());
@@ -194,15 +194,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
              !dstat.maxdepth.compare_exchange_weak(m, cur_node_depth_)) {
       }
     }
-    const HighsInt r = ++mipdata.cut_globalize_.cutuse_rounds_;
-    if (improved) ++mipdata.cut_globalize_.cutuse_improving_;
-    if (mipdata.cut_globalize_.cutuse_phase_.load(std::memory_order_relaxed) == 0 &&
-        r >= window) {
-      const int decision =
-          mipdata.cut_globalize_.cutuse_improving_.load() < minfrac * r ? 2 : 1;
-      int expected = 0;
-      mipdata.cut_globalize_.cutuse_phase_.compare_exchange_strong(expected, decision);
-    }
+    mipdata.cut_globalize_.recordSeparationRound(improved, window, minfrac);
   };
 
   if (generic_sepa) {

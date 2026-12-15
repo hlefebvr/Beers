@@ -17,12 +17,16 @@
 
 #include "mip/HighsNodeQueue.h"
 
+class HighsTimer;
+
 namespace beers {
 namespace mip {
 
-// The state of the memory stops (HighsMipSolverData::memoryStop,
-// freeMemoryFloorReached and asyncTreeMemoryReached, which read and latch
-// it).  Held once per HighsMipSolverData.  The latches and the floor
+// The state of the memory stops and their latches.  The latch operations
+// are the methods below; HighsMipSolverData::memoryStop raises the stop with
+// the status and the warning, and HighsMipSolverData::freeMemoryFloorReached
+// and asyncTreeMemoryReached call the methods of the same names with the
+// option values.  Held once per HighsMipSolverData.  The latches and the floor
 // readings are never reset during a solve; the tree driver attaches and
 // detaches the queue tally (async_queue_tally_live_) around each
 // asynchronous loop and recounts async_retained_bytes_ at its pauses.
@@ -62,6 +66,34 @@ struct MipLimits {
   mutable std::atomic<double> floor_available_mb_{0.0};
   mutable std::atomic<double> floor_mb_{0.0};
   mutable std::atomic<double> floor_rss_mb_{0.0};
+
+  // The memory stop is raised (sticky).
+  bool memoryStopRaised() const {
+    return memory_stop_.load(std::memory_order_relaxed);
+  }
+  // Raises the memory stop; true when this call raised it.
+  bool raiseMemoryStop() const { return !memory_stop_.exchange(true); }
+  // A worker of the asynchronous tree saw the estimate reach the limit, and
+  // the estimate in bytes it saw.
+  bool asyncMemoryReached() const {
+    return async_memory_reached_.load(std::memory_order_relaxed);
+  }
+  int64_t asyncMemoryReachedBytes() const {
+    return async_memory_reached_bytes_.load(std::memory_order_relaxed);
+  }
+
+  // Worker-side half of the tree memory limit `limit` (MB) in the
+  // asynchronous tree: the worker queues' estimate plus the LP solver state
+  // as of the last pause.  Lock-free (relaxed atomics); latches
+  // async_memory_reached_ with the estimate, which makes the main thread's
+  // memoryStop see the stop too.
+  bool asyncTreeMemoryReached(double limit) const;
+  // The free-memory floor min_free_mb (bilevel_min_free_memory; 0 = off,
+  // negative = automatic): at most one reading per check interval of the
+  // solve time `timer` reads, over all callers; a reading below the floor
+  // latches floor_reached_ with the values the warning prints.
+  bool freeMemoryFloorReached(double min_free_mb,
+                              const HighsTimer& timer) const;
 };
 
 }  // namespace mip
