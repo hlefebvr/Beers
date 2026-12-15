@@ -291,7 +291,7 @@ the candidates acted on that.
 
 Screening ran on two prototype builds, switched by an environment variable:
 the first three rows on one, the last two on the other; with the policy off
-the two are node-identical.  Motherbase, `-r mip-lp -t 300 -j 1`, seeds 0-5
+the two are node-identical.  Machine B, `-r mip-lp -t 300 -j 1`, seeds 0-5
 on interKP-400-100-4-4, interKP-400-100-5-5, K5050W15.KNP,
 milp_30_30_30_2310_5_25, BCPIns_10_9_1.txt_trad.txt_K10 and
 l152lav-0.500000.  Solved runs of 36:
