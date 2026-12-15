@@ -620,9 +620,10 @@ struct HighsMipSolverData {
       bool* rejected = nullptr);
   // Postsolves a presolved point and returns the indices (in the
   // numComplementarityPairs() space) of the presolved pairs it violates in
-  // the ORIGINAL space: complPairViolation (the residual judged in the
-  // bound-test form, as solutionFeasible does) > feastol or lambda <
-  // -feastol, measured on the original pair's reference bound.  Used to
+  // the ORIGINAL space, by complPairBranchable: complPairViolation (the
+  // residual judged in the bound-test form, as solutionFeasible does) >
+  // feastol or lambda < -feastol, measured on the original pair's reference
+  // bound.  Used to
   // branch on a leaf whose LP point passed the presolved test but was
   // rejected after postsolve (scaleMIP amplifies the tolerance, issue #36).
   // Thread-safe postsolve; rejection is rare, so the O(nnz) cost is

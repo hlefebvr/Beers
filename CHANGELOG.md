@@ -46,6 +46,13 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The complementarity pair check is written once in
+  `beers/mip/ComplementarityPairCheck.h`: the pair residual, the plain measure,
+  the named verdicts of the presolved gate, the incumbent gate, the rejected-leaf
+  branching and the separation trigger, and one walk over the original-space
+  pairs shared by the final check and the rejected-leaf scan; the strong-duality
+  link coverage rule is one function used by the root gate and the stored-box
+  policy. Behaviour unchanged.
 - `BEERS_NODE_HEUR_START` is read once per solve with the other heuristic
   options, so the warning for a non-numeric value prints once, during
   preparation, also in a solve where no node heuristic runs; the

@@ -101,6 +101,7 @@
 
 #include "Highs.h"
 #include "beers/util/env_flag.hpp"
+#include "beers/mip/ComplementarityPairCheck.h"
 #include "beers/mip/SeparationDiagnostics.h"
 #include "beers/mip/SeparationHelpers.h"
 #include "lp_data/HConst.h"
@@ -1491,9 +1492,8 @@ void ComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
     // The residual's valid upper bound comes from the column's model
     // bounds: bound_val - col_lower for upper side, col_upper - bound_val
     // for lower side (col_upper for the historic bound_val == 0 pairs).
-    const double s_val = pair.at_upper
-                             ? pair.bound_val - sol.col_value[col_s]
-                             : sol.col_value[col_s] - pair.bound_val;
+    const double s_val = complPairResidual(pair.at_upper, pair.bound_val,
+                                           sol.col_value[col_s]);
     const double l_val = sol.col_value[col_l];
     if (s_val <= feastol || l_val <= feastol) continue;
     HighsInt p_s = col_to_basis_row_[col_s];
@@ -1532,8 +1532,8 @@ void ComplementarityCuts::collectViolatedPairs(SepCtx& ctx) {
       // bound-structure reading gave by classifying it an equality.
       const double act = sol.row_value[row];
       const double s_sign = rpair.at_upper ? 1.0 : -1.0;
-      const double res = rpair.at_upper ? rpair.bound_val - act
-                                        : act - rpair.bound_val;
+      const double res =
+          complPairResidual(rpair.at_upper, rpair.bound_val, act);
       const double l_val = sol.col_value[col_l];
       if (res <= feastol || l_val <= feastol) continue;
       HighsInt p_s = row_to_basis_row_[row];

@@ -32,13 +32,6 @@ static inline double clampToDomain(const HighsDomain* clampdom, HighsInt col,
   return std::max(clampdom->col_lower_[col],
                   std::min(v, clampdom->col_upper_[col]));
 }
-// A pair's primal side: the residual of the column value or row activity
-// from the pair's reference bound (see ComplementarityPair /
-// ComplementarityRowPair).
-static inline double pairPrimalResidual(bool at_upper, double bound_val,
-                                        double value) {
-  return at_upper ? bound_val - value : value - bound_val;
-}
 
 double HighsMipSolverData::complementarityRowActivity(
     HighsInt row, const std::vector<double>& colvalue,
@@ -80,7 +73,7 @@ HighsMipSolverData::complementarityPairValue(
     // row-pair fields below.
     value.col_value = colVal(pair.first);
     value.primal =
-        pairPrimalResidual(pair.at_upper, pair.bound_val, value.col_value);
+        complPairResidual(pair.at_upper, pair.bound_val, value.col_value);
     value.col_boundval = pair.bound_val;
     value.col_boundtype =
         pair.at_upper ? HighsBoundType::kLower : HighsBoundType::kUpper;
@@ -114,7 +107,7 @@ HighsMipSolverData::complementarityPairValue(
     // ORIGINAL row active AT THAT BOUND.  An upper-side pair's child raises
     // row_lower to it, a lower-side pair's child lowers row_upper.
     value.row_activity = activity;
-    value.primal = pairPrimalResidual(pair.at_upper, pair.bound_val, activity);
+    value.primal = complPairResidual(pair.at_upper, pair.bound_val, activity);
     value.row_boundtype =
         pair.at_upper ? HighsBoundType::kLower : HighsBoundType::kUpper;
     value.row_boundval = pair.bound_val;
@@ -122,7 +115,7 @@ HighsMipSolverData::complementarityPairValue(
   }
 
   value.valid = true;
-  value.violation = std::min(std::fabs(value.primal), std::fabs(value.dual));
+  value.violation = complMinViolation(value.primal, value.dual);
   return value;
 }
 
@@ -180,10 +173,8 @@ bool HighsMipSolverData::complementarityVerdict(
         pair.second >= numcol)
       return false;
     const double primal =
-        pairPrimalResidual(pair.at_upper, pair.bound_val, x[pair.first]);
-    const double violation =
-        std::min(std::fabs(primal), std::fabs(x[pair.second]));
-    if (violation > feastol) return false;
+        complPairResidual(pair.at_upper, pair.bound_val, x[pair.first]);
+    if (complMinViolated(primal, x[pair.second], feastol)) return false;
   }
   for (const auto& pair : row_pairs) {
     const HighsInt row = pair.first;
@@ -194,9 +185,8 @@ bool HighsMipSolverData::complementarityVerdict(
     if (std::fabs(dual) <= feastol) continue;
     const double activity = complementarityRowActivity(row, colvalue, nullptr);
     const double primal =
-        pairPrimalResidual(pair.at_upper, pair.bound_val, activity);
-    const double violation = std::min(std::fabs(primal), std::fabs(dual));
-    if (violation > feastol) return false;
+        complPairResidual(pair.at_upper, pair.bound_val, activity);
+    if (complMinViolated(primal, dual, feastol)) return false;
   }
   return true;
 }
@@ -224,47 +214,59 @@ void HighsMipSolverData::originalSpaceViolatedPairs(
     const HighsInt oc = orig_col[col];
     return oc >= 0 && oc < orig.num_col_ && oc < (HighsInt)x.size() ? oc : -1;
   };
-  // solutionFeasible's pair verdict (complPairViolation, bound-form residual
-  // test), so the pairs named here are the ones that rejected the point
-  auto isViolated = [&](double value, double bound_val, bool at_upper,
-                        double lam) {
-    return complPairViolation(value, bound_val, at_upper, lam, feastol) >
-               feastol ||
-           lam < -feastol;
-  };
   // Column pairs: a surviving pair's (at_upper, bound_val) is the original
   // pair's, and a bound-aware member is never transformed (see
   // remapComplementarityPairs), so the residual can be measured directly on
   // the postsolved columns.
-  for (size_t i = 0; i < pairs.size(); ++i) {
+  using ColSite = OriginalPairSite<HighsLp::ComplementarityPair>;
+  auto locateCol = [&](size_t i) -> ColSite {
+    ColSite site;
     const HighsInt os = origCol(pairs[i].first);
     const HighsInt ol = origCol(pairs[i].second);
-    if (os < 0 || ol < 0) continue;
-    if (isViolated(x[os], pairs[i].bound_val, pairs[i].at_upper, x[ol]))
-      violated.push_back((HighsInt)i);
-  }
+    if (os < 0 || ol < 0) return site;
+    site.pair = &pairs[i];
+    site.value = os;
+    site.dual = ol;
+    return site;
+  };
   // Row pairs: the presolved pair's side metadata describes the PRESOLVED
   // row, so look up the original pair of the original row.
-  if (row_pairs.empty()) return;
   const auto& orig_row_pairs = orig.bilevel_.row_pairs;
   std::unordered_map<HighsInt, size_t> orig_pair_of_row;
-  orig_pair_of_row.reserve(orig_row_pairs.size());
-  for (size_t k = 0; k < orig_row_pairs.size(); ++k)
-    orig_pair_of_row.emplace(orig_row_pairs[k].first, k);
-  for (size_t k = 0; k < row_pairs.size(); ++k) {
+  if (!row_pairs.empty()) {
+    orig_pair_of_row.reserve(orig_row_pairs.size());
+    for (size_t k = 0; k < orig_row_pairs.size(); ++k)
+      orig_pair_of_row.emplace(orig_row_pairs[k].first, k);
+  }
+  using RowSite = OriginalPairSite<HighsLp::ComplementarityRowPair>;
+  auto locateRow = [&](size_t k) -> RowSite {
+    RowSite site;
     const HighsInt row = row_pairs[k].first;
-    if (row < 0 || row >= num_row) continue;
+    if (row < 0 || row >= num_row) return site;
     const HighsInt orow = orig_row[row];
     if (orow < 0 || orow >= orig.num_row_ || orow >= (HighsInt)ax.size())
-      continue;
+      return site;
     const auto it = orig_pair_of_row.find(orow);
-    if (it == orig_pair_of_row.end()) continue;
+    if (it == orig_pair_of_row.end()) return site;
     const auto& opair = orig_row_pairs[it->second];
-    if (opair.second < 0 || opair.second >= (HighsInt)x.size()) continue;
-    if (isViolated(ax[orow], opair.bound_val, opair.at_upper,
-                   x[opair.second]))
-      violated.push_back((HighsInt)(pairs.size() + k));
-  }
+    if (opair.second < 0 || opair.second >= (HighsInt)x.size()) return site;
+    site.pair = &opair;
+    site.value = orow;
+    site.dual = opair.second;
+    return site;
+  };
+  // The pairs a branch can act on after the original-space check rejected
+  // the point: the incumbent gate's violated pairs (complPairViolated) and,
+  // beyond them, the pairs whose dual is below -feastol (complPairBranchable).
+  forEachOriginalSpacePair(
+      pairs.size(), row_pairs.size(), x.data(), ax.data(), locateCol,
+      locateRow,
+      [&](bool is_row, size_t index, double value, double bound_val,
+          bool at_upper, double lam) {
+        if (complPairBranchable(value, bound_val, at_upper, lam, feastol))
+          violated.push_back(is_row ? (HighsInt)(pairs.size() + index)
+                                    : (HighsInt)index);
+      });
 }
 
 /// Check whether the given LP's current solution has any violated
@@ -297,10 +299,10 @@ bool HighsMipSolverData::hasViolatedComplementarityPair(
   for (const auto& pair : pairs) {
     // s side violated when its RESIDUAL from the pair's reference bound is
     // positive (== value for the historic lower-side-at-zero pairs)
-    const double s_res = pair.at_upper
-                             ? pair.bound_val - sol.col_value[pair.first]
-                             : sol.col_value[pair.first] - pair.bound_val;
-    if (s_res > feastol && sol.col_value[pair.second] > feastol) return true;
+    const double s_res = complPairResidual(pair.at_upper, pair.bound_val,
+                                           sol.col_value[pair.first]);
+    if (complBothSidesPositive(s_res, sol.col_value[pair.second], feastol))
+      return true;
   }
   const HighsInt lp_num_row = lp.numRows();
   if ((HighsInt)sol.row_value.size() == lp_num_row) {
@@ -312,8 +314,7 @@ bool HighsMipSolverData::hasViolatedComplementarityPair(
       // the verdict the old bound-structure reading produced via its
       // nearest-side arm)
       const double act = sol.row_value[pair.first];
-      const double res = pair.at_upper ? pair.bound_val - act
-                                       : act - pair.bound_val;
+      const double res = complPairResidual(pair.at_upper, pair.bound_val, act);
       if (res > feastol) return true;
     }
   }

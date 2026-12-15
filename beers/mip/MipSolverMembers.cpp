@@ -27,6 +27,7 @@
 #include "beers/lp_iface/BeersObjectLp.h"
 #include "beers/lp_iface/LpRouteTally.h"
 #include "beers/mip/ComplementarityBranching.h"
+#include "beers/mip/ComplementarityPairCheck.h"
 #include "beers/mip/MipSolverHelpers.h"
 #include "beers/mip/TreeSearchDriver.h"
 #include "beers/util/MemoryProbe.h"
@@ -392,30 +393,8 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
   double max_viol = 0.0;
   HighsInt max_viol_first = -1, max_viol_second = -1;
   double max_viol_a = 0.0, max_viol_b = 0.0;
-  for (const auto& pair : orig_model_->bilevel_.pairs) {
-    if (pair.first >= (HighsInt)solution_.size() ||
-        pair.second >= (HighsInt)solution_.size())
-      continue;
-    // a = s-side RESIDUAL from the pair's reference bound (== value for
-    // the historic lower-side-at-zero pairs); the verdict is
-    // solutionFeasible's (complPairViolation)
-    const double a = pair.at_upper
-                         ? pair.bound_val - solution_[pair.first]
-                         : solution_[pair.first] - pair.bound_val;
-    const double b = solution_[pair.second];
-    const double viol = complPairViolation(
-        solution_[pair.first], pair.bound_val, pair.at_upper, b, ctol);
-    if (viol > ctol) {
-      ++num_viol;
-      if (viol > max_viol) {
-        max_viol = viol;
-        max_viol_first = pair.first;
-        max_viol_second = pair.second;
-        max_viol_a = a;
-        max_viol_b = b;
-      }
-    }
-  }
+  const auto& orig_pairs = orig_model_->bilevel_.pairs;
+  const auto& orig_row_pairs = orig_model_->bilevel_.row_pairs;
   // Row activities from calculateRowValuesQuad: the activities
   // solutionFeasible judged this point on when it was accepted (every
   // original-space caller passes calculateRowValuesQuad values, or none).  A
@@ -424,7 +403,8 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
   // final check could otherwise overturn a point the incumbent gate
   // accepted, or pass one it rejected (issue #38).
   std::vector<double> activity;
-  if (!orig_model_->bilevel_.row_pairs.empty() &&
+  size_t num_row_pairs_checked = 0;
+  if (!orig_row_pairs.empty() &&
       calculateRowValuesQuad(*orig_model_, solution_, activity) !=
           HighsStatus::kOk) {
     // Not checked at all (release builds, a row-wise matrix -- sizes are
@@ -433,33 +413,62 @@ if (havesolution && (HighsInt)solution_.size() == orig_model_->num_col_ &&
     highsLogUser(options_mip_->log_options, HighsLogType::kWarning,
                  "cannot verify row complementarity: row activities of the "
                  "original model could not be computed\n");
-  } else if (!orig_model_->bilevel_.row_pairs.empty()) {
-    for (const auto& pair : orig_model_->bilevel_.row_pairs) {
-      HighsInt row = pair.first;
-      if (row < 0 || row >= orig_model_->num_row_ ||
-          pair.second >= (HighsInt)solution_.size())
-        continue;
-      // residual from the pair's stored reference bound -- this loop runs
-      // in the ORIGINAL model space, where the registration snapshot is
-      // authoritative
-      const double a = activity[row];
-      const double resid = pair.at_upper ? pair.bound_val - a
-                                         : a - pair.bound_val;
-      const double dual = solution_[pair.second];
-      const double viol =
-          complPairViolation(a, pair.bound_val, pair.at_upper, dual, ctol);
-      if (viol > ctol) {
-        ++num_viol;
-        if (viol > max_viol) {
-          max_viol = viol;
-          max_viol_first = row;
-          max_viol_second = pair.second;
-          max_viol_a = resid;
-          max_viol_b = dual;
-        }
-      }
-    }
+  } else if (!orig_row_pairs.empty()) {
+    num_row_pairs_checked = orig_row_pairs.size();
   }
+  // Column pairs on the original columns of the pair itself.
+  using ColSite = OriginalPairSite<HighsLp::ComplementarityPair>;
+  auto locateCol = [&](size_t i) -> ColSite {
+    ColSite site;
+    const auto& pair = orig_pairs[i];
+    if (pair.first >= (HighsInt)solution_.size() ||
+        pair.second >= (HighsInt)solution_.size())
+      return site;
+    site.pair = &pair;
+    site.value = pair.first;
+    site.dual = pair.second;
+    return site;
+  };
+  // Row pairs: the residual is measured from the pair's stored reference
+  // bound -- this loop runs in the ORIGINAL model space, where the
+  // registration snapshot is authoritative.
+  using RowSite = OriginalPairSite<HighsLp::ComplementarityRowPair>;
+  auto locateRow = [&](size_t k) -> RowSite {
+    RowSite site;
+    const auto& pair = orig_row_pairs[k];
+    const HighsInt row = pair.first;
+    if (row < 0 || row >= orig_model_->num_row_ ||
+        pair.second >= (HighsInt)solution_.size())
+      return site;
+    site.pair = &pair;
+    site.value = row;
+    site.dual = pair.second;
+    return site;
+  };
+  // The verdict is solutionFeasible's (complPairViolation); `a` is the
+  // pair's primal side, the residual from its reference bound (== value for
+  // the historic lower-side-at-zero pairs).
+  forEachOriginalSpacePair(
+      orig_pairs.size(), num_row_pairs_checked, solution_.data(),
+      activity.data(), locateCol, locateRow,
+      [&](bool is_row, size_t index, double value, double bound_val,
+          bool at_upper, double dual) {
+        const double a = complPairResidual(at_upper, bound_val, value);
+        const double viol =
+            complPairViolation(value, bound_val, at_upper, dual, ctol);
+        if (viol > ctol) {
+          ++num_viol;
+          if (viol > max_viol) {
+            max_viol = viol;
+            max_viol_first = is_row ? orig_row_pairs[index].first
+                                    : orig_pairs[index].first;
+            max_viol_second = is_row ? orig_row_pairs[index].second
+                                     : orig_pairs[index].second;
+            max_viol_a = a;
+            max_viol_b = dual;
+          }
+        }
+      });
   // Stored unconditionally (0 if no violations) so it always has a
   // meaningful value for solvingReport's Solution status block, not
   // just when something is wrong.

@@ -1553,9 +1553,8 @@ try_again:
         continue;
       // compare RESIDUALS: the s side's distance from its reference bound
       // against the dual's distance from zero
-      const double s_resid =
-          pair.at_upper ? pair.bound_val - solution.col_value[pair.first]
-                        : solution.col_value[pair.first] - pair.bound_val;
+      const double s_resid = complPairResidual(pair.at_upper, pair.bound_val,
+                                               solution.col_value[pair.first]);
       HighsInt victim;
       double pin;
       if (std::fabs(s_resid) <= std::fabs(solution.col_value[pair.second])) {
@@ -1579,8 +1578,8 @@ try_again:
       // the ORIGINAL model space, where the registration snapshot is
       // authoritative) -- no bound-structure/nearest-side reconstruction.
       const double a = solution.row_value[row];
-      const double rowResid = pair.at_upper ? pair.bound_val - a
-                                            : a - pair.bound_val;
+      const double rowResid =
+          complPairResidual(pair.at_upper, pair.bound_val, a);
       if (std::fabs(rowResid) <= std::fabs(solution.col_value[col])) {
         // Force the row active at the pair's reference bound.  Unlike a
         // fixed column, there is no single value to snap after the solve --

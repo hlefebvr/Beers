@@ -246,6 +246,25 @@ bool sdAggregateBlock(const HighsLogOptions& log_options,
   return !inds.empty();
 }
 
+// The coverage rule of one link: the block emits at least one facet for its
+// z column.  Four families can: classic OE1/OE2 (need a C_p x box:
+// have1/have2) and, when the link carries the compl-substituted form, C1/C2
+// (need a D_p y box: have3/have4).  [ul, uh] is the u box, [el, eh] the expr
+// box, [vl, vh] the expr2 box; gate_mix = false is the classic-only rule
+// (BEERS_SD_GATE_MIX=0).  The root gate (deriveSdBlockAndCorners) and the
+// stored-box policy (sdTemplateCoveredOnStoredBoxes) both apply it, on
+// their own boxes; the two must agree for the block to be sound.
+bool sdLinkCovered(double ul, double uh, double el, double eh, double vl,
+                   double vh, bool has_compl_form, bool gate_mix) {
+  const bool have1 = eh < kHighsInf && ul > -kHighsInf;
+  const bool have2 = uh < kHighsInf && el > -kHighsInf;
+  const bool have3 =
+      gate_mix && has_compl_form && ul > -kHighsInf && vl > -kHighsInf;
+  const bool have4 =
+      gate_mix && has_compl_form && uh < kHighsInf && vh < kHighsInf;
+  return have1 || have2 || have3 || have4;
+}
+
 // Per-link boxes: the presolved-space interval intersected with the
 // template's stored original-space bounds, all in ORIGINAL u/expr values
 // (u = u_scale*w[u_col] + u_shift, or u_form'w + u_shift; expr = f'w +
@@ -419,14 +438,8 @@ bool deriveSdBlockAndCorners(const HighsLp& base,
   const bool gate_mix =
       beers::util::beers_env_on("BEERS_SD_GATE_MIX", true);
   for (HighsInt p = 0; p < nl; ++p) {
-    const HighsLp::SdLink& lk = tmpl.links[p];
-    const bool have1 = e_hi[p] < kHighsInf && u_lo[p] > -kHighsInf;
-    const bool have2 = u_hi[p] < kHighsInf && e_lo[p] > -kHighsInf;
-    const bool have3 = gate_mix && lk.has_compl_form &&
-                       u_lo[p] > -kHighsInf && v_lo[p] > -kHighsInf;
-    const bool have4 = gate_mix && lk.has_compl_form &&
-                       u_hi[p] < kHighsInf && v_hi[p] < kHighsInf;
-    if (!have1 && !have2 && !have3 && !have4) {
+    if (!sdLinkCovered(u_lo[p], u_hi[p], e_lo[p], e_hi[p], v_lo[p], v_hi[p],
+                       tmpl.links[p].has_compl_form, gate_mix)) {
       out.uncovered_link = p;
       return false;
     }
@@ -699,13 +712,9 @@ bool sdTemplateCoveredOnStoredBoxes(const HighsLp::SdTemplate& tmpl) {
     // Constant factor: the root folds it (foldConstantSdLinks).
     if (ul == uh && ul > -kHighsInf && ul < kHighsInf) continue;
     if (el == eh && el > -kHighsInf && el < kHighsInf) continue;
-    const bool have1 = eh < kHighsInf && ul > -kHighsInf;
-    const bool have2 = uh < kHighsInf && el > -kHighsInf;
-    const bool have3 = gate_mix && lk.has_compl_form && ul > -kHighsInf &&
-                       lk.expr2_lb > -kHighsInf;
-    const bool have4 = gate_mix && lk.has_compl_form && uh < kHighsInf &&
-                       lk.expr2_ub < kHighsInf;
-    if (!have1 && !have2 && !have3 && !have4) return false;
+    if (!sdLinkCovered(ul, uh, el, eh, lk.expr2_lb, lk.expr2_ub,
+                       lk.has_compl_form, gate_mix))
+      return false;
   }
   return true;
 }
