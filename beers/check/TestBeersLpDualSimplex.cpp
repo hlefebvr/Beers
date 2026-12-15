@@ -31,7 +31,7 @@
 //            (every export bit for bit, duals against native's at the
 //            same basis, cutoff, iteration limit, cost edits, infeasible
 //            with its ray), Interrupted, the engine's own iteration cap
-//            (testIterationCap hook; dual loop and primal phase 2) with a
+//            (iterationCap test hook; dual loop and primal phase 2) with a
 //            usable basis, and a 0.1 s time limit on a slow-iteration LP.
 //  cols      column and coefficient edits: the basis of a solved state
 //            carried onto the edited model (appended columns at a bound,
@@ -835,7 +835,7 @@ void testPrimalCleanupFault() {
         ed.cols.push_back({j, 0.0, inf});
         md.col_upper[size_t(j)] = inf;
       }
-      ds.faultPrimalCleanupAfter = after;
+      ds.testHooks().faultPrimalCleanupAfter = after;
       r = ds.solve(ed, req);
       const int64_t cleanups = ds.counters().primalCleanups;
       check(cleanups > 0, tag + ": primal cleanup not reached");
@@ -2654,7 +2654,7 @@ void shiftCutoffRestore(const std::string& tag, std::mt19937& rng, LpModel& md, 
   }
   check(ds.activate(cp), tag + " shift-restore activate");
   check(statesEqual(ds.state(), expanded(ds, cp)), tag + " shift-restore: state differs from checkpoint");
-  check(ds.checkEligible(), tag + " shift-restore: eligible partition inconsistent");
+  check(ds.testHooks().checkEligible(), tag + " shift-restore: eligible partition inconsistent");
   md = saved;
   Request q;
   q.cutoff = cutoff;
@@ -2764,7 +2764,7 @@ void testRandomSeed(uint32_t seed, int trials, RandomStats& st) {
     // bounds (full diff) reproduces the original optimum.
     check(ds.activate(cp), tag + " activate");
     check(statesEqual(ds.state(), expanded(ds, cp)), tag + " restored state equals checkpoint");
-    check(ds.checkEligible(), tag + " restored eligible partition");
+    check(ds.testHooks().checkEligible(), tag + " restored eligible partition");
     ++st.restores;
     md.col_lower = cl0;
     md.col_upper = cu0;
@@ -3042,7 +3042,7 @@ void testExportRowwiseBitwise() {
     a.config().fixedRowwiseTry = 0;
     if (!a.load(md)) continue;
     ++lps;
-    exactScales += a.inverseScalesExact();
+    exactScales += a.testHooks().inverseScalesExact();
     const std::string tag = "export-rowwise trial " + std::to_string(trial);
     auto compare = [&](const std::string& t) {
       const DualState& s = a.state();
@@ -3094,7 +3094,7 @@ void testExportRowwiseBitwise() {
       if (!a.hasState()) break;
       compare(tag + " warm " + std::to_string(round));
     }
-    rowwise += a.fixedRowwiseExports();
+    rowwise += a.testHooks().fixedRowwiseExports();
   }
   check(rowwise > 0 && fixedEntries > 0, "export-rowwise: the row-wise path never ran on a fixed column");
   check(negZeroFixed > 0, "export-rowwise: no fixed column with c_j = -0");
@@ -3745,7 +3745,7 @@ void testIterationCap() {
     const std::string tag = "iteration cap " + std::to_string((long long)cap);
     DualSimplex ds;
     ds.load(md);
-    ds.testIterationCap = cap;
+    ds.testHooks().iterationCap = cap;
     const Result r = ds.solveFromBasis(LpBasis(), Request());
     check(r.status == Status::kIterationLimit && r.internalCap && r.iterations == cap,
           tag + ": status " + statusName(r.status) + " internal " + std::to_string(int(r.internalCap)) + " iterations " +
@@ -3755,7 +3755,7 @@ void testIterationCap() {
     check(ds.hasState() && b.valid, tag + ": valid basis");
     if (r.objectiveIsBound)
       check(r.objective <= full.objective + 1e-7 * (1 + std::fabs(full.objective)), tag + ": bound");
-    ds.testIterationCap = -1;
+    ds.testHooks().iterationCap = -1;
     const Result c = ds.solve(Edits(), Request());
     check(c.status == Status::kOptimal &&
               std::fabs(c.objective - full.objective) <= 1e-9 * std::max(1.0, std::fabs(full.objective)),
@@ -3787,7 +3787,7 @@ void testIterationCap() {
     DualSimplex ref;
     ref.load(flipped);
     const Result rr = ref.solveFromBasis(LpBasis(), Request());
-    ds.testIterationCap = 1;
+    ds.testHooks().iterationCap = 1;
     Request primal;
     primal.method = Method::kPrimal;
     const int64_t runs0 = ds.counters().primalRuns;
@@ -3798,7 +3798,7 @@ void testIterationCap() {
     if (rr.status == Status::kOptimal && r.iterations > 0) {
       check(r.status == Status::kIterationLimit && r.internalCap,
             std::string("iteration cap primal: status ") + statusName(r.status));
-      ds.testIterationCap = -1;
+      ds.testHooks().iterationCap = -1;
       const Result c = ds.solve(Edits(), Request());
       check(c.status == Status::kOptimal &&
                 std::fabs(c.objective - rr.objective) <= 1e-9 * std::max(1.0, std::fabs(rr.objective)),
@@ -3866,15 +3866,15 @@ void testRecoveryChain() {
       ds.config().recoverDeclines = recover;
       ds.load(model);
       ds.solveFromBasis(LpBasis(), Request());
-      ds.resetCounters();
-      ds.testDeclineAttempts = attempts;
-      ds.testDeclineReason = reason;
-      ds.testDeclineAfter = after;
+      ds.testHooks().resetCounters();
+      ds.testHooks().declineAttempts = attempts;
+      ds.testHooks().declineReason = reason;
+      ds.testHooks().declineAfter = after;
       Run out;
       out.r = ds.solve(edit, req);
       out.c = ds.counters();
-      out.left = ds.testDeclineAttempts;
-      ds.testDeclineAttempts = 0;
+      out.left = ds.testHooks().declineAttempts;
+      ds.testHooks().declineAttempts = 0;
       return out;
     };
     for (Decline reason : {Decline::kPivotRejected, Decline::kDualInfeasibleAfterShift, Decline::kStall}) {
@@ -3967,23 +3967,23 @@ void testRecoveryChain() {
         DualSimplex ds;
         ds.config().recoverDeclines = true;
         ds.load(model);
-        ds.testDeclineReason = reason;
-        ds.testDeclineAttempts = 1;
+        ds.testHooks().declineReason = reason;
+        ds.testHooks().declineAttempts = 1;
         const Result one = ds.solveFromBasis(LpBasis(), Request());
         check(one.status == Status::kOptimal && one.recovery == Recovery::kFreshBasis &&
                   std::fabs(one.objective - (sense ? -full.objective : full.objective)) <=
                       1e-9 * std::max(1.0, std::fabs(full.objective)),
               tag + ": cold solve recovered, " + statusName(one.status));
-        ds.testDeclineAttempts = 2;
+        ds.testHooks().declineAttempts = 2;
         const Result two = ds.solveFromBasis(LpBasis(), Request());
         check(two.status == Status::kOptimal && two.recovery == Recovery::kStandalone &&
                   std::fabs(two.objective - (sense ? -full.objective : full.objective)) <=
                       1e-9 * std::max(1.0, std::fabs(full.objective)) &&
-                  ds.testDeclineAttempts == 0 && ds.counters().recoveryTried[entry][k] == 0,
+                  ds.testHooks().declineAttempts == 0 && ds.counters().recoveryTried[entry][k] == 0,
               tag + ": cold solve, standalone step, " + statusName(two.status));
-        ds.testDeclineAttempts = 3;
+        ds.testHooks().declineAttempts = 3;
         const Result three = ds.solveFromBasis(LpBasis(), Request());
-        check(three.status == Status::kUnreliable && three.reason == reason && ds.testDeclineAttempts == 0 &&
+        check(three.status == Status::kUnreliable && three.reason == reason && ds.testHooks().declineAttempts == 0 &&
                   ds.counters().recoveryTried[entry][k] == 0,
               tag + ": cold solve, no entry step");
       }
@@ -4235,7 +4235,7 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
       // its bounds and costs is a zero-pivot Optimal at its objective.
       check(ds.activate(cpMid), tag + " mid activate");
       check(statesEqual(ds.state(), expanded(ds, cpMid)), tag + " mid restore: state differs from checkpoint");
-      check(ds.checkEligible(), tag + " mid restore: eligible partition");
+      check(ds.testHooks().checkEligible(), tag + " mid restore: eligible partition");
       const Result rm = ds.solve(fullEditsWithCosts(mdMid), req);
       check(rm.status == Status::kOptimal && rm.zeroPivot &&
                 std::fabs(rm.objective - midObjective) <= 1e-9 * std::max(1.0, std::fabs(midObjective)),
@@ -4253,7 +4253,7 @@ void testCostEditSeed(uint32_t seed, int trials, RandomStats& st, CostStats& cs)
     // Restore of the cold optimum (original costs) and its zero-pivot re-solve.
     check(ds.activate(cp0), tag + " activate");
     check(statesEqual(ds.state(), expanded(ds, cp0)), tag + " restored state equals checkpoint");
-    check(ds.checkEligible(), tag + " restored eligible partition");
+    check(ds.testHooks().checkEligible(), tag + " restored eligible partition");
     const Result rr = ds.solve(fullEditsWithCosts(md0), req);
     check(rr.status == Status::kOptimal && rr.zeroPivot &&
               std::fabs(rr.objective - r0.objective) <= 1e-9 * std::max(1.0, std::fabs(r0.objective)),
@@ -5186,7 +5186,7 @@ void rowEventTrial(std::mt19937& rng, const EtaConfig& cfg, const std::string& t
     ds.getBasis(b);
     check(ds.installBasis(b, WeightMode::kExact), tag + " compaction refactor");
     check(ds.factor().epoch().lpv.version() == ds.layoutVersion(), tag + " refactor compacts the epoch");
-    check(ds.checkEligible(), tag + " eligible partition after compaction");
+    check(ds.testHooks().checkEligible(), tag + " eligible partition after compaction");
     const std::map<int, double> after = tableauByVar(ds, probe);
     bool same = before.size() == after.size();
     for (const auto& kv : before) {
@@ -5313,7 +5313,7 @@ void rowEventFuzzTrial(std::mt19937& rng, const EtaConfig& cfg, const std::strin
     } else if (e < 0.68 && !saved.empty()) {
       const size_t pick = size_t(U(rng) * saved.size());
       Saved& sv = *saved[pick];
-      const bool sameRows = sv.cp.lp.sameRows(ds.liveLp());
+      const bool sameRows = sv.cp.lp.sameRows(ds.testHooks().liveLp());
       if (log)
         std::printf("LOG restore pick=%zu of %zu sameRows=%d cp.m=%d shifted=%zu\n", pick, saved.size(), int(sameRows),
                     sv.cp.state.m, sv.cp.state.shifted.size());
@@ -5368,7 +5368,7 @@ void testRestoreActiveDeleteDrift() {
     // Test-only corruption of a retained basic value: reconstruction must
     // still measure genuine drift; production sticky policy is untouched.
     if (inject) cp.state.x[size_t(2)] += 0.125;
-    ds.resetCounters();
+    ds.testHooks().resetCounters();
     check(ds.activate(cp), "restore-active-delete supported reconcile");
     check(ds.counters().reconciles == 1 && ds.counters().reconcileActive == 1,
           "restore-active-delete reconcile path exercised");

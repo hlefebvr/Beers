@@ -199,6 +199,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   struct `PerturbCache` (#498).
 - The Beers LP engine holds the Farkas check results and the tolerance-mix scratch of
   `DualSimplex` in an owned struct `FarkasScratch` (#499).
+- The test fault hooks and test-only reads of the Beers LP `DualSimplex` are reached through
+  `testHooks()`; the engine's public surface carries no test-only members (#500).
 - The Beers LP engine's settings that no caller changes are constants in `beers/lp/Config.h`, the
   modes no caller selects are gone, the recovery's standalone attempts restore the settings by a
   scope guard, `beers/lp_iface/LpEnginePresets.h` names the engine configurations of the adapter, and

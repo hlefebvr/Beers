@@ -2070,11 +2070,11 @@ void recoveryChain() {
     const beers::lp::Counters before=ds->counters();
     LpRouteCounts tally0; lpRouteTallyRead(tally0);
     const int64_t declined=s.declined, accepted=s.accepted;
-    ds->testDeclineReason=beers::lp::Decline::kPivotRejected;
-    ds->testDeclineAttempts=attempts;
+    ds->testHooks().declineReason=beers::lp::Decline::kPivotRejected;
+    ds->testHooks().declineAttempts=attempts;
     const auto a=solveWith(kernel,kLpInf), b=solveWith(reference,kLpInf);
-    const int left=ds->testDeclineAttempts;
-    ds->testDeclineAttempts=0;
+    const int left=ds->testHooks().declineAttempts;
+    ds->testHooks().declineAttempts=0;
     const std::string l="recovery: column "+std::to_string(j)+" attempts "+std::to_string(attempts);
     if (a.route!=LpSolveRoute::kUnanswered) checkAgainst(a,b,l);
     if (left==attempts) continue;  // answered without a pivot

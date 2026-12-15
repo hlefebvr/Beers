@@ -816,9 +816,9 @@ DualSimplex::LoopStep DualSimplex::passChecks(IterLoop& L) {
   const int64_t hardCap = L.hardCap;
   removalHolds = afterCleanRemoval;
   afterCleanRemoval = false;
-  if (testDeclineAttempts > 0 && solveIterations_ >= testDeclineAfter) {
-    --testDeclineAttempts;
-    finish(res, Status::kUnreliable, testDeclineReason);
+  if (faults_.declineAttempts > 0 && solveIterations_ >= faults_.declineAfter) {
+    --faults_.declineAttempts;
+    finish(res, Status::kUnreliable, faults_.declineReason);
     return LoopStep::kReturn;
   }
   // The position arrays carry over only from an ordinary iteration

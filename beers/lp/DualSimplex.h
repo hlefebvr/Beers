@@ -568,8 +568,6 @@ class DualSimplex {
   // out = the full state of cp (checkpoints are lean, see DualState.h:
   // bounds and costs rebuilt against this model).
   void expandCheckpoint(const Checkpoint& cp, DualState& out) const;
-  // Tests: the eligible partition is consistent and matches the statuses.
-  bool checkEligible() const;
 
   // ---- Row events (design section 10) ----
   // Appends k rows at the end (ORIGINAL units, row-wise: entries
@@ -597,7 +595,6 @@ class DualSimplex {
   // appended since: basic; rows deleted since: dropped), native-style
   // (kBasic, kLower, kUpper, kZero), for a cold start when activation fails.
   void checkpointBasis(const Checkpoint& cp, LpBasis& out) const;
-  const LpData& liveLp() const { return lp_; }
   // Reduced cost of v recomputed from the logical duals of s (structural
   // costs of the loaded LP, logical cost shifts ignored) in units of tolD_v,
   // in the minimisation sense:
@@ -733,7 +730,6 @@ class DualSimplex {
   // limit spent, so it can pass the limit by at most this much.
   double maxStepWork() const { return maxStepWork_; }
   const Counters& counters() const { return counters_; }
-  void resetCounters() { counters_ = Counters(); }
   Tolerances& tolerances() { return tol_; }
   // Changes the primal feasibility tolerance of the loaded LP in place.
   // Factor, basis, values, duals and weights stay; what was derived from
@@ -756,28 +752,62 @@ class DualSimplex {
   // before load() for the settings that load() applies.
   Config& config() { return cfg_; }
   const Config& config() const { return cfg_; }
-  int64_t fixedRowwiseExports() const { return fixedRowwiseExports_; }
-  // The dual exports multiply by 1 / scale (every scale a power of two whose
-  // inverse is a double); else they divide.
-  bool inverseScalesExact() const { return invScaleExact_; }
-  // Test hook (fault injection): when >= 0, the next primal cleanup
-  // returns "primal infeasibility appeared" after this many of its
-  // iterations, as if a numerical infeasibility had shown up (one-shot).
-  int faultPrimalCleanupAfter = -1;
-  // Test hook: when >= 0, replaces the engine's own iteration cap
-  // 50 (n + m) + 10000 (per solve in the dual loop, per run in primal
-  // phase 2).
-  int64_t testIterationCap = -1;
-  // Test hook (fault injection): the next testDeclineAttempts attempts
-  // (a solve's own attempt and each recovery restart count one) end
-  // Unreliable with testDeclineReason at the first pass of the dual loop
-  // they reach after testDeclineAfter of their iterations.
-  int testDeclineAttempts = 0;
-  Decline testDeclineReason = Decline::kPivotRejected;
-  LpCount testDeclineAfter = 0;
+
+  // ---- Tests ----
+  // Fault injection settings, read by the engine; the tests set them
+  // through testHooks().
+  struct TestFaults {
+    // When >= 0, the next primal cleanup returns "primal infeasibility
+    // appeared" after this many of its iterations, as if a numerical
+    // infeasibility had shown up (one-shot).
+    int primalCleanupAfter = -1;
+    // When >= 0, replaces the engine's own iteration cap 50 (n + m) + 10000
+    // (per solve in the dual loop, per run in primal phase 2).
+    int64_t iterationCap = -1;
+    // The next declineAttempts attempts (a solve's own attempt and each
+    // recovery restart count one) end Unreliable with declineReason at the
+    // first pass of the dual loop they reach after declineAfter of their
+    // iterations.
+    int declineAttempts = 0;
+    Decline declineReason = Decline::kPivotRejected;
+    LpCount declineAfter = 0;
+  };
+  // What only the tests use: the fault injection settings (by reference)
+  // and the reads without a production caller.  A view of the engine; it
+  // holds no state of its own.
+  class TestHooks {
+   public:
+    explicit TestHooks(DualSimplex& ds)
+        : faultPrimalCleanupAfter(ds.faults_.primalCleanupAfter),
+          iterationCap(ds.faults_.iterationCap),
+          declineAttempts(ds.faults_.declineAttempts),
+          declineReason(ds.faults_.declineReason),
+          declineAfter(ds.faults_.declineAfter),
+          ds_(ds) {}
+    int& faultPrimalCleanupAfter;
+    int64_t& iterationCap;
+    int& declineAttempts;
+    Decline& declineReason;
+    LpCount& declineAfter;
+    // The eligible partition is consistent and matches the statuses.
+    bool checkEligible() const { return ds_.checkEligible(); }
+    const LpData& liveLp() const { return ds_.lp_; }
+    void resetCounters() { ds_.counters_ = Counters(); }
+    int64_t fixedRowwiseExports() const { return ds_.fixedRowwiseExports_; }
+    // The dual exports multiply by 1 / scale (every scale a power of two
+    // whose inverse is a double); else they divide.
+    bool inverseScalesExact() const { return ds_.invScaleExact_; }
+
+   private:
+    DualSimplex& ds_;
+  };
+  TestHooks testHooks() { return TestHooks(*this); }
 
  private:
   Config cfg_;
+  TestFaults faults_;
+  // The eligible partition is consistent and matches the statuses.
+  bool checkEligible() const;
   // Objective sense of the loaded model (see the header comment): the
   // engine minimises; the public boundary converts.
   bool maximize_ = false;
@@ -1503,8 +1533,10 @@ class DualSimplex {
     return cfg_.primalExactWeights > 0 || (cfg_.primalExactWeights < 0 && exactWeightUpdate() && !tauOff_);
   }
   // The iteration cap of a dual solve or a primal run over nm = n + m
-  // variables: 50 nm + 10000, or testIterationCap when that is set.
-  int64_t iterationCap(int nm) const { return testIterationCap >= 0 ? testIterationCap : 50 * int64_t(nm) + 10000; }
+  // variables: 50 nm + 10000, or TestFaults::iterationCap when that is set.
+  int64_t iterationCap(int nm) const {
+    return faults_.iterationCap >= 0 ? faults_.iterationCap : 50 * int64_t(nm) + 10000;
+  }
   // Whether the state was dual feasible before this solve's edits (an
   // Optimal finish), whether this solve carried cost edits.
   bool dualFeasibleKnown_ = false;

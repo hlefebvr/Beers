@@ -966,11 +966,11 @@ void testLimits() {
   {
     DualSimplex ds;
     ds.load(md);
-    ds.testIterationCap = 3;
+    ds.testHooks().iterationCap = 3;
     const Result r = ds.solveFromBasis(LpBasis(), pr);
     check(r.status == Status::kIterationLimit && r.internalCap && ds.counters().primalPhase1Iterations == 3,
           std::string("phase 1 cap: status ") + statusName(r.status));
-    ds.testIterationCap = -1;
+    ds.testHooks().iterationCap = -1;
     const Result c = ds.solve(Edits(), pr);
     check(c.status == Status::kOptimal && sameValue(c.objective, ref.objective, 1e-9),
           std::string("phase 1 cap: continued ") + statusName(c.status));

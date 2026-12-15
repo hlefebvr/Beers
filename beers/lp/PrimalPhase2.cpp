@@ -161,8 +161,8 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
       primal_.candComplete = false;
       return primalPhase2(req);
     }
-    if (faultPrimalCleanupAfter >= 0 && it >= faultPrimalCleanupAfter) {
-      faultPrimalCleanupAfter = -1;  // one-shot test hook
+    if (faults_.primalCleanupAfter >= 0 && it >= faults_.primalCleanupAfter) {
+      faults_.primalCleanupAfter = -1;  // one-shot test hook
       return 2;
     }
     if (solveIterations_ >= req.iterationLimit || stepWorkDue()) return 3;
