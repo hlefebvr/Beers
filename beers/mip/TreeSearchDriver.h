@@ -27,7 +27,9 @@ namespace mip {
 //
 //   * the barrier loop (upstream HiGHS's fork-join rounds; every model), and
 //   * the asynchronous loop for models with complementarity pairs
-//     (bilevel_parallel_tree; docs/parallel_tree_search.md),
+//     (bilevel_parallel_tree; docs/parallel_tree_search.md), the class
+//     AsyncTreeSearch, to which run() hands the tree after its serial
+//     pre-phase,
 //
 // extracted from HighsMipSolver::run() so that the upstream-volatile run()
 // body stays thin and the fork's loop lives in a file upstream never edits.
@@ -43,6 +45,10 @@ class TreeSearchDriver {
   bool run();
 
  private:
+  // The asynchronous tree runs the per-node, synchronisation and restart
+  // steps below on the driver's workers.
+  friend class AsyncTreeSearch;
+
   enum class RestartVote { kNoCheck, kNoHugeTree, kHugeTree, kWouldRestart };
 
   HighsMipSolver& mip_;

@@ -41,6 +41,12 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The asynchronous tree search of pair models at two or more threads is the
+  class `beers::mip::AsyncTreeSearch` (`beers/mip/AsyncTreeSearch.{h,cpp}`),
+  out of `TreeSearchDriver::run`: its shared state is data of the class, with
+  a statement of which thread uses each member, its lambdas are member
+  functions, and the driver keeps the serial loop and the incumbent restart
+  check; serial trees identical, parallel runs reach the same results (#489).
 - The public headers include what their declarations need: `beers/core/solver.h`
   includes only `options.hpp`, `status_codes.hpp` and
   `beers/padm/relaxation_mode.h` (the `RelaxationMode` enum, now in a header of

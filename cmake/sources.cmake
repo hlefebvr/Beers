@@ -242,6 +242,7 @@ set(highs_sources
     ../beers/forked/mip/HighsMipWorker.cpp
     ../beers/mip/MipWorkerMembers.cpp
     ../beers/mip/TreeSearchDriver.cpp
+    ../beers/mip/AsyncTreeSearch.cpp
     ../third_party/highs/highs/mip/HighsModkSeparator.cpp
     ../beers/forked/mip/HighsNodeQueue.cpp
     ../beers/mip/NodeQueueMembers.cpp
@@ -442,6 +443,7 @@ set(highs_headers
     ../beers/forked/mip/HighsMipSolverData.h
     ../beers/forked/mip/HighsMipWorker.h
     ../beers/mip/TreeSearchDriver.h
+    ../beers/mip/AsyncTreeSearch.h
     ../third_party/highs/highs/mip/HighsModkSeparator.h
     ../beers/forked/mip/HighsNodeQueue.h
     ../third_party/highs/highs/mip/HighsObjectiveFunction.h

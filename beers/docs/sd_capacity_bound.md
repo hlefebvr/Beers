@@ -1206,8 +1206,9 @@ rest on this panel.
 ## The parallel tree next to the capacity cut (#434)
 
 Written 2026-12-13 for PR #434. At `-j >= 2` the tree search runs several
-workers (`beers/mip/TreeSearchDriver.cpp`): the asynchronous loop on a model
-with complementarity pairs, which since 2026-12-10 includes every model with
+workers (`beers/mip/TreeSearchDriver.cpp`,
+`beers/mip/AsyncTreeSearch.cpp`): the asynchronous loop on a model with
+complementarity pairs, which since 2026-12-10 includes every model with
 capacity links, and upstream's barrier loop on a model whose presolve (at
 the root or at a restart) left no pair. Until this section the parallel
 tree was an assumption of the proof: the tables above listed the merge of
@@ -1374,7 +1375,7 @@ node relaxation (`beers/node`). Line numbers are those of
 | statistics and steering state | pseudocosts (`syncGlobalPseudoCost`), node, leaf and LP counters, `pruned_treeweight` (under `stats_mx`), the cut-use and globalization phases, the branching-point decision (atomics, a mutex), the node-relaxation counters (`node_recoveries_` and its neighbours are `std::atomic`, `beers/mip/MipCounters.h`), the parallel capacity-cut counts of the `[async-tree]` line (atomics) | numbers | no | **proven**: they choose what to branch on, which heuristics to run and when to restart, never which points to remove; several counters are read without the lock (`checkLocalLimits`, the guessed-cutoff schedule), which affects only those choices |
 | warm-start tag of a stolen node | `HighsSearch.cpp:854-855` (the node's `LpStartTag`), `BeersLpRoute.cpp:146-155` (`startSerial`) | the donor's start tags and a liveness holder into the donor's start store; the recipient matches a tag by payload kind and engine generation, not by store, so a foreign tag can select one of the recipient's own kept starts | no | **proven**: it chooses the starting basis of the node LP only; the LP is solved to its own status whatever the start (the holder is an atomic `shared_ptr` count, `BeersLpStartStore.cpp:153`) |
 | dual bound | `updateLowerBound` at pauses and rounds: the minimum over the public queues, the global queue and the bounds of stacks abandoned at a limit; `unsolved_node_lb_` | the reported dual bound | ends the search at the gap tolerance | **proven**: a node's lower bound is valid for every point of `W` in it, and at a pause every worker is parked with its nodes drained into its public queue |
-| a worker's global domain proven infeasible | `plunge` sets `st.infeasible` (`TreeSearchDriver.cpp:1576`) | closes the whole tree | yes | **proven**: `G_i` holds only facts satisfied by `W`, so it is infeasible only when `W` is empty, i.e. when some limit is at or below the optimum, and then (P3) records the incumbent |
+| a worker's global domain proven infeasible | `AsyncTreeSearch::plunge` sets `st.infeasible` | closes the whole tree | yes | **proven**: `G_i` holds only facts satisfied by `W`, so it is infeasible only when `W` is empty, i.e. when some limit is at or below the optimum, and then (P3) records the incumbent |
 | parallel root probe (side threads, `bilevel_parallel_root_probe`) | `HighsMipSolverData::complementarityRootProbe` (its parallel branch, `MipSolverDataProbe.cpp`), each worker running a `ProbePass`, at the root and inside the serial acceptance | side decisions through a shared bus; proofs globalized against a pristine copy of the master domain at the pass's start, under the pass's cutoff | yes | **proven**: each decision refutes a side for every point of the probe domain, with the decisions it drained before, whose objective is below the cutoff; by induction over the bus order every point of `W` satisfies all of them, as in the serial pass |
 | root LP race, PADM lanes, root analytic centre and symmetry tasks | `LpRelaxationRootRace.cpp`, `heuristic_manager.cpp`, `HighsMipSolverData.cpp:449-587` | one LP solution; candidate points through the serial acceptance; the analytic centre | analytic-centre fixing | **proven**: the same results as the serial computations of the table "Tree-side restrictions" (symmetry detection is off under the guard) |
 

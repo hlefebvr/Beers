@@ -17,10 +17,12 @@ integer columns remain).  Until 2026-11-30
 through the barrier loop (with a 2 s / 5000-node deferred ramp, a worker cap
 of threads + 1 and 15-node plunges once the cut-use detector confirmed
 cuts); that role is removed, and the option keeps only its upstream meaning
-for models without pairs.  Code: `TreeSearchDriver::run` (`beers/mip/TreeSearchDriver.cpp`;
-since 2026-09-22 the whole tree search -- workers, per-node steps, sync
-primitives, restart vote, barrier loop and async loop -- lives there and
-`HighsMipSolver::run` only constructs the driver), plus `async_upper_limit_` / `publishAsyncLimits` in
+for models without pairs.  Code: `TreeSearchDriver::run` (`beers/mip/TreeSearchDriver.cpp`:
+workers, per-node steps, sync primitives, restart vote and the barrier loop;
+the driver hands a pair model's tree to the async loop, the class
+`AsyncTreeSearch` in `beers/mip/AsyncTreeSearch.cpp`, whose header states
+which thread uses each of its members; `HighsMipSolver::run` only
+constructs the driver), plus `async_upper_limit_` / `publishAsyncLimits` in
 `HighsMipSolverData`, the publish in `HighsMipWorker::addIncumbent`, and the
 `min` in `HighsSearch::getUpperLimit` / `getOptimalityLimit`.
 
@@ -290,7 +292,7 @@ stock vote is what the serial tree solves with: reproduced with
 weish10.dat-100 1.4 s against 14.9 / 9.2 s; plusBCPIns_8_7_1 3.5 s against
 21.1 / 11.3 s.
 
-Design (`TreeSearchDriver::run`, the asynchronous loop; only on a model
+Design (`AsyncTreeSearch`, the asynchronous loop; only on a model
 where `restartAllowed()` holds when the loop starts -- it never turns true
 later -- so on a pure-pair model the loop is unchanged):
 
