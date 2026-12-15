@@ -17,6 +17,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
+- On a terminal, the banner opens with a cheers emoji (🍻); piped output
+  is unchanged.
 - Unit tests of the gated network structure detector
   (`beers_unit_gated_network_structure`: one hand-built model per accepted
   structure and per refusal condition) and of the complementarity probe's
@@ -56,6 +58,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   the optima of the most-used test instances, and `check_kkt_bounds.py`
   fails an Optimal, Infeasible or Unbounded answer it cannot judge; its
   unused `--solver-backend` is gone.
+- The banner and `beers --version` read "Beers <version>", without the
+  HiGHS version; the README and the website credit HiGHS.
 - The public pair branching header `beers/mip/ComplementarityBranching.h`
   reaches 4 headers instead of 100: the pair value struct has its own header,
   `beers/mip/ComplementarityPairValue.h`, and the branching header no longer
@@ -432,8 +436,7 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   prefix (`beers/mip/ComplementarityBranching.h`, `beers/util/MemoryProbe.h`,
   `beers/data/model_ops.h`, `LambdaCleanup`, `HighsLp::SdTemplate`, ...),
   the Beers MIP features live in `namespace beers::mip`,
-  the 116 ctest names ending in `_highs_bnb` drop that suffix, the banner
-  reads "Beers <version> based on HiGHS 1.15.1", each forked file names its
+  the 116 ctest names ending in `_highs_bnb` drop that suffix, each forked file names its
   upstream file, and the record of upstream ports is
   `third_party/highs/PORTS.md`; `standalone_split.py names` applies
   `beers/tools/rename-map.tsv` to a branch with the old names (#369).

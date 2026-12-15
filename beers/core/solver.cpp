@@ -471,8 +471,7 @@ Solver::exit_msg(StatusCode code)
 std::string
 Solver::algorithm_info()
       {
-        return "Beers " + version() + " based on " +
-          ::beers::util::hgs_version() + ".";
+        return "Beers " + version();
       }
 
 // The run's options as configure() will apply them: the thread count and
@@ -615,7 +614,10 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         namespace lg = ::beers::util;
         const lg::VerboseScope verbose_scope(options.verbose(),
                                              /*or_environment=*/true);
-        std::cout << "\n" << lg::log_brand(algorithm_info()) << "\n"
+        // Cheers (U+1F37B, UTF-8 bytes) on a terminal only: piped logs stay
+        // byte-identical.
+        std::cout << "\n" << (lg::log_styled() ? "\xF0\x9F\x8D\xBB " : "")
+                  << lg::log_brand(algorithm_info()) << "\n"
                   << copyright() << "\n\n";
 
         const char* padm =

@@ -28,8 +28,8 @@ string(REGEX MATCH "^[0-9]+\\.[0-9]+" BEERS_LIBRARY_SOVERSION
 project(BEERS VERSION ${BEERS_LIBRARY_VERSION} LANGUAGES CXX C)
 message(STATUS "Beers version: ${PROJECT_VERSION}")
 
-# The vendored HiGHS block (its check/ tests, HConfig.h.in and the banner's
-# "based on HiGHS X.Y.Z") reads the variables a project(HIGHS) would define;
+# The vendored HiGHS block (its check/ tests and HConfig.h.in) reads the
+# variables a project(HIGHS) would define;
 # they are set here, the version from third_party/highs/Version.txt.
 include(set-version)
 set_version(HIGHS_VERSION ${PROJECT_SOURCE_DIR}/third_party/highs)

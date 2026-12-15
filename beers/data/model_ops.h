@@ -281,13 +281,6 @@ namespace beers
       return hgs_vartype_to_char(vtype);
     }
 
-    // The version is a build constant: the config banner prints it before
-    // any model object exists.
-    inline std::string hgs_version()
-    {
-      return std::string("HiGHS ") + highsVersion();
-    }
-
     // ------------------------------------------------------------------
     // setters
     // ------------------------------------------------------------------
