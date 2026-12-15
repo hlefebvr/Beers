@@ -1,0 +1,41 @@
+name: retarget-pr
+
+# Pull requests belong on `develop`; `main` is the stable branch the
+# repository opens on and moves only at a release (RELEASING.md). GitHub
+# offers the default branch, `main`, as the base of a new pull request, so
+# this workflow moves a pull request opened against `main` to `develop` and
+# says why in a comment.
+#
+# Left on `main`: a `release/*` or `hotfix/*` branch of this repository
+# (RELEASING.md) and a pull request the repository owner opens.
+#
+# `pull_request_target` runs this file as it is on the base branch, `main`,
+# with a token that may edit the pull request, also for one from a fork. It
+# checks out and runs none of the pull request's code, which is what makes
+# that safe; keep it that way.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited]
+    branches: [main]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  retarget:
+    if: >-
+      github.event.pull_request.user.login != github.repository_owner &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        (startsWith(github.event.pull_request.head.ref, 'release/') ||
+         startsWith(github.event.pull_request.head.ref, 'hotfix/')))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move the pull request to develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr edit "$PR" --repo "$REPO" --base develop
+          gh pr comment "$PR" --repo "$REPO" --body "Thanks for the pull request! It now targets \`develop\`, where all changes land; \`main\` moves only at a release. See [CONTRIBUTING.md](https://github.com/$REPO/blob/develop/CONTRIBUTING.md#branches-commits-and-pull-requests). If GitHub reports conflicts now, rebase your branch onto \`develop\`."

@@ -16,8 +16,9 @@ operating procedure. Later explicit user instructions take precedence.
 
 ## Branches and shared work
 
-The integration branch is `develop`; `main` is the stable branch and
-moves only at a release ([RELEASING.md](RELEASING.md)). Start a separate
+The integration branch is `develop`; `main` is the stable branch and the
+repository's default branch, and moves only at a release
+([RELEASING.md](RELEASING.md)). Start a separate
 feature branch from fresh `origin/develop` in a git worktree. Use
 conventional branch names: `<type>/<short-kebab-topic>`, for example `fix/pair-remapping` or
 `chore/agent-guidance`. Choose the type for the change (`feat`, `fix`,
@@ -30,7 +31,9 @@ make room for your work. Keep unrelated fixes on separate branches.
 
 Commit and push the feature branch; open the PR against `develop` (a fix
 during a release targets its `release/0.Y` or `hotfix/0.Y.Z` branch
-instead, as RELEASING.md describes). Use
+instead, as RELEASING.md describes). Name the base explicitly, as in
+`gh pr create --base develop`: a tool that falls back to the default
+branch picks `main`. Use
 Conventional Commit style PR titles: `type(scope): imperative summary`,
 with scope optional, for example `fix(presolve): preserve pair bounds` or
 `chore: consolidate agent guidance`. Use `area: imperative summary`

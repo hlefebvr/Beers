@@ -24,7 +24,9 @@ and the instance set in the pull request.
 
 ## Branches, commits and pull requests
 
-- Branch off `develop` and open the pull request against `develop`.
+- Branch off `develop` and open the pull request against `develop`. The repository opens on
+  `main`, the last release, so GitHub offers `main` as the base; a pull request opened against
+  `main` is moved to `develop` automatically.
 - Keep one logical change per commit. Commit subjects read `area: summary`, for example
   `presolve: keep pair bounds on column substitution`.
 - Pull request titles read `type(scope): summary`, with the scope optional, for example

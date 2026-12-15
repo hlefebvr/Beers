@@ -19,9 +19,15 @@ exception to the acceptance rule below is also the owner's decision.
 
 ## Branches and versions
 
-- `develop` is the default branch and the target of every pull request.
-- `main` is the stable branch. It moves only at a release, and the release
-  tags live on it. The website deploys production from `main`.
+- `main` is the stable branch and the repository's default branch, so a
+  clone or a visitor gets the last release. It moves only at a release, and
+  the release tags live on it. The website deploys production from `main`.
+- `develop` is the integration branch and the target of every pull request
+  except a release's or a hotfix's. A pull request opened against `main` is
+  moved to `develop` by the `retarget-pr` workflow
+  ([`.github/workflows/retarget-pr.yml`](.github/workflows/retarget-pr.yml));
+  it leaves `release/*` and `hotfix/*` branches and the owner's own pull
+  requests on `main`.
 - `release/0.Y` is a short-lived branch cut from `develop` for one release.
   It takes fixes only; the acceptance campaign runs on it.
 - Tags are named `beers-vX.Y.Z`, and release candidates `beers-vX.Y.Z-rcN`.
