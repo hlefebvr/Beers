@@ -241,7 +241,6 @@ void ProbePass::initPassState() {
   cur_base_obj = base_lb > -kHighsInf ? base_lb : mipdata.complrootlpobj;
   redcost_on =
       use_lp && (mipsolver.options_mip_->bilevel_reduced_cost_tightening & 1);
-  const bool warm_genuine = use_lp && lpGenuineOptimal(warm_status);
   tail_on = tail_min > 0.0 && use_lp && config.effort_gates;
   rebase_mode = use_lp && lp->beersLpProbeEnabled();
   capout_missrun = rebase_mode;
@@ -1259,10 +1258,10 @@ void ProbePass::redcostFixFromLp() {
 }
 
 // After the pair's decision was applied: dom ∩ decided-side is the new
-// base, and the decided side's own optimal solution is its optimum.  `v0`
-// is the change-stack size before the decision.  The decided side's optimum
-// raises the base objective and seeds reduced-cost fixing from its duals.
-void ProbePass::harvestPairDecision(bool rA, bool rB, size_t v0) {
+// base, and the decided side's own optimal solution is its optimum.  The
+// decided side's optimum raises the base objective and seeds reduced-cost
+// fixing from its duals.
+void ProbePass::harvestPairDecision(bool rA, bool rB) {
   // New base objective from the decided side's genuine optimum.
   if (rA && ranB && last_lp_genuine)
     cur_base_obj = std::max(cur_base_obj, lp->getObjective());
@@ -1432,12 +1431,11 @@ void ProbePass::scanColumnPairs() {
       proved = true;
       break;
     }
-    const size_t v0 = dom.getDomainChangeStack().size();
     if (rA)
       applyDecision(s_pin);
     else if (rB)
       applyDecision({0.0, lam, HighsBoundType::kUpper});
-    if (rA || rB) harvestPairDecision(rA, rB, v0);
+    if (rA || rB) harvestPairDecision(rA, rB);
     if (proved) break;
     // A side's miss counts whenever its LP was asked (doA / doB).
     consumeRebaseVerdict(missA_c, abortA_c, shA_c, missB_c, abortB_c, shB_c);
@@ -1526,12 +1524,11 @@ void ProbePass::scanRowPairs() {
       proved = true;
       break;
     }
-    const size_t v0 = dom.getDomainChangeStack().size();
     if (rA)
       applyDecision(pin);
     else if (rB)
       applyDecision({0.0, lam, HighsBoundType::kUpper});
-    if (rA || rB) harvestPairDecision(rA, rB, v0);
+    if (rA || rB) harvestPairDecision(rA, rB);
     if (proved) break;
     consumeRebaseVerdict(missA_r, abortA_r, shA_r, missB_r, abortB_r, shB_r);
     updateSideStall(rA, doA, missA_r, abortA_r, shA_r);

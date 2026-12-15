@@ -966,8 +966,7 @@ namespace beers
         HeuristicManager& m = heur_;
         if (Dimension(data_out->mip_solution.size()) != num_kkt_cols())
           return;   // no point published
-        const Real builtin_start =
-          Real(::beers::util::beers_env_number("BEERS_NODE_HEUR_START", 5));
+        const Real builtin_start = m.options.node_heur_start;
         const Real clock = m.budget.heur_clock(data_out);
         const Real pool = m.budget.node_pool();
         for (UserHeuristic& u : m.user.heuristics)

@@ -3,9 +3,10 @@
 /// @brief  HeuristicOptions: the options the KKT heuristics run with,
 ///         resolved once, when SolverHeuristics::setup_root_heuristics sets
 ///         the heuristic state up: the PADM options the solver passes in,
-///         the run's feature controls, and the KKT model's tolerances and
-///         value limit.  The heuristics read these settings here only.  One
-///         member of HeuristicManager (`options`).
+///         the run's feature controls, the KKT model's tolerances and value
+///         limit, and the warm-up of the node heuristics.  The heuristics
+///         read these settings here only.  One member of HeuristicManager
+///         (`options`).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -69,6 +70,9 @@ namespace beers { namespace core {
     // infinite_bound, or kHighsInf when it is not readable or not positive:
     // the magnitude from which a user-submitted value counts as infinite.
     Real value_limit = kHighsInf;
+    // Warm-up of the node heuristics in seconds on the heuristic clock: no
+    // node heuristic runs before it (BEERS_NODE_HEUR_START, default 5).
+    Real node_heur_start = Real(5);
 
     static HeuristicOptions
     resolve(const PadmRootOptions& padm,

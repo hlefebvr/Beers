@@ -63,10 +63,9 @@ namespace beers
         // BEERS_NODE_HEUR_START (default 5s). Easy instances finish inside
         // the warm-up and never pay; only genuinely hard instances, still
         // running after it, get node-level heuristic effort.
-        const Real node_heur_start =
-          Real(::beers::util::beers_env_number("BEERS_NODE_HEUR_START", 5));
         if (!heur_.latches.node_heur_off_
-            && heur_.budget.heur_clock(data_out) >= node_heur_start)
+            && heur_.budget.heur_clock(data_out)
+                 >= heur_.options.node_heur_start)
           {
             heur_.latches.node_heur_ran_this_call_ = false;
             heur_.latches.node_heur_improved_this_call_ = false;

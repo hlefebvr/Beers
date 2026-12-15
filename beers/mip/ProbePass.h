@@ -239,7 +239,7 @@ class ProbePass {
   // --- Decisions: own, from the peers, and by reduced cost.
   void applyDecision(const HighsDomainChange& side);
   void drainPeerDecisions();
-  void harvestPairDecision(bool rA, bool rB, size_t v0);
+  void harvestPairDecision(bool rA, bool rB);
   void redcostFix(const std::vector<LpBasisStatus>& cst,
                   const std::vector<double>& cval,
                   const std::vector<double>& cdual,
