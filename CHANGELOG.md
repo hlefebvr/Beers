@@ -46,6 +46,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- No machine name or home-directory path in the tree: the docs say machine A
+  and machine B for the two measurement machines, `sd_capacity_bound.md`
+  names its run in the evaluation records, and the provenance string of 11 LP dumps in
+  `beers/check/lp_dumps/` keeps `benchmarks/...` without the home directory.
 - The instance tests compare their answer with the instance's optimum for
   their relaxation: `beers/check/reference_optima.txt` has a relaxation
   column, holds the mip-lp optima the registrations wrote as literals and

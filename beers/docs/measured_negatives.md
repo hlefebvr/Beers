@@ -633,7 +633,7 @@ the candidates acted on that.
 
 Screening ran on two prototype builds, switched by an environment variable:
 the first three rows on one, the last two on the other; with the policy off
-the two are node-identical.  Motherbase, `-r mip-lp -t 300 -j 1`, seeds 0-5
+the two are node-identical.  Machine B, `-r mip-lp -t 300 -j 1`, seeds 0-5
 on interKP-400-100-4-4, interKP-400-100-5-5, K5050W15.KNP,
 milp_30_30_30_2310_5_25, BCPIns_10_9_1.txt_trad.txt_K10 and
 l152lav-0.500000.  Solved runs of 36:
@@ -4112,7 +4112,7 @@ The numbers that decided them:
 ### Exact strong-duality rows: forms tried (2026-12-10)
 
 Two forms of `bilevel_sd_exact_row` were replaced when the rows got one
-builder (solver_options.md, the option's row; motherbase, `-t 300`, one
+builder (solver_options.md, the option's row; machine B, `-t 300`, one
 thread per run, three runs at a time, pinned binaries).
 
 - **The structural mode without pairs.** Implied binarity and the
@@ -4247,7 +4247,7 @@ instances of the totally unimodular or enumerable kind appears.
 
 Follow-up on the four unsolved instances (2026-12-12, throwaway patch on
 1c89d04b86 that reads the screened boxes from a file, `-r mip-lp -t 300`, one
-thread, motherbase): the boxes move no root bound.
+thread, machine B): the boxes move no root bound.
 
 - `neos-950242_50_50`: Optimal 24 in 1.7 s at the root on three seeds
   (3 456 products); without the boxes no incumbent in 300 s at bound 24. The
@@ -4267,7 +4267,7 @@ heuristics enabled under `-r mip-lp` in #420 find no incumbent on the two
 ### Exact rows of a declared-binary leader: forms tried (2026-12-09)
 
 The declared-binary gate of `bilevel_sd_exact_row` (solver_options.md) went
-through four forms before the one kept. All numbers: motherbase, `-r mip-lp
+through four forms before the one kept. All numbers: machine B, `-r mip-lp
 -t 300`, one thread, pinned binaries, the 80 instances where the gate fires;
 40 of them solve with the option off.
 
@@ -4296,7 +4296,7 @@ through four forms before the one kept. All numbers: motherbase, `-r mip-lp
   it, 96 to 127 s with it) and costs `OR5x250-0.75_8.dat-100` on all three
   seeds (2 to 9 s without it, 13 to 20 s with it).
 - **Sub-MIP rule alone on every class with exact rows** (2026-12-12,
-  1c89d04b86, one-row form, metalgearray, both arms of an instance run at the
+  1c89d04b86, one-row form, machine A, both arms of an instance run at the
   same time in one L3 group; the machine carried other load, so the per-pair
   ratios and node counts are the result, not the absolute times). 596 runs:
   the 80 declared-binary instances and the 72 gated networks in both

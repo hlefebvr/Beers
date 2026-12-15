@@ -1496,8 +1496,8 @@ Evidence, not proof. Binary `feat/exact-sd-unified` at `d6cbc768dd`
 network-interdiction/inter-fire (36 `tree-*`, 36 `rndgraph-*`), `-r lp-lp`
 and `-r mip-lp` (`BEERS_ALLOW_MIP_LP=1`), `-t 300 -V`, `BEERS_VERBOSE=1`
 (for the `[async-tree]` line). `-j 1` runs three at a time, each on one
-CPU; `-j 4` runs one at a time on four CPUs. Logs on the 48-core machine
-in `~/benchmarks/async-capbound-audit-20261213`.
+CPU; `-j 4` runs one at a time on four CPUs, on a 48-core machine. The
+run is `async-capbound-audit-20261213` in the evaluation records.
 
 | arm | runs | asynchronous tree ran | capacity cuts separated | both | Optimal | objective equal to `-j 1` |
 |---|---|---|---|---|---|---|
