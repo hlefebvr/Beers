@@ -17,6 +17,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Added
 
+- Unit tests of the gated network structure detector
+  (`beers_unit_gated_network_structure`: one hand-built model per accepted
+  structure and per refusal condition) and of the complementarity probe's
+  decision-value gate (`beers_unit_probe_value_gate`), whose verdict on a
+  base re-solve is a pure function, `beers::mip::probeValueVerdict` (#494).
 - On the upstream ports branch, `beers/tools/standalone_split.py` and its
   generated manifest `beers/tools/split-manifest.tsv` say which files form
   the vendored HiGHS block and which Beers owns; `third_party/highs/VENDORED.md`

@@ -73,6 +73,13 @@ beers_test(NAME beers_unit_recovery_budget COMMAND beers-test-recovery-budget)
 # the path beers_lp_probe_capout_missrun_neos-1337307 reaches end to end.
 beers_test_executable(beers-test-probe-capout TestProbeCapout.cpp)
 beers_test(NAME beers_unit_probe_capout COMMAND beers-test-probe-capout)
+# The complementarity probe's decision-value gate (probeValueVerdict) on
+# hand-made re-solve outcomes: the LP-idle test of a base re-solve and the
+# grouping of the informative-batch bit.
+beers_test_executable(beers-test-probe-value-gate TestProbeValueGate.cpp
+  INCLUDE_DIRECTORIES
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
+beers_test(NAME beers_unit_probe_value_gate COMMAND beers-test-probe-value-gate)
 beers_test_executable(beers-test-heuristic-budget TestHeuristicBudget.cpp)
 beers_test(NAME beers_heuristic_nominal_budget COMMAND beers-test-heuristic-budget
   ENVIRONMENT "BEERS_DETERMINISTIC=1")

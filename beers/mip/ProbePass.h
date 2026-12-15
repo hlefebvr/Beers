@@ -129,6 +129,38 @@ struct ProbePassOutputs {
   std::vector<DeferredSolution>* solutions = nullptr;
 };
 
+// Verdict of the decision-value gate (kProbeValueGate) on one base re-solve
+// of a probe pass, as a function of the re-solve and the gate's state.  The
+// re-solve left the base LP where it was (it is LP-idle) if it ended Optimal
+// after at most `idle_iterations` iterations with the checkpoint's
+// objective (`base_objective`, relative tolerance 1e-9 on max(1, |z|)).
+// Without the informative-batch bit (4) the verdict is the re-solve's own.
+// With it, the re-solve joins the open group of decisions; the verdict waits
+// until the group's propagation cascade is known (`group_closed`), and an
+// LP-idle group is still moving if its decisions were informative, or if a
+// batch of the pass has moved the base before (`moved_before`: the gate
+// stands down).  The caller applies the counters and resets the group.
+struct ProbeValueVerdictInput {
+  int gate = 0;                 // the gate's bit set
+  bool optimal = false;         // the re-solve ended Optimal
+  int64_t iterations = 0;       // simplex iterations of the re-solve
+  int64_t idle_iterations = 0;  // most iterations of an idle re-solve
+  double objective = 0.0;       // objective after the re-solve
+  double base_objective = 0.0;  // objective of the checkpoint's base
+  bool group_lp_idle = true;    // every earlier re-solve of the group idle
+  bool group_closed = false;    // the group's cascade is known
+  bool informative = false;     // the group added cascade or LP-free proofs
+  bool moved_before = false;    // a batch of the pass moved the base
+};
+struct ProbeValueVerdict {
+  bool verdict = true;         // the batch is judged now
+  bool idle = false;           // the judged batch is idle
+  bool group_lp_idle = true;   // the group's LP-idle state afterwards
+  bool cascade_batch = false;  // an LP-idle group judged moving (informative)
+  bool disarmed = false;       // an idle group judged moving (moved_before)
+};
+ProbeValueVerdict probeValueVerdict(const ProbeValueVerdictInput& in);
+
 // The one complementarity probe pass, shared by the serial root probe and the
 // parallel pass's workers. On CALLER-OWNED copies under `cutoff`: applies the
 // reduced-cost caps, warms the LP against the capped base domain (so forced

@@ -110,6 +110,32 @@ long long iterQuantile(std::vector<int64_t>& v, double q) {
 }
 }  // namespace
 
+ProbeValueVerdict probeValueVerdict(const ProbeValueVerdictInput& in) {
+  ProbeValueVerdict out;
+  const double z = in.objective;
+  const bool lp_idle =
+      in.optimal && in.iterations <= in.idle_iterations &&
+      std::fabs(z - in.base_objective) <= 1e-9 * std::max(1.0, std::fabs(z));
+  out.idle = lp_idle;
+  out.group_lp_idle = in.group_lp_idle;
+  if (in.gate & 4) {
+    out.group_lp_idle = in.group_lp_idle && lp_idle;
+    out.verdict = in.group_closed;
+    if (out.verdict) {
+      out.cascade_batch = out.group_lp_idle && in.informative;
+      out.idle = out.group_lp_idle && !in.informative;
+      // Once a batch of this pass has moved the base, the pass's decisions
+      // are not worthless as a whole: the gate stands down.
+      if (out.idle && in.moved_before) {
+        out.idle = false;
+        out.disarmed = true;
+      }
+      out.group_lp_idle = true;
+    }
+  }
+  return out;
+}
+
 ProbePass::ProbePass(HighsMipSolverData& mipdata, HighsDomain& dom,
                      HighsLpRelaxation* lp, double cutoff,
                      const std::vector<size_t>& order, size_t stall_limit,
@@ -669,35 +695,31 @@ void ProbePass::resolveBaseIfDue(bool lp_allowed) {
     rebase_open = false;
     if (value_gate) {
       const double z = lp->getObjective();
-      const bool lp_idle =
-          st == HighsLpRelaxation::Status::kOptimal &&
-          lp->getNumLpIterations() - rebase_it0 <=
-              (int64_t)probeEnv().value_idle_it &&
-          std::fabs(z - value_base_z) <=
-              1e-9 * std::max(1.0, std::fabs(z));
-      bool idle = lp_idle, verdict = true;
+      ProbeValueVerdictInput in;
+      in.gate = value_gate;
+      in.optimal = st == HighsLpRelaxation::Status::kOptimal;
+      in.iterations = lp->getNumLpIterations() - rebase_it0;
+      in.idle_iterations = (int64_t)probeEnv().value_idle_it;
+      in.objective = z;
+      in.base_objective = value_base_z;
+      in.group_lp_idle = group_lp_idle;
+      in.group_closed = dec_since_prop == 0;
+      in.informative = batch_cascade > 0 || batch_nonlp;
+      in.moved_before = value_eff_batches > 0;
+      const ProbeValueVerdict v = probeValueVerdict(in);
       if (value_gate & 4) {
-        group_lp_idle = group_lp_idle && lp_idle;
-        verdict = dec_since_prop == 0;  // the group's cascade is known
-        if (verdict) {
-          const bool informative = batch_cascade > 0 || batch_nonlp;
-          if (group_lp_idle && informative) ++value_cascade_batches;
-          idle = group_lp_idle && !informative;
-          // Once a batch of this pass has moved the base, the pass's
-          // decisions are not worthless as a whole: the gate stands down.
-          if (idle && value_eff_batches > 0) {
-            idle = false;
-            ++value_disarmed;
-          }
-          group_lp_idle = true;
+        group_lp_idle = v.group_lp_idle;
+        if (v.verdict) {
+          if (v.cascade_batch) ++value_cascade_batches;
+          if (v.disarmed) ++value_disarmed;
           batch_cascade = 0;
           batch_nonlp = false;
         }
       }
       if (st == HighsLpRelaxation::Status::kOptimal) value_base_z = z;
-      if (verdict) {
-        rebase_verdict = std::max(rebase_verdict, idle ? 0 : 1);
-        ++(idle ? value_idle_batches : value_eff_batches);
+      if (v.verdict) {
+        rebase_verdict = std::max(rebase_verdict, v.idle ? 0 : 1);
+        ++(v.idle ? value_idle_batches : value_eff_batches);
       }
     }
     if (st == HighsLpRelaxation::Status::kOptimal) {

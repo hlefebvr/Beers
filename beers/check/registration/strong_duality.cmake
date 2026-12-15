@@ -36,6 +36,16 @@ beers_test(
   COMMAND beers-test-sd-bound "${BEERS_INTERFIRE_DIR}/rndgraph-25_1-3-3_002" 100
 )
 
+# The gated network structure detector (gated_network::detect) on small
+# hand-built models: one model per accepted structure, and per refusal
+# condition the base model with exactly that condition violated.
+beers_test_executable(beers-test-gated-network-structure
+  TestGatedNetworkStructure.cpp
+  INCLUDE_DIRECTORIES
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
+beers_test(NAME beers_unit_gated_network_structure
+  COMMAND beers-test-gated-network-structure)
+
 # End-to-end regression for the exact SD row (bilevel_sd_exact_row, on by
 # default), and the only test that would catch
 # the feature silently ceasing to work. --require-optimal is the load-bearing
