@@ -229,8 +229,8 @@ namespace beers { namespace core {
       // user heuristic at kNode): 5 % of the branch-and-bound budget.
       Real node_pool() const
       { return Real(0.05) * bnb_time_limit; }
-      // `node_heur_wall`: the node heuristics' wall so far
-      // (HeuristicManager::node_heur_wall).
+      // `node_heur_wall`: the node heuristics' wall so far (node PADM's
+      // cumulative node pool units, PadmState::padm_node_.secs).
       bool node_heur_pool_exhausted(Real node_heur_wall) const;
   };
 

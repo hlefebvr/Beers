@@ -50,53 +50,6 @@ namespace beers
 {
   namespace core
   {
-      std::vector<KktHeuristics::Index>
-      KktHeuristics::certified_integer_primal_cols() const
-      {
-        std::vector<Index> cols;
-        const HighsLp& lp = v_.model.getLp();
-        for (Index j = 0; j < Index(lp.integrality_.size()) &&
-                          j < v_.data.num_primal_vars; ++j)
-          if (lp.integrality_[j] != HighsVarType::kContinuous)
-            cols.push_back(j);
-        return cols;
-      }
-
-      void
-      KktHeuristics::apply_padm_integrality(PadmProblem& p) const
-      {
-        const std::vector<Index> cols = certified_integer_primal_cols();
-        if (!cols.empty())
-          p.impose_integrality(cols);
-      }
-
-      void
-      KktHeuristics::padm_dual_bound_snapshot(RealVector& lb,
-                                              RealVector& ub) const
-      {
-        const Index n_duals = v_.data.num_ll_duals();
-        lb.assign(n_duals, Real(0));
-        ub.assign(n_duals, Real(0));
-        for (Index k = 0; k < n_duals; ++k)
-          {
-            const Index col = v_.first_dual_var_idx + k;
-            lb[k] = heur_.facts.eff_lb(v_.model, col);
-            ub[k] = heur_.facts.eff_ub(v_.model, col);
-          }
-      }
-
-      void
-      KktHeuristics::padm_primal_bound_snapshot(RealVector& lb,
-                                                RealVector& ub) const
-      {
-        lb.clear();
-        ub.clear();
-        if (heur_.facts.eff_lb_.empty()) return;
-        const Index n = v_.data.num_primal_vars;
-        lb.assign(heur_.facts.eff_lb_.begin(), heur_.facts.eff_lb_.begin() + n);
-        ub.assign(heur_.facts.eff_ub_.begin(), heur_.facts.eff_ub_.begin() + n);
-      }
-
       void
       KktHeuristics::adopt_effective_bounds(const HighsCallbackOutput* data_out)
       {
@@ -153,28 +106,6 @@ namespace beers
                     << " column(s) tightened (PADM: " << primal
                     << " primal in the 1st block, " << dual
                     << " dual in the 2nd)\n";
-      }
-
-      void
-      KktHeuristics::restrict_padm_duals(PadmProblem& p, const RealVector& lb,
-                                         const RealVector& ub,
-                                         std::size_t num_pinned)
-      {
-        const Count n = p.restrict_dual_columns(lb, ub);
-        // stderr: stays out of the B&B log on stdout.
-        if (n > 0 && ::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
-          std::cerr << "[padm-dbg] adopted " << n << " of " << lb.size()
-                    << " KKT dual column bound(s) in the 2nd block ("
-                    << num_pinned
-                    << " of them LL-presolve zero pins)\n";
-      }
-
-      void
-      KktHeuristics::apply_padm_dual_bounds(PadmProblem& p) const
-      {
-        RealVector lb, ub;
-        padm_dual_bound_snapshot(lb, ub);
-        restrict_padm_duals(p, lb, ub, v_.ll_presolve.pinned_dual_ids().size());
       }
 
   } // namespace core

@@ -293,13 +293,13 @@ set(highs_sources
     ../beers/core/kkt_heuristics.cpp
     ../beers/core/kkt_heuristics_bounds.cpp
     ../beers/core/kkt_heuristics_node.cpp
-    ../beers/core/kkt_heuristics_padm.cpp
     ../beers/core/kkt_heuristics_root_pass.cpp
     ../beers/core/kkt_heuristics_user.cpp
     ../beers/core/sd_exact_row.cpp
     ../beers/core/kkt_reformulation.cpp
     ../beers/core/lambda_bound_derivation.cpp
     ../beers/core/ll_presolve.cpp
+    ../beers/core/padm_driver.cpp
     ../beers/core/follower_unboundedness.cpp
     ../beers/core/solver.cpp
     ../beers/core/solver_heuristics.cpp
@@ -515,6 +515,7 @@ set(highs_headers
     ../beers/core/kkt_reformulation.h
     ../beers/core/lambda_bound_derivation.h
     ../beers/core/ll_presolve.h
+    ../beers/core/padm_driver.h
     ../beers/core/follower_unboundedness.h
     ../beers/core/solver.h
     ../beers/core/solver_heuristics.h

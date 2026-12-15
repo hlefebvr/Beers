@@ -148,7 +148,7 @@ namespace beers
             // (see the coupling gate in
             // kkt_reformulation.hpp for the two measured instances).  The two
             // engines are the same in either order; only the order changes.
-            m_.greedy.have_greedy_seed_ = false;
+            m_.greedy.seed.have_greedy_seed_ = false;
             // Pool state at the start of the SEED-DEPENDENT block, so a
             // second seed pass (below) can be handed exactly the budget
             // the first one saw instead of the first one's leftovers --
@@ -540,9 +540,9 @@ namespace beers
         if (n_lanes_ > 0)
           {
             lanes_.root_point = data_out_->mip_solution;
-            lanes_.build = h_.padm_build_inputs();
+            lanes_.build = h_.padm_.padm_build_inputs();
             for (int k = 0; k < n_lanes_; ++k)
-              lanes_.specs.push_back(h_.padm_lane_spec(
+              lanes_.specs.push_back(h_.padm_.padm_lane_spec(
                 data_out_, lane_defs_[k].seed_duals, lane_defs_[k].scale_aware,
                 lane_defs_[k].tag, &lanes_.stop, lanes_.root_point,
                 lanes_.build));
@@ -555,7 +555,7 @@ namespace beers
                     try
                       {
                         lanes_.fut[k] = std::async(std::launch::async,
-                          [this, sp] { return h_.padm_run_lane(*sp); });
+                          [this, sp] { return h_.padm_.padm_run_lane(*sp); });
                       }
                     catch (const std::exception&) {}
                   }
@@ -720,10 +720,10 @@ namespace beers
         // pushed yet, so it reads as "best in hand, excluding me".
         if (gc.found && seed_improves(gc.obj))
           {
-            m_.greedy.have_greedy_seed_   = true;
-            m_.greedy.greedy_seed_obj_    = gc.obj;
-            m_.greedy.greedy_seed_xy_     = gc.xy;
-            m_.greedy.greedy_seed_duals_  = gc.duals;
+            m_.greedy.seed.have_greedy_seed_   = true;
+            m_.greedy.seed.greedy_seed_obj_    = gc.obj;
+            m_.greedy.seed.greedy_seed_xy_     = gc.xy;
+            m_.greedy.seed.greedy_seed_duals_  = gc.duals;
           }
       }
 
@@ -835,7 +835,7 @@ namespace beers
         // rather than the pool leftovers -- the completions may have
         // spent the pool, but a run floored at 1 s is not an attempt.
         const bool had_point = have_point();
-        HeurCandidate pc = h_.padm_run_root(
+        HeurCandidate pc = h_.padm_.padm_run_root(
           seed, padm_pass_best_, padm_min_cap(), tag, row, alt_seed);
         padm_charge_nopoint(pc, had_point);
         cands_.push_back(std::move(pc));
@@ -864,7 +864,7 @@ namespace beers
       void
       RootHeuristicPass::run_padm_lifted()
       {
-        if (!lifted_ || m_.greedy.have_greedy_seed_
+        if (!lifted_ || m_.greedy.seed.have_greedy_seed_
             || !m_.options.padm_root.root)
           return;
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
@@ -885,7 +885,7 @@ namespace beers
             m_.results.tally_skip("padm-lift", MipHeuristicTally::kRootPool);
             return;
           }
-        HeurCandidate pc = h_.padm_run_root(
+        HeurCandidate pc = h_.padm_.padm_run_root(
           lifted_.get(), padm_pass_best_, min_cap, "[padm-lift]",
           "padm-lift", true);
         padm_charge_nopoint(pc, !nopoint_root);
@@ -1106,11 +1106,11 @@ namespace beers
             m_.budget.heur_spent_ = heur_spent_before_seed_pass_;
             // Save the primary pass's greedy seed: node PADM must keep
             // seeing it, so the alternate pass only borrows the slot.
-            const bool  save_have = m_.greedy.have_greedy_seed_;
-            const Real  save_obj  = m_.greedy.greedy_seed_obj_;
-            RealVector  save_xy   = m_.greedy.greedy_seed_xy_;
-            RealVector  save_du   = m_.greedy.greedy_seed_duals_;
-            m_.greedy.have_greedy_seed_ = false;
+            const bool  save_have = m_.greedy.seed.have_greedy_seed_;
+            const Real  save_obj  = m_.greedy.seed.greedy_seed_obj_;
+            RealVector  save_xy   = m_.greedy.seed.greedy_seed_xy_;
+            RealVector  save_du   = m_.greedy.seed.greedy_seed_duals_;
+            m_.greedy.seed.have_greedy_seed_ = false;
             // Same order decision as the primary pass, for the same
             // reason: the alternate pass is the primary pass on a second
             // root point, and it is where the 933966 loss was actually
@@ -1119,10 +1119,10 @@ namespace beers
             run_greedy(&alt, "[greedy-alt]", "greedy-alt",
                        "[round-cand-alt]");
             run_padm(&alt, "[padm-alt]", "padm-alt", true);
-            m_.greedy.have_greedy_seed_  = save_have;
-            m_.greedy.greedy_seed_obj_   = save_obj;
-            m_.greedy.greedy_seed_xy_    = std::move(save_xy);
-            m_.greedy.greedy_seed_duals_ = std::move(save_du);
+            m_.greedy.seed.have_greedy_seed_  = save_have;
+            m_.greedy.seed.greedy_seed_obj_   = save_obj;
+            m_.greedy.seed.greedy_seed_xy_    = std::move(save_xy);
+            m_.greedy.seed.greedy_seed_duals_ = std::move(save_du);
             // Charge BOTH passes to the pool (the alternate pass ran
             // on a rewound counter only so that its budget matched).
             m_.budget.heur_spent_ =
@@ -1155,7 +1155,7 @@ namespace beers
                         // own thread, as every lane: threads = 1 there
                         const PadmLaneSpec* sp = &lanes_.specs[k];
                         auto sfut = std::async(std::launch::async,
-                          [this, sp] { return h_.padm_run_lane(*sp); });
+                          [this, sp] { return h_.padm_.padm_run_lane(*sp); });
                         c = sfut.get();
                       }
                     else if (lanes_.fut[k].valid())

@@ -69,7 +69,7 @@ namespace beers
           {
             heur_.latches.node_heur_ran_this_call_ = false;
             heur_.latches.node_heur_improved_this_call_ = false;
-            padm_run_node(data_out, data_in);
+            padm_.padm_run_node(data_out, data_in);
             // Hard-stop bookkeeping: only genuine RUNS (past each
             // heuristic's budget/backoff/dedup guards) count toward the
             // dry streak; a callback where both were skipped is not a
@@ -110,57 +110,6 @@ namespace beers
         // the built-in node heuristics latch off.
         if (!heur_.user.heuristics.empty())
           user_run_node(data_out, data_in);
-      }
-
-      void
-      KktHeuristics::node_heur_scaffold(bool enabled, const HighsCallbackOutput* data_out,
-                         const char* tag, NodeCadence& cadence,
-                         const std::function<bool()>& prepare,
-                         const std::function<int(Real, Real&)>& invoke)
-      {
-        if (!enabled)
-          return;
-        if (Dimension(data_out->mip_solution.size())
-            != ::beers::util::hgs_num_vars(v_.model))
-          return;  // no point published for this dive
-        const Real pool = heur_.budget.node_pool();
-        if (cadence.secs >= pool
-            || heur_.budget.node_heur_pool_exhausted(heur_.node_heur_wall()))
-          {
-            // Heuristics report: a call the cadence made due that the pools
-            // refused.  Both pools are cumulative and never refill, so the
-            // cadence counter due() advances is never read again.
-            if (cadence.due())
-              {
-                const std::string t(tag);
-                heur_.results.tally_skip(t.substr(1, t.size() - 2),
-                                         MipHeuristicTally::kNodePool);
-              }
-            return;
-          }
-        if (!cadence.due())
-          return;
-        if (!prepare())
-          return;
-        // committed to a real run
-        heur_.latches.node_heur_ran_this_call_ = true;
-        const Real secs_before = cadence.secs;
-        Real injected_obj = Real(0);
-        const int outcome = invoke(pool, injected_obj);
-        if (outcome > 0)
-          {
-            heur_.latches.node_heur_improved_this_call_ = true;
-            cadence.improved();
-            if (::beers::util::beers_verbose())
-              std::cout << tag << " run " << cadence.runs
-                        << ": certified candidate " << injected_obj << " ("
-                        << (cadence.secs - secs_before) << "s, pool "
-                        << cadence.secs << "/" << pool << "s)\n";
-          }
-        else if (outcome == 0)
-          cadence.dry();  // self-throttle on repeated dry runs
-        // outcome < 0: engine aborted; pool already charged by invoke, no
-        // cadence bookkeeping.
       }
 
   } // namespace core

@@ -109,13 +109,6 @@ namespace beers { namespace core {
       DvsState           dvs;
       UserHeuristicState user;
 
-      // What the built-in node heuristics have charged so far: node PADM's
-      // cumulative node pool units (effort seconds under
-      // BEERS_DETERMINISTIC, wall seconds otherwise), the only built-in node
-      // heuristic.
-      Real node_heur_wall() const
-      { return padm.padm_node_.secs; }
-
       int  sc_diag_nodes_ = 0;             // strat-cut diagnostic node counter
   };
 
