@@ -574,7 +574,7 @@ void DualSimplex::perturbMagEntry(int j) {
   const bool largeLp = cfg_.perturbMaxRows > 0 && m_ >= cfg_.perturbMaxRows;
   const bool every = cfg_.standalone || cfg_.perturbCosted;
   if ((baseCost_[size_t(j)] != 0 && !every) || (every && singleEntry && largeLp)) {
-    perturbMag_[size_t(j)] = 0;
+    perturb_.mag[size_t(j)] = 0;
     return;
   }
   const double c = std::fabs(baseCost_[size_t(j)]);
@@ -584,36 +584,36 @@ void DualSimplex::perturbMagEntry(int j) {
   h ^= h >> 29;
   const double mu = double(h >> 11) * (1.0 / 9007199254740992.0);
   double xi = (100 * tol_.dual + kPerturbPsi * c) * 0.5 * (1 + mu);
-  for (int k = 0; k < 64 && xi > perturbXiMax_; ++k) xi *= 0.1;
-  for (int k = 0; k < 64 && xi < perturbXiMin_; ++k) xi *= 10;
-  perturbMag_[size_t(j)] = xi * cfg_.entryPerturbMultiplier;
+  for (int k = 0; k < 64 && xi > perturb_.xiMax; ++k) xi *= 0.1;
+  for (int k = 0; k < 64 && xi < perturb_.xiMin; ++k) xi *= 10;
+  perturb_.mag[size_t(j)] = xi * cfg_.entryPerturbMultiplier;
 }
 
 void DualSimplex::perturbMagRefresh() {
   const bool every = cfg_.standalone || cfg_.perturbCosted;
-  if (perturbMagValid_ && perturbMag_.size() == size_t(n_) && perturbMagKey_[0] == perturbXiMax_ &&
-      perturbMagKey_[1] == cfg_.entryPerturbMultiplier && perturbMagEvery_ == every &&
-      perturbMagNnz_ == lp_.numNz() && perturbMagSeed_ == cfg_.seed) {
-    if (!perturbCandValid_) {
-      perturbCand_.clear();
+  if (perturb_.valid && perturb_.mag.size() == size_t(n_) && perturb_.key[0] == perturb_.xiMax &&
+      perturb_.key[1] == cfg_.entryPerturbMultiplier && perturb_.every == every &&
+      perturb_.nnz == lp_.numNz() && perturb_.seed == cfg_.seed) {
+    if (!perturb_.candValid) {
+      perturb_.cand.clear();
       for (int j = 0; j < n_; ++j)
-        if (perturbMag_[size_t(j)] != 0) perturbCand_.push_back(j);
-      perturbCandValid_ = true;
+        if (perturb_.mag[size_t(j)] != 0) perturb_.cand.push_back(j);
+      perturb_.candValid = true;
     }
     return;
   }
-  perturbMag_.resize(size_t(n_));
+  perturb_.mag.resize(size_t(n_));
   for (int j = 0; j < n_; ++j) perturbMagEntry(j);
-  perturbMagKey_[0] = perturbXiMax_;
-  perturbMagKey_[1] = cfg_.entryPerturbMultiplier;
-  perturbMagEvery_ = every;
-  perturbMagNnz_ = lp_.numNz();
-  perturbMagSeed_ = cfg_.seed;
-  perturbMagValid_ = true;
-  perturbCand_.clear();
+  perturb_.key[0] = perturb_.xiMax;
+  perturb_.key[1] = cfg_.entryPerturbMultiplier;
+  perturb_.every = every;
+  perturb_.nnz = lp_.numNz();
+  perturb_.seed = cfg_.seed;
+  perturb_.valid = true;
+  perturb_.cand.clear();
   for (int j = 0; j < n_; ++j)
-    if (perturbMag_[size_t(j)] != 0) perturbCand_.push_back(j);
-  perturbCandValid_ = true;
+    if (perturb_.mag[size_t(j)] != 0) perturb_.cand.push_back(j);
+  perturb_.candValid = true;
 }
 
 void DualSimplex::perturbAtEntry(bool repair) {
@@ -641,7 +641,7 @@ void DualSimplex::perturbAtEntry(bool repair) {
   DualState& s = state_;
   perturbFreeAborted_ = false;
   perturbMagRefresh();
-  const double* const pmag = perturbMag_.data();
+  const double* const pmag = perturb_.mag.data();
   auto shiftOf = [&](int j) -> double {
     const double mag = pmag[j];
     if (mag == 0) return 0;
@@ -693,7 +693,7 @@ void DualSimplex::perturbAtEntry(bool repair) {
     }
   }
   ++counters_.entryPerturbations;
-  for (const int32_t j : perturbCand_) {
+  for (const int32_t j : perturb_.cand) {
     const double xi = shiftOf(j);
     if (xi == 0) continue;
     if (s.status[size_t(j)] == kVarBasic) {

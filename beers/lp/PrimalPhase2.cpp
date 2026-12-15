@@ -390,9 +390,9 @@ void DualSimplex::setBaseCost(int j, double c) {
   if (c == old) return;
   baseCost_[size_t(j)] = c;
   bound_.costNzDirty = true;
-  if (perturbMagValid_ && size_t(j) < perturbMag_.size()) {
+  if (perturb_.valid && size_t(j) < perturb_.mag.size()) {
     perturbMagEntry(j);
-    perturbCandValid_ = false;
+    perturb_.candValid = false;
   }
   if (!costEdited_[size_t(j)]) {
     costEdited_[size_t(j)] = 1;

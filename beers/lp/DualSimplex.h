@@ -1737,23 +1737,26 @@ class DualSimplex {
   // This solve runs the exact weight update (Request::exactWeightsAfter).
   bool exactWeightsSolve_ = false;
   double shiftObjective_ = 0;
-  // Entry-perturbation magnitude bounds (load; Koberstein eq. 6.39-6.40).
-  double perturbXiMin_ = 0, perturbXiMax_ = 0;
-  // Per structural, |xi_j| of the entry perturbation (perturbMagEntry; 0:
-  // not perturbable by cost); the sign is applied at use.  Rebuilt when a
-  // parameter of the formula or the matrix changes; a column entry when
-  // its base cost changes.
-  std::vector<double> perturbMag_;
-  bool perturbMagValid_ = false;
-  double perturbMagKey_[2] = {0, 0};  // xi_max, multiplier of the cache
-  bool perturbMagEvery_ = false;      // the cache holds every structural (standalone / perturbCosted)
-  uint64_t perturbMagSeed_ = 0;      // Config::seed of the cache
-  int64_t perturbMagNnz_ = -1;
+  // The entry perturbation's magnitude bounds and its per-column cache.
+  struct PerturbCache {
+    // Magnitude bounds (load; Koberstein eq. 6.39-6.40).
+    double xiMin = 0, xiMax = 0;
+    // Per structural, |xi_j| of the entry perturbation (perturbMagEntry; 0:
+    // not perturbable by cost); the sign is applied at use.  Rebuilt when a
+    // parameter of the formula or the matrix changes; a column entry when
+    // its base cost changes.
+    std::vector<double> mag;
+    bool valid = false;
+    double key[2] = {0, 0};  // xi_max, multiplier of the cache
+    bool every = false;      // the cache holds every structural (standalone / perturbCosted)
+    uint64_t seed = 0;       // Config::seed of the cache
+    int64_t nnz = -1;
+    // The structurals with mag != 0 in ascending order (the entry
+    // perturbation visits only these; shiftOf is 0 elsewhere).
+    std::vector<int32_t> cand;
+    bool candValid = false;
+  } perturb_;
   void perturbMagEntry(int j);
-  // The structurals with perturbMag_ != 0 in ascending order (the
-  // entry perturbation visits only these; shiftOf is 0 elsewhere).
-  std::vector<int32_t> perturbCand_;
-  bool perturbCandValid_ = false;
   // Polish check: the last successful verification followed a polish
   // check that found no basic beyond kPolishFraction * tolP (polishClean_),
   // so the next check needs only the basics changed since (verify_.dirtyVars).

@@ -128,14 +128,14 @@ DualSimplex::StandaloneAttempt::StandaloneAttempt(DualSimplex& ds, bool on)
   if (!on_) return;
   ds_.cfg_.standalone = true;
   ds_.cfg_.entryPerturb = true;
-  ds_.perturbMagValid_ = false;
+  ds_.perturb_.valid = false;
 }
 
 DualSimplex::StandaloneAttempt::~StandaloneAttempt() {
   if (!on_) return;
   ds_.cfg_.standalone = keepStandalone_;
   ds_.cfg_.entryPerturb = keepPerturb_;
-  ds_.perturbMagValid_ = false;
+  ds_.perturb_.valid = false;
 }
 
 void DualSimplex::recover(const Request& request, Result& res, bool entry, const LpBasis* given) {

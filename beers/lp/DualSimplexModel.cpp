@@ -71,15 +71,15 @@ bool DualSimplex::finishLoad(int freeColumns) {
     double sumAbs = 0;
     for (int j = 0; j < n_; ++j) sumAbs += std::fabs(lp_.cost()[j]);
     const double meanAbs = n_ > 0 ? sumAbs / double(n_) : 0.0;
-    perturbXiMin_ = std::min(1e-2 * tol_.dual, kPerturbPsi);
-    perturbXiMax_ = std::max(1e3 * tol_.dual, 10 * kPerturbPsi * meanAbs);
+    perturb_.xiMin = std::min(1e-2 * tol_.dual, kPerturbPsi);
+    perturb_.xiMax = std::max(1e3 * tol_.dual, 10 * kPerturbPsi * meanAbs);
     numFreeColumns_ = freeColumns;
     perturbFreeStructural_ =
         numFreeColumns_ >= cfg_.perturbFreeMin && double(numFreeColumns_) >= cfg_.perturbFreeShare * double(n_);
     perturbFreeSticky_ = false;
     if (cfg_.perturbLog)
-      std::fprintf(stderr, "Beers LP perturbation xi in [%.6g, %.6g] (mean |c| %.6g) m=%d n=%d\n", perturbXiMin_,
-                   perturbXiMax_, meanAbs, m_, n_);
+      std::fprintf(stderr, "Beers LP perturbation xi in [%.6g, %.6g] (mean |c| %.6g) m=%d n=%d\n", perturb_.xiMin,
+                   perturb_.xiMax, meanAbs, m_, n_);
   }
   rng_ = 0x2545F4914F6CDD1Dull ^ seedSalt(cfg_.seed);
   if (rng_ == 0) rng_ = 0x2545F4914F6CDD1Dull;
@@ -100,7 +100,7 @@ bool DualSimplex::finishLoad(int freeColumns) {
   factor_.setFtMode(cfg_.ftMode);
   state_.resize(n_, m_);
   baseCost_.assign(size_t(nm), 0.0);
-  perturbMagValid_ = false;
+  perturb_.valid = false;
   scale_.resize(size_t(nm));
   tolP_.resize(size_t(nm));
   tolD_.resize(size_t(nm));
@@ -290,7 +290,7 @@ void DualSimplex::resizeRowArrays() {
   refreshInverseScales();
   baseCost_.resize(size_t(nm));
   for (int v = n_; v < nm; ++v) baseCost_[size_t(v)] = 0;
-  perturbMagValid_ = false;
+  perturb_.valid = false;
   primal_.resize(nm);
   clearRayExempt();
   rayExemptTol_.assign(size_t(nm), 0.0);
