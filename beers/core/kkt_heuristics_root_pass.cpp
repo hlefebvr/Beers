@@ -246,8 +246,8 @@ namespace beers
                    : HeuristicCallPoint::kRootDone)
               : user_cp_;
             const std::size_t n0 = cands_.size();
-            const KktHeuristics::UserRunResult res =
-              h_.run_user_heuristic(u, cp, data_out_, data_in_, &cands_);
+            const UserHeuristicHost::UserRunResult res =
+              h_.user_.run_user_heuristic(u, cp, data_out_, data_in_, &cands_);
             ran = ran || res.ran;
             // A user point at the root bound ends the round like any other
             // (the stop rules see user candidates; only the SEEDS do not).

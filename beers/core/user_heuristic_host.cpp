@@ -1,15 +1,15 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  KktHeuristics bodies that host user-defined heuristics: the
-///         context and sink classes, the services, run_user_heuristic and
-///         the separation-round and node schedules (see kkt_heuristics.h
-///         and bilevel_heuristic.h).
+/// @brief  UserHeuristicHost bodies (see user_heuristic_host.h and
+///         bilevel_heuristic.h): the context and sink classes, the
+///         services, run_user_heuristic and the separation-round and node
+///         schedules.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
 
-#include <beers/core/kkt_heuristics.h>
+#include <beers/core/user_heuristic_host.h>
 
 #include <beers/data/aux_lp.h>
 #include <beers/util/log_layout.hpp>
@@ -54,7 +54,7 @@ namespace beers
       // ---- user-defined heuristics (bilevel_heuristic.h) -------------------
       //
       // The context and the sink are plain objects built per CALL by
-      // run_user_heuristic (which, as a KktHeuristics member, reads the
+      // run_user_heuristic (which, as a UserHeuristicHost member, reads the
       // reformulation through its view and hands them pointers): they
       // die with the call, which is the "do not retain" contract of the
       // public header.
@@ -193,13 +193,12 @@ namespace beers
         class UserHeurSink final : public BilevelCandidateSink
         {
         public:
-          using HeurCandidate = KktHeuristics::HeurCandidate;
 
-          UserHeurSink(KktHeuristics& h,
+          UserHeurSink(UserHeuristicHost& h, CandidateInjector& inj,
                        const UserHeuristicState::UserHeuristic& u,
                        const UserHeurContext& ctx, HighsCallbackInput* in,
                        std::vector<HeurCandidate>* buffer)
-            : h_(h), u_(u), ctx_(ctx), in_(in), buffer_(buffer)
+            : h_(h), inj_(inj), u_(u), ctx_(ctx), in_(in), buffer_(buffer)
           {
             if (!buffer_ && in_ && in_->user_has_solution
                 && int(in_->user_solution.size()) == ctx_.n_kkt
@@ -255,10 +254,12 @@ namespace beers
               return reject("submit_primal: no time left for the dual "
                             "completion");
             std::vector<double> full;
-            KktHeuristics::Real used = KktHeuristics::Real(0);
+            UserHeuristicHost::Real used = UserHeuristicHost::Real(0);
             const bool ok = h_.user_complete_duals(
-              xy, full, KktHeuristics::Real(ctx_.det ? ctx_.effort_left : ctx_.time_left()),
-              ctx_.det, &used, KktHeuristics::Real(deadline));
+              xy, full,
+              UserHeuristicHost::Real(ctx_.det ? ctx_.effort_left
+                                               : ctx_.time_left()),
+              ctx_.det, &used, UserHeuristicHost::Real(deadline));
             if (ctx_.det) ctx_.effort_left -= double(used);
             if (!ok)
               return reject("submit_primal: no KKT completion at this (x, y) "
@@ -285,7 +286,7 @@ namespace beers
             // the response's leader: x rounded / clamped to its box
             std::vector<double> xy(fr.leader);
             xy.insert(xy.end(), fr.y.begin(), fr.y.end());
-            return offer(h_.injector_.assemble_kkt_solution(xy, fr.duals));
+            return offer(inj_.assemble_kkt_solution(xy, fr.duals));
           }
 
           const std::string& last_reason() const override { return reason_; }
@@ -337,7 +338,7 @@ namespace beers
             best_ = std::min(best_, double(c.obj));
             // The integrality pre-gate every candidate passes: a fractional
             // integer column is a PRIMAL fault no repair can reach.
-            if (!h_.injector_.point_integral(c.full))
+            if (!inj_.point_integral(c.full))
               return reject("fractional on the model's integer columns");
             if (buffer_)
               {
@@ -367,7 +368,7 @@ namespace beers
             ++certified_;
             const double cert0 = in_->user_solution_cert_ticks;
             int tries = 1;
-            const bool accepted_now = h_.injector_.try_candidate(c, in_);
+            const bool accepted_now = inj_.try_candidate(c, in_);
             if (!accepted_now && !armed_.empty())
               {
                 // the rejection disarmed the buffer: restore the best point
@@ -395,7 +396,8 @@ namespace beers
                           "(bounds, rows, integrality or complementarity)");
           }
 
-          KktHeuristics& h_;
+          UserHeuristicHost& h_;
+          CandidateInjector& inj_;
           const UserHeuristicState::UserHeuristic& u_;
           const UserHeurContext& ctx_;
           HighsCallbackInput* in_;
@@ -414,7 +416,7 @@ namespace beers
       }  // namespace
 
       double
-      KktHeuristics::user_cert_floor() const
+      UserHeuristicHost::user_cert_floor() const
       {
         const HighsLp& klp = v_.model.getLp();
         return kUserCertFixedTicks
@@ -422,13 +424,13 @@ namespace beers
       }
 
       double
-      KktHeuristics::user_value_limit() const
+      UserHeuristicHost::user_value_limit() const
       {
-        return double(heur_.options.value_limit);
+        return double(options_.value_limit);
       }
 
       bool
-      KktHeuristics::user_complete_duals(const RealVector& xy, RealVector& full,
+      UserHeuristicHost::user_complete_duals(const RealVector& xy, RealVector& full,
                                          Real budget, bool tick_mode,
                                          Real* effort_used, Real wall_limit)
       {
@@ -437,12 +439,11 @@ namespace beers
         // never start at or past the -t deadline
         if (!(wall_limit > Real(0)))
           return false;
-        HeuristicManager& m = heur_;
         const InstanceData& d = v_.data;
         const Index n_primal = d.num_primal_vars;
         if (Index(xy.size()) != n_primal || !(budget > Real(0)))
           return false;
-        if (!m.user.user_dual_lp_)
+        if (!user_.user_dual_lp_)
           {
             HighsLp lp = v_.model.getLp();
             lp.integrality_.clear();
@@ -452,26 +453,26 @@ namespace beers
             // is a constant
             lp.col_cost_.assign(lp.num_col_, 0.0);
             lp.offset_ = 0.0;
-            m.user.user_dual_lb0_ = lp.col_lower_;
-            m.user.user_dual_ub0_ = lp.col_upper_;
+            user_.user_dual_lb0_ = lp.col_lower_;
+            user_.user_dual_ub0_ = lp.col_upper_;
             // silent, one thread (it is solved on its own thread below),
             // presolve off; with the node-LP engine and its control on in
             // the model's options, the engine answers it
-            m.user.user_dual_lp_ = ::beers::util::make_aux_lp(
+            user_.user_dual_lp_ = ::beers::util::make_aux_lp(
                 ::beers::util::aux_lp_settings(1, /*presolve_off=*/true),
                 v_.model, ::beers::util::AuxLpOwner::kUserDuals);
-            if (!m.user.user_dual_lp_ ||
-                ::beers::util::aux_lp_load(*m.user.user_dual_lp_,
+            if (!user_.user_dual_lp_ ||
+                ::beers::util::aux_lp_load(*user_.user_dual_lp_,
                                                     std::move(lp))
                   == LpReturn::kError)
               {
-                m.user.user_dual_lp_.reset();
+                user_.user_dual_lp_.reset();
                 return false;
               }
           }
-        BeersObjectLp& lp = *m.user.user_dual_lp_;
-        std::vector<double> lb(m.user.user_dual_lb0_),
-          ub(m.user.user_dual_ub0_);
+        BeersObjectLp& lp = *user_.user_dual_lp_;
+        std::vector<double> lb(user_.user_dual_lb0_),
+          ub(user_.user_dual_ub0_);
         for (Index j = 0; j < n_primal; ++j)
           lb[j] = ub[j] = xy[j];
         // Complementarity: a dual whose primal side is slack must be 0.
@@ -539,7 +540,7 @@ namespace beers
         result.status = LpStatus::kError;
         BeersObjectLp* lpp = &lp;
         // the service thread: never an aux solve on the engine thread
-        try { m.user.user_service_thread_.run([lpp, &request, &result] {
+        try { user_.user_service_thread_.run([lpp, &request, &result] {
                 lpp->solve(request, result); }); }
         catch (const std::exception&) { result.status = LpStatus::kError; }
         if (tick_mode && effort_used)
@@ -551,14 +552,14 @@ namespace beers
         return Index(full.size()) == num_kkt_cols();
       }
 
-      KktHeuristics::Index
-      KktHeuristics::num_kkt_cols() const
+      UserHeuristicHost::Index
+      UserHeuristicHost::num_kkt_cols() const
       {
         return ::beers::util::hgs_num_vars(v_.model);
       }
 
-      KktHeuristics::Real
-      KktHeuristics::kkt_objective(const RealVector& full) const
+      UserHeuristicHost::Real
+      UserHeuristicHost::kkt_objective(const RealVector& full) const
       {
         const HighsLp& lp = v_.model.getLp();
         Real v = Real(lp.offset_);
@@ -569,7 +570,7 @@ namespace beers
       }
 
       FollowerResponse
-      KktHeuristics::user_follower_response(const RealVector& x,
+      UserHeuristicHost::user_follower_response(const RealVector& x,
                                             const HighsCallbackOutput* data_out,
                                             Real wall_cap, bool tick_mode,
                                             Real* effort_used)
@@ -587,14 +588,13 @@ namespace beers
             fr.status = FollowerResponse::Status::kFailed;
             return fr;
           }
-        HeuristicManager& m = heur_;
-        if (!m.user.user_greedy_)
+        if (!user_.user_greedy_)
           {
             // Built on the first request only: a solve whose heuristics
             // never ask pays nothing.
-            m.user.user_greedy_.reset(
+            user_.user_greedy_.reset(
               new GreedyHeuristic(v_.model, v_.data, v_.greedy_dom_shift()));
-            m.user.user_greedy_->set_hpr_fallback(false);
+            user_.user_greedy_->set_hpr_fallback(false);
             // and never the EFFECTIVE bounds (adopt_effective_bounds): they
             // are consequences of the whole KKT model, leader rows included,
             // valid only where a bilevel-feasible point exists.  At another
@@ -604,10 +604,10 @@ namespace beers
             // a response is handed straight to user code.  The model's own
             // bounds stay: bilevel presolve pins follow the regime rule
             // (follower rows and boxes only).
-            const double gate_tol = m.options.feasibility_tol;
-            m.user.user_greedy_->set_gate_tolerance(Real(gate_tol));
+            const double gate_tol = options_.feasibility_tol;
+            user_.user_greedy_->set_gate_tolerance(Real(gate_tol));
           }
-        if (!m.user.user_greedy_->ok())
+        if (!user_.user_greedy_->ok())
           return fr;
         // the time actually left -- no floor: below a usable minimum the
         // LP is not started at all.  TICK mode (BEERS_DETERMINISTIC):
@@ -628,20 +628,20 @@ namespace beers
             cap = std::numeric_limits<Real>::infinity();
           }
         if (data_out)
-          cap = std::min(cap, m.budget.wall_left(data_out));
+          cap = std::min(cap, budget_.wall_left(data_out));
         if (!(cap >= Real(1e-3)))
           {
             fr.status = FollowerResponse::Status::kFailed;
             return fr;
           }
-        m.user.user_greedy_->set_wall_deadline(cap);
-        m.user.user_greedy_->set_tick_budget(tick_budget);
+        user_.user_greedy_->set_wall_deadline(cap);
+        user_.user_greedy_->set_tick_budget(tick_budget);
         // the service thread: an aux solve on the engine thread hits the
         // thread-local scheduler mismatch (see polish_candidate)
-        GreedyHeuristic* g = m.user.user_greedy_.get();
+        GreedyHeuristic* g = user_.user_greedy_.get();
         const Real nominal_cap = tick_mode ? wall_cap : cap;
         bool ok = false;
-        try { m.user.user_service_thread_.run([g, &x, nominal_cap, &ok] {
+        try { user_.user_service_thread_.run([g, &x, nominal_cap, &ok] {
                 ok = g->run(x, Real(1e300), nominal_cap); }); }
         catch (const std::exception&) { ok = false; }
         if (tick_mode && effort_used)
@@ -649,7 +649,7 @@ namespace beers
           // It is not a calibration of wall time or a cross-solver unit.
           *effort_used = Real((g->ticks_used() + kUserCertFixedTicks)
                              / det_ticks_per_sec());
-        m.user.user_greedy_->set_tick_budget(0.0);
+        user_.user_greedy_->set_tick_budget(0.0);
         fr.status = FollowerResponse::Status::kFailed;
         if (!ok)
           return fr;
@@ -670,10 +670,10 @@ namespace beers
       }
 
       void
-      KktHeuristics::user_solve_start(const HighsCallbackOutput* data_out)
+      UserHeuristicHost::user_solve_start(const HighsCallbackOutput* data_out)
       {
-        heur_.user.user_solve_started_ = true;
-        for (UserHeuristic& u : heur_.user.heuristics)
+        user_.user_solve_started_ = true;
+        for (UserHeuristic& u : user_.heuristics)
           {
             if (u.disabled)
               continue;
@@ -684,10 +684,10 @@ namespace beers
             ctx.first_dual = v_.first_dual_var_idx;
             ctx.col_pairs = &v_.compl_pairs;
             ctx.row_pairs_v = &v_.compl_row_pairs;
-            if (!heur_.facts.eff_lb_.empty())
+            if (!facts_.eff_lb_.empty())
               {
-                ctx.eff_lb = &heur_.facts.eff_lb_;
-                ctx.eff_ub = &heur_.facts.eff_ub_;
+                ctx.eff_lb = &facts_.eff_lb_;
+                ctx.eff_ub = &facts_.eff_ub_;
               }
             ctx.d = data_out;
             ctx.cp = HeuristicCallPoint::kRoot;
@@ -714,16 +714,16 @@ namespace beers
           }
       }
 
-      KktHeuristics::Real
-      KktHeuristics::user_call_cap(const UserHeuristic& u) const
+      UserHeuristicHost::Real
+      UserHeuristicHost::user_call_cap(const UserHeuristic& u) const
       {
         return u.sched.time_cap > 0.0
           ? Real(u.sched.time_cap)
-          : Real(0.05) * heur_.budget.bnb_time_limit;
+          : Real(0.05) * budget_.bnb_time_limit;
       }
 
-      KktHeuristics::UserRunResult
-      KktHeuristics::run_user_heuristic(UserHeuristic& u,
+      UserHeuristicHost::UserRunResult
+      UserHeuristicHost::run_user_heuristic(UserHeuristic& u,
                                         HeuristicCallPoint call_point,
                                         const HighsCallbackOutput* data_out,
                                         HighsCallbackInput* data_in,
@@ -731,12 +731,11 @@ namespace beers
                                         Real cap_limit)
       {
         UserRunResult res;
-        HeuristicManager& m = heur_;
         // OWN cap only: schedule time_cap, default 5 % of the B&B budget
         // (the -t limit less preparation), clamped to the wall deadline.
         const Real cap = std::min(user_call_cap(u), cap_limit);
         const std::size_t n0 = buffer ? buffer->size() : 0;
-        const Real wall = std::max(Real(0), m.budget.wall_left(data_out));
+        const Real wall = std::max(Real(0), budget_.wall_left(data_out));
 
         UserHeurContext ctx;
         ctx.data = &v_.data;
@@ -745,10 +744,10 @@ namespace beers
         ctx.first_dual = v_.first_dual_var_idx;
         ctx.col_pairs = &v_.compl_pairs;
         ctx.row_pairs_v = &v_.compl_row_pairs;
-        if (!m.facts.eff_lb_.empty())
+        if (!facts_.eff_lb_.empty())
           {
-            ctx.eff_lb = &m.facts.eff_lb_;
-            ctx.eff_ub = &m.facts.eff_ub_;
+            ctx.eff_lb = &facts_.eff_lb_;
+            ctx.eff_ub = &facts_.eff_ub_;
           }
         ctx.d = data_out;
         ctx.cp = call_point;
@@ -761,7 +760,7 @@ namespace beers
         // denomination; do not renew it or clamp work by measured wall time.
         ctx.effort = data_out
           ? double(std::max(Real(0),
-                            std::min(cap, m.budget.bnb_time_left(data_out))))
+                            std::min(cap, budget_.bnb_time_left(data_out))))
           : double(cap);
         ctx.fr = [this, data_out](const std::vector<double>& x, double left,
                                   bool tick_mode, double* used) {
@@ -773,10 +772,10 @@ namespace beers
         };
         ctx.effort_left = ctx.det ? ctx.effort : ctx.cap;
         ctx.t0 = std::chrono::steady_clock::now();
-        UserHeurSink sink(*this, u, ctx, data_in, buffer);
+        UserHeurSink sink(*this, injector_, u, ctx, data_in, buffer);
 
-        HeuristicResults::HeurRunning live_mark(m.results, u.name);
-        const bool had_point = m.facts.point_in_hand(
+        HeuristicResults::HeurRunning live_mark(results_, u.name);
+        const bool had_point = facts_.point_in_hand(
           data_out ? Real(data_out->mip_primal_bound) : Real(1e300));
         res.ran = true;
         try
@@ -858,7 +857,7 @@ namespace beers
               {
                 HeurCandidate& c = (*buffer)[idx[q]];
                 if (!stop)
-                  stop = m.budget.wall_left(data_out) <= Real(0)
+                  stop = budget_.wall_left(data_out) <= Real(0)
                          || q >= std::size_t(
                                    CandidateInjector::kUserMaxCertifications)
                          || (q > 0
@@ -908,7 +907,7 @@ namespace beers
         if (buffer)
           // the row reports the best ACCEPTED point (certification included
           // in the time)
-          m.results.record_heur_result(
+          results_.record_heur_result(
             {u.name, res.found, res.found ? res.best_obj : Real(0), res.secs});
         // Heuristics report: one row per heuristic and call point; a call
         // that used up its cap stopped on it.
@@ -918,14 +917,14 @@ namespace beers
             : call_point == HeuristicCallPoint::kRootSepaRound
               ? u.name + " (sepa)" : u.name;
           // what its own account is charged, in its unit
-          m.results.tally_run(row, det_effort() ? res.effort : res.secs,
+          results_.tally_run(row, det_effort() ? res.effort : res.secs,
                               res.secs, res.found || res.accepted > 0,
                               ctx.time_left() <= 0.0
                                 ? MipHeuristicTally::kCap
                                 : MipHeuristicTally::kOwn,
                               had_point, MipHeuristicTally::kOwnAccount);
           if (!buffer && res.accepted > 0)
-            m.results.tally_accepted(row, res.accepted_obj);
+            results_.tally_accepted(row, res.accepted_obj);
         }
         if (::beers::util::beers_verbose() && ctx.time_left() <= 0.0
             && res.secs > ctx.cap + 1.0)
@@ -936,28 +935,27 @@ namespace beers
       }
 
       bool
-      KktHeuristics::sepa_round_user(const HighsCallbackOutput* data_out,
+      UserHeuristicHost::sepa_round_user(const HighsCallbackOutput* data_out,
                                      HighsCallbackInput* data_in,
                                      std::vector<HeurCandidate>& cands)
       {
-        HeuristicManager& m = heur_;
-        if (!m.user.has_user(unsigned(HeuristicCallPoint::kRootSepaRound)))
+        if (!user_.has_user(unsigned(HeuristicCallPoint::kRootSepaRound)))
           return false;
         if (Dimension(data_out->mip_solution.size()) != num_kkt_cols())
           return false;   // no point published
         // The lane's own gate (plan 2.3): skipped once the shared root pool
         // is spent.  Read, never charged.
-        if (m.budget.heur_pool_ > Real(0)
-            && m.budget.heur_pool_left() <= Real(0))
+        if (budget_.heur_pool_ > Real(0)
+            && budget_.heur_pool_left() <= Real(0))
           return false;
         bool ran = false;
-        for (UserHeuristic& u : m.user.heuristics)
+        for (UserHeuristic& u : user_.heuristics)
           {
             if (u.disabled
                 || (u.sched.call_points
                     & unsigned(HeuristicCallPoint::kRootSepaRound)) == 0)
               continue;
-            if (m.budget.wall_left(data_out) <= Real(0))
+            if (budget_.wall_left(data_out) <= Real(0))
               break;
             // Its own CUMULATIVE sepa-round pool: one call's cap
             // (time_cap, default 5 % of the B&B budget) over ALL rounds.
@@ -975,7 +973,7 @@ namespace beers
       }
 
       void
-      KktHeuristics::user_run_node(const HighsCallbackOutput* data_out,
+      UserHeuristicHost::user_run_node(const HighsCallbackOutput* data_out,
                                    HighsCallbackInput* data_in)
       {
         // Its OWN scaffold, deliberately not node_heur_scaffold: that one
@@ -984,13 +982,12 @@ namespace beers
         // cumulative per-heuristic pool (5 % of the B&B budget, as padm
         // node), skip cadence with exponential backoff, one log line per
         // improvement.
-        HeuristicManager& m = heur_;
         if (Dimension(data_out->mip_solution.size()) != num_kkt_cols())
           return;   // no point published
-        const Real builtin_start = m.options.node_heur_start;
-        const Real clock = m.budget.heur_clock(data_out);
-        const Real pool = m.budget.node_pool();
-        for (UserHeuristic& u : m.user.heuristics)
+        const Real builtin_start = options_.node_heur_start;
+        const Real clock = budget_.heur_clock(data_out);
+        const Real pool = budget_.node_pool();
+        for (UserHeuristic& u : user_.heuristics)
           {
             if (u.disabled
                 || (u.sched.call_points & unsigned(HeuristicCallPoint::kNode))
@@ -1004,11 +1001,11 @@ namespace beers
             if (data_out->mip_node_depth < u.sched.node_min_depth)
               continue;
             const long long freq = std::max(1, u.sched.node_freq);
-            if (m.user.user_node_pub_freq_ > 0)
+            if (user_.user_node_pub_freq_ > 0)
               {
                 // the user heuristics own the publication cadence: node_freq
                 // counts evaluated open nodes
-                u.node_nodes += m.user.user_node_pub_freq_;
+                u.node_nodes += user_.user_node_pub_freq_;
                 if (u.node_nodes < freq)
                   continue;
                 u.node_nodes = 0;

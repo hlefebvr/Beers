@@ -294,7 +294,6 @@ set(highs_sources
     ../beers/core/kkt_heuristics_bounds.cpp
     ../beers/core/kkt_heuristics_node.cpp
     ../beers/core/kkt_heuristics_root_pass.cpp
-    ../beers/core/kkt_heuristics_user.cpp
     ../beers/core/sd_exact_row.cpp
     ../beers/core/kkt_reformulation.cpp
     ../beers/core/lambda_bound_derivation.cpp
@@ -305,6 +304,7 @@ set(highs_sources
     ../beers/core/solver_heuristics.cpp
     ../beers/core/strategy_cuts.cpp
     ../beers/core/ul_presolve.cpp
+    ../beers/core/user_heuristic_host.cpp
     ../beers/core/version.cpp
     ../beers/data/aux_file_parser.cpp
     ../beers/data/aux_lp.cpp
@@ -521,6 +521,7 @@ set(highs_headers
     ../beers/core/solver_heuristics.h
     ../beers/core/strategy_cuts.h
     ../beers/core/ul_presolve.h
+    ../beers/core/user_heuristic_host.h
     ../beers/core/lambda_bound_oracle.hpp
     ../beers/core/options.hpp
     ../beers/core/status_codes.hpp

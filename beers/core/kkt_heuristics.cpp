@@ -68,7 +68,7 @@ namespace beers
         // run() (none registered: never entered).
         if (!heur_.user.heuristics.empty()
             && !heur_.user.user_solve_started_)
-          user_solve_start(data_out);
+          user_.user_solve_start(data_out);
         switch (call_point)
           {
             case MipHeuristicCallPoint::kFirstRootLp:
@@ -200,7 +200,7 @@ namespace beers
         if (heur_.latches.builtin_root_)
           ran = greedy_.sepa_round_builtin(data_out, cands);
         if (!heur_.user.heuristics.empty())
-          ran = sepa_round_user(data_out, data_in, cands) || ran;
+          ran = user_.sepa_round_user(data_out, data_in, cands) || ran;
         if (!ran)
           return;
         injector_.inject_best(cands, data_in, data_out->mip_primal_bound);

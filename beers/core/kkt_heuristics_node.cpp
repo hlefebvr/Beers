@@ -109,7 +109,7 @@ namespace beers
         // own warm-up (HeuristicSchedule::node_start) and keep running after
         // the built-in node heuristics latch off.
         if (!heur_.user.heuristics.empty())
-          user_run_node(data_out, data_in);
+          user_.user_run_node(data_out, data_in);
       }
 
   } // namespace core
