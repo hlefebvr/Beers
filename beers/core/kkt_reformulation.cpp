@@ -10,12 +10,18 @@
 // -----------------------------------------------------------------------------
 
 #include <cassert>
+#include <fstream>
 #include <map>
 #include <stdexcept>
 
 #include <beers/core/kkt_reformulation.h>
 
 #include <beers/data/default_exception.hpp>
+#include <beers/data/instance_loader.h>
+#include <beers/data/model_builder.h>
+#include <beers/data/model_sanity_checker.hpp>
+#include <beers/core/strategy_cuts.h>
+#include <beers/util/det_effort.hpp>
 #include <beers/util/env_flag.hpp>
 #include <beers/util/log_layout.hpp>
 

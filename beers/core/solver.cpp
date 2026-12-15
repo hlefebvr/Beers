@@ -9,12 +9,25 @@
 // -----------------------------------------------------------------------------
 
 #include <beers/core/solver.h>
+#include <beers/core/bilevel_heuristic.h>
+#include <beers/core/kkt_reformulation.h>
 #include <beers/core/solver_heuristics.h>
 
 #include <beers/util/feature_controls.h>
 
+#include <algorithm>
+#include <iomanip>
+#include <limits>
 #include <string>
+#include <type_traits>
 #include <utility>
+#if defined(_WIN32)
+#include <stdlib.h>   // _environ, for the env-knob report in solve()
+#elif defined(__APPLE__)
+#include <crt_externs.h>  // _NSGetEnviron(); macOS headers never declare environ
+#else
+#include <unistd.h>   // environ, for the env-knob report in solve()
+#endif
 
 #include <beers/util/log_layout.hpp>
 #include "beers/lp_iface/LpRouteTally.h"
@@ -28,6 +41,11 @@ namespace beers
 {
   namespace core
   {
+static_assert(std::is_same<Solver::Real, KktReformulation::Real>::value &&
+                std::is_same<Solver::Index, KktReformulation::Index>::value &&
+                std::is_same<Solver::Count, KktReformulation::Count>::value,
+              "Solver's Real, Index and Count are the problem's types");
+
 Solver::Solver(Problem& problem)
         : problem_(problem)
         , heuristics_(new SolverHeuristics(problem))
@@ -38,6 +56,10 @@ Solver::Solver(Problem& problem)
       {}
 
 Solver::~Solver() = default;
+
+Solver::Count
+Solver::configured_threads() const
+      { return Count(problem_.kkt_model().getOptions().threads); }
 
 void
 Solver::add_heuristic(std::shared_ptr<BilevelHeuristic> heuristic)

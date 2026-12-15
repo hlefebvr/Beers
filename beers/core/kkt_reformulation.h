@@ -10,63 +10,42 @@
 #ifndef BEERS_KKT_REFORMULATION_H
 #define BEERS_KKT_REFORMULATION_H 1
 
-#include <algorithm>
-#include <map>
-#include <unordered_map>
-#include <unordered_set>
-#include <vector>
-#include <utility>
-#include <numeric>
-#include <cmath>
-#include <fstream>
-#include <sstream>
-#include <iomanip>
-#include <string>
-#include <atomic>
-#include <chrono>
+#include <cstdint>
 #include <functional>
-#include <future>
-#include <condition_variable>
-#include <limits>
-#include <memory>
-#include <set>
-#include <cstdlib>
-#include <iostream>
-#include <exception>
+#include <string>
+#include <utility>
+#include <vector>
 
-// HiGHS types for the user-solution callback (PADM root heuristic)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 #include "Highs.h"
-#include "beers/mip/MipHeuristicHook.h"
 #pragma clang diagnostic pop
 
-#include <beers/util/env_flag.hpp>
+#include <beers/util/feature_controls.h>
 #include <beers/data/mip_solver_exit_codes.hpp>
-#include <beers/data/pbc.hpp>
 #include <beers/data/instance_data.h>
-#include <beers/data/instance_loader.h>
-#include <beers/data/ll_row_view.hpp>
-#include <beers/data/model_builder.h>
-#include <beers/data/model_sanity_checker.hpp>
-#include <beers/data/solver_parameters.hpp>
-#include <beers/data/default_exception.hpp>
+#include <beers/data/dual_column_facts.hpp>
 #include <beers/data/model_ops.h>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>
 #include <beers/data/variable_vector.hpp>
 #include <beers/core/ll_presolve.h>
 #include <beers/core/ul_presolve.h>
+#include <beers/core/gated_network_structure.h>
 #include <beers/core/sd_exact_row.h>
-#include <beers/core/strategy_cuts.h>
-#include <beers/core/dual_bound_provider.h>
-#include <beers/core/lambda_bound_derivation.h>
 #include <beers/core/lambda_bound_oracle.hpp>
 #include <beers/core/bilevel_greedy.h>
-#include <beers/core/bilevel_rounding.h>
 #include <beers/padm/padm_reformulation.h>
-#include <beers/padm/padm_heuristic.h>
-#include "beers/util/det_effort.hpp"
+
+namespace beers
+{
+  namespace util
+  {
+    class InstanceLoader;      // instance_loader.h
+    class ModelBuilder;        // model_builder.h
+    struct ModelSanityChecker; // model_sanity_checker.hpp
+  }
+}
 
 namespace beers
 {

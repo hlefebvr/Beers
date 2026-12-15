@@ -11,6 +11,15 @@
 #include <beers/data/instance_data.h>
 
 #include <beers/util/log_layout.hpp>
+#include <beers/util/env_flag.hpp>
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
 
 namespace beers
 {

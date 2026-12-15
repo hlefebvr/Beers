@@ -41,6 +41,7 @@
 #include <beers/data/model_ops.h>
 #include <beers/core/bilevel_greedy.h>
 #include <beers/core/bilevel_rounding.h>
+#include <beers/core/strategy_cuts.h>
 #include <beers/padm/padm_reformulation.h>
 #include <beers/padm/padm_heuristic.h>
 #include "beers/util/det_effort.hpp"

@@ -198,12 +198,20 @@ target_include_directories(libbeers PUBLIC
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/third_party/highs/extern>
 )
 
-# Install the headers: every header the installed headers include, so that
-# a consumer compiles against the install tree (ctest
-# beers_install_consumer).  The zstr headers serve the file readers compiled
-# into the library, no installed header includes them, and zstr.hpp reaches
-# strict_fstream.hpp through a path that exists only in the source tree.
-foreach(file ${headers})
+# Install the headers: the HiGHS-side headers of the header lists
+# (third_party/highs and beers/forked) and, of the other Beers headers, the
+# named lists of the public headers and the headers they include
+# (cmake/sources.cmake), so that a consumer compiles against the install
+# tree (ctest beers_install_consumer).  The zstr headers serve the file
+# readers compiled into the library, no installed header includes them, and
+# zstr.hpp reaches strict_fstream.hpp through a path that exists only in the
+# source tree.
+set(_highs_side_headers ${headers})
+list(FILTER _highs_side_headers EXCLUDE REGEX "^\\.\\./beers/")
+set(_forked_headers ${headers})
+list(FILTER _forked_headers INCLUDE REGEX "^\\.\\./beers/forked/")
+foreach(file ${_highs_side_headers} ${_forked_headers}
+             ${beers_public_headers} ${beers_support_headers})
   if(file MATCHES "/extern/zstr/")
     continue()
   endif()

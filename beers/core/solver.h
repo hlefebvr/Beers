@@ -8,33 +8,29 @@
 #ifndef BEERS_SOLVER_H
 #define BEERS_SOLVER_H 1
 
-#include <algorithm>
 #include <chrono>
-#include <limits>
 #include <memory>
-#include <iomanip>
+#include <string>
+#include <utility>
 #include <vector>
-#if defined(_WIN32)
-#include <stdlib.h>   // _environ, for the env-knob report in solve()
-#elif defined(__APPLE__)
-#include <crt_externs.h>  // _NSGetEnviron(); macOS headers never declare environ
-#else
-#include <unistd.h>   // environ, for the env-knob report in solve()
-#endif
 
-#include <beers/util/env_flag.hpp>
-#include <beers/data/mip_solver_exit_codes.hpp>
 #include <beers/core/status_codes.hpp>
-#include <beers/data/pbc.hpp>
-#include <beers/core/bilevel_heuristic.h>
-#include <beers/core/kkt_reformulation.h>
 #include <beers/core/options.hpp>
+#include <beers/padm/relaxation_mode.h>
+
+namespace beers
+{
+  class BilevelHeuristic;  // bilevel_heuristic.h
+}
 
 namespace beers
 {
   namespace core
   {
+    class KktReformulation;  // kkt_reformulation.h
     class SolverHeuristics;
+
+    using RelaxationMode = beers::padm_heuristic::RelaxationMode;
 
     /**
      * @class Solver
@@ -62,9 +58,11 @@ namespace beers
       using Problem = KktReformulation;
       using Options = core::Options;
 
-      using Real    = typename Problem::Real;
-      using Index   = typename Problem::Index;
-      using Count   = typename Problem::Count;
+      // The types of KktReformulation::Real, ::Index and ::Count
+      // (checked in solver.cpp).
+      using Real    = double;
+      using Index   = int;
+      using Count   = int;
 
       using TimePoint = std::chrono::time_point<std::chrono::steady_clock>;
 
@@ -112,8 +110,7 @@ namespace beers
       void report_preparation_exit(const PreparationResult& preparation);
 
       // Available after configure(); raw HiGHS overrides have been applied.
-      Count configured_threads() const
-        { return Count(problem_.kkt_model().getOptions().threads); }
+      Count configured_threads() const;
 
       // prepare() phases, in call order.  Purely mechanical split of the
       // former monolithic body; each phase closes with a stamp_phase call

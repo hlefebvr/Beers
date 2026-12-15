@@ -41,6 +41,44 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The public headers include what their declarations need: `beers/core/solver.h`
+  includes only `options.hpp`, `status_codes.hpp` and
+  `beers/padm/relaxation_mode.h` (the `RelaxationMode` enum, now in a header of
+  its own, included by `padm_reformulation.h`) and forward-declares
+  `KktReformulation` and `BilevelHeuristic`; it no longer pulls in
+  `kkt_reformulation.h`, `bilevel_heuristic.h`, `env_flag.hpp`, `pbc.hpp`,
+  `mip_solver_exit_codes.hpp` or `<unistd.h>` (a translation unit that includes
+  only `solver.h` reads 4 project headers instead of 100, 1.0 MB preprocessed
+  instead of 4.3 MB). Code that includes `solver.h` and constructs or uses a
+  `KktReformulation` must include `beers/core/kkt_reformulation.h`, and code
+  that derives from or names the members of `BilevelHeuristic` and its context
+  and sink types must include `beers/core/bilevel_heuristic.h`, as the example
+  does. `kkt_reformulation.h`, `instance_data.h` and `options.hpp` drop the
+  headers and standard headers their declarations do not use. The install step
+  installs the HiGHS-side headers as before and only a named list of Beers
+  headers (`beers_public_headers`, `beers_support_headers` in
+  `cmake/sources.cmake`): 63 instead of 119, `beers/padm/relaxation_mode.h` and
+  `beers/util/log_layout.hpp` (the live display of a host program) among the
+  public ones; these internal headers are no longer installed:
+  core/bilevel_rounding.h, core/dual_vertex_search.h, core/heuristic_budget.h,
+  core/heuristic_engine_state.h, core/heuristic_latches.h,
+  core/heuristic_manager.h, core/heuristic_options.h, core/heuristic_results.h,
+  core/kkt_heuristics.h, core/solver_heuristics.h, core/strategy_cuts.h,
+  data/aux_file_parser.h, data/aux_lp.h, data/instance_loader.h,
+  lp/BasisFactor.h, lp/BasisFactorImpl.h, lp/Bits.h, lp/Config.h, lp/Decline.h,
+  lp/DualSimplex.h, lp/DualState.h, lp/Engine.h, lp/Env.h, lp/EtaFile.h,
+  lp/ExactSign.h, lp/IndexedVector.h, lp/LpData.h, lp/MinorFactor.h,
+  lp/MinorUpdate.h, lp/RatioTest.h, lp/SolvePathModel.h, lp/Timers.h,
+  lp/Tolerances.h, lp_iface/BeersLpCleanupLane.h, lp_iface/BeersLpEditLog.h,
+  lp_iface/BeersLpNodeState.h, lp_iface/BeersLpRoute.h,
+  lp_iface/BeersLpRoutes.h, lp_iface/BeersLpStartStore.h,
+  lp_iface/BeersSimplex.h, lp_iface/LpEnginePresets.h, lp_iface/LpRequestDump.h,
+  mip/ComplProbeSettings.h, mip/ComplementarityCuts.h, mip/LambdaCleanupTrace.h,
+  mip/ProbePass.h, mip/SdRootAggregate.h, mip/TreeSearchDriver.h,
+  mip/root_primal.hpp, node/cut_handover.h, padm/default_terminator.hpp,
+  padm/options.hpp, padm/padm_heuristic.h, padm/status_codes.hpp,
+  padm/time_traits.hpp, util/CondVarWait.h, util/MemoryProbe.h,
+  util/det_effort.hpp (#490).
 - The live terminal footer, its redraw thread, its exit handler and its
   handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT belong to the `beers`
   executable (`beers/app/TerminalFooter.cpp`); the library keeps the progress

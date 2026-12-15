@@ -8,11 +8,8 @@
 #ifndef BEERS_OPTIONS_CCT
 #define BEERS_OPTIONS_CCT 1
 
-#include <chrono>
 #include <cstddef>
 #include <string>
-#include <iostream>
-#include <iomanip>
 #include <utility>
 #include <vector>
 

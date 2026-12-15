@@ -15,19 +15,9 @@
 
 #include <vector>
 
-#include <beers/util/env_flag.hpp>
 #include <beers/data/sparse_matrix.hpp>
 #include <beers/data/sparse_vector.hpp>
 #include <beers/data/variable_vector.hpp>
-#include "beers/data/default_exception.hpp"
-
-#include <string>
-#include <sstream>
-#include <iostream>
-#include <set>
-#include <map>
-#include <cmath>
-#include <cstdlib>
 
 // ----------------------------------------------------------------------------
 // class definitions

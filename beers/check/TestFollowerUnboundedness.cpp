@@ -2,6 +2,7 @@
 #include "beers/core/ll_presolve.h"
 #include "beers/core/ul_presolve.h"
 #include "beers/core/solver.h"
+#include "beers/core/kkt_reformulation.h"
 #include "Highs.h"
 #include "TestUtil.hpp"
 #include "beers/lp_iface/LpSolverTypes.h"

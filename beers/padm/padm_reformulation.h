@@ -39,6 +39,7 @@
 #include <beers/data/variable_vector.hpp>
 
 #include <beers/padm/padm_block.h>
+#include <beers/padm/relaxation_mode.h>
 
 // ----------------------------------------------------------------------------
 // class definitions
@@ -48,14 +49,6 @@ namespace beers
 {
   namespace padm_heuristic
   {
-    /**
-     *  @brief  Relaxation mode for integer/binary variables.
-     *          - NONE: no relaxation.
-     *          - MIP_LP: relax lower-level integer/binary to continuous (mip-lp).
-     *          - LP_LP: relax both levels' integer/binary to continuous (lp-lp).
-     */
-    enum class RelaxationMode { NONE, MIP_LP, LP_LP };
-
     class PadmReformulation
     {
 
