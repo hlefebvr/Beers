@@ -51,6 +51,7 @@
 // state the heuristics write.
 #include <beers/core/bilevel_heuristic.h>
 #include <beers/core/candidate_injector.h>
+#include <beers/core/greedy_driver.h>
 #include <beers/core/heuristic_manager.h>
 #include <beers/core/heuristic_report.h>
 #include <beers/core/kkt_reformulation.h>
@@ -83,7 +84,10 @@ namespace beers
         : v_(v), heur_(heur),
           injector_(v_, heur_.results),
           report_(v_, heur_.results, heur_.budget, heur_.padm.padm_node_,
-                  heur_.user.heuristics, heur_.sc_diag_nodes_)
+                  heur_.user.heuristics, heur_.sc_diag_nodes_),
+          greedy_(v_, heur_.greedy, heur_.rounding, heur_.budget,
+                  heur_.latches, heur_.results, heur_.options, heur_.facts,
+                  injector_)
       {}
 
       // the reformulation's vocabulary
@@ -245,19 +249,6 @@ namespace beers
       root_done_portfolio(const HighsCallbackOutput* data_out,
                           HighsCallbackInput* data_in);
 
-      // Deterministic fingerprint of a point, for the [round2-diff]
-      // diagnostic below: FNV-1a over the raw bit patterns, so "the same
-      // point" means bit-identical and nothing weaker.
-      static unsigned long long
-      vec_fingerprint(const RealVector& v);
-
-      // BEERS_ROUND2_DIFF: one line per rounding FIRE with the fingerprints of
-      // its input and output, so fires can be compared without a debugger.
-      // This is the diagnostic that produced the producer-attribution the
-      // rounding-lane decisions were made on.  stderr.
-      static bool
-      round2_diff_on();
-
       // kRootSepaRound: the cheap per-round lane, mirroring the native
       // randomizedRounding/shifting that run once per separation round.
       // The MIP side fires this only while no incumbent exists (the gate is
@@ -272,13 +263,6 @@ namespace beers
       void
       sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in);
-      // The completion lane above (Options::builtin_root_heuristics): its
-      // candidate is appended to `cands`; true when the lane ran, and the
-      // caller then runs the round's ONE inject_best.
-      bool
-      sepa_round_builtin(const HighsCallbackOutput* data_out,
-                         std::vector<HeurCandidate>& cands);
-
       // ONE heuristic round (greedy completion, polish, PADM, the
       // alternate-seed re-runs, the PADM lanes at -j >= 2, DVS, injection,
       // report table) from the point published in data_out->mip_solution.
@@ -455,10 +439,6 @@ namespace beers
       node_heuristics(const HighsCallbackOutput* data_out,
                       HighsCallbackInput* data_in);
 
-      // Lazy construction of the shared rounding instance.
-      void
-      ensure_rounding();
-
       // Shared scaffold of the node heuristics (padm/round):
       // published-point check, cumulative wall pool (5% of the B&B limit),
       // skip cadence with exponential backoff after dry runs, and the
@@ -482,45 +462,6 @@ namespace beers
 
 
 
-
-      // Polish every found candidate: assemble its full KKT vector, decode
-      // sigma from it (argmin -- exact on a KKT-consistent point) and solve
-      // LP(sigma); keep the best strict improvement over the incumbent
-      // candidate set.  Main thread, after all compute futures.
-      // Polish ONE candidate -- `src`, which the caller has just produced.
-      //
-      // This scanned the whole `cands` vector until 2026-09-19, because it
-      // originally ran ONCE at the end of the chain, where scanning was the
-      // only way to see everything.  Moving it ahead of PADM kept that shape
-      // and then needed two pieces of scaffolding to constrain it: index
-      // WINDOWS, so a later call would not re-polish an earlier call's
-      // candidates, and a PRODUCER GATE, so it would not polish PADM's.
-      // Both were artifacts of scanning a vector instead of being handed the
-      // point to work on -- and the windows coupled correctness to push
-      // ORDER, which is how padm-root landed in a window that never opened on
-      // instances with no SD alternate seed, silently voiding an ablation.
-      //
-      // Called where a greedy candidate is built, on that candidate -- from
-      // the primary completion and the alternate-seed completion.
-      //
-      // NOT from the sepa lane, which also builds [greedy-sepa] candidates
-      // with producer == kGreedy and has never polished them.  That predates
-      // this design and is left alone deliberately: the lane is load-bearing
-      // on biella1_0_100 (deleting it cost 18x there) and wiring a polish
-      // into a per-separation-round lane is a behaviour change that wants its
-      // own measurement, not a drive-by.
-      // PADM's are never passed, so there is nothing to gate; nothing is seen
-      // twice, so there is nothing to window.
-      //
-      // `cands` is read ONLY for the improvement bar: keep the polish when it
-      // strictly beats the best INTEGRAL candidate in hand (a fractional one
-      // carries a relaxation-grade objective that would block recording the
-      // feasible point the polish produces).
-      HeurCandidate
-      polish_candidate(const HeurCandidate& src,
-                       const std::vector<HeurCandidate>& cands,
-                       const HighsCallbackOutput* data_out,
-                       const char* tag = "[round-cand]");
 
 
       // Root PADM run from the published point (greedy seed + cut when one
@@ -692,24 +633,6 @@ namespace beers
                      const RealVector& root_point,
                      const PadmBuildInputs& build) const;
 
-      // Greedy compute step (thread-safe: reads data_out and data_, solves
-      // its own follower LP, writes only into GreedyState::engine; never
-      // touches data_in or model_), so it runs on its own async thread.
-      // Threshold is the host primal bound only; the final best-of decision
-      // against PADM's injected objective happens in the inject step.
-      bool
-      greedy_compute_root(const HighsCallbackOutput* data_out);
-
-      // Greedy candidate step (main thread, after the compute future):
-      // record its result and package the point for the manager.  The duals
-      // arrive in the KKT sign convention already -- extract_duals builds
-      // them that way -- so nothing is resolved here.  (A strong-duality
-      // sign-flip used to live here; deleted under backlog 4.3, where it is
-      // shown it could only ever have produced an inadmissible lambda.)
-      HeurCandidate
-      greedy_candidate(bool found, const char* tag = "[greedy-root]",
-                        const char* row = "greedy-root");
-
       // Node-level PADM: re-invoked on the persistent instance from the LP
       // point the fork publishes every node_freq-th open node (Dive origin).
       // Budgeted: cumulative wall pool (5% of the B&B limit), tight
@@ -734,6 +657,8 @@ namespace beers
       CandidateInjector injector_;
       // What the heuristics print (heuristic_report.h).
       HeuristicReport report_;
+      // The greedy completion and its polish (greedy_driver.h).
+      GreedyDriver greedy_;
     }; // class KktHeuristics
 
     // ---- ONE heuristic round --------------------------------------------

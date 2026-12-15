@@ -113,20 +113,6 @@ namespace beers
       }
 
       void
-      KktHeuristics::ensure_rounding()
-      {
-        if (!heur_.rounding.engine)
-          {
-            heur_.rounding.engine.reset(new rounding::BilevelRounding(
-              v_.model, v_.compl_pairs, v_.compl_row_pairs,
-              v_.compl_at_upper, v_.compl_bound_val));
-            if (!heur_.facts.eff_lb_.empty())
-              heur_.rounding.engine->set_column_bounds(&heur_.facts.eff_lb_,
-                                                    &heur_.facts.eff_ub_);
-          }
-      }
-
-      void
       KktHeuristics::node_heur_scaffold(bool enabled, const HighsCallbackOutput* data_out,
                          const char* tag, NodeCadence& cadence,
                          const std::function<bool()>& prepare,

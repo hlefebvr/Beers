@@ -1,13 +1,14 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  KktHeuristics bodies of the greedy completion driver (see
-///         kkt_heuristics.h).
+/// @brief  GreedyDriver bodies (see greedy_driver.h): the completion's
+///         compute and candidate steps, the polish, the rounding instance,
+///         the per-separation-round lane and the effective-bound update.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
 
-#include <beers/core/kkt_heuristics.h>
+#include <beers/core/greedy_driver.h>
 
 #include <beers/data/aux_lp.h>
 #include <beers/util/log_layout.hpp>
@@ -50,19 +51,19 @@ namespace beers
   namespace core
   {
       bool
-      KktHeuristics::greedy_compute_root(const HighsCallbackOutput* data_out)
+      GreedyDriver::greedy_compute_root(const HighsCallbackOutput* data_out)
       {
-        HeuristicResults::HeurRunning live_mark(heur_.results, "Completion");
+        HeuristicResults::HeurRunning live_mark(results_, "Completion");
         // Runs on the async lane.  greedy_secs_ is lane-local until the
         // join (the caller reads it only through greedy_candidate, after
         // .get()); reset it here so an early bail-out cannot leave a STALE
         // time from a previous run for the join-side charge to re-bill.
-        heur_.greedy.greedy_secs_ = Real(0);
+        greedy_.greedy_secs_ = Real(0);
         // For the heuristics report.  The main thread waits on this lane,
         // so the pass state the test reads stands still.
-        heur_.greedy.run_had_point_ =
-          heur_.facts.point_in_hand(data_out->mip_primal_bound);
-        if (!heur_.greedy.engine)
+        greedy_.run_had_point_ =
+          facts_.point_in_hand(data_out->mip_primal_bound);
+        if (!greedy_.engine)
           return false;
         if (Index(data_out->mip_solution.size()) < v_.data.num_primal_vars)
           return false;
@@ -84,8 +85,8 @@ namespace beers
         // on the MAIN thread at the join (greedy_candidate), not here: this
         // function runs on the async lane, and heur_spent_ is main-writer
         // only (see the field's note in heuristic_budget.h).
-        const Real cap = heur_.budget.heur_budget(
-          heur_.budget.bnb_time_limit, Real(1), data_out);
+        const Real cap = budget_.heur_budget(
+          budget_.bnb_time_limit, Real(1), data_out);
         // Stop greedy the moment its point attains the root bound: the rule
         // the pass applies between heuristics, applied inside the one
         // heuristic that would otherwise keep sweeping to fill its budget.
@@ -108,11 +109,11 @@ namespace beers
         // computeNewUpperLimit would accept, so the sweep that stops is work
         // the solver was going to call finished.
         const Real target =
-          (std::fabs(heur_.facts.root_dual_bound_) < Real(1e30))
-            ? heur_.facts.root_dual_bound_
-                + Real(std::max(heur_.options.opt_gap_tol()
-                                  * std::fabs(double(heur_.facts.root_dual_bound_)),
-                                heur_.options.abs_gap_tol()))
+          (std::fabs(facts_.root_dual_bound_) < Real(1e30))
+            ? facts_.root_dual_bound_
+                + Real(std::max(options_.opt_gap_tol()
+                                  * std::fabs(double(facts_.root_dual_bound_)),
+                                options_.abs_gap_tol()))
             : -std::numeric_limits<Real>::infinity();
         const auto t0 = std::chrono::steady_clock::now();
         // A throw out of run() used to unwind across the std::async and get
@@ -125,14 +126,14 @@ namespace beers
         // left.  `cap` is tick-denominated and HiGHS enforces against a wall
         // clock, so without this the LPs are never bounded by the real
         // remaining time (see BilevelGreedy::set_wall_deadline).
-        heur_.greedy.engine->set_wall_deadline(
-          heur_.budget.wall_left(data_out));
-        heur_.greedy.engine->set_tick_budget(det_effort()
+        greedy_.engine->set_wall_deadline(
+          budget_.wall_left(data_out));
+        greedy_.engine->set_tick_budget(det_effort()
           ? double(cap) * det_ticks_per_sec() : 0.0);
         bool found = false;
         try
           {
-            found = heur_.greedy.engine->run(leader, incumbent, cap, target);
+            found = greedy_.engine->run(leader, incumbent, cap, target);
           }
         catch (const std::exception& e)
           {
@@ -140,20 +141,20 @@ namespace beers
                       << "\n";
             found = false;
           }
-        heur_.greedy.greedy_secs_ = std::chrono::duration<Real>(
+        greedy_.greedy_secs_ = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           {
             // The completion's budget line: what it was given, what it
             // booked, and where the work went (follower / HPR / dual LP).
-            const auto& g = *heur_.greedy.engine;
+            const auto& g = *greedy_.engine;
             std::cerr << "[greedy-budget] cap=" << cap
-                      << "s pool_left=" << heur_.budget.heur_pool_left()
+                      << "s pool_left=" << budget_.heur_pool_left()
                       << "s tick_limit=" << (det_effort()
                            ? double(cap) * det_ticks_per_sec() : 0.0)
                       << " ticks_used=" << g.ticks_used()
                       << " work=" << g.ticks_used() / det_ticks_per_sec()
-                      << "s wall=" << heur_.greedy.greedy_secs_ << "s found="
+                      << "s wall=" << greedy_.greedy_secs_ << "s found="
                       << (found ? 1 : 0);
             static const char* const kName[3] = {"foll", "hpr", "dual"};
             for (int k = 0; k < 3; ++k)
@@ -168,64 +169,64 @@ namespace beers
         return found;
       }
 
-      KktHeuristics::HeurCandidate
-      KktHeuristics::greedy_candidate(bool found, const char* tag,
+      HeurCandidate
+      GreedyDriver::greedy_candidate(bool found, const char* tag,
                         const char* row)
       {
         HeurCandidate c;
         c.tag = tag;
         c.producer = HeurCandidate::Producer::kGreedy;
-        c.secs = heur_.greedy.greedy_secs_;
+        c.secs = greedy_.greedy_secs_;
         // The lane's pool charge lands HERE: every lane join is followed by
         // exactly one greedy_candidate call on the main thread, so this is
         // once per run, after the future's synchronization, and it cannot
         // race the seed-pass rewind (greedy_compute_root resets greedy_secs_
         // on entry, so a bailed-out lane charges 0).
-        c.effort = heur_.greedy.engine && heur_.greedy.greedy_secs_ > Real(0)
-          ? Real(heur_.greedy.engine->ticks_used() / det_ticks_per_sec())
+        c.effort = greedy_.engine && greedy_.greedy_secs_ > Real(0)
+          ? Real(greedy_.engine->ticks_used() / det_ticks_per_sec())
           : Real(0);
-        heur_.budget.charge_heur_spent(det_effort() ? c.effort : c.secs);
-        if (!heur_.greedy.engine)
+        budget_.charge_heur_spent(det_effort() ? c.effort : c.secs);
+        if (!greedy_.engine)
           return c;
-        const Real obj = found ? heur_.greedy.engine->best_obj() : Real(0);
-        heur_.results.record_heur_result(
-          {row, found, obj, heur_.greedy.greedy_secs_});
+        const Real obj = found ? greedy_.engine->best_obj() : Real(0);
+        results_.record_heur_result(
+          {row, found, obj, greedy_.greedy_secs_});
         // Heuristics report: uncapped, so a follower, HPR or dual LP that
         // stopped on the work limit stopped on the effort the whole
         // branch-and-bound budget had left, i.e. the deadline.
         {
           HeuristicResults::Stop stop = MipHeuristicTally::kOwn;
           for (int k = 0; k < 3; ++k)
-            if (heur_.greedy.engine->tally(k).work_stops > 0)
+            if (greedy_.engine->tally(k).work_stops > 0)
               stop = MipHeuristicTally::kDeadline;
           // what was charged above, in its unit
-          heur_.results.tally_run(row, det_effort() ? c.effort : c.secs,
-                                  heur_.greedy.greedy_secs_, found, stop,
-                                  heur_.greedy.run_had_point_,
+          results_.tally_run(row, det_effort() ? c.effort : c.secs,
+                                  greedy_.greedy_secs_, found, stop,
+                                  greedy_.run_had_point_,
                                   MipHeuristicTally::kRootPool);
         }
         // The completion's own accounting, on stderr.
         if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
             ::beers::util::beers_verbose())
           std::cerr << "[greedy-sel] totals: checked "
-                    << heur_.greedy.engine->sel_checked() << ", violated "
-                    << heur_.greedy.engine->sel_violated() << ", selected "
-                    << heur_.greedy.engine->sel_ok() << ", fallback "
-                    << heur_.greedy.engine->sel_fallback() << "\n";
+                    << greedy_.engine->sel_checked() << ", violated "
+                    << greedy_.engine->sel_violated() << ", selected "
+                    << greedy_.engine->sel_ok() << ", fallback "
+                    << greedy_.engine->sel_fallback() << "\n";
         if (::beers::util::beers_env_on("BEERS_FC_DEBUG", false))
           std::cerr << "[greedy-root] seed="
-                    << heur_.greedy.engine->completion_seed()
+                    << greedy_.engine->completion_seed()
                     << " coupling_rows="
-                    << heur_.greedy.engine->fc_num_elastic()
-                    << " hpr=" << heur_.greedy.engine->hpr_secs()
-                    << "s total=" << heur_.greedy.greedy_secs_ << "s\n";
+                    << greedy_.engine->fc_num_elastic()
+                    << " hpr=" << greedy_.engine->hpr_secs()
+                    << "s total=" << greedy_.greedy_secs_ << "s\n";
         if (!found)
           return c;
 
-        RealVector xy(heur_.greedy.engine->best_primal().begin(),
-                       heur_.greedy.engine->best_primal().end());
-        RealVector duals(heur_.greedy.engine->best_duals().begin(),
-                          heur_.greedy.engine->best_duals().end());
+        RealVector xy(greedy_.engine->best_primal().begin(),
+                       greedy_.engine->best_primal().end());
+        RealVector duals(greedy_.engine->best_duals().begin(),
+                          greedy_.engine->best_duals().end());
         // NO SIGN GUESS.  This used to negate the whole dual vector and keep
         // whichever sign gave the smaller |strong-duality residual|.  That is
         // self-defeating three times over:
@@ -253,13 +254,13 @@ namespace beers
         return c;
       }
 
-      KktHeuristics::HeurCandidate
-      KktHeuristics::polish_candidate(const HeurCandidate& src,
+      HeurCandidate
+      GreedyDriver::polish_candidate(const HeurCandidate& src,
                        const std::vector<HeurCandidate>& cands,
                        const HighsCallbackOutput* data_out,
                        const char* tag)
       {
-        HeuristicResults::HeurRunning live_mark(heur_.results, "Polish");
+        HeuristicResults::HeurRunning live_mark(results_, "Polish");
         HeurCandidate pc;
         pc.tag = tag;
         pc.producer = HeurCandidate::Producer::kRound;
@@ -307,14 +308,14 @@ namespace beers
         // effort budgets from deterministic quantities only").
         constexpr Real kPolishScanRatio = Real(1.086);
         const Real cap =
-          heur_.budget.heur_budget(Real(5) * kPolishScanRatio, Real(1),
+          budget_.heur_budget(Real(5) * kPolishScanRatio, Real(1),
                                    data_out);
 
         const auto t0 = std::chrono::steady_clock::now();
         // Heuristics report: the row, the point in hand at the start, and
         // the stop (its per-call cap, else its own end).
         const std::string row = std::string(tag).substr(1, std::strlen(tag) - 2);
-        const bool had_point = heur_.facts.point_in_hand(data_out->mip_primal_bound);
+        const bool had_point = facts_.point_in_hand(data_out->mip_primal_bound);
         const auto polish_stop = [&](Real effort) {
           return effort >= cap ? MipHeuristicTally::kCap
                                : MipHeuristicTally::kOwn;
@@ -334,10 +335,10 @@ namespace beers
             // ("global scheduler has already been initialized").  A fresh
             // thread gets its own thread-local executor (this is also why
             // the greedy/rounding async lanes are safe).
-            const Real wall_left = heur_.budget.wall_left(data_out);
+            const Real wall_left = budget_.wall_left(data_out);
             auto fut = std::async(std::launch::async,
               [&] {
-                return heur_.rounding.engine->run(vec, cap, wall_left);
+                return rounding_.engine->run(vec, cap, wall_left);
               });
             bool ok = false;
             try { ok = fut.get(); }
@@ -347,11 +348,11 @@ namespace beers
                         << " in=" << vec_fingerprint(vec)
                         << " found=" << (ok ? 1 : 0)
                         << " obj=" << std::setprecision(17)
-                        << double(ok ? heur_.rounding.engine->best_obj()
+                        << double(ok ? rounding_.engine->best_obj()
                                      : Real(1e300))
                         << " out="
                         << (ok ? vec_fingerprint(
-                                   heur_.rounding.engine->best_full())
+                                   rounding_.engine->best_full())
                                : 0ULL)
                         << " src_obj=" << double(c.obj) << "\n";
             if (!ok)
@@ -363,18 +364,18 @@ namespace beers
                 // vanished from both channels.  Measured on co-100_0_100: a
                 // greedy candidate produced, the polish run, and no
                 // round-cand line in the table or the attribution.
-                pc.effort = Real(heur_.rounding.engine->effort_used()
+                pc.effort = Real(rounding_.engine->effort_used()
                                  / det_ticks_per_sec());
                 pc.secs = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - t0).count();
-                heur_.results.record_heur_result(
+                results_.record_heur_result(
                   {row, false, Real(0), pc.secs});
-                heur_.results.tally_run(row, polish_units(), pc.secs, false,
+                results_.tally_run(row, polish_units(), pc.secs, false,
                                         polish_stop(pc.effort), had_point,
                                         MipHeuristicTally::kNoAccount);
                 return pc;
               }
-            const Real obj = heur_.rounding.engine->best_obj();
+            const Real obj = rounding_.engine->best_obj();
             const Real tol =
               Real(1e-6) * std::max(Real(1), std::fabs(best_obj));
             // only worth keeping when it strictly improves on everything
@@ -383,22 +384,141 @@ namespace beers
               {
                 pc.found = true;
                 pc.obj = obj;
-                pc.full = heur_.rounding.engine->best_full();
+                pc.full = rounding_.engine->best_full();
                 // Also keep the split halves: PADM's seed consumer
                 // (warmstart_1st) takes xy/duals, not `full`.
                 injector_.split_kkt_solution(pc.full, pc.xy, pc.duals);
               }
           }
-        pc.effort = Real(heur_.rounding.engine->effort_used()
+        pc.effort = Real(rounding_.engine->effort_used()
                          / det_ticks_per_sec());
         pc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        heur_.results.record_heur_result(
+        results_.record_heur_result(
           {row, pc.found, pc.found ? pc.obj : Real(0), pc.secs});
-        heur_.results.tally_run(row, polish_units(), pc.secs, pc.found,
+        results_.tally_run(row, polish_units(), pc.secs, pc.found,
                                 polish_stop(pc.effort), had_point,
                                 MipHeuristicTally::kNoAccount);
         return pc;
+      }
+
+      void
+      GreedyDriver::ensure_rounding()
+      {
+        if (!rounding_.engine)
+          {
+            rounding_.engine.reset(new rounding::BilevelRounding(
+              v_.model, v_.compl_pairs, v_.compl_row_pairs,
+              v_.compl_at_upper, v_.compl_bound_val));
+            if (!facts_.eff_lb_.empty())
+              rounding_.engine->set_column_bounds(&facts_.eff_lb_,
+                                                    &facts_.eff_ub_);
+          }
+      }
+
+      bool
+      GreedyDriver::sepa_round_builtin(const HighsCallbackOutput* data_out,
+                                        std::vector<HeurCandidate>& cands)
+      {
+        // greedy is this lane's ONLY producer (round-relax, the other one,
+        // was deleted), so rounding_enabled_ cannot keep it useful.  With
+        // the second disjunct still in, the 103 coupling-gated instances
+        // -- greedy off, rounding on by default -- passed this guard on
+        // EVERY separation round and paid ensure_rounding(), an O(nnz)
+        // decode_key, a sepa_round_sigmas_ insert and a root_dual_bound_
+        // overwrite, to then inject_best over an empty vector.
+        if (!latches_.greedy_enabled_)
+          return false;
+        if (Dimension(data_out->mip_solution.size())
+            != ::beers::util::hgs_num_vars(v_.model))
+          return false;   // no point published
+        // Same sizing as the portfolio pass, via the one shared formula: this
+        // lane used to re-grow the pool with the root-work multiplier of its
+        // own, so by the late separation rounds it disagreed with the pass
+        // about how big the budget was.  With the fraction-of-limit pool the
+        // re-grow is a no-op, which is the point.
+        budget_.heur_pool_ =
+          std::max(budget_.heur_pool_, budget_.heur_pool_size());
+        if (budget_.heur_pool_ > Real(0)
+            && budget_.heur_pool_left() <= Real(0))
+          {
+            results_.tally_skip("greedy-sepa",   // heuristics report
+                                    MipHeuristicTally::kRootPool);
+            return false;
+          }
+        ensure_rounding();
+        const std::string key =
+          rounding_.engine->decode_key(data_out->mip_solution);
+        if (!latches_.sepa_round_sigmas_.insert(key).second)
+          return false;   // face already tried at an earlier round
+        facts_.root_dual_bound_ = data_out->mip_dual_bound;
+        if (latches_.greedy_enabled_)
+          {
+            // fresh thread: aux solves must not run on the engine thread
+            // (thread-local scheduler mismatch; see polish_candidate)
+            auto gfut = std::async(std::launch::async,
+              [this, data_out]
+              { return greedy_compute_root(data_out); });
+            bool gfound = false;
+            try { gfound = gfut.get(); }
+            catch (const std::exception&) { gfound = false; }
+            cands.push_back(
+              greedy_candidate(gfound, "[greedy-sepa]", "greedy-sepa"));
+            // NOTE: this candidate carries producer == kGreedy and is NOT
+            // polished -- see polish_candidate's header.  Anyone writing
+            // "polish every kGreedy candidate" wires this lane by accident
+            // and pays a 5 s cap PER SEPARATION ROUND; on biella1_0_100
+            // that is 35 s against a 1.75 s solve.
+          }
+        return true;   // the caller injects
+      }
+
+      void
+      GreedyDriver::adopt_effective_bounds(bool log)
+      {
+        if (rounding_.engine &&
+            !rounding_.engine->set_column_bounds(&facts_.eff_lb_,
+                                                   &facts_.eff_ub_))
+          rounding_.engine.reset();
+        if (greedy_.engine && greedy_.engine->ok())
+          {
+            Index nl = 0, nf = 0;
+            greedy_.engine->apply_column_bounds(facts_.eff_lb_,
+                                                  facts_.eff_ub_,
+                                                  v_.first_dual_var_idx,
+                                                  nl, nf);
+            const double gate_tol = options_.feasibility_tol;
+            greedy_.engine->set_gate_tolerance(Real(gate_tol));
+            if (log)
+              std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
+                        << " follower column(s) tightened\n";
+          }
+      }
+
+      unsigned long long
+      GreedyDriver::vec_fingerprint(const RealVector& v)
+      {
+        unsigned long long h = 1469598103934665603ULL;
+        for (const Real x : v)
+          {
+            unsigned long long bits = 0;
+            static_assert(sizeof(bits) >= sizeof(double), "fp width");
+            std::memcpy(&bits, &x, sizeof(double));
+            for (int b = 0; b < 8; ++b)
+              {
+                h ^= (bits >> (8 * b)) & 0xffULL;
+                h *= 1099511628211ULL;
+              }
+          }
+        return h;
+      }
+
+      bool
+      GreedyDriver::round2_diff_on()
+      {
+        static const bool v =
+          ::beers::util::beers_env_on("BEERS_ROUND2_DIFF", false);
+        return v;
       }
 
   } // namespace core

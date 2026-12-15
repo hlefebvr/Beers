@@ -674,7 +674,7 @@ namespace beers
         // (its candidate is feasible for the region it re-solves), so it
         // neither stops at the budget nor charges heur_spent_.
         HeurCandidate pol =
-          h_.polish_candidate(cands_.back(), cands_, data_out_, tag);
+          h_.greedy_.polish_candidate(cands_.back(), cands_, data_out_, tag);
         if (pol.found)
           {
             cands_.push_back(std::move(pol));
@@ -692,11 +692,11 @@ namespace beers
         // thread-local scheduler mismatch (see polish_candidate)
         auto sfut = std::async(std::launch::async,
           [this, seed]
-          { return h_.greedy_compute_root(seed); });
+          { return h_.greedy_.greedy_compute_root(seed); });
         bool gfound = false;
         try { gfound = sfut.get(); }
         catch (const std::exception&) { gfound = false; }
-        return h_.greedy_candidate(gfound, tag, row);
+        return h_.greedy_.greedy_candidate(gfound, tag, row);
       }
 
       void

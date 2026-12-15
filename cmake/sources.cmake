@@ -282,6 +282,7 @@ set(highs_sources
     ../beers/core/dual_bound_provider.cpp
     ../beers/core/feature_controls.cpp
     ../beers/core/gated_network_structure.cpp
+    ../beers/core/greedy_driver.cpp
     ../beers/core/heuristic_budget.cpp
     ../beers/core/heuristic_engine_state.cpp
     ../beers/core/heuristic_facts.cpp
@@ -291,7 +292,6 @@ set(highs_sources
     ../beers/core/kkt_heuristics.cpp
     ../beers/core/kkt_heuristics_bounds.cpp
     ../beers/core/kkt_heuristics_dvs.cpp
-    ../beers/core/kkt_heuristics_greedy.cpp
     ../beers/core/kkt_heuristics_node.cpp
     ../beers/core/kkt_heuristics_padm.cpp
     ../beers/core/kkt_heuristics_root_pass.cpp
@@ -500,6 +500,7 @@ set(highs_headers
     ../beers/core/dual_vertex_search.h
     ../beers/core/dual_bound_provider.h
     ../beers/core/gated_network_structure.h
+    ../beers/core/greedy_driver.h
     ../beers/core/heuristic_budget.h
     ../beers/core/heuristic_engine_state.h
     ../beers/core/heuristic_facts.h

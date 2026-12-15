@@ -144,23 +144,7 @@ namespace beers
         // EARLIER is reset or re-pointed here.  Greedy exists since setup,
         // so its LPs are updated in place.
         if (heur_.dvs.engine) heur_.dvs.engine.reset();
-        if (heur_.rounding.engine &&
-            !heur_.rounding.engine->set_column_bounds(&heur_.facts.eff_lb_,
-                                                   &heur_.facts.eff_ub_))
-          heur_.rounding.engine.reset();
-        if (heur_.greedy.engine && heur_.greedy.engine->ok())
-          {
-            Index nl = 0, nf = 0;
-            heur_.greedy.engine->apply_column_bounds(heur_.facts.eff_lb_,
-                                                  heur_.facts.eff_ub_,
-                                                  v_.first_dual_var_idx,
-                                                  nl, nf);
-            const double gate_tol = heur_.options.feasibility_tol;
-            heur_.greedy.engine->set_gate_tolerance(Real(gate_tol));
-            if (log)
-              std::cerr << "[eff-bounds] greedy: " << nl << " leader + " << nf
-                        << " follower column(s) tightened\n";
-          }
+        greedy_.adopt_effective_bounds(log);
         // NOT the follower_response service's greedy (user_greedy_): see
         // user_follower_response.
         if (log)

@@ -244,32 +244,6 @@ namespace beers
         data_in->user_printed_log = true;
       }
 
-      unsigned long long
-      KktHeuristics::vec_fingerprint(const RealVector& v)
-      {
-        unsigned long long h = 1469598103934665603ULL;
-        for (const Real x : v)
-          {
-            unsigned long long bits = 0;
-            static_assert(sizeof(bits) >= sizeof(double), "fp width");
-            std::memcpy(&bits, &x, sizeof(double));
-            for (int b = 0; b < 8; ++b)
-              {
-                h ^= (bits >> (8 * b)) & 0xffULL;
-                h *= 1099511628211ULL;
-              }
-          }
-        return h;
-      }
-
-      bool
-      KktHeuristics::round2_diff_on()
-      {
-        static const bool v =
-          ::beers::util::beers_env_on("BEERS_ROUND2_DIFF", false);
-        return v;
-      }
-
       void
       KktHeuristics::sepa_round_heuristics(const HighsCallbackOutput* data_out,
                             HighsCallbackInput* data_in)
@@ -287,7 +261,7 @@ namespace beers
         const size_t attr_from = heur_.results.heur_results_.size();
         bool ran = false;
         if (heur_.latches.builtin_root_)
-          ran = sepa_round_builtin(data_out, cands);
+          ran = greedy_.sepa_round_builtin(data_out, cands);
         if (!heur_.user.heuristics.empty())
           ran = sepa_round_user(data_out, data_in, cands) || ran;
         if (!ran)
@@ -303,63 +277,6 @@ namespace beers
               data_in->user_printed_log = true;
               break;
             }
-      }
-
-      bool
-      KktHeuristics::sepa_round_builtin(const HighsCallbackOutput* data_out,
-                                        std::vector<HeurCandidate>& cands)
-      {
-        // greedy is this lane's ONLY producer (round-relax, the other one,
-        // was deleted), so rounding_enabled_ cannot keep it useful.  With
-        // the second disjunct still in, the 103 coupling-gated instances
-        // -- greedy off, rounding on by default -- passed this guard on
-        // EVERY separation round and paid ensure_rounding(), an O(nnz)
-        // decode_key, a sepa_round_sigmas_ insert and a root_dual_bound_
-        // overwrite, to then inject_best over an empty vector.
-        if (!heur_.latches.greedy_enabled_)
-          return false;
-        if (Dimension(data_out->mip_solution.size())
-            != ::beers::util::hgs_num_vars(v_.model))
-          return false;   // no point published
-        // Same sizing as the portfolio pass, via the one shared formula: this
-        // lane used to re-grow the pool with the root-work multiplier of its
-        // own, so by the late separation rounds it disagreed with the pass
-        // about how big the budget was.  With the fraction-of-limit pool the
-        // re-grow is a no-op, which is the point.
-        heur_.budget.heur_pool_ =
-          std::max(heur_.budget.heur_pool_, heur_.budget.heur_pool_size());
-        if (heur_.budget.heur_pool_ > Real(0)
-            && heur_.budget.heur_pool_left() <= Real(0))
-          {
-            heur_.results.tally_skip("greedy-sepa",   // heuristics report
-                                    MipHeuristicTally::kRootPool);
-            return false;
-          }
-        ensure_rounding();
-        const std::string key =
-          heur_.rounding.engine->decode_key(data_out->mip_solution);
-        if (!heur_.latches.sepa_round_sigmas_.insert(key).second)
-          return false;   // face already tried at an earlier round
-        heur_.facts.root_dual_bound_ = data_out->mip_dual_bound;
-        if (heur_.latches.greedy_enabled_)
-          {
-            // fresh thread: aux solves must not run on the engine thread
-            // (thread-local scheduler mismatch; see polish_candidate)
-            auto gfut = std::async(std::launch::async,
-              [this, data_out]
-              { return greedy_compute_root(data_out); });
-            bool gfound = false;
-            try { gfound = gfut.get(); }
-            catch (const std::exception&) { gfound = false; }
-            cands.push_back(
-              greedy_candidate(gfound, "[greedy-sepa]", "greedy-sepa"));
-            // NOTE: this candidate carries producer == kGreedy and is NOT
-            // polished -- see polish_candidate's header.  Anyone writing
-            // "polish every kGreedy candidate" wires this lane by accident
-            // and pays a 5 s cap PER SEPARATION ROUND; on biella1_0_100
-            // that is 35 s against a 1.75 s solve.
-          }
-        return true;   // the caller injects
       }
 
   } // namespace core
