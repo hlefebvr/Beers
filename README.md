@@ -163,7 +163,8 @@ branches, commits and pull requests.
 
 ## Licence and attribution
 
-MIT, as upstream HiGHS — see [`LICENSE.txt`](LICENSE.txt). Beers is by Thomas Kleinert,
+MIT, as upstream HiGHS — see [`LICENSE.txt`](LICENSE.txt); [`NOTICE`](NOTICE) says which code
+derives from HiGHS and where its licence is. Beers is by Thomas Kleinert,
 Henri Lefebvre and Martin Schmidt ([`AUTHORS`](AUTHORS)). HiGHS is by Julian Hall,
 Ivet Galabova, Qi Huangfu, Leona Gottwald, Michael Feldmeier and contributors — see
 [`third_party/highs/AUTHORS`](third_party/highs/AUTHORS) and

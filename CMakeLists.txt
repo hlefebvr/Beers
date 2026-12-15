@@ -475,6 +475,7 @@ if (NOT CMAKE_INSTALL_DOCDIR STREQUAL "" AND BUILD_CXX)
   install(FILES
       README.md
       LICENSE.txt
+      NOTICE
       AUTHORS
       CITATION.cff
       CODE_OF_CONDUCT.md

@@ -1,0 +1,10 @@
+Beers
+Copyright (c) 2026 Thomas Kleinert, Henri Lefebvre, Martin Schmidt
+Licensed under the MIT License; see LICENSE.txt.
+
+Beers contains code derived from HiGHS (https://github.com/ERGO-Code/HiGHS),
+Copyright (c) 2026 HiGHS, distributed under the MIT License. Its copyright and
+permission notice is in third_party/highs/LICENSE.txt (installed as
+LICENSE_HiGHS.txt) and must be kept with any copy of that code. Third-party
+code that HiGHS includes is listed in third_party/highs/THIRD_PARTY_NOTICES.md
+(installed as THIRD_PARTY_NOTICES_HiGHS.md).
