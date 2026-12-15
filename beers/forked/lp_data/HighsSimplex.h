@@ -62,6 +62,9 @@ class HighsSimplex : public BeersSimplexSolver {
                   double scale_value) override;
   void onNewBasis() override;
   void onLpRewritten() override {}
+  // Keeps no reference to the object: every solve reads it through the
+  // HighsLpSolverObject it is passed
+  void bind(const BeersSimplexObject& /*object*/) override {}
 
   HighsStatus formBasisAndFactor(HighsLpSolverObject& solver_object,
                                  bool only_from_known_basis) override;

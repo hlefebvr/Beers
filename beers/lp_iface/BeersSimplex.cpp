@@ -2190,13 +2190,12 @@ void BeersSimplex::endBasisOffer() {
   if (routes_) syncObject();
 }
 
-bool BeersSimplex::readOwnBasis(void* out, const bool handed_out) {
+bool BeersSimplex::readOwnBasis(LpBasis& basis, const bool handed_out) {
   // Only where the object would export the routes' basis: its basis is
   // pending with the routes, which still hold one
   if (!routes_ || !routes_hold_basis_ ||
       !(routes_pending_ & kBeersSimplexPartBasis) || !routes_->holdsBasis())
     return false;
-  LpBasis& basis = *static_cast<LpBasis*>(out);
   // The statuses the export writes, the tag basisTag gives (the live state
   // remembered as handed out), and the object's flags of a held basis
   if (handed_out)
@@ -2236,9 +2235,9 @@ bool BeersSimplex::ownBasisBasic(const HighsInt var, bool& basic) const {
   return true;
 }
 
-bool BeersSimplex::beginOwnBasisOffer(const void* in, HighsBasis& converted,
+bool BeersSimplex::beginOwnBasisOffer(const LpBasis& basis,
+                                      HighsBasis& converted,
                                       bool& consistent) {
-  const LpBasis& basis = *static_cast<const LpBasis*>(in);
   // beginBasisOffer with the basis's own tag
   BeersSimplexStartTag tag;
   if (basis.payload_source != BeersLpSource::kNone) {

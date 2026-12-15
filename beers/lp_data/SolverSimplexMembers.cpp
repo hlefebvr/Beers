@@ -22,14 +22,16 @@
 void Highs::setSimplexClass(const BeersSimplexClass& cls) {
   if (cls == simplex_class_) return;
   simplex_class_ = cls;
-  simplex_->setClass(simplex_class_);
+  if (simplex_retained_) simplex_retained_->setClass(simplex_class_);
 }
 
 void Highs::shareSimplexDataFrom(Highs& source) {
   selectSimplexSolver();
   source.selectSimplexSolver();
   setSimplexClass(source.simplex_class_);
-  simplex_->shareFrom(*source.simplex_);
+  // (shared only between solvers that both keep retained states)
+  if (simplex_retained_ && source.simplex_retained_)
+    simplex_retained_->shareFrom(*source.simplex_retained_);
 }
 
 const std::vector<double>& Highs::getSolutionVector(
@@ -39,7 +41,9 @@ const std::vector<double>& Highs::getSolutionVector(
                            ? kBeersSimplexPartPrimal
                            : kBeersSimplexPartDual;
   if (simplex_pending_ & part) {
-    const std::vector<double>* view = simplex_->answerVector(int(which));
+    const std::vector<double>* view =
+        simplex_retained_ ? simplex_retained_->answerVector(int(which))
+                          : nullptr;
     if (view) return *view;
     exportSimplexAnswer(part);
   }
@@ -62,7 +66,9 @@ std::vector<double>& Highs::mutableSolutionVector(
                            ? kBeersSimplexPartPrimal
                            : kBeersSimplexPartDual;
   if (simplex_pending_ & part) {
-    std::vector<double>* own = simplex_->mutableAnswerVector(int(which));
+    std::vector<double>* own =
+        simplex_retained_ ? simplex_retained_->mutableAnswerVector(int(which))
+                          : nullptr;
     if (own) return *own;
   }
   materialiseSimplexAnswer(part);
@@ -81,33 +87,34 @@ std::vector<double>& Highs::mutableSolutionVector(
 bool Highs::getBasisTag(BeersSimplexStartTag& tag, bool& held) {
   tag = BeersSimplexStartTag();
   held = false;
-  return simplex_->basisTag(tag, held);
+  return simplex_retained_ && simplex_retained_->basisTag(tag, held);
 }
 
 HighsStatus Highs::setBasis(const HighsBasis& basis,
                             const BeersSimplexStartTag& tag) {
   selectSimplexSolver();
-  simplex_->beginBasisOffer(tag, basis);
+  if (simplex_retained_) simplex_retained_->beginBasisOffer(tag, basis);
   const HighsStatus status = setBasis(basis);
   // An unconsumed tag (a refused basis) is not carried to a later one
-  simplex_->endBasisOffer();
+  if (simplex_retained_) simplex_retained_->endBasisOffer();
   return status;
 }
 
 void Highs::keepSimplexStart(BeersSimplexStartTag& tag) {
-  simplex_->keepStart(tag);
+  if (simplex_retained_) simplex_retained_->keepStart(tag);
 }
 
 void Highs::releaseSimplexStart(const BeersSimplexStartTag& tag) {
-  simplex_->releaseStart(tag);
+  if (simplex_retained_) simplex_retained_->releaseStart(tag);
 }
 
 void Highs::preferSimplexStart(const BeersSimplexStartTag& tag) {
-  simplex_->preferStart(tag);
+  if (simplex_retained_) simplex_retained_->preferStart(tag);
 }
 
 HighsStatus Highs::putRetainedIterate(const uint32_t hints) {
-  return simplex_->putRetainedIterate(hints);
+  return simplex_retained_ ? simplex_retained_->putRetainedIterate(hints)
+                           : HighsStatus::kWarning;
 }
 
 HighsInt Highs::simplexCrossedAmong(
@@ -156,7 +163,8 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
   // own paths and sets up only a solve that reads the options; it decides
   // on the direct path itself where its paths leave the request
   // (directSimplexPathAdmissible), so neither path decision is made here
-  const bool hinted = simplex_->takesHints(request.hints);
+  const bool hinted =
+      simplex_retained_ && simplex_retained_->takesHints(request.hints);
   // The caller's option set-up, here unless the implementation takes the
   // request's hints
   struct SetUpScope {
@@ -203,7 +211,8 @@ HighsStatus Highs::resolve(const BeersSimplexRequest& request) {
     invalidateRunData();
     if (effective.entry == BeersSimplexEntry::kRun) run_data_.valid = true;
     called_return_from_optimize_model = true;
-    if (simplex_->answerNote().path == BeersSimplexAnswerNote::kGeneric) {
+    if (!simplex_retained_ || simplex_retained_->answerNote().path ==
+                                  BeersSimplexAnswerNote::kGeneric) {
       status = returnFromHighs(status);
     } else {
       // An answer from the implementation's retained states touches

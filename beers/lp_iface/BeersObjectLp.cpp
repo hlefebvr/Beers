@@ -1018,7 +1018,7 @@ LpReturn BeersObjectLp::solve(const LpSolveRequest& request,
 void BeersObjectLp::getBasis(LpBasis& basis) const {
   // While the simplex solver's retained state holds the basis in this
   // form: no HighsBasis
-  if (lp_.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &basis)) return;
+  if (lp_.getSimplexOwnBasis(basis)) return;
   fromHighsBasis(lp_.getBasis(), basis);
   // The tag the simplex solver knows the basis by (its retained state):
   // the payload a later setBasis hands back
@@ -1051,8 +1051,7 @@ void BeersObjectLp::getBasis(HighsBasis& basis) const {
 LpReturn BeersObjectLp::setBasis(const LpBasis& basis) {
   // The tree's basis as it is, to a simplex solver whose own form it is
   bool done = false;
-  const HighsStatus own =
-      lp_.setSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &basis, done);
+  const HighsStatus own = lp_.setSimplexOwnBasis(basis, done);
   if (done) return lpReturn(own);
   // A member scratch keeps its capacity, so installing a stored basis (once
   // per backtrack) allocates nothing; Highs::setBasis copies it in.
@@ -1062,8 +1061,7 @@ LpReturn BeersObjectLp::setBasis(const LpBasis& basis) {
 
 void BeersObjectLp::getBasisStatuses(std::vector<LpBasisStatus>& col_status,
                                      std::vector<LpBasisStatus>& row_status) const {
-  if (lp_.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &status_scratch_,
-                             false)) {
+  if (lp_.getSimplexOwnBasis(status_scratch_, false)) {
     col_status = status_scratch_.col_status;
     row_status = status_scratch_.row_status;
     return;

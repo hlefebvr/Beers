@@ -185,8 +185,10 @@ HighsStatus Highs::addColsInterface(
     HighsInt ext_num_new_nz, const HighsInt* ext_a_start,
     const HighsInt* ext_a_index, const double* ext_a_value) {
   // (parts the simplex solver answers from a state that follows the
-  // edit itself stay pending)
-  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
+  // edit itself stay pending; none without retained states)
+  const uint8_t kept_parts =
+      simplex_retained_ ? simplex_retained_->partsKeptAcrossEdits() : 0;
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~kept_parts);
   HighsStatus return_status = HighsStatus::kOk;
   HighsOptions& options = options_;
   if (ext_num_new_col < 0) return HighsStatus::kError;
@@ -322,8 +324,10 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
                                     const HighsInt* ext_ar_index,
                                     const double* ext_ar_value) {
   // (parts the simplex solver answers from a state that follows the
-  // edit itself stay pending)
-  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
+  // edit itself stay pending; none without retained states)
+  const uint8_t kept_parts =
+      simplex_retained_ ? simplex_retained_->partsKeptAcrossEdits() : 0;
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~kept_parts);
   // addRows is fundamentally different from addCols, since the new
   // matrix data are held row-wise, so we have to insert data into the
   // column-wise matrix of the LP.
@@ -500,8 +504,10 @@ static void deleteBasisRows(HighsBasis& basis,
 
 void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
   // (parts the simplex solver answers from a state that follows the
-  // edit itself stay pending)
-  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
+  // edit itself stay pending; none without retained states)
+  const uint8_t kept_parts =
+      simplex_retained_ ? simplex_retained_->partsKeptAcrossEdits() : 0;
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~kept_parts);
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -571,8 +577,10 @@ void Highs::deleteColsInterface(HighsIndexCollection& index_collection) {
 
 void Highs::deleteRowsInterface(HighsIndexCollection& index_collection) {
   // (parts the simplex solver answers from a state that follows the
-  // edit itself stay pending)
-  materialiseSimplexAnswer(kBeersSimplexPartAll & ~simplex_->partsKeptAcrossEdits());
+  // edit itself stay pending; none without retained states)
+  const uint8_t kept_parts =
+      simplex_retained_ ? simplex_retained_->partsKeptAcrossEdits() : 0;
+  materialiseSimplexAnswer(kBeersSimplexPartAll & ~kept_parts);
   HighsLp& lp = model_.lp_;
   HighsBasis& basis = basis_;
   lp.ensureColwise();
@@ -896,8 +904,10 @@ void Highs::changeCoefficientInterface(const HighsInt ext_row,
                                        const HighsInt ext_col,
                                        const double ext_new_value) {
   // (parts the simplex solver answers from a state that follows the
-  // edit itself stay pending)
-  materialiseSimplexAnswer(kBeersSimplexPartBasis & ~simplex_->partsKeptAcrossEdits());
+  // edit itself stay pending; none without retained states)
+  const uint8_t kept_parts =
+      simplex_retained_ ? simplex_retained_->partsKeptAcrossEdits() : 0;
+  materialiseSimplexAnswer(kBeersSimplexPartBasis & ~kept_parts);
   HighsLp& lp = model_.lp_;
   // Ensure that the LP is column-wise
   lp.ensureColwise();

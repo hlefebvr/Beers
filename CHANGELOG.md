@@ -46,6 +46,15 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The simplex solve interface `BeersSimplexSolver` carries only what every
+  implementation answers; the engine's retained states, own basis form,
+  services answered from a retained state and own paths for hinted requests
+  form the separate interface `BeersSimplexRetainedState`, reached through
+  `BeersSimplexSolver::retained()` (null for the built-in), and each call
+  site in the object states its answer without one. The own basis form is
+  the neutral `LpBasis` passed by reference (`Highs::getSimplexOwnBasis`,
+  `setSimplexOwnBasis` lose the form id and the untyped pointer), and `bind`
+  hands the LP read only; trees identical (#503).
 - The state types of the MIP data own their behaviour: the complementarity cut
   regimes are a `CutPhase` enum with their transitions on `CutGlobalizeState`,
   the memory-stop latches are methods of `MipLimits`, the deferred node-query

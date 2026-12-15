@@ -260,8 +260,8 @@ class BeersObjectLp {
   // getBasis / setBasis with the payload tag (the state the basis was
   // handed out from); a basis the
   // simplex solver holds in this form is read and set without the
-  // object's HighsBasis (Highs::getSimplexOwnBasis with the form id
-  // kBeersSimplexOwnBasisNeutralLp; any other form takes the plain path).
+  // object's HighsBasis (Highs::getSimplexOwnBasis, setSimplexOwnBasis;
+  // where they decline, the plain path).
   void getBasis(LpBasis& basis) const;
   void getBasis(HighsBasis& basis) const;
   LpReturn setBasis(const LpBasis& basis);

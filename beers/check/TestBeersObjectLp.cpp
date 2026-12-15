@@ -227,22 +227,15 @@ TEST_CASE("BeersObjectLp-own-basis", "[beers_object_lp]") {
   REQUIRE(result.route == LpSolveRoute::kSpecialised);
   // Held by the routes: read in the tree's form, with its tag.
   LpBasis held;
-  REQUIRE(f.highs.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &held));
+  REQUIRE(f.highs.getSimplexOwnBasis(held));
   REQUIRE(held.valid);
   REQUIRE(held.exact);
   REQUIRE(held.payload_source != BeersLpSource::kNone);
-  // A form id the simplex solver does not have is never handed on.
-  LpBasis other;
-  REQUIRE(!f.highs.getSimplexOwnBasis(kBeersSimplexOwnBasisNone, &other));
-  REQUIRE(!f.highs.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp + 1, &other));
-  bool done = true;
-  f.highs.setSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp + 1, &held, done);
-  REQUIRE(!done);
   // Taken: the state that holds it takes it back, the statuses stay
   // pending with it.
   REQUIRE(f.lp.setBasis(held) == LpReturn::kOk);
   LpBasis again;
-  REQUIRE(f.highs.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &again));
+  REQUIRE(f.highs.getSimplexOwnBasis(again));
   REQUIRE(again.col_status == held.col_status);
   REQUIRE(again.row_status == held.row_status);
   // The plain read agrees with the own-form read.
@@ -270,6 +263,27 @@ TEST_CASE("BeersObjectLp-own-basis", "[beers_object_lp]") {
   REQUIRE(result.status == LpStatus::kOptimal);
 }
 
+// A simplex solver without retained states (the built-in) never takes or
+// hands out a basis in the own form.
+TEST_CASE("BeersObjectLp-own-basis-builtin", "[beers_object_lp]") {
+  Fixture f("highs");
+  LpSolveRequest node;
+  node.method = LpMethod::kDualSimplex;
+  node.hints = kLpHintBilevelPairTree;
+  LpSolveResult result;
+  REQUIRE(f.lp.solve(node, result) == LpReturn::kOk);
+  REQUIRE(result.status == LpStatus::kOptimal);
+  LpBasis held;
+  f.lp.getBasis(held);
+  REQUIRE(held.valid);
+  LpBasis other;
+  REQUIRE(!f.highs.getSimplexOwnBasis(other));
+  REQUIRE(!f.highs.getSimplexOwnBasis(other, false));
+  bool done = true;
+  f.highs.setSimplexOwnBasis(held, done);
+  REQUIRE(!done);
+}
+
 TEST_CASE("BeersObjectLp-cleanup-lane-basis", "[beers_object_lp]") {
   Fixture f("beers-lp");
   LpSolveRequest clean;
@@ -281,7 +295,7 @@ TEST_CASE("BeersObjectLp-cleanup-lane-basis", "[beers_object_lp]") {
   // The lane holds the basis: the own-form read gives the statuses the
   // export gives, without exporting.
   LpBasis own;
-  REQUIRE(f.highs.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &own, false));
+  REQUIRE(f.highs.getSimplexOwnBasis(own, false));
   REQUIRE(own.valid);
   REQUIRE(own.exact);
   const HighsBasis& exported = f.highs.getBasis();

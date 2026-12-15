@@ -1,7 +1,8 @@
 // The Beers LP engine as the simplex solver of a Highs object
 // Available under the MIT License; see LICENSE.
 //
-// BeersSimplex implements BeersSimplexSolver (beers/forked/lp_data/
+// BeersSimplex implements BeersSimplexSolver and its retained-state
+// interface BeersSimplexRetainedState (beers/forked/lp_data/
 // BeersSimplexSolver.h) over the engine (beers/lp): a Highs object whose
 // bilevel_simplex_solver is beers-lp builds one (Highs::selectSimplexSolver,
 // through the factory BeersObjectLp.cpp registers), and every simplex
@@ -58,10 +59,13 @@ struct Checkpoint;
 struct Request;
 }}
 
-class BeersSimplex : public BeersSimplexSolver {
+class BeersSimplex : public BeersSimplexSolver,
+                     public BeersSimplexRetainedState {
  public:
   BeersSimplex();
   ~BeersSimplex() override;
+
+  BeersSimplexRetainedState* retained() override { return this; }
 
   HighsStatus solve(HighsLpSolverObject& solver_object,
                     BeersSimplexSolveKind kind) override;
@@ -147,13 +151,12 @@ class BeersSimplex : public BeersSimplexSolver {
   void beginBasisOffer(const BeersSimplexStartTag& tag,
                        const HighsBasis& basis) override;
   void endBasisOffer() override;
-  // The own basis form is the neutral LpBasis of beers/lp_iface, which
-  // the routes keep their states in.
-  int ownBasisForm() const override { return kBeersSimplexOwnBasisNeutralLp; }
-  bool readOwnBasis(void* basis, bool handed_out) override;
+  // The own basis form is the neutral LpBasis, which the routes keep their
+  // states in.
+  bool readOwnBasis(LpBasis& basis, bool handed_out) override;
   bool ownBasisStatus(HighsInt var, HighsBasisStatus& status) const override;
   bool ownBasisBasic(HighsInt var, bool& basic) const override;
-  bool beginOwnBasisOffer(const void* basis, HighsBasis& converted,
+  bool beginOwnBasisOffer(const LpBasis& basis, HighsBasis& converted,
                           bool& consistent) override;
   void keepStart(BeersSimplexStartTag& tag) override;
   void releaseStart(const BeersSimplexStartTag& tag) override;
@@ -295,7 +298,7 @@ class BeersSimplex : public BeersSimplexSolver {
                          const BeersSimplexRequest& request);
   // The object's members (bind).
   Highs* highs_ = nullptr;
-  HighsLp* lp_ = nullptr;
+  const HighsLp* lp_ = nullptr;
   const HighsOptions* options_ = nullptr;
   HighsModelStatus* model_status_ = nullptr;
   HighsSolution* solution_ = nullptr;

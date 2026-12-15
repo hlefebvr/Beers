@@ -2,8 +2,10 @@
 
 A `Highs` object reaches its simplex solver through one abstract class,
 `BeersSimplexSolver` (`beers/forked/lp_data/BeersSimplexSolver.h`), the solve
-interface, which extends the retained-state interface
-`BeersSimplexRetainedState` in the same header. It has two
+interface, and through the retained-state interface
+`BeersSimplexRetainedState` in the same header when the solver keeps
+retained states (`BeersSimplexSolver::retained()`, [Without retained
+states](#without-retained-states)). The solve interface has two
 implementations: the built-in HiGHS simplex (`HighsSimplex`) and the Beers
 LP engine (`BeersSimplex`, `beers/lp_iface/BeersSimplex.{h,cpp}`). The
 object builds the one its `bilevel_simplex_solver` option selects
@@ -21,8 +23,8 @@ there is no LP interface above the object any more.
 
 | class | file | role |
 |---|---|---|
-| `BeersSimplexRetainedState` | `beers/forked/lp_data/BeersSimplexSolver.h` | abstract retained-state interface, non-copyable: what an implementation keeps between solves and the calls on it (`clear`, `invalidate`, the model edit hooks, basis and factor, the saved iterate and the dual edge weights, the retained-data checks, the retained states and own basis form of the engine implementation) |
-| `BeersSimplexSolver` | same | abstract solve interface, non-copyable, extending `BeersSimplexRetainedState` (single inheritance, so a call through either class reaches the same override in one virtual table): the solves, the answer and its lazy export, `setLpName`, the pivot threshold, the ray records, work clocks and statistics, and the implementation's own paths (`bind`, `setClass`, hints, the answer note and vectors, the deferred dual export); the object holds its simplex solver as this class |
+| `BeersSimplexSolver` | `beers/forked/lp_data/BeersSimplexSolver.h` | abstract solve interface, non-copyable, which every implementation answers: what it keeps between solves and the calls on it (`clear`, `invalidate`, the model edit hooks, basis and factor, the saved iterate and the dual edge weights, the retained-data checks), the solves, the answer and its lazy export, `bind`, `setLpName`, the pivot threshold, the ray records, work clocks and statistics, and `retained()`; the object holds its simplex solver as this class |
+| `BeersSimplexRetainedState` | same | abstract retained-state interface, non-copyable, without default answers: the retained states (basis tags and offers, kept starts, the saved-iterate slot, shared LP data, their memory), the own basis form, the services answered from a retained state (dense rows of `B^-1`, reduced rows and columns) and the own paths for hinted requests (`setClass`, hints, the answer note and vectors, the deferred dual export). `BeersSimplex` implements it and returns itself from `retained()`; the built-in does not, and returns `nullptr` |
 | `BeersSimplexSolveKind` | same | what a solve is for, as the object knows it at the call site |
 | `HighsSimplex` | `beers/forked/lp_data/HighsSimplex.{h,cpp}` | the built-in simplex (`HEkk`, `solveLpSimplex`) behind the interface |
 | `BeersSimplex` | `beers/lp_iface/BeersSimplex.{h,cpp}` | the Beers LP engine (`beers/lp`) behind the interface: the translating adapter between the object's types and the engine's neutral ones |
@@ -437,8 +439,8 @@ for them:
 
 | type | meaning |
 |---|---|
-| `BeersSimplexClass` | the object's class: `lanes` (`kBeersSimplexLaneStates` = the node route's states, `kBeersSimplexLaneCleanup` = the cleanup lane), `class_id` (an opaque id; the object LP puts the tally class of an auxiliary LP there, `setAuxiliaryRoutes`), `nesting_level` (the sub-MIP level of the owner, for reports). `Highs::setSimplexClass` hands it to the implementation (`setClass`); the built-in ignores it, so under `highs` no class builds anything |
-| `BeersSimplexObject` | what `bind` gives the implementation once: the object, its LP, options, model status, solution, basis, the held-back parts and the presolve work counter, so the routes' host reads and writes the object between solves (edits, basis reads, services) |
+| `BeersSimplexClass` | the object's class: `lanes` (`kBeersSimplexLaneStates` = the node route's states, `kBeersSimplexLaneCleanup` = the cleanup lane), `class_id` (an opaque id; the object LP puts the tally class of an auxiliary LP there, `setAuxiliaryRoutes`), `nesting_level` (the sub-MIP level of the owner, for reports). `Highs::setSimplexClass` hands it to the retained-state interface (`setClass`); the built-in has none, so under `highs` no class builds anything |
+| `BeersSimplexObject` | what `bind` gives the implementation once: the object, its LP and options (read only), model status, solution, basis, the held-back parts and the presolve work counter, so the routes' host reads and writes the object between solves (edits, basis reads, services); the built-in keeps none of them |
 | `BeersSimplexAnswerNote` | how the last solve was answered: `kGeneric` (skeleton or direct path), `kOwn` (the routes answered; `work_stop` when a work stop ended it, `max_step_work`) or `kUnanswered` (no status, no solution until the next solve) |
 | `BeersSimplexStartTag` | the tag a kept engine state is known by (`kind`, `tags[2]`) and a pointer to the caller's holder, moved in and out around the call (never copied: the start store reads the holder's count as the state's liveness) |
 
@@ -521,20 +523,13 @@ stay continuous across a rebuild of the simplex solver.
 The tree keeps its node bases in the neutral `LpBasis`, the form the
 engine's retained states use. Through the object's `HighsBasis` a read cost
 an export and two conversions and a set two conversions, a consistency scan
-and a copy. The interface therefore lets an implementation name an own
-basis form (`ownBasisForm`, an id; the built-in has none), which the
-object hands through as an opaque pointer and never reads:
-
-| id | form |
-|---|---|
-| `kBeersSimplexOwnBasisNone` (0) | none: every own-form call declines (the built-in) |
-| `kBeersSimplexOwnBasisNeutralLp` (1) | the neutral `LpBasis` of `beers/lp/LpTypes.h`, its tag in the payload fields (the engine implementation) |
-
-A caller names the id of the form its pointer points to
-(`getSimplexOwnBasis(form, basis, handed_out)`, `setSimplexOwnBasis(form,
-basis, done)`); the object hands the pointer on only when the simplex
-solver's form has that id, and otherwise the call declines and the caller
-takes the plain path. The calls of the implementation:
+and a copy. The retained-state interface therefore has an own basis
+form, the neutral `LpBasis` of `beers/lp/LpTypes.h` with its tag in the
+payload fields, which the object hands through by reference and never
+reads (`getSimplexOwnBasis(basis, handed_out)`,
+`setSimplexOwnBasis(basis, done)`). Without a retained-state interface
+both calls decline and the caller takes the plain path. The calls of the
+implementation:
 
 | call | answer |
 |---|---|
@@ -551,6 +546,34 @@ so the answers are the same as through `getBasis`, `getBasisTag` and
 `BeersSimplex::routes()` (through `Highs::simplexSolver()`) gives the routes
 to tests and diagnostics (the request dump's engine counters, the routes
 report); no solve path uses it.
+
+### Without retained states
+
+The object reads its solver's retained-state interface once per build of
+the solver (`Highs::simplex_retained_`, from `retained()`). Where it is
+`nullptr` (the built-in, and any implementation without retained states)
+each call site answers for it:
+
+| retained-state call | object call sites | answer without retained states |
+|---|---|---|
+| `setClass` | `selectSimplexSolver`, `setSimplexClass` | not called (the class is kept in `simplex_class_`) |
+| `shareFrom` | `shareSimplexDataFrom` | not called unless both objects have retained states |
+| `takesHints` | `simplexTakesHints`, `resolve` | false |
+| `answerNote` | `simplexAnswerNote`, `resolve` | the default note (`kGeneric`, no work stop, step work 0) |
+| `answerVector`, `mutableAnswerVector` | `getSolutionVector`, `mutableSolutionVector` | none: the part is exported |
+| `answerObjective` | `simplexAnswerObjective` | false (info's objective) |
+| `basisTag` | `getBasisTag` | false, the tag empty |
+| `beginBasisOffer`, `endBasisOffer` | `setBasis(basis, tag)`; `endBasisOffer` also `setSimplexOwnBasis` | not called |
+| `readOwnBasis`, `beginOwnBasisOffer` | `getSimplexOwnBasis`, `setSimplexOwnBasis` | declined (false, `done` false) |
+| `ownBasisStatus`, `ownBasisBasic` | `getBasisStatus`, `basisStatusIsBasic` | the status of the object's basis |
+| `keepStart`, `releaseStart`, `preferStart` | `keepSimplexStart`, `releaseSimplexStart`, `preferSimplexStart` | not called |
+| `retainedBytes` | `simplexRetainedBytes` | 0 |
+| `putRetainedIterate`, `retainedIterateSaved` | `putRetainedIterate`, `retainedIterateSaved` | `kWarning` (nothing saved), false |
+| `deferDualExport` | `deferSimplexDualExport` | not called |
+| `dropRetainedStates` | `dropSimplexRetainedStates`, `clearSolver` | not called |
+| `partsKeptAcrossEdits` | `addColsInterface`, `addRowsInterface`, `deleteColsInterface`, `deleteRowsInterface`, `changeCoefficientInterface` | none: every pending part, or the basis for the coefficient edit, is exported first |
+| `hasIterateToPut` | `putIterate` | `hasInvert()` of the solve interface |
+| `basisInverseRowDense`, `reducedRow`, `reducedColumn` | `getBasisInverseRow`, `getReducedRow`, `getReducedColumn` | computed by the object from `basisSolve` |
 
 ## LPs on their solver objects
 

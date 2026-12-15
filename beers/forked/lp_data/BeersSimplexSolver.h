@@ -1,6 +1,7 @@
-// The simplex solver of a Highs object, as an abstract interface: the
-// solve interface BeersSimplexSolver over the retained-state interface
-// BeersSimplexRetainedState
+// The simplex solver of a Highs object, as abstract interfaces: the
+// solve interface BeersSimplexSolver, which every implementation answers,
+// and the retained-state interface BeersSimplexRetainedState of an
+// implementation that keeps retained states (BeersSimplexSolver::retained)
 //
 // A Highs object holds exactly one simplex solver and reaches it only
 // through this interface. The object owns the model, basis, solution,
@@ -38,6 +39,9 @@ struct HighsIndexCollection;
 struct HighsRayRecord;
 struct HighsSimplexStats;
 class HighsSparseMatrix;
+// The neutral basis of beers/lp/LpTypes.h: the own basis form of the
+// retained-state interface
+struct LpBasis;
 
 // What a simplex solve is for, as the object knows it at the call
 // site. An implementation may use it to choose its start and method;
@@ -215,7 +219,7 @@ struct BeersSimplexClass {
 // the presolve work counter (cumulativePresolveWork).
 struct BeersSimplexObject {
   Highs& highs;
-  HighsLp& lp;
+  const HighsLp& lp;
   const HighsOptions& options;
   HighsModelStatus& model_status;
   HighsSolution& solution;
@@ -284,26 +288,13 @@ struct BeersSimplexResolveState {
   bool answered_directly;
 };
 
-// Ids of an implementation's own basis form (ownBasisForm). A caller
-// passes the id of the form its pointer points to; the object hands the
-// pointer on only when the implementation's form has that id.
-//  kBeersSimplexOwnBasisNone       no own form (the built-in)
-//  kBeersSimplexOwnBasisNeutralLp  the neutral LpBasis of beers/lp_iface
-//                                  (beers/lp_iface/LpSolverTypes.h), with
-//                                  the tag in its payload fields (the
-//                                  engine implementation)
-enum : int {
-  kBeersSimplexOwnBasisNone = 0,
-  kBeersSimplexOwnBasisNeutralLp = 1,
-};
-
-// The retained-state interface of the simplex solver: what an
-// implementation keeps between solves (its basis and factor, edge
-// weights, the saved iterate, the bound, cost and other edits it
-// follows, and the retained states of the engine implementation) and
-// the calls that read or change it. The solve interface
-// (BeersSimplexSolver) extends it; the object holds its simplex solver
-// through that one.
+// The retained-state interface of a simplex solver: the retained states
+// it keeps beyond its factor for later starts and hinted requests, its
+// own basis form, the services it answers from those states, and its own
+// paths for hinted requests. An implementation that has them returns
+// this interface from BeersSimplexSolver::retained(); the built-in keeps
+// no such state and returns nullptr, and every caller in the object
+// states what it does then.
 class BeersSimplexRetainedState {
  public:
   BeersSimplexRetainedState() = default;
@@ -311,6 +302,140 @@ class BeersSimplexRetainedState {
   BeersSimplexRetainedState& operator=(const BeersSimplexRetainedState&) =
       delete;
   virtual ~BeersSimplexRetainedState() = default;
+
+  // ---- Retained states ----
+  // The tag of the basis the object holds, when it is the one the
+  // implementation's current state exports or the one it last handed
+  // over (held: its own current state, not just a basis it recognises);
+  // the caller is about to keep that basis.
+  virtual bool basisTag(BeersSimplexStartTag& tag, bool& held) = 0;
+  // A basis set from outside with its tag (Highs::setBasis with a tag),
+  // offered before the object checks and installs it (an implementation
+  // with retained states may take it, or hand its state over first);
+  // endBasisOffer once that setBasis is done, accepted or refused.
+  virtual void beginBasisOffer(const BeersSimplexStartTag& tag,
+                               const HighsBasis& basis) = 0;
+  virtual void endBasisOffer() = 0;
+  // The own basis form, for callers that keep their bases in it
+  // (Highs::getSimplexOwnBasis, setSimplexOwnBasis): the neutral LpBasis,
+  // with the tag in its payload fields. The object never reads a basis in
+  // that form; without retained states the calls decline.
+  //
+  // Write the current basis with its tag into `basis`, when a retained
+  // state holds it and the object's basis is pending (as the object's
+  // getBasis and getBasisTag would read it: valid, exact); false: nothing
+  // written. handed_out: the caller keeps the basis, as after getBasisTag
+  // (a retained state may remember it as handed out); otherwise it only
+  // reads the statuses, as from getBasis alone.
+  virtual bool readOwnBasis(LpBasis& basis, bool handed_out) = 0;
+  // The status of variable var (column, or num_col + row for a logical)
+  // as the export of the pending basis would write it, read from the
+  // retained state without the export; false: the object exports.
+  virtual bool ownBasisStatus(HighsInt var,
+                              HighsBasisStatus& status) const = 0;
+  // Whether that status is kBasic, read as ownBasisStatus reads it but
+  // without what only a nonbasic status needs (the side of a fixed
+  // variable); false: the object exports.
+  virtual bool ownBasisBasic(HighsInt var, bool& basic) const = 0;
+  // beginBasisOffer for a basis in the own form, which carries its tag:
+  // true when a retained state took it and it is exact, with consistent
+  // what the object's consistency check (isBasisConsistent) says of it, so
+  // the object installs it without copying its statuses; false: converted
+  // holds it as a HighsBasis (as the caller would have passed it), which the
+  // object installs. endBasisOffer follows either way.
+  virtual bool beginOwnBasisOffer(const LpBasis& basis,
+                                  HighsBasis& converted,
+                                  bool& consistent) = 0;
+  // A retained state kept for a later start (the tag's holder set), let
+  // go, and preferred as the next start when the current one is worse
+  virtual void keepStart(BeersSimplexStartTag& tag) = 0;
+  virtual void releaseStart(const BeersSimplexStartTag& tag) = 0;
+  virtual void preferStart(const BeersSimplexStartTag& tag) = 0;
+  // The bytes the retained states hold; safe to read from another thread
+  // (a relaxed read of a counter the owning thread updates)
+  virtual size_t retainedBytes() const = 0;
+  // The saved-iterate slot of the retained states: the state that
+  // answered the last request with these hints is kept for getIterate
+  // (kOk); kWarning: none held, nothing saved. retainedIterateSaved: a
+  // retained state is saved (by this call or by putIterate).
+  virtual HighsStatus putRetainedIterate(uint32_t hints) = 0;
+  virtual bool retainedIterateSaved() const = 0;
+  // A clone of source's object takes this one's immutable LP data where
+  // it is still the same LP
+  virtual void shareFrom(BeersSimplexRetainedState& source) = 0;
+  // Every retained state goes (the object's owner cleared the solver, set
+  // options from outside); the current answer stays readable
+  virtual void dropRetainedStates() = 0;
+  // Pending parts the implementation answers from a state that follows
+  // the edits itself (its answer after an edit is that state's, at the
+  // LP's new dimensions): the object leaves them pending across a
+  // dimension-changing or coefficient edit instead of exporting them
+  // first, and leaves its own copy of them as it is (stale, at the old
+  // dimensions until it reads them again).
+  virtual uint8_t partsKeptAcrossEdits() const = 0;
+  // Whether putIterate has an iterate to put (the object refuses
+  // otherwise; without retained states it asks hasInvert)
+  virtual bool hasIterateToPut() const = 0;
+  // Services an implementation may answer from its retained state in the
+  // object's conventions (true, with status the call's outcome); false:
+  // the object computes them from basisSolve, as it does without retained
+  // states. row_vector / col_vector are dense; an index list (num_nz,
+  // indices non-null) names the nonzeros.
+  virtual bool basisInverseRowDense(const HighsLp& lp, HighsInt row,
+                                    double* row_vector,
+                                    HighsStatus& status) = 0;
+  virtual bool reducedRow(const HighsLp& lp, HighsInt row,
+                          const double* basis_inverse_row, double* row_vector,
+                          HighsInt* num_nz, HighsInt* indices,
+                          HighsStatus& status) = 0;
+  virtual bool reducedColumn(const HighsLp& lp, HighsInt col,
+                             double* col_vector, HighsInt* num_nz,
+                             HighsInt* indices, HighsStatus& status) = 0;
+
+  // ---- The implementation's own paths ----
+  // Without retained states the object answers every request by the
+  // skeleton or the direct path.
+  //
+  // The LP object's class (Highs::setSimplexClass): handed at set time
+  // and after bind
+  virtual void setClass(const BeersSimplexClass& cls) = 0;
+  // Whether a request with these hints is one the class takes
+  virtual bool takesHints(uint32_t hints) const = 0;
+  // How the last solve was answered (reset at every solve)
+  virtual const BeersSimplexAnswerNote& answerNote() const = 0;
+  // Zero-copy reads of a pending part's vector (which: 0 column values,
+  // 1 column duals, 2 row values, 3 row duals), valid until the next
+  // call into the implementation that changes its state; nullptr: the
+  // object exports the part. The objective of the current answer as the
+  // implementation reports it (false: info's).
+  virtual const std::vector<double>* answerVector(int which) const = 0;
+  virtual bool answerObjective(double& value) const = 0;
+  // Mutable access to a pending part's vector in place (the vector
+  // answerVector reads, so a reader keeping that reference sees the
+  // change); nullptr: the object exports the part and hands its own.
+  virtual std::vector<double>* mutableAnswerVector(int which) = 0;
+  // The duals of the current answer are computed when first read
+  virtual void deferDualExport() = 0;
+};
+
+// The solve interface of the simplex solver, which every implementation
+// answers: what it keeps between solves (its basis and factor, edge
+// weights, the saved iterate, the edits it follows) and the calls that
+// read or change it, the solves, the answer and its lazy export, the ray
+// records, work clocks and statistics of the last solves, and the access
+// to its retained-state interface (retained()). The object holds its
+// simplex solver through this class.
+class BeersSimplexSolver {
+ public:
+  BeersSimplexSolver() = default;
+  BeersSimplexSolver(const BeersSimplexSolver&) = delete;
+  BeersSimplexSolver& operator=(const BeersSimplexSolver&) = delete;
+  virtual ~BeersSimplexSolver() = default;
+
+  // The retained-state interface of this implementation; nullptr: it has
+  // none (the built-in), and the object answers as the interface's
+  // comments say for that case
+  virtual BeersSimplexRetainedState* retained() { return nullptr; }
 
   // Discard all retained data (the next LP may have other dimensions)
   virtual void clear() = 0;
@@ -445,136 +570,15 @@ class BeersSimplexRetainedState {
   // false when a retained factor has another number of rows
   virtual bool factorRowCompatible(HighsInt num_row) const = 0;
 
-  // ---- Retained states ----
-  // The members below default to "none": the built-in keeps no state
-  // beyond its factor.
-  // The tag of the basis the object holds, when it is the one the
-  // implementation's current state exports or the one it last handed
-  // over (held: its own current state, not just a basis it recognises);
-  // the caller is about to keep that basis.
-  virtual bool basisTag(BeersSimplexStartTag& /*tag*/, bool& /*held*/) {
-    return false;
-  }
-  // A basis set from outside with its tag (Highs::setBasis with a tag),
-  // offered before the object checks and installs it (an implementation
-  // with retained states may take it, or hand its state over first);
-  // endBasisOffer once that setBasis is done, accepted or refused.
-  virtual void beginBasisOffer(const BeersSimplexStartTag& /*tag*/,
-                               const HighsBasis& /*basis*/) {}
-  virtual void endBasisOffer() {}
-  // The implementation's own basis form, for callers that keep their bases
-  // in it (Highs::getSimplexOwnBasis, setSimplexOwnBasis): the id of the
-  // form (kBeersSimplexOwnBasisNone: none, every call below declines). The
-  // object never reads a basis in that form, and passes one only to an
-  // implementation whose form id is the one the caller names.
-  virtual int ownBasisForm() const { return kBeersSimplexOwnBasisNone; }
-  // Write the current basis with its tag into `basis`, when a retained
-  // state holds it and the object's basis is pending (as the object's
-  // getBasis and getBasisTag would read it: valid, exact); false: nothing
-  // written. handed_out: the caller keeps the basis, as after getBasisTag
-  // (a retained state may remember it as handed out); otherwise it only
-  // reads the statuses, as from getBasis alone.
-  virtual bool readOwnBasis(void* /*basis*/, bool /*handed_out*/) {
-    return false;
-  }
-  // The status of variable var (column, or num_col + row for a logical)
-  // as the export of the pending basis would write it, read from the
-  // retained state without the export; false: the object exports.
-  virtual bool ownBasisStatus(HighsInt /*var*/,
-                              HighsBasisStatus& /*status*/) const {
-    return false;
-  }
-  // Whether that status is kBasic, read as ownBasisStatus reads it but
-  // without what only a nonbasic status needs (the side of a fixed
-  // variable); false: the object exports.
-  virtual bool ownBasisBasic(HighsInt /*var*/, bool& /*basic*/) const {
-    return false;
-  }
-  // beginBasisOffer for a basis in the own form, which carries its tag:
-  // true when a retained state took it and it is exact, with consistent
-  // what the object's consistency check (isBasisConsistent) says of it, so
-  // the object installs it without copying its statuses; false: converted
-  // holds it as a HighsBasis (as the caller would have passed it), which the
-  // object installs. endBasisOffer follows either way.
-  virtual bool beginOwnBasisOffer(const void* /*basis*/,
-                                  HighsBasis& /*converted*/,
-                                  bool& /*consistent*/) {
-    return false;
-  }
-  // A retained state kept for a later start (the tag's holder set), let
-  // go, and preferred as the next start when the current one is worse
-  virtual void keepStart(BeersSimplexStartTag& /*tag*/) {}
-  virtual void releaseStart(const BeersSimplexStartTag& /*tag*/) {}
-  virtual void preferStart(const BeersSimplexStartTag& /*tag*/) {}
-  // The bytes the retained states hold; safe to read from another thread
-  // (a relaxed read of a counter the owning thread updates)
-  virtual size_t retainedBytes() const { return 0; }
-  // The saved-iterate slot of the retained states: the state that
-  // answered the last request with these hints is kept for getIterate
-  // (kOk); kWarning: none held, nothing saved. retainedIterateSaved: a
-  // retained state is saved (by this call or by putIterate).
-  virtual HighsStatus putRetainedIterate(uint32_t /*hints*/) {
-    return HighsStatus::kWarning;
-  }
-  virtual bool retainedIterateSaved() const { return false; }
-  // A clone of source's object takes this one's immutable LP data where
-  // it is still the same LP
-  virtual void shareFrom(BeersSimplexRetainedState& /*source*/) {}
-  // Every retained state goes (the object's owner cleared the solver, set
-  // options from outside); the current answer stays readable
-  virtual void dropRetainedStates() {}
-  // Pending parts the implementation answers from a state that follows
-  // the edits itself (its answer after an edit is that state's, at the
-  // LP's new dimensions): the object leaves them pending across a
-  // dimension-changing or coefficient edit instead of exporting them
-  // first, and leaves its own copy of them as it is (stale, at the old
-  // dimensions until it reads them again).
-  virtual uint8_t partsKeptAcrossEdits() const { return 0; }
-  // Whether putIterate has an iterate to put (the object refuses
-  // otherwise)
-  virtual bool hasIterateToPut() const { return hasInvert(); }
-  // Services an implementation may answer from its retained state in the
-  // object's conventions (true, with status the call's outcome); false:
-  // the object computes them from basisSolve as for the built-in.
-  // row_vector / col_vector are dense; an index list (num_nz, indices
-  // non-null) names the nonzeros.
-  virtual bool basisInverseRowDense(const HighsLp& /*lp*/, HighsInt /*row*/,
-                                    double* /*row_vector*/,
-                                    HighsStatus& /*status*/) {
-    return false;
-  }
-  virtual bool reducedRow(const HighsLp& /*lp*/, HighsInt /*row*/,
-                          const double* /*basis_inverse_row*/,
-                          double* /*row_vector*/, HighsInt* /*num_nz*/,
-                          HighsInt* /*indices*/, HighsStatus& /*status*/) {
-    return false;
-  }
-  virtual bool reducedColumn(const HighsLp& /*lp*/, HighsInt /*col*/,
-                             double* /*col_vector*/, HighsInt* /*num_nz*/,
-                             HighsInt* /*indices*/, HighsStatus& /*status*/) {
-    return false;
-  }
-};
-
-// The solve interface of the simplex solver: the solves, the answer
-// and its lazy export, the ray records, work clocks and statistics of
-// the last solves, and the implementation's own paths, over the
-// retained-state interface it extends.
-class BeersSimplexSolver : public BeersSimplexRetainedState {
- public:
-  BeersSimplexSolver() = default;
-  BeersSimplexSolver(const BeersSimplexSolver&) = delete;
-  BeersSimplexSolver& operator=(const BeersSimplexSolver&) = delete;
-  ~BeersSimplexSolver() override = default;
 
   // Solve solver_object.lp_. On return the object's model_status_,
   // basis_, solution_ and highs_info_ are set as the built-in simplex
   // sets them.
   //
-  // Built-in-shaped for now: solve and formBasisAndFactor take
-  // the HighsLpSolverObject, which still carries the built-in's
-  // instance (ekk_instance_, read by solveLpSimplex). That field is to
-  // be removed when the second implementation arrives.
+  // solve and formBasisAndFactor take the HighsLpSolverObject, which
+  // also carries the built-in's instance (ekk_instance_): the built-in
+  // solves on it (solveLpSimplex), the engine implementation never
+  // reads it.
   virtual HighsStatus solve(HighsLpSolverObject& solver_object,
                             BeersSimplexSolveKind kind) = 0;
 
@@ -738,17 +742,15 @@ class BeersSimplexSolver : public BeersSimplexRetainedState {
   virtual const HighsSimplexStats& stats() const = 0;
   virtual void reportStats(FILE* file) const = 0;
 
-  // ---- The implementation's own paths ----
-  // The members below default to "none": the built-in answers every
-  // request by the skeleton.
-  //
-  // The object's members, handed once right after construction. An
+
+  // The object's members, handed once right after construction, for an
+  // implementation that answers by its own paths or holds parts of an
+  // answer back (the built-in keeps no reference to them). An
   // implementation may read them at any time; it writes them only inside
-  // its own calls (resolve, exportParts, the calls below, and those of
-  // BeersSimplexRetainedState: the edit hooks, onNewBasis,
-  // formBasisAndFactor, getIterate, the basis tag and offer calls,
-  // readOwnBasis, putRetainedIterate, shareFrom and dropRetainedStates) and
-  // only to put
+  // its own calls (resolve, exportParts, the edit hooks, onNewBasis,
+  // formBasisAndFactor, getIterate, and those of its retained-state
+  // interface: the basis tag and offer calls, readOwnBasis,
+  // putRetainedIterate, shareFrom and dropRetainedStates) and only to put
   // its own state in place of the object's: the basis (statuses with
   // valid, useful, alien = false) or a solution part (its vectors and
   // validity flags), clearing the part's pending bit, or the pending bit
@@ -756,31 +758,7 @@ class BeersSimplexSolver : public BeersSimplexRetainedState {
   // model status kNotset once its answer is no longer current (as an
   // edit leaves it). Under those writes the object's members always
   // describe the current answer, as a getter reads it.
-  virtual void bind(const BeersSimplexObject& /*object*/) {}
-  // The LP object's class (Highs::setSimplexClass): handed at set time
-  // and after bind
-  virtual void setClass(const BeersSimplexClass& /*cls*/) {}
-  // Whether a request with these hints is one the class takes
-  virtual bool takesHints(uint32_t /*hints*/) const { return false; }
-  // How the last solve was answered (reset at every solve)
-  virtual const BeersSimplexAnswerNote& answerNote() const;
-  // Zero-copy reads of a pending part's vector (which: 0 column values,
-  // 1 column duals, 2 row values, 3 row duals), valid until the next
-  // call into the implementation that changes its state; nullptr: the
-  // object exports the part. The objective of the current answer as the
-  // implementation reports it (false: info's).
-  virtual const std::vector<double>* answerVector(int /*which*/) const {
-    return nullptr;
-  }
-  virtual bool answerObjective(double& /*value*/) const { return false; }
-  // Mutable access to a pending part's vector in place (the vector
-  // answerVector reads, so a reader keeping that reference sees the
-  // change); nullptr: the object exports the part and hands its own.
-  virtual std::vector<double>* mutableAnswerVector(int /*which*/) {
-    return nullptr;
-  }
-  // The duals of the current answer are computed when first read
-  virtual void deferDualExport() {}
+  virtual void bind(const BeersSimplexObject& object) = 0;
 };
 
 // The factory of the engine implementation (BeersSimplex), which the

@@ -218,13 +218,15 @@ class Highs {
    * its own path (false under the built-in)
    */
   bool simplexTakesHints(const uint32_t hints) const {
-    return simplex_->takesHints(hints);
+    return simplex_retained_ && simplex_retained_->takesHints(hints);
   }
   /**
    * @brief How the last solve was answered beyond model status and info
    */
   const BeersSimplexAnswerNote& simplexAnswerNote() const {
-    return simplex_->answerNote();
+    if (simplex_retained_) return simplex_retained_->answerNote();
+    static const BeersSimplexAnswerNote generic;
+    return generic;
   }
   /**
    * @brief One vector of the current solution (BeersSimplexVector), read
@@ -252,7 +254,7 @@ class Highs {
    * reports it, when it reports one of its own (false: info's)
    */
   bool simplexAnswerObjective(double& value) const {
-    return simplex_->answerObjective(value);
+    return simplex_retained_ && simplex_retained_->answerObjective(value);
   }
   /**
    * @brief The tag of the basis getBasis() returns, when the simplex
@@ -265,32 +267,31 @@ class Highs {
    */
   HighsStatus setBasis(const HighsBasis& basis, const BeersSimplexStartTag& tag);
   /**
-   * @brief The current basis, with its tag, in the simplex solver's own
-   * form of the id `form` (BeersSimplexRetainedState::ownBasisForm,
-   * kBeersSimplexOwnBasisNeutralLp), for a caller that keeps its
-   * bases in that form: written into `basis` (opaque to the object) when a
-   * retained state of the simplex solver holds the basis, without the
-   * object's HighsBasis; false: nothing written, the caller reads
-   * getBasis() and getBasisTag() (the same answer)
+   * @brief The current basis, with its tag, in the own basis form of the
+   * simplex solver's retained-state interface (the neutral LpBasis), for a
+   * caller that keeps its bases in that form: written into `basis` (not
+   * read by the object) when a retained state of the simplex solver holds
+   * the basis, without the object's HighsBasis; false (always without
+   * retained states): nothing written, the caller reads getBasis() and
+   * getBasisTag() (the same answer)
    */
-  bool getSimplexOwnBasis(const int form, void* basis,
+  bool getSimplexOwnBasis(LpBasis& basis,
                           const bool handed_out = true) const {
-    return form != kBeersSimplexOwnBasisNone &&
-           simplex_->ownBasisForm() == form &&
+    return simplex_retained_ &&
            (simplex_pending_ & kBeersSimplexPartBasis) &&
-           simplex_->readOwnBasis(basis, handed_out);
+           simplex_retained_->readOwnBasis(basis, handed_out);
   }
   /**
    * @brief setBasis with the tag for a basis in the simplex solver's own
    * form (with the tag it carries). done false: the simplex solver has no
-   * own form of the id `form` and nothing was done, the caller sets a
+   * retained-state interface and nothing was done, the caller sets a
    * HighsBasis. done
    * true: the basis was offered to the retained states and installed as
    * setBasis(basis, tag) installs it; while a state that took it holds an
    * exact basis, the object keeps its statuses pending instead of copying
    * them
    */
-  HighsStatus setSimplexOwnBasis(int form, const void* basis, bool& done);
+  HighsStatus setSimplexOwnBasis(const LpBasis& basis, bool& done);
   /**
    * @brief The status of variable var (column, or num_col + row for a
    * logical) in the current basis, without exporting a basis the simplex
@@ -299,7 +300,8 @@ class Highs {
   HighsBasisStatus getBasisStatus(const HighsInt var) const {
     if (simplex_pending_ & kBeersSimplexPartBasis) {
       HighsBasisStatus status;
-      if (simplex_->ownBasisStatus(var, status)) return status;
+      if (simplex_retained_ && simplex_retained_->ownBasisStatus(var, status))
+        return status;
     }
     const HighsBasis& basis = getBasis();
     const HighsInt num_col = model_.lp_.num_col_;
@@ -312,7 +314,8 @@ class Highs {
   bool basisStatusIsBasic(const HighsInt var) const {
     if (simplex_pending_ & kBeersSimplexPartBasis) {
       bool basic;
-      if (simplex_->ownBasisBasic(var, basic)) return basic;
+      if (simplex_retained_ && simplex_retained_->ownBasisBasic(var, basic))
+        return basic;
     }
     return getBasisStatus(var) == HighsBasisStatus::kBasic;
   }
@@ -327,18 +330,24 @@ class Highs {
    * @brief Bytes the simplex solver's retained states hold; safe to call
    * from another thread
    */
-  size_t simplexRetainedBytes() const { return simplex_->retainedBytes(); }
+  size_t simplexRetainedBytes() const {
+    return simplex_retained_ ? simplex_retained_->retainedBytes() : 0;
+  }
   /**
    * @brief Put the retained state that answered the last request with
    * these hints into the saved-iterate slot (kWarning: none, nothing
    * saved); whether a retained state is saved there
    */
   HighsStatus putRetainedIterate(const uint32_t hints);
-  bool retainedIterateSaved() const { return simplex_->retainedIterateSaved(); }
+  bool retainedIterateSaved() const {
+    return simplex_retained_ && simplex_retained_->retainedIterateSaved();
+  }
   /**
    * @brief The duals of the current answer are computed when first read
    */
-  void deferSimplexDualExport() { simplex_->deferDualExport(); }
+  void deferSimplexDualExport() {
+    if (simplex_retained_) simplex_retained_->deferDualExport();
+  }
   /**
    * @brief This object (a copy of source's model, class and options)
    * takes the simplex solver's immutable LP data source still holds for
@@ -349,7 +358,9 @@ class Highs {
    * @brief Every retained state of the simplex solver goes; the current
    * answer stays readable
    */
-  void dropSimplexRetainedStates() { simplex_->dropRetainedStates(); }
+  void dropSimplexRetainedStates() {
+    if (simplex_retained_) simplex_retained_->dropRetainedStates();
+  }
   /**
    * @brief Whether the incumbent LP has a crossed bound (lower > upper);
    * the count is kept across bound edits
@@ -1621,6 +1632,9 @@ class Highs {
   // What simplex_ is: the built-in, the engine (registered factory), or
   // the failing placeholder of "beers-lp" without a registered factory
   enum class SimplexKind : uint8_t { kNone, kBuiltin, kEngine, kUnregistered };
+  // simplex_'s retained-state interface (BeersSimplexSolver::retained),
+  // read once per build of simplex_; nullptr: it keeps no retained states
+  BeersSimplexRetainedState* simplex_retained_ = nullptr;
   SimplexKind simplex_kind_ = SimplexKind::kNone;
   // Calls into simplex_ in progress (a callback inside one may change
   // options): no rebuild while it is nonzero

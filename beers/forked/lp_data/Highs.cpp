@@ -65,6 +65,8 @@ void Highs::selectSimplexSolver() {
     before[2] = cumulativeScanWork();
     simplex_->clear();
   }
+  // No reader may see the interface of a solver that is being replaced
+  simplex_retained_ = nullptr;
   switch (want) {
     case SimplexKind::kEngine:
       simplex_.reset(factory());
@@ -76,6 +78,7 @@ void Highs::selectSimplexSolver() {
       simplex_.reset(new HighsSimplex(ekk_instance_));
       break;
   }
+  simplex_retained_ = simplex_->retained();
   // The work counters continue where the previous solver left them
   simplex_tick_base_[0] = before[0] - simplex_->cumulativeSyntheticTick();
   simplex_tick_base_[1] = before[1] - simplex_->cumulativeBuildSyntheticTick();
@@ -85,17 +88,16 @@ void Highs::selectSimplexSolver() {
   simplex_->bind(BeersSimplexObject{*this, model_.lp_, options_, model_status_,
                                     solution_, basis_, simplex_pending_,
                                     cumulative_presolve_work_});
-  simplex_->setClass(simplex_class_);
+  if (simplex_retained_) simplex_retained_->setClass(simplex_class_);
 }
 
-HighsStatus Highs::setSimplexOwnBasis(const int form, const void* basis,
-                                      bool& done) {
+HighsStatus Highs::setSimplexOwnBasis(const LpBasis& basis, bool& done) {
   selectSimplexSolver();
-  done = form != kBeersSimplexOwnBasisNone && simplex_->ownBasisForm() == form;
+  done = simplex_retained_ != nullptr;
   if (!done) return HighsStatus::kOk;
   bool consistent = false;
-  const bool taken =
-      simplex_->beginOwnBasisOffer(basis, own_basis_scratch_, consistent);
+  const bool taken = simplex_retained_->beginOwnBasisOffer(
+      basis, own_basis_scratch_, consistent);
   HighsStatus status = HighsStatus::kOk;
   if (!taken) {
     // The object's install of the converted basis, as setBasis(basis, tag)
@@ -118,7 +120,7 @@ HighsStatus Highs::setSimplexOwnBasis(const int form, const void* basis,
     newHighsBasis();
   }
   // An unconsumed tag (a refused basis) is not carried to a later one
-  simplex_->endBasisOffer();
+  if (simplex_retained_) simplex_retained_->endBasisOffer();
   return status;
 }
 
@@ -141,7 +143,7 @@ HighsStatus Highs::clearSolver() {
   // The owner's clear also ends every retained state of the simplex
   // solver (the object's own clears inside a solve keep them), which
   // hands over what it holds before the object clears it all
-  simplex_->dropRetainedStates();
+  if (simplex_retained_) simplex_retained_->dropRetainedStates();
   clearDerivedModelProperties();
   invalidateSolverData();
   // clear() may discard what the simplex solver still owes
@@ -1905,8 +1907,9 @@ HighsStatus Highs::getBasisInverseRow(const HighsInt row, double* row_vector,
     return invertRequirementError("getBasisInverseRow");
   // The simplex solver's own row, when it answers it
   HighsStatus own_status = HighsStatus::kOk;
-  if (row_num_nz == NULL && row_indices == NULL &&
-      simplex_->basisInverseRowDense(model_.lp_, row, row_vector, own_status))
+  if (row_num_nz == NULL && row_indices == NULL && simplex_retained_ &&
+      simplex_retained_->basisInverseRowDense(model_.lp_, row, row_vector,
+                                              own_status))
     return own_status;
   // Compute a row i of the inverse of the basis matrix by solving B^Tx=e_i
   vector<double> rhs;
@@ -2023,8 +2026,10 @@ HighsStatus Highs::getReducedRow(const HighsInt row, double* row_vector,
     return invertRequirementError("getReducedRow");
   // The simplex solver's own row, when it answers it
   HighsStatus own_status = HighsStatus::kOk;
-  if (simplex_->reducedRow(lp, row, pass_basis_inverse_row_vector, row_vector,
-                           row_num_nz, row_indices, own_status))
+  if (simplex_retained_ &&
+      simplex_retained_->reducedRow(lp, row, pass_basis_inverse_row_vector,
+                                    row_vector, row_num_nz, row_indices,
+                                    own_status))
     return own_status;
   HighsInt num_row = lp.num_row_;
   vector<double> basis_inverse_row;
@@ -2082,8 +2087,9 @@ HighsStatus Highs::getReducedColumn(const HighsInt col, double* col_vector,
     return invertRequirementError("getReducedColumn");
   // The simplex solver's own column, when it answers it
   HighsStatus own_status = HighsStatus::kOk;
-  if (simplex_->reducedColumn(lp, col, col_vector, col_num_nz, col_indices,
-                              own_status))
+  if (simplex_retained_ &&
+      simplex_retained_->reducedColumn(lp, col, col_vector, col_num_nz,
+                                       col_indices, own_status))
     return own_status;
   HighsInt num_row = lp.num_row_;
   vector<double> rhs;
@@ -2437,8 +2443,11 @@ HighsStatus Highs::setBasis() {
 }
 
 HighsStatus Highs::putIterate() {
-  // Check that there is a simplex iterate to put
-  if (!simplex_->hasIterateToPut()) {
+  // Check that there is a simplex iterate to put (without retained
+  // states: a factor)
+  const bool to_put = simplex_retained_ ? simplex_retained_->hasIterateToPut()
+                                        : simplex_->hasInvert();
+  if (!to_put) {
     highsLogUser(options_.log_options, HighsLogType::kError,
                  "putIterate: no simplex iterate to put\n");
     return HighsStatus::kError;

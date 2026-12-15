@@ -639,7 +639,7 @@ static void dumpBefore(const BeersDumpSource& src, const LpSolveRequest& request
     // own basis carries no tag here (reading one may mark a retained state
     // as handed out).
     if (h.basisValid() &&
-        !h.getSimplexOwnBasis(kBeersSimplexOwnBasisNeutralLp, &d.basis, false)) {
+        !h.getSimplexOwnBasis(d.basis, false)) {
       const HighsInt num_col = h.getNumCol(), num_row = h.getNumRow();
       d.basis.clear();
       d.basis.valid = true;
