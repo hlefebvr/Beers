@@ -116,22 +116,18 @@ ProbeValueVerdict probeValueVerdict(const ProbeValueVerdictInput& in) {
   const bool lp_idle =
       in.optimal && in.iterations <= in.idle_iterations &&
       std::fabs(z - in.base_objective) <= 1e-9 * std::max(1.0, std::fabs(z));
-  out.idle = lp_idle;
-  out.group_lp_idle = in.group_lp_idle;
-  if (in.gate & 4) {
-    out.group_lp_idle = in.group_lp_idle && lp_idle;
-    out.verdict = in.group_closed;
-    if (out.verdict) {
-      out.cascade_batch = out.group_lp_idle && in.informative;
-      out.idle = out.group_lp_idle && !in.informative;
-      // Once a batch of this pass has moved the base, the pass's decisions
-      // are not worthless as a whole: the gate stands down.
-      if (out.idle && in.moved_before) {
-        out.idle = false;
-        out.disarmed = true;
-      }
-      out.group_lp_idle = true;
+  out.group_lp_idle = in.group_lp_idle && lp_idle;
+  out.verdict = in.group_closed;
+  if (out.verdict) {
+    out.cascade_batch = out.group_lp_idle && in.informative;
+    out.idle = out.group_lp_idle && !in.informative;
+    // Once a batch of this pass has moved the base, the pass's decisions
+    // are not worthless as a whole: the gate stands down.
+    if (out.idle && in.moved_before) {
+      out.idle = false;
+      out.disarmed = true;
     }
+    out.group_lp_idle = true;
   }
   return out;
 }
@@ -696,7 +692,6 @@ void ProbePass::resolveBaseIfDue(bool lp_allowed) {
     if (value_gate) {
       const double z = lp->getObjective();
       ProbeValueVerdictInput in;
-      in.gate = value_gate;
       in.optimal = st == HighsLpRelaxation::Status::kOptimal;
       in.iterations = lp->getNumLpIterations() - rebase_it0;
       in.idle_iterations = (int64_t)probeEnv().value_idle_it;
@@ -707,14 +702,12 @@ void ProbePass::resolveBaseIfDue(bool lp_allowed) {
       in.informative = batch_cascade > 0 || batch_nonlp;
       in.moved_before = value_eff_batches > 0;
       const ProbeValueVerdict v = probeValueVerdict(in);
-      if (value_gate & 4) {
-        group_lp_idle = v.group_lp_idle;
-        if (v.verdict) {
-          if (v.cascade_batch) ++value_cascade_batches;
-          if (v.disarmed) ++value_disarmed;
-          batch_cascade = 0;
-          batch_nonlp = false;
-        }
+      group_lp_idle = v.group_lp_idle;
+      if (v.verdict) {
+        if (v.cascade_batch) ++value_cascade_batches;
+        if (v.disarmed) ++value_disarmed;
+        batch_cascade = 0;
+        batch_nonlp = false;
       }
       if (st == HighsLpRelaxation::Status::kOptimal) value_base_z = z;
       if (v.verdict) {

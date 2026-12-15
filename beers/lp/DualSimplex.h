@@ -791,7 +791,6 @@ class DualSimplex {
     LpCount& declineAfter;
     // The eligible partition is consistent and matches the statuses.
     bool checkEligible() const { return ds_.checkEligible(); }
-    const LpData& liveLp() const { return ds_.lp_; }
     void resetCounters() { ds_.counters_ = Counters(); }
     int64_t fixedRowwiseExports() const { return ds_.fixedRowwiseExports_; }
     // The dual exports multiply by 1 / scale (every scale a power of two

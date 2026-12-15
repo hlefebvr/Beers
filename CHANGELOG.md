@@ -448,6 +448,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Removed
 
+- The probe value gate judges re-solves in groups only; the mode that judged
+  every re-solve on its own, which no run selected, is gone, and so is the
+  test accessor `liveLp()` of the Beers LP engine, a duplicate of `data()`.
 - On the upstream ports branch, upstream parts without a bilevel use: the
   documentation site, the examples no build compiles, the NuGet, Julia,
   COIN-OR, Nix, web-demo and vcpkg packaging, the GPU build of PDLP, code

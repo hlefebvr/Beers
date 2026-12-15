@@ -134,14 +134,12 @@ struct ProbePassOutputs {
 // re-solve left the base LP where it was (it is LP-idle) if it ended Optimal
 // after at most `idle_iterations` iterations with the checkpoint's
 // objective (`base_objective`, relative tolerance 1e-9 on max(1, |z|)).
-// Without the informative-batch bit (4) the verdict is the re-solve's own.
-// With it, the re-solve joins the open group of decisions; the verdict waits
+// The re-solve joins the open group of decisions; the verdict waits
 // until the group's propagation cascade is known (`group_closed`), and an
 // LP-idle group is still moving if its decisions were informative, or if a
 // batch of the pass has moved the base before (`moved_before`: the gate
 // stands down).  The caller applies the counters and resets the group.
 struct ProbeValueVerdictInput {
-  int gate = 0;                 // the gate's bit set
   bool optimal = false;         // the re-solve ended Optimal
   int64_t iterations = 0;       // simplex iterations of the re-solve
   int64_t idle_iterations = 0;  // most iterations of an idle re-solve

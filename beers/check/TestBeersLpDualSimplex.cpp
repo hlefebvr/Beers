@@ -5313,7 +5313,7 @@ void rowEventFuzzTrial(std::mt19937& rng, const EtaConfig& cfg, const std::strin
     } else if (e < 0.68 && !saved.empty()) {
       const size_t pick = size_t(U(rng) * saved.size());
       Saved& sv = *saved[pick];
-      const bool sameRows = sv.cp.lp.sameRows(ds.testHooks().liveLp());
+      const bool sameRows = sv.cp.lp.sameRows(ds.data());
       if (log)
         std::printf("LOG restore pick=%zu of %zu sameRows=%d cp.m=%d shifted=%zu\n", pick, saved.size(), int(sameRows),
                     sv.cp.state.m, sv.cp.state.shifted.size());
