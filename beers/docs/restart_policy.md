@@ -284,7 +284,7 @@ find their incumbent late or never, and was dropped (owner decision,
 
 ### Panel
 
-Motherbase, `-r mip-lp -t 300 -j 1 --seed s`, at most three single-thread
+Machine B, `-r mip-lp -t 300 -j 1 --seed s`, at most three single-thread
 solver jobs on the machine.  Three arms: off, trigger only (shipped), and
 both parts (the dropped version).
 
