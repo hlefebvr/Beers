@@ -1240,25 +1240,20 @@ class DualSimplex {
   // full check is then skipped and backs off as a failed one).
   bool cutoffPredictedBelow(double screen, double cutoff);
   static constexpr double kCutoffPredictFuzz = 0.05;
-  double lastCheckBound_ = -kLpInf;  // L(y) of the last full check (-inf: no claim)
-  double proofCharge_ = 0;           // screen less L(y) at the last finite full check
   // L(y) with fresh y (current costs) and original costs in d~; false
   // (bound = -inf) when a selected bound is infinite.  Leaves y and d~ in
-  // boundY_ / boundD_ (scaled).
+  // bound_.y / bound_.d (scaled).
   bool lagrangianBound(double& bound);
   bool lagrangianBoundFrom(bool baseCosts, double& bound);
-  // L(y) of y = boundY_ (BTRAN result for the basic costs yc, refined or
+  // L(y) of y = bound_.y (BTRAN result for the basic costs yc, refined or
   // not): logical rows, clean-up, d~ and the bound.  stopAtNoClaim: return
-  // as soon as the claim fails (boundD_ is then incomplete).
+  // as soon as the claim fails (bound_.d is then incomplete).
   bool lagrangianBoundOfY(const double* yc, bool stopAtNoClaim, double& bound);
-  double lagrangianTarget_ = kLpInf;  // cutoff of the running check (early accept)
   // Cutoff screen: c^T x with the original costs at the current point, the
   // y0 Lagrangian bound before its wrong-sign and relaxed-bound charges (an
   // upper estimate, no matrix pass).  Only a filter: claims are made by the
   // full check (design section 9.4).
   double cutoffScreen();
-  std::vector<int32_t> costNz_;  // variables with a nonzero original cost (screen)
-  bool costNzDirty_ = true;
   // The cutoff trigger (iterate): screen / full check with geometric
   // back-off; true = Cutoff proven.  atShiftRemoval: the check before the
   // shifts are removed (no cadence, one per iteration).
@@ -1772,9 +1767,6 @@ class DualSimplex {
   bool perturbFreeSticky_ = false;      // a per-solve drop happened in this LP (mode 4)
   bool perturbFreeStructural_ = false;  // free-column density rule holds (modes 4, 5)
   int numFreeColumns_ = 0;
-  int64_t lastCutoffCheck_ = -1000000;
-  int64_t nextCutoffAt_ = 0;  // first iteration of the next screen / check
-  int cutoffBackoff_ = 1;     // ... current back-off after failed full checks (iterations)
   int64_t solveIterations_ = 0;
   // Request::workLimit as a stop on the factor's cumulative iteration work
   // (kLpInf: none), set at solve entry; a recovery restart keeps the stop
@@ -1800,10 +1792,39 @@ class DualSimplex {
   double lastObjective_ = kLpInf;
   double lastDualBound_ = -kLpInf;
   bool exportBoundDuals_ = false;
-  std::vector<double> boundY_;                       // m scaled y of the last L(y)
-  std::vector<double> boundD_;                       // n scaled d~ (original costs) of the last L(y)
-  std::vector<double> boundYRaw_;                    // the unrefined y of a cutoff check
-  std::vector<double> boundY0_, boundD0_;            // the y0 bound's vectors while the y' bound runs
+  // The Lagrangian bound and the cutoff check: the vectors of the last
+  // L(y), the memory of the last full check, the cost list of the screen
+  // and the check cadence.
+  struct BoundState {
+    std::vector<double> y;        // m scaled y of the last L(y)
+    std::vector<double> d;        // n scaled d~ (original costs) of the last L(y)
+    std::vector<double> yRaw;     // the unrefined y of a cutoff check
+    std::vector<double> y0, d0;   // the y0 bound's vectors while the y' bound runs
+    double lastCheck = -kLpInf;   // L(y) of the last full check (-inf: no claim)
+    double proofCharge = 0;       // screen less L(y) at the last finite full check
+    double target = kLpInf;       // cutoff of the running check (early accept)
+    std::vector<int32_t> costNz;  // variables with a nonzero original cost (screen)
+    bool costNzDirty = true;
+    int64_t lastCutoffCheck = -1000000;
+    int64_t nextCutoffAt = 0;  // first iteration of the next screen / check
+    int cutoffBackoff = 1;     // ... current back-off after failed full checks (iterations)
+    // Sizing at load (n columns, m rows).
+    void reset(int n, int m) {
+      costNzDirty = true;
+      y.assign(size_t(m), 0.0);
+      d.assign(size_t(n), 0.0);
+      y0.assign(size_t(m), 0.0);
+      yRaw.assign(size_t(m), 0.0);
+      d0.assign(size_t(n), 0.0);
+    }
+    // Sizing after a row event: the row vectors for m rows.
+    void resizeRows(int m) {
+      y.assign(size_t(m), 0.0);
+      y0.assign(size_t(m), 0.0);
+      yRaw.assign(size_t(m), 0.0);
+      costNzDirty = true;
+    }
+  } bound_;
   std::vector<double> dRowScratch_, magRowScratch_;  // n: row-wise reduced costs
   std::vector<long double> dlRowScratch_;            // n: row-wise L(y) sums
   std::vector<double> zeroCost_;                     // n zeros (row-wise Farkas sums)

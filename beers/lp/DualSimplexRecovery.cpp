@@ -454,9 +454,9 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
   stallCount_ = 0;
   exactWeightsSolve_ = false;
   primalFinishesThisSolve_ = 0;
-  lastCutoffCheck_ = -1000000;
-  nextCutoffAt_ = 0;
-  cutoffBackoff_ = 1;
+  bound_.lastCutoffCheck = -1000000;
+  bound_.nextCutoffAt = 0;
+  bound_.cutoffBackoff = 1;
   hasRay_ = false;
   hasPrimalRay_ = false;
   exportBoundDuals_ = false;
@@ -654,9 +654,9 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   stallCount_ = 0;
   exactWeightsSolve_ = false;
   primalFinishesThisSolve_ = 0;
-  lastCutoffCheck_ = -1000000;
-  nextCutoffAt_ = 0;
-  cutoffBackoff_ = 1;
+  bound_.lastCutoffCheck = -1000000;
+  bound_.nextCutoffAt = 0;
+  bound_.cutoffBackoff = 1;
   hasRay_ = false;
   hasPrimalRay_ = false;
   exportBoundDuals_ = false;

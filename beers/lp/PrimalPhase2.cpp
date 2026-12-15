@@ -389,7 +389,7 @@ void DualSimplex::setBaseCost(int j, double c) {
   const double old = baseCost_[size_t(j)];
   if (c == old) return;
   baseCost_[size_t(j)] = c;
-  costNzDirty_ = true;
+  bound_.costNzDirty = true;
   if (perturbMagValid_ && size_t(j) < perturbMag_.size()) {
     perturbMagEntry(j);
     perturbCandValid_ = false;

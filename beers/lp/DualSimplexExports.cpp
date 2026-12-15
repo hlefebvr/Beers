@@ -27,7 +27,7 @@ double DualSimplex::colValue(int j) const { return state_.x[size_t(j)] * scale_[
 double DualSimplex::rowValue(int i) const { return state_.x[size_t(n_ + i)] * scale_[size_t(n_ + i)]; }
 
 double DualSimplex::colDual(int j) const {
-  if (exportBoundDuals_) return toCaller(boundD_[size_t(j)] / scale_[size_t(j)]);
+  if (exportBoundDuals_) return toCaller(bound_.d[size_t(j)] / scale_[size_t(j)]);
   const uint8_t st = state_.status[size_t(j)];
   if (st == kVarBasic) return 0.0;
   const double dj = st == kVarFixed ? freshReducedCost(j) : state_.d[size_t(j)];
@@ -36,7 +36,7 @@ double DualSimplex::colDual(int j) const {
 
 double DualSimplex::rowDual(int i) const {
   const size_t v = size_t(n_ + i);
-  if (exportBoundDuals_) return toCaller(boundY_[size_t(i)] / scale_[v]);
+  if (exportBoundDuals_) return toCaller(bound_.y[size_t(i)] / scale_[v]);
   return toCaller((state_.d[v] - state_.cost[v]) / scale_[v]);
 }
 

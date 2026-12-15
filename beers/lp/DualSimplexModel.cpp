@@ -100,7 +100,6 @@ bool DualSimplex::finishLoad(int freeColumns) {
   factor_.setFtMode(cfg_.ftMode);
   state_.resize(n_, m_);
   baseCost_.assign(size_t(nm), 0.0);
-  costNzDirty_ = true;
   perturbMagValid_ = false;
   scale_.resize(size_t(nm));
   tolP_.resize(size_t(nm));
@@ -157,11 +156,7 @@ bool DualSimplex::finishLoad(int freeColumns) {
   actScratch_.assign(size_t(m_), 0.0);
   actAbsScratch_.assign(size_t(m_), 0.0);
   yScratch_.assign(size_t(m_), 0.0);
-  boundY_.assign(size_t(m_), 0.0);
-  boundD_.assign(size_t(n_), 0.0);
-  boundY0_.assign(size_t(m_), 0.0);
-  boundYRaw_.assign(size_t(m_), 0.0);
-  boundD0_.assign(size_t(n_), 0.0);
+  bound_.reset(n_, m_);
   dRowScratch_.assign(size_t(n_), 0.0);
   magRowScratch_.assign(size_t(n_), 0.0);
   dlRowScratch_.assign(size_t(n_), 0.0L);
@@ -339,12 +334,10 @@ void DualSimplex::resizeRowArrays() {
   actScratch_.assign(size_t(m_), 0.0);
   actAbsScratch_.assign(size_t(m_), 0.0);
   yScratch_.assign(size_t(m_), 0.0);
-  boundY_.assign(size_t(m_), 0.0);
-  boundY0_.assign(size_t(m_), 0.0);
-  boundYRaw_.assign(size_t(m_), 0.0);
-  // State that depends on the rows: the dense-A gate and the cost list.
+  // State that depends on the rows: the dense-A gate, the bound vectors and
+  // the cost list.
   denseA_ = double(lp_.numNz()) >= kDenseRatio * double(n_ + m_);
-  costNzDirty_ = true;
+  bound_.resizeRows(m_);
   exportBoundDuals_ = false;
   lastDualBound_ = -kLpInf;
   hasRay_ = false;
