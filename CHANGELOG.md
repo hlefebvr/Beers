@@ -60,6 +60,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The host of the user-defined heuristics is a class of its own,
+  `UserHeuristicHost`; trees and output identical.
 - PADM in the KKT heuristics (instance build, root runs and lanes, node
   PADM) is a driver class of its own, `PadmDriver`, which reads the
   completion's point through `GreedySeed`; trees and output identical.
