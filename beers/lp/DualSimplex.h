@@ -1439,32 +1439,56 @@ class DualSimplex {
   std::vector<double> baseCost_;
   std::vector<uint8_t> costEdited_;    // n: base cost may differ from the model's
   std::vector<int32_t> costEditList_;  // columns flagged in costEdited_
-  // Primal phase 2: candidate set (list + flags, n + m), Devex weights,
-  // whether the list is complete, whether the state was dual feasible
-  // before this solve's edits (an Optimal finish), whether this solve
-  // carried cost edits.
-  std::vector<int32_t> pCand_;
-  std::vector<uint8_t> pInCand_;
-  // Entering candidates whose ratio-test pivot was below 1e-7, skipped
-  // until the next basis change of the run (then the run declines only
-  // when every candidate is rejected).
-  std::vector<uint8_t> pRej_;
-  std::vector<int32_t> pRejList_;
-  std::vector<int32_t> prPos_;  // primal ratio test candidates
-  std::vector<double> prT_, prRate_;
-  std::vector<double> prTol_;    // signed primal tolerance per candidate
-  std::vector<int32_t> prPert_;  // candidates the lazy perturbation moves
-  bool prBranchFree_ = false;    // the next scan runs the branch-free form
-  uint32_t prScans_ = 0;         // scans since load (every 16th re-measures)
-  std::vector<double> pWeight_;
-  std::vector<uint32_t> pwStamp_;  // pWeight_ valid iff stamp == pwRun_
-  uint32_t pwRun_ = 0;
+  // Primal phase 2: candidate set (list + flags, n + m), the rejected
+  // candidates, the ratio test scratch, the Devex weights, whether the list
+  // is complete, and the bound perturbation of the running phase 2.
+  struct PrimalState {
+    std::vector<int32_t> cand;
+    std::vector<uint8_t> inCand;
+    // Entering candidates whose ratio-test pivot was below 1e-7, skipped
+    // until the next basis change of the run (then the run declines only
+    // when every candidate is rejected).
+    std::vector<uint8_t> rej;
+    std::vector<int32_t> rejList;
+    std::vector<int32_t> ratioPos;  // primal ratio test candidates
+    std::vector<double> ratioT, ratioRate;
+    std::vector<double> ratioTol;    // signed primal tolerance per candidate
+    std::vector<int32_t> ratioPert;  // candidates the lazy perturbation moves
+    bool branchFree = false;         // the next scan runs the branch-free form
+    uint32_t scans = 0;              // scans since load (every 16th re-measures)
+    std::vector<double> weight;
+    std::vector<uint32_t> weightStamp;  // weight valid iff stamp == weightRun
+    uint32_t weightRun = 0;
+    bool candComplete = false;
+    // Bound perturbation of the running phase 2: variable, side (1 lower,
+    // 2 upper), true bound; flags (n + m).
+    std::vector<int32_t> boundVar;
+    std::vector<uint8_t> boundSide;
+    std::vector<double> boundTrue;
+    std::vector<uint8_t> boundFlag;
+    // Sizing for nm = n + m variables (load and row events): no candidates,
+    // no rejections, unit weights under a fresh reference, no perturbation.
+    void resize(int nm) {
+      cand.clear();
+      inCand.assign(size_t(nm), 0);
+      candComplete = false;
+      rej.assign(size_t(nm), 0);
+      rejList.clear();
+      weight.assign(size_t(nm), 1.0);
+      weightStamp.assign(size_t(nm), 0u);
+      weightRun = 0;
+      boundVar.clear();
+      boundSide.clear();
+      boundTrue.clear();
+      boundFlag.assign(size_t(nm), 0);
+    }
+  } primal_;
   // A new Devex reference framework for a primal run: the stamps of every
   // earlier run go stale (cleared when the run counter wraps).
   void restampDevexReference() {
-    if (++pwRun_ == 0) {
-      std::fill(pwStamp_.begin(), pwStamp_.end(), 0u);
-      pwRun_ = 1;
+    if (++primal_.weightRun == 0) {
+      std::fill(primal_.weightStamp.begin(), primal_.weightStamp.end(), 0u);
+      primal_.weightRun = 1;
     }
   }
   // The dual loop's DSE weight update is exact (Config::weightUpdate).
@@ -1477,16 +1501,11 @@ class DualSimplex {
   // The iteration cap of a dual solve or a primal run over nm = n + m
   // variables: 50 nm + 10000, or testIterationCap when that is set.
   int64_t iterationCap(int nm) const { return testIterationCap >= 0 ? testIterationCap : 50 * int64_t(nm) + 10000; }
-  bool pCandComplete_ = false;
+  // Whether the state was dual feasible before this solve's edits (an
+  // Optimal finish), whether this solve carried cost edits.
   bool dualFeasibleKnown_ = false;
   bool costEditSolve_ = false;
-  bool primalPhase2Ran_ = false;  // in this solve
-  // Bound perturbation of the running phase 2: variable, side (1 lower,
-  // 2 upper), true bound; flags (n + m).
-  std::vector<int32_t> pbVar_;
-  std::vector<uint8_t> pbSide_;
-  std::vector<double> pbBound_;
-  std::vector<uint8_t> pbFlag_;
+  bool primalPhase2Ran_ = false;   // in this solve
   std::vector<double> scale_;     // n + m positionScale (power of two)
   std::vector<double> invScale_;  // 1 / scale_ (exact when invScaleExact_)
   bool invScaleExact_ = false;

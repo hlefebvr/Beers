@@ -978,7 +978,7 @@ bool DualSimplex::primalFinish(const Request& req, Result& res, bool& done) {
   ++primalFinishesThisSolve_;
   s.wrongSign.clear();
   primalFailReason_ = Decline::kDualInfeasibleAfterShift;
-  pCandComplete_ = false;
+  primal_.candComplete = false;
   int pc = primalPhase2(req);
   if (pc == 0) pc = primalCleanup(req, true);
   done = endPrimal(pc, res);
@@ -2161,7 +2161,7 @@ Result DualSimplex::iterate(const Request& req, Result res) {
 int DualSimplex::cleanupPrimal(const Request& req) {
   primalFailReason_ = Decline::kDualInfeasibleAfterShift;
   if (costEditSolve_) {
-    pCandComplete_ = false;  // shift removal moved reduced costs untracked
+    primal_.candComplete = false;  // shift removal moved reduced costs untracked
     return primalPhase2(req);
   }
   return primalCleanup(req);

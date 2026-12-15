@@ -125,31 +125,31 @@ void DualSimplex::phase1Ratio(int q, double dir, double slope0, bool perturb, in
   const int32_t* const ai = alphaCol_.index();
   const int ac = alphaCol_.count();
   // Phase 2's ratio-test scratch (it sizes the four arrays together).
-  if (prPos_.size() < size_t(ac)) {
-    prPos_.resize(size_t(ac));
-    prT_.resize(size_t(ac));
-    prRate_.resize(size_t(ac));
-    prTol_.resize(size_t(ac));
+  if (primal_.ratioPos.size() < size_t(ac)) {
+    primal_.ratioPos.resize(size_t(ac));
+    primal_.ratioT.resize(size_t(ac));
+    primal_.ratioRate.resize(size_t(ac));
+    primal_.ratioTol.resize(size_t(ac));
   }
-  int32_t* const cPos = prPos_.data();
-  double* const cT = prT_.data();
-  double* const cRate = prRate_.data();  // signed rate
+  int32_t* const cPos = primal_.ratioPos.data();
+  double* const cT = primal_.ratioT.data();
+  double* const cRate = primal_.ratioRate.data();  // signed rate
   int nc = 0;
   p1Breaks_.clear();
   double thetaMax = s.upper[size_t(q)] - s.lower[size_t(q)];  // bound flip
   auto perturbBound = [&](int v, bool lowerSide) {
     const double tol = tolP_[size_t(v)];
     const double u = drawUniform(v, 2);
-    pbFlag_[size_t(v)] = 1;
-    pbVar_.push_back(v);
+    primal_.boundFlag[size_t(v)] = 1;
+    primal_.boundVar.push_back(v);
     noteBoundCost(v);
     if (lowerSide) {
-      pbSide_.push_back(1);
-      pbBound_.push_back(s.lower[size_t(v)]);
+      primal_.boundSide.push_back(1);
+      primal_.boundTrue.push_back(s.lower[size_t(v)]);
       s.lower[size_t(v)] -= (1 + u) * kPrimalPerturbScale * tol;
     } else {
-      pbSide_.push_back(2);
-      pbBound_.push_back(s.upper[size_t(v)]);
+      primal_.boundSide.push_back(2);
+      primal_.boundTrue.push_back(s.upper[size_t(v)]);
       s.upper[size_t(v)] += (1 + u) * kPrimalPerturbScale * tol;
     }
     touchVar(v);
@@ -169,7 +169,7 @@ void DualSimplex::phase1Ratio(int q, double dir, double slope0, bool perturb, in
       if (sg > 0) {
         const double up = s.upper[size_t(v)];
         p1Breaks_.push_back({(x - up) / rate, rate, (x - up + tol) / rate, i});
-      } else if (perturb && !pbFlag_[size_t(v)] && s.lower[size_t(v)] > -kLpInf && x - s.lower[size_t(v)] <= tol) {
+      } else if (perturb && !primal_.boundFlag[size_t(v)] && s.lower[size_t(v)] > -kLpInf && x - s.lower[size_t(v)] <= tol) {
         perturbBound(v, true);
       }
       const double lo = s.lower[size_t(v)];
@@ -182,7 +182,7 @@ void DualSimplex::phase1Ratio(int q, double dir, double slope0, bool perturb, in
       if (sg < 0) {
         const double lo = s.lower[size_t(v)];
         p1Breaks_.push_back({(x - lo) / rate, -rate, (x - lo - tol) / rate, i});
-      } else if (perturb && !pbFlag_[size_t(v)] && s.upper[size_t(v)] < kLpInf && s.upper[size_t(v)] - x <= tol) {
+      } else if (perturb && !primal_.boundFlag[size_t(v)] && s.upper[size_t(v)] < kLpInf && s.upper[size_t(v)] - x <= tol) {
         perturbBound(v, false);
       }
       const double up = s.upper[size_t(v)];
@@ -277,9 +277,9 @@ int DualSimplex::phase1Exit(int code) {
   alphaRow_.clear();
   alphaCol_.clear();
   tau_.clear();
-  for (int32_t v : pRejList_) pRej_[size_t(v)] = 0;
-  pRejList_.clear();
-  if (!pbVar_.empty()) removeBoundPerturbation();
+  for (int32_t v : primal_.rejList) primal_.rej[size_t(v)] = 0;
+  primal_.rejList.clear();
+  if (!primal_.boundVar.empty()) removeBoundPerturbation();
   if (code == 1) return code;  // the solve declines (the state is dropped)
   // The LP's reduced costs (phase 1 left them stale), the objective and the
   // infeasibility marks of the true bounds.
@@ -308,14 +308,14 @@ int DualSimplex::phase1Exit(int code) {
 int DualSimplex::primalPhase1(const Request& req) {
   DualState& s = state_;
   // Devex reference weights of this run (stamped, as in phase 2).
-  auto weight = [&](int v) { return pwStamp_[size_t(v)] == pwRun_ ? pWeight_[size_t(v)] : 1.0; };
+  auto weight = [&](int v) { return primal_.weightStamp[size_t(v)] == primal_.weightRun ? primal_.weight[size_t(v)] : 1.0; };
   auto setWeight = [&](int v, double w) {
-    pWeight_[size_t(v)] = w;
-    pwStamp_[size_t(v)] = pwRun_;
+    primal_.weight[size_t(v)] = w;
+    primal_.weightStamp[size_t(v)] = primal_.weightRun;
   };
   auto clearRejected = [&]() {
-    for (int32_t v : pRejList_) pRej_[size_t(v)] = 0;
-    pRejList_.clear();
+    for (int32_t v : primal_.rejList) primal_.rej[size_t(v)] = 0;
+    primal_.rejList.clear();
   };
   flushPositionX();
   posValid_ = false;
@@ -357,7 +357,7 @@ int DualSimplex::primalPhase1(const Request& req) {
     if (infeas == 0) {
       // Feasible; a violation the bound perturbation hid continues the run
       // unperturbed.
-      if (!pbVar_.empty()) {
+      if (!primal_.boundVar.empty()) {
         removeBoundPerturbation();
         perturbOff = true;
         infeas = phase1Signs();
@@ -386,7 +386,7 @@ int DualSimplex::primalPhase1(const Request& req) {
         if (!((sv == kVarLower && dj < -tol) || (sv == kVarUpper && dj > tol) ||
               (sv == kVarFree && std::fabs(dj) > tol)))
           continue;
-        if (pRej_[size_t(v)]) continue;
+        if (primal_.rej[size_t(v)]) continue;
         const double score = dj * dj / weight(v);
         if (score > best) {
           best = score;
@@ -395,13 +395,13 @@ int DualSimplex::primalPhase1(const Request& req) {
       }
     }
     if (q < 0) {
-      if (!pRejList_.empty()) {
+      if (!primal_.rejList.empty()) {
         primalFailReason_ = Decline::kPivotRejected;
         return phase1Exit(1);
       }
       // A phase-1 optimum with violations left: without perturbation, on
       // a fresh factor, then the certificate.
-      if (!pbVar_.empty()) {
+      if (!primal_.boundVar.empty()) {
         removeBoundPerturbation();
         perturbOff = true;
         infeas = phase1Signs();
@@ -433,9 +433,9 @@ int DualSimplex::primalPhase1(const Request& req) {
     if (r < 0 && !(range < kLpInf)) {
       // No block: d1_q is rounding (the slope cannot stay negative).
       alphaCol_.clear();
-      if (pRejList_.size() < 8) {
-        pRej_[size_t(q)] = 1;
-        pRejList_.push_back(q);
+      if (primal_.rejList.size() < 8) {
+        primal_.rej[size_t(q)] = 1;
+        primal_.rejList.push_back(q);
         continue;
       }
       primalFailReason_ = Decline::kPivotRejected;
@@ -472,9 +472,9 @@ int DualSimplex::primalPhase1(const Request& req) {
     const double acr = av[r];
     if (std::fabs(acr) < 1e-7) {
       alphaCol_.clear();
-      if (pRejList_.size() < 8) {
-        pRej_[size_t(q)] = 1;
-        pRejList_.push_back(q);
+      if (primal_.rejList.size() < 8) {
+        primal_.rej[size_t(q)] = 1;
+        primal_.rejList.push_back(q);
         continue;
       }
       primalFailReason_ = Decline::kPivotRejected;
@@ -594,7 +594,7 @@ Result DualSimplex::primalFromInfeasible(const Request& request, Result res) {
     endPrimal(c1, res);
     return res;
   }
-  pCandComplete_ = false;
+  primal_.candComplete = false;
   ++counters_.primalEntries;
   const int pc = primalPhase2(request);
   primalIters0_ = counters_.primalIterations;

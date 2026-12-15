@@ -158,7 +158,7 @@ int DualSimplex::primalCleanup(const Request& req, bool boxedImpact) {
   int zeroRun = 0;
   for (int it = 0; it < maxIter; ++it) {
     if (zeroRun >= kCleanupZeroRun) {
-      pCandComplete_ = false;
+      primal_.candComplete = false;
       return primalPhase2(req);
     }
     if (faultPrimalCleanupAfter >= 0 && it >= faultPrimalCleanupAfter) {
@@ -415,12 +415,12 @@ void DualSimplex::setBaseCost(int j, double c) {
 int DualSimplex::applyCostEdits(const Edits& edits) {
   CycleScope scope_(counters_.primalCycles[kPrimCostEntry]);
   DualState& s = state_;
-  for (int32_t v : pCand_) pInCand_[size_t(v)] = 0;
-  pCand_.clear();
+  for (int32_t v : primal_.cand) primal_.inCand[size_t(v)] = 0;
+  primal_.cand.clear();
   auto addCand = [&](int v) {
-    if (!pInCand_[size_t(v)]) {
-      pInCand_[size_t(v)] = 1;
-      pCand_.push_back(v);
+    if (!primal_.inCand[size_t(v)]) {
+      primal_.inCand[size_t(v)] = 1;
+      primal_.cand.push_back(v);
     }
   };
   rowRhs_.clear();
@@ -487,7 +487,7 @@ bool DualSimplex::phase2Violated(int v) const {
 }
 
 bool DualSimplex::candidatesDualInfeasible() {
-  for (int32_t v : pCand_)
+  for (int32_t v : primal_.cand)
     if (phase2Violated(v)) return true;
   return false;
 }
@@ -530,12 +530,12 @@ void DualSimplex::removeBoundPerturbation() {
   DualState& s = state_;
   colRhs_.clear();
   bool moved = false;
-  for (size_t a = 0; a < pbVar_.size(); ++a) {
-    const int v = pbVar_[a];
-    const double tb = pbBound_[a];
-    pbFlag_[size_t(v)] = 0;
+  for (size_t a = 0; a < primal_.boundVar.size(); ++a) {
+    const int v = primal_.boundVar[a];
+    const double tb = primal_.boundTrue[a];
+    primal_.boundFlag[size_t(v)] = 0;
     noteBoundCost(v);
-    if (pbSide_[a] == 1)
+    if (primal_.boundSide[a] == 1)
       s.lower[size_t(v)] = tb;
     else
       s.upper[size_t(v)] = tb;
@@ -547,7 +547,7 @@ void DualSimplex::removeBoundPerturbation() {
     }
     // A nonbasic that left at its perturbed bound moves back to the true
     // one (same side, so its reduced cost keeps its sign).
-    if ((pbSide_[a] == 1 && st == kVarLower) || (pbSide_[a] == 2 && st == kVarUpper)) {
+    if ((primal_.boundSide[a] == 1 && st == kVarLower) || (primal_.boundSide[a] == 2 && st == kVarUpper)) {
       const double dx = tb - s.x[size_t(v)];
       s.x[size_t(v)] = tb;
       if (dx != 0) {
@@ -561,9 +561,9 @@ void DualSimplex::removeBoundPerturbation() {
       if (v < n_ && elig_.isEligible(v)) elig_.setEligible(v, false);
     }
   }
-  pbVar_.clear();
-  pbSide_.clear();
-  pbBound_.clear();
+  primal_.boundVar.clear();
+  primal_.boundSide.clear();
+  primal_.boundTrue.clear();
   if (moved)
     applyColumnDelta(colRhs_);
   else
@@ -583,17 +583,17 @@ bool DualSimplex::primalRay(std::vector<double>& ray) const {
 // reduced-cost sign, maintained over the run), its rejected entering
 // candidates and the Devex reference weights (stamped by run).
 inline void DualSimplex::primalAddCand(int v) {
-  if (!pInCand_[size_t(v)]) {
-    pInCand_[size_t(v)] = 1;
-    pCand_.push_back(v);
+  if (!primal_.inCand[size_t(v)]) {
+    primal_.inCand[size_t(v)] = 1;
+    primal_.cand.push_back(v);
   }
 }
 
 void DualSimplex::primalRebuild() {
   DualState& s = state_;
   const int nm = n_ + m_;
-  for (int32_t v : pCand_) pInCand_[size_t(v)] = 0;
-  pCand_.clear();
+  for (int32_t v : primal_.cand) primal_.inCand[size_t(v)] = 0;
+  primal_.cand.clear();
   // The full test only on the variables wrongSignBits flags (every
   // violation beyond a tolerance >= 0 is wrong-signed against 0), in
   // ascending order: the same list.
@@ -612,17 +612,17 @@ void DualSimplex::primalRebuild() {
 }
 
 inline void DualSimplex::primalClearRejected() {
-  for (int32_t v : pRejList_) pRej_[size_t(v)] = 0;
-  pRejList_.clear();
+  for (int32_t v : primal_.rejList) primal_.rej[size_t(v)] = 0;
+  primal_.rejList.clear();
 }
 
 inline double DualSimplex::primalWeight(int v) const {
-  return pwStamp_[size_t(v)] == pwRun_ ? pWeight_[size_t(v)] : 1.0;
+  return primal_.weightStamp[size_t(v)] == primal_.weightRun ? primal_.weight[size_t(v)] : 1.0;
 }
 
 inline void DualSimplex::primalSetWeight(int v, double w) {
-  pWeight_[size_t(v)] = w;
-  pwStamp_[size_t(v)] = pwRun_;
+  primal_.weight[size_t(v)] = w;
+  primal_.weightStamp[size_t(v)] = primal_.weightRun;
 }
 
 // Limits, the refactor trigger and the primal-infeasibility exit at the
@@ -692,29 +692,29 @@ DualSimplex::LoopStep DualSimplex::primalPrice(PrimalLoop& L, PrimalPivot& P) {
     size_t k = 0;
     const bool exempt = !rayExemptList_.empty();  // Else the branch-free test
     const Phase2Test violated{s.status.data(), s.lower.data(), s.upper.data(), tolD_.data(), unboxedTol()};
-    for (size_t a = 0; a < pCand_.size(); ++a) {
-      const int v = pCand_[a];
+    for (size_t a = 0; a < primal_.cand.size(); ++a) {
+      const int v = primal_.cand[a];
       const double dj = s.d[size_t(v)];
       if (!(exempt ? phase2Violated(v) : violated(v, dj))) {
-        pInCand_[size_t(v)] = 0;
+        primal_.inCand[size_t(v)] = 0;
         continue;
       }
-      pCand_[k++] = v;
-      if (pRej_[size_t(v)]) continue;
+      primal_.cand[k++] = v;
+      if (primal_.rej[size_t(v)]) continue;
       const double score = cfg_.primalPricing == 1 ? dj * dj / primalWeight(v) : std::fabs(dj) / tolD_[size_t(v)];
       if (score > best || (score == best && v < q)) {
         best = score;
         q = v;
       }
     }
-    pCand_.resize(k);
+    primal_.cand.resize(k);
   }
   if (q < 0) {
     // Only candidates whose pivots were below the pivot tolerance are left
     // (primalPivotRow): the run ends there when each one's wrong sign is
     // within tolD (exemptSmallPivot), else it declines.
     bool rejected = false;
-    for (int32_t v : pRejList_)
+    for (int32_t v : primal_.rejList)
       if (phase2Violated(v) && !exemptSmallPivot(v)) rejected = true;
     if (rejected) {
       primalFailReason_ = Decline::kPivotRejected;
@@ -752,15 +752,15 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
     double thetaMax = s.upper[size_t(q)] - s.lower[size_t(q)];  // bound flip
     // Pass 1 keeps the blocking candidates (position, exact ratio) so
     // pass 2 scans only them (same expressions, same results).
-    if (prPos_.size() < size_t(ac)) {
-      prPos_.resize(size_t(ac));
-      prT_.resize(size_t(ac));
-      prRate_.resize(size_t(ac));
-      prTol_.resize(size_t(ac));
+    if (primal_.ratioPos.size() < size_t(ac)) {
+      primal_.ratioPos.resize(size_t(ac));
+      primal_.ratioT.resize(size_t(ac));
+      primal_.ratioRate.resize(size_t(ac));
+      primal_.ratioTol.resize(size_t(ac));
     }
-    int32_t* const cPos = prPos_.data();
-    double* const cT = prT_.data();
-    double* const cRate = prRate_.data();
+    int32_t* const cPos = primal_.ratioPos.data();
+    double* const cT = primal_.ratioT.data();
+    double* const cRate = primal_.ratioRate.data();
     int nc = 0;
     const int32_t* const head = s.head.data();
     double* const lo = s.lower.data();
@@ -782,36 +782,36 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
     // pivot tolerance do not block (as in primalCleanup); only the
     // branching scan has that threshold.
     int signChanges = 0;
-    const bool branchFree = (prBranchFree_ || (++prScans_ & 15) == 0) && !lastResort_;
+    const bool branchFree = (primal_.branchFree || (++primal_.scans & 15) == 0) && !lastResort_;
     const double rateMin = lastResort_ ? 1e-7 : 1e-9;
     if (branchFree) {
-      if (prPert_.size() < size_t(ac)) prPert_.resize(size_t(ac));
+      if (primal_.ratioPert.size() < size_t(ac)) primal_.ratioPert.resize(size_t(ac));
       int np = 0;
-      nc = primalRatioCandidates(ac, ai, av, dir, head, lo, up, xv, tolP, perturbNow, pbFlag_.data(), cPos, cRate, cT,
-                                 prTol_.data(), prPert_.data(), np, signChanges);
+      nc = primalRatioCandidates(ac, ai, av, dir, head, lo, up, xv, tolP, perturbNow, primal_.boundFlag.data(), cPos, cRate, cT,
+                                 primal_.ratioTol.data(), primal_.ratioPert.data(), np, signChanges);
       for (int k = 0; k < np; ++k) {
-        const int c = prPert_[size_t(k)];
+        const int c = primal_.ratioPert[size_t(k)];
         const int v = head[cPos[c]];
         const double tol = tolP[v];
         const double u = double(nextRandom(rng_) >> 11) * (1.0 / 9007199254740992.0);
-        pbFlag_[size_t(v)] = 1;
-        pbVar_.push_back(v);
+        primal_.boundFlag[size_t(v)] = 1;
+        primal_.boundVar.push_back(v);
         noteBoundCost(v);
         if (cRate[c] > 0) {
-          pbSide_.push_back(1);
-          pbBound_.push_back(lo[v]);
+          primal_.boundSide.push_back(1);
+          primal_.boundTrue.push_back(lo[v]);
           lo[v] -= (1 + u) * kPrimalPerturbScale * tol;
           cT[c] = xv[v] - lo[v];
         } else {
-          pbSide_.push_back(2);
-          pbBound_.push_back(up[v]);
+          primal_.boundSide.push_back(2);
+          primal_.boundTrue.push_back(up[v]);
           up[v] += (1 + u) * kPrimalPerturbScale * tol;
           cT[c] = xv[v] - up[v];
         }
         touchVar(v);
         ++counters_.boundPerturbations;
       }
-      thetaMax = primalRatioBound(nc, cRate, cT, prTol_.data(), thetaMax);
+      thetaMax = primalRatioBound(nc, cRate, cT, primal_.ratioTol.data(), thetaMax);
     } else {
       for (int a = 0; a < ac; ++a) {
         const int i = ai[a];
@@ -822,13 +822,13 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
         double t;
         if (rate > 0) {
           if (!(lo[v] > -kLpInf)) continue;
-          if (perturbNow && !pbFlag_[size_t(v)] && xv[v] - lo[v] <= tol) {
+          if (perturbNow && !primal_.boundFlag[size_t(v)] && xv[v] - lo[v] <= tol) {
             const double u = double(nextRandom(rng_) >> 11) * (1.0 / 9007199254740992.0);
-            pbFlag_[size_t(v)] = 1;
-            pbVar_.push_back(v);
+            primal_.boundFlag[size_t(v)] = 1;
+            primal_.boundVar.push_back(v);
             noteBoundCost(v);
-            pbSide_.push_back(1);
-            pbBound_.push_back(lo[v]);
+            primal_.boundSide.push_back(1);
+            primal_.boundTrue.push_back(lo[v]);
             lo[v] -= (1 + u) * kPrimalPerturbScale * tol;
             touchVar(v);
             ++counters_.boundPerturbations;
@@ -837,13 +837,13 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
           cT[nc] = (xv[v] - lo[v]) / rate;
         } else {
           if (!(up[v] < kLpInf)) continue;
-          if (perturbNow && !pbFlag_[size_t(v)] && up[v] - xv[v] <= tol) {
+          if (perturbNow && !primal_.boundFlag[size_t(v)] && up[v] - xv[v] <= tol) {
             const double u = double(nextRandom(rng_) >> 11) * (1.0 / 9007199254740992.0);
-            pbFlag_[size_t(v)] = 1;
-            pbVar_.push_back(v);
+            primal_.boundFlag[size_t(v)] = 1;
+            primal_.boundVar.push_back(v);
             noteBoundCost(v);
-            pbSide_.push_back(2);
-            pbBound_.push_back(up[v]);
+            primal_.boundSide.push_back(2);
+            primal_.boundTrue.push_back(up[v]);
             up[v] += (1 + u) * kPrimalPerturbScale * tol;
             touchVar(v);
             ++counters_.boundPerturbations;
@@ -857,7 +857,7 @@ void DualSimplex::primalRatio(PrimalLoop& L, PrimalPivot& P) {
         thetaMax = std::min(thetaMax, t);
       }
     }
-    if (branchFree) prBranchFree_ = 5 * int64_t(signChanges) > 2 * int64_t(ac);
+    if (branchFree) primal_.branchFree = 5 * int64_t(signChanges) > 2 * int64_t(ac);
     double bestAlpha = 0;
     if (thetaMax < kLpInf) {
       for (int c = 0; c < nc; ++c) {
@@ -975,11 +975,11 @@ DualSimplex::LoopStep DualSimplex::primalPivotRow(PrimalLoop& L, PrimalPivot& P)
       return LoopStep::kContinue;
     }
   }
-  if (std::fabs(acr) < 1e-7 && pRejList_.size() < 8) {
+  if (std::fabs(acr) < 1e-7 && primal_.rejList.size() < 8) {
     // Another entering candidate first (the run declined here).
     alphaCol_.clear();
-    pRej_[size_t(q)] = 1;
-    pRejList_.push_back(q);
+    primal_.rej[size_t(q)] = 1;
+    primal_.rejList.push_back(q);
     return LoopStep::kContinue;
   }
   if (std::fabs(acr) < 1e-7) {
@@ -1122,10 +1122,10 @@ void DualSimplex::primalUpdate(PrimalLoop& L, const PrimalPivot& P) {
       const int32_t* const rix = alphaRow_.index();
       const double inv2 = 1.0 / (acr * acr);
       double* const d = s.d.data();
-      double* const pw = pWeight_.data();
-      uint32_t* const pws = pwStamp_.data();
-      const uint8_t* const inCand = pInCand_.data();
-      const uint32_t run = pwRun_;
+      double* const pw = primal_.weight.data();
+      uint32_t* const pws = primal_.weightStamp.data();
+      const uint8_t* const inCand = primal_.inCand.data();
+      const uint32_t run = primal_.weightRun;
       const bool devex = cfg_.primalPricing == 1;
       const bool exempt = !rayExemptList_.empty();
       const Phase2Test violated{s.status.data(), s.lower.data(), s.upper.data(), tolD_.data(), unboxedTol()};
@@ -1153,7 +1153,7 @@ void DualSimplex::primalUpdate(PrimalLoop& L, const PrimalPivot& P) {
     s.status[size_t(p)] = s.lower[size_t(p)] == s.upper[size_t(p)] ? kVarFixed : toLower ? kVarLower : kVarUpper;
     if (q < n_) elig_.setEligible(q, false);
     if (p < n_ && s.status[size_t(p)] != kVarFixed) elig_.setEligible(p, true);
-    if (!pInCand_[size_t(p)] && phase2Violated(p)) primalAddCand(p);
+    if (!primal_.inCand[size_t(p)] && phase2Violated(p)) primalAddCand(p);
     primalClearRejected();
     factor_.update(r, q, alphaCol_);
   }
@@ -1191,7 +1191,7 @@ int DualSimplex::primalExit(PrimalLoop& L) {
   tau_.clear();
   primalClearRejected();
   if (code != 4) alphaCol_.clear();
-  if (!pbVar_.empty()) {
+  if (!primal_.boundVar.empty()) {
     removeBoundPerturbation();
     // Basics outside their true bounds: the dual loop finishes (the basis
     // is dual feasible when the run ended with code 0).
@@ -1235,8 +1235,8 @@ int DualSimplex::primalPhase2(const Request& req) {
   L.nm = n_ + m_;
   L.colNorm2 = lp_.colNorm2();
   L.exactWeights = primalExactWeightsRule();
-  if (!pCandComplete_) primalRebuild();
-  pCandComplete_ = false;  // maintained only inside this run
+  if (!primal_.candComplete) primalRebuild();
+  primal_.candComplete = false;  // maintained only inside this run
   primalClearRejected();
   // Devex reference framework: the nonbasics at the start of this run
   // (weights 1), stamped instead of cleared.

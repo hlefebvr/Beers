@@ -511,7 +511,7 @@ Result DualSimplex::solveFromBasisMin(const LpBasis& basis, const Request& reque
     }
     s.infeasList.resize(k);
     if (k == 0 && artCount_ == 0 && !needPhase1_) {
-      pCandComplete_ = false;
+      primal_.candComplete = false;
       ++counters_.primalEntries;
       counters_.extraCycles[kXColdEntry] += cycles() - entry0_;
       coldEntry_ = true;
@@ -708,7 +708,7 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
     if (applyCostEdits(edits) > 0) {
       costEditSolve_ = true;
       ++counters_.costEditSolves;
-      pCandComplete_ = wasDualFeasible;
+      primal_.candComplete = wasDualFeasible;
     }
   }
   dualFeasibleKnown_ = false;
@@ -763,11 +763,11 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
     }
     s.infeasList.resize(k);
     if (k == 0) {
-      const bool useCand = costEditSolve_ && pCandComplete_ && !primalMethod;
+      const bool useCand = costEditSolve_ && primal_.candComplete && !primalMethod;
       const bool dualInf = useCand ? candidatesDualInfeasible() : (!dualFeasible() || unboxedWrongSign());
       if (dualInf) {
         ++counters_.primalEntries;
-        if (!useCand) pCandComplete_ = false;
+        if (!useCand) primal_.candComplete = false;
         counters_.extraCycles[kXWarmEntry] += cycles() - entry0_;
         coldEntry_ = false;
         const int pc = primalPhase2(request);
@@ -784,7 +784,7 @@ Result DualSimplex::solveMin(const Edits& edits, const Request& request) {
   }
   if (costEditSolve_) {
     if (entryClean && rayExemptList_.empty() && !needPhase1_ && artCount_ == 0)
-      fixDualInfeasibilityIn(pCand_, true);
+      fixDualInfeasibilityIn(primal_.cand, true);
     else
       fixDualInfeasibility(true);
   }
