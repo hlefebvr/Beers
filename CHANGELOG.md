@@ -60,6 +60,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The KKT heuristics' shared units are classes of their own:
+  `HeuristicFacts` (effective bounds, leader twins, root dual bound, the
+  point-in-hand test), `CandidateInjector` (try, inject, KKT point
+  assembly) and `HeuristicReport` (table, attribution, heuristics report);
+  trees and output identical.
 - A pull request opened against `main`, the stable branch, is moved to
   `develop` by the `retarget-pr` workflow, except a `release/*` or
   `hotfix/*` branch and the owner's own; `CONTRIBUTING.md`, `RELEASING.md`
