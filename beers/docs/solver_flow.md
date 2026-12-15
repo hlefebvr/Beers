@@ -177,7 +177,7 @@ The stock MIP heuristics cannot produce complementarity-feasible points, so on m
 
 Dual simplex on the model with its strong-duality rows; primal simplex when every presolved cost is zero, since dual simplex then has nothing to steer by.
 
-The simplex solver of this and every other LP of the run is Beers LP, the project's own dual simplex, by default (`bilevel_simplex_solver=beers-lp`, [beers_lp.md](beers_lp.md)); `bilevel_simplex_solver=highs` selects the built-in HiGHS simplex instead. The interior-point solvers of the race below are not affected.
+The simplex solver of this and every other LP of the run is Beers LP, the project's own dual simplex, by default (`bilevel_simplex_solver=beers-lp`, [beers_lp.md](beers_lp.md)); `bilevel_simplex_solver=highs` selects the built-in HiGHS simplex instead. The IPX lane of the race below is not affected.
 
 When the strong-duality block solved its first LP, the root LP is warm-started from that basis instead (with the aggregated row basic, when there is one). Like every root started from a basis, that solve skips the LP presolve. The first LP's simplex iterations and work are counted as the root LP's: they are the yardstick of the root heuristics' work budget.
 

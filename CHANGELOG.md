@@ -606,6 +606,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Fixed
 
+- `beers --help` lists every branching rule `-b` accepts and says what
+  `-Q 0` does; the README and `solver_options.md` count 22 test-program
+  variables; the website no longer scrolls sideways on narrow screens and
+  names IPX as the root race's interior point lane.
 - Root reduced-cost fixing returns at once when an incumbent found since the
   last root LP evaluation (the complementarity LNS ladder's, say) has left the
   global domain infeasible, as RENS and RINS do; it ran on a copy of that

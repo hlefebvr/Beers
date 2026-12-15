@@ -55,7 +55,7 @@ export const phases = [
     steps: [
       {
         name: "Root LP",
-        gist: "Dual simplex, by default Beers LP, the project's own simplex solver, which answers every simplex solve of the run (<code>bilevel_simplex_solver</code>). From two threads up, the root's from-scratch LPs (the strong-duality block's first LP with the corner rows, then its extended formulation) race the dual simplex against the interior-point solvers once the dual takes longer than a second. When that first LP was solved, the root LP starts warm from its basis and is raced only when a row was appended after it.",
+        gist: "Dual simplex, by default Beers LP, the project's own simplex solver, which answers every simplex solve of the run (<code>bilevel_simplex_solver</code>). From two threads up, the root's from-scratch LPs (the strong-duality block's first LP with the corner rows, then its extended formulation) race the dual simplex against the IPX interior point solver once the dual takes longer than a second. When that first LP was solved, the root LP starts warm from its basis and is raced only when a row was appended after it.",
       },
       {
         name: "Find a first solution",

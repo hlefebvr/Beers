@@ -18,7 +18,7 @@ The `literature` preset sets 25 of them (the `literature` column of the
 table) and the option `bilevel_complementarity_branching_point=node`.
 
 **Environment variables.** The solver reads 84 `BEERS_*` variables and the
-test programs 36 more; each has a row in this file.
+test programs 22 more; each has a row in this file.
 
 | kind | count | names |
 |---|---|---|
@@ -26,7 +26,7 @@ test programs 36 more; each has a row in this file.
 | diagnostics and reports | 65 | the solver's other names: print, trace, dump and self-check switches that do not change a result |
 | test hooks read by the solver | 4 | `BEERS_TEST_PADM_LANES_SEQUENTIAL`, `BEERS_TEST_PADM_NODE_FREQ`, `BEERS_SD_CAPBOUND_MUT`, `BEERS_LAMBDA_CLEANUP_PV_INCR` |
 | verbosity of a library solve | 1 | `BEERS_VERBOSE` (the executable takes `-V` instead) |
-| read by test programs only | 36 | `BEERS_SDTEST_*` (5, `beers-test-sd-bound`), `BEERS_TEST_LP_*` (31, the Beers LP unit tests and replays) |
+| read by test programs only | 22 | `BEERS_SDTEST_*` (5, `beers-test-sd-bound`), `BEERS_TEST_LP_*` (17, the Beers LP unit tests and replays) |
 
 **Retired names.** 188 names stop the run at startup (exit 1): the 42 in the
 Replaces column of the feature-control table and the 146 listed after it, 10

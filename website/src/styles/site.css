@@ -93,7 +93,7 @@ header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; b
 .gh:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 section.page { padding-block: 48px 80px; }
-.stack { display: grid; gap: 56px; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px; }
 .sec-head { display: grid; gap: 10px; margin-bottom: 24px; }
 
 /* ---------- hero ---------- */
@@ -298,8 +298,7 @@ footer .badge { font-family: var(--f-mono); border: 1px solid var(--line); borde
   .settings dd { margin-bottom: 8px; }
 }
 @media (max-width: 560px) {
-  .top .wrap { flex-wrap: wrap; gap: 10px; }
-  .top .wrap { flex-wrap: nowrap; }
+  .top .wrap { flex-wrap: nowrap; gap: 10px; }
   .logo span.txt { display: none; }
   .gh span.txt { display: none; }
   .gh { padding: 6px; }
