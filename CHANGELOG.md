@@ -46,6 +46,10 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The engine's bound and cost edits from an edit log are built by one
+  function, `editsFromLog` (`beers/lp_iface/BeersLpEditLog.{h,cpp}`), for
+  the engine implementation's own engine, the node route and the cleanup
+  lane; trees identical (#510).
 - The simplex solve interface `BeersSimplexSolver` carries only what every
   implementation answers; the engine's retained states, own basis form,
   services answered from a retained state and own paths for hinted requests

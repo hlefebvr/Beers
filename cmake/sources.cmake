@@ -200,6 +200,7 @@ set(highs_sources
     ../beers/lp_iface/BeersLpRoutesReport.cpp
     ../beers/lp_iface/BeersLpRoute.cpp
     ../beers/lp_iface/BeersLpCleanupLane.cpp
+    ../beers/lp_iface/BeersLpEditLog.cpp
     ../beers/lp_iface/BeersLpStartStore.cpp
     ../beers/lp_iface/BeersSimplex.cpp
     ../beers/lp_iface/BeersSimplexServices.cpp

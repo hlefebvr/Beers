@@ -277,14 +277,7 @@ void BeersSimplex::runEngine(const HighsLp& lp, const HighsBasis* start,
       edits.full = true;
       edits.colCost = lp.col_cost_.data();
     } else {
-      for (LpIndex j : dirty_.list(0))
-        edits.cols.push_back(
-            {j, lp.col_lower_[size_t(j)], lp.col_upper_[size_t(j)]});
-      for (LpIndex i : dirty_.list(1))
-        edits.rows.push_back(
-            {i, lp.row_lower_[size_t(i)], lp.row_upper_[size_t(i)]});
-      for (LpIndex j : dirty_.list(2))
-        edits.costs.push_back({j, lp.col_cost_[size_t(j)]});
+      editsFromLog(dirty_, true, lp.col_cost_.data(), edits);
     }
     outcome.res = ds.solve(edits, req);
     lpRouteTallySmallPivotRestart(outcome.res.smallPivotRestart);

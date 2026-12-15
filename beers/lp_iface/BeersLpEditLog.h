@@ -1,6 +1,7 @@
 // Private to BeersLpRoutes: the edit bookkeeping both engine lanes
 // share -- the node route (cols, rows) and the cleanup lane (cols, rows,
-// costs).  MIT License.
+// costs) -- and the engine implementation's own engine (BeersSimplex:
+// cols, rows, costs) uses.  MIT License.
 #ifndef LP_IFACE_BEERS_LP_EDIT_LOG_H_
 #define LP_IFACE_BEERS_LP_EDIT_LOG_H_
 
@@ -10,6 +11,10 @@
 #include <vector>
 
 #include "beers/lp_iface/LpSolverTypes.h"
+
+namespace beers { namespace lp {
+struct Edits;
+}}
 
 // Width of the routes' counters indexed by LpStatus.
 constexpr int kLpStatusCount = int(LpStatus::kError) + 1;
@@ -105,6 +110,13 @@ class DirtySet {
 // units cover only 0.26-0.52 of native's ticks per iteration on the small
 // cleanup LPs, cancelling its 2.8-3.4x per-iteration speed.
 constexpr double kBeersLpTickScale = 0.59;
+
+// The engine edits of the entries the log lists, appended in its order:
+// the bounds of the columns (kind 0) and rows (kind 1), read from the
+// edits' own bound arrays (colLower .. rowUpper, set by the caller), and
+// with with_costs the costs of the columns of kind 2, read from col_cost.
+void editsFromLog(const DirtySet& dirty, bool with_costs,
+                  const double* col_cost, beers::lp::Edits& edits);
 
 // An engine's iteration solve work (BasisFactor::iterationWork, cumulative
 // per workspace) charged since the last charge; a smaller figure than the

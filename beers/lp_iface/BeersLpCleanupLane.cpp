@@ -216,12 +216,7 @@ bool BeersLpCleanupLane::solve(const LpSolveRequest& request,
       edits_.colCost = col_cost;
       ++stats_.full_edits;
     } else {
-      for (LpIndex j : dirty_.list(0))
-        edits_.cols.push_back({j, col_lower[size_t(j)], col_upper[size_t(j)]});
-      for (LpIndex i : dirty_.list(1))
-        edits_.rows.push_back({i, row_lower[size_t(i)], row_upper[size_t(i)]});
-      for (LpIndex j : dirty_.list(2))
-        edits_.costs.push_back({j, col_cost[size_t(j)]});
+      editsFromLog(dirty_, true, col_cost, edits_);
       stats_.edits_col += LpCount(edits_.cols.size());
       stats_.edits_row += LpCount(edits_.rows.size());
       stats_.edits_cost += LpCount(edits_.costs.size());

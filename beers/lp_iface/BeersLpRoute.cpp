@@ -364,10 +364,8 @@ void BeersLpRoutes::BeersLpRoute::buildEdits(bool incremental) {
     edits.full = true;
     return;
   }
-  for (LpIndex j : dirty.list(0))
-    edits.cols.push_back({j, col_lower[size_t(j)], col_upper[size_t(j)]});
-  for (LpIndex i : dirty.list(1))
-    edits.rows.push_back({i, row_lower[size_t(i)], row_upper[size_t(i)]});
+  // (the node route's log has no cost kind)
+  editsFromLog(dirty, false, nullptr, edits);
 }
 
 bool BeersLpRoutes::BeersLpRoute::buildEditsSince(uint64_t epoch) {

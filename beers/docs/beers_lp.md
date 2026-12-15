@@ -156,7 +156,7 @@ Route units (`beers/lp_iface/`; all but `BeersLpRoutes.h` private to
 | `BeersLpNodeState.h` | `BeersLpNodeState`: one engine state (status mapping, basis tags, exports, the cached status hash and the edit-log epoch; accessor `engine()`); `LpStatusHash`, `lpBasisStatusHash` (the one status hash) |
 | `BeersLpStartStore.{h,cpp}` | `BeersLpStartStore`: the checkpoint cache, the kept starts, the honest tally and the memory check, its `Stats` |
 | `BeersLpCleanupLane.{h,cpp}` | `BeersLpCleanupLane` and `BeersLpCleanupStats` |
-| `BeersLpEditLog.h` | `DirtySet` (the edit log of both lanes), `WorkMeter` (charged work per solve), `kLpStatusCount` |
+| `BeersLpEditLog.{h,cpp}` | `DirtySet` (the edit log of both lanes and of the engine implementation's own engine), `editsFromLog` (the engine edits of such a log), `WorkMeter` (charged work per solve), `kLpStatusCount` |
 
 MIP-side units that drive the routes: `HighsLpRelaxation` (`setBeersLp*Context`,
 `beersLpProbe*`, the face lane `FaceLaneEnv`),
