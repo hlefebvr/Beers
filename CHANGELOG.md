@@ -60,6 +60,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   unused `--solver-backend` is gone.
 - The banner and `beers --version` read "Beers <version>", without the
   HiGHS version; the README and the website credit HiGHS.
+- Website: the Tap list lists the exit codes in numeric order and opens
+  with "Pour your own", three commands that set switches with `-o`, an
+  options file and a preset.
 - The public pair branching header `beers/mip/ComplementarityBranching.h`
   reaches 4 headers instead of 100: the pair value struct has its own header,
   `beers/mip/ComplementarityPairValue.h`, and the branching header no longer

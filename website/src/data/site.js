@@ -18,6 +18,7 @@ export const spills = [
 
 export const exitCodes = [
   [0, "Cheers", "Proven optimal"],
+  [1, "Wrong bar", "No result: usage error, missing instance, exception"],
   [2, "Empty glass", "Proven infeasible, including a follower that some leader choice leaves unbounded. A valid answer, not a failure"],
   [3, "Last call", "Time limit reached; there may be an incumbent"],
   [4, "Gone flat", "Numerical trouble or another solve error; no result is reported"],
@@ -26,7 +27,6 @@ export const exitCodes = [
   [9, "Round reached", "Objective target reached: the incumbent is at least as good as the target, and the bound is valid"],
   [10, "Bottomless glass", "Unbounded relaxation; the bilevel problem is not decided, bound -inf, an incumbent may exist"],
   [11, "Open tap", "Proven unbounded: a model that solves as a plain LP (lower level resolved by presolve) has a ray; bound -inf, no incumbent"],
-  [1, "Wrong bar", "No result: usage error, missing instance, exception"],
 ];
 
 export const flags = [
@@ -44,6 +44,12 @@ export const flags = [
 export const quickStart = `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/bin/beers -i path/to/instance -t 300`;
+
+// The Tap list's example: the three ways to set a switch (without comments,
+// for the copy button; the page shows them with comments).
+export const tapQuickStart = `beers -i inst -t 300 -j 4 -o bilevel_padm_node=off
+beers -i inst --options-file my-blend.opt
+beers -i inst --preset literature -C root`;
 
 // The documents worth pointing a reader or an agent at, in the order to read them.
 const docs = "https://github.com/thkleinert/Beers/blob/main/";
