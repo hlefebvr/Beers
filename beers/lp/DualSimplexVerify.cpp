@@ -104,34 +104,34 @@ void DualSimplex::crossCheckVerify(bool incrementalOk) {
   // Everything verifyFullPass writes besides scratch.
   const DualState state = state_;
   const Counters counters = counters_;
-  const bool baseValid = vBaseValid_;
-  const int sinceFull = vSinceFull_;
-  const std::vector<double> act = vAct_, actAbs = vActAbs_, x = vX_;
-  const std::vector<int32_t> upd = vUpd_;
-  const double obj = vObj_, objC = vObjC_, objErr = verifyObjErr_;
-  const std::vector<uint8_t> varFlag = vVarFlag_, rowFlag = vRowFlag_;
-  const std::vector<int32_t> dirtyVars = vDirtyVars_, dirtyRows = vDirtyRows_;
-  const std::vector<double> d = vD_, dAllow = vDAllow_, dErr = vDErr_, y = vY_;
+  const bool baseValid = verify_.baseValid;
+  const int sinceFull = verify_.sinceFull;
+  const std::vector<double> act = verify_.act, actAbs = verify_.actAbs, x = verify_.x;
+  const std::vector<int32_t> upd = verify_.upd;
+  const double obj = verify_.obj, objC = verify_.objC, objErr = verifyObjErr_;
+  const std::vector<uint8_t> varFlag = verify_.varFlag, rowFlag = verify_.rowFlag;
+  const std::vector<int32_t> dirtyVars = verify_.dirtyVars, dirtyRows = verify_.dirtyRows;
+  const std::vector<double> d = verify_.d, dAllow = verify_.dAllow, dErr = verify_.dErr, y = verify_.y;
   const bool fullOk = verifyFullPass();
   state_ = state;
   counters_ = counters;
-  vBaseValid_ = baseValid;
-  vSinceFull_ = sinceFull;
-  vAct_ = act;
-  vActAbs_ = actAbs;
-  vX_ = x;
-  vUpd_ = upd;
-  vObj_ = obj;
-  vObjC_ = objC;
+  verify_.baseValid = baseValid;
+  verify_.sinceFull = sinceFull;
+  verify_.act = act;
+  verify_.actAbs = actAbs;
+  verify_.x = x;
+  verify_.upd = upd;
+  verify_.obj = obj;
+  verify_.objC = objC;
   verifyObjErr_ = objErr;
-  vVarFlag_ = varFlag;
-  vRowFlag_ = rowFlag;
-  vDirtyVars_ = dirtyVars;
-  vDirtyRows_ = dirtyRows;
-  vD_ = d;
-  vDAllow_ = dAllow;
-  vDErr_ = dErr;
-  vY_ = y;
+  verify_.varFlag = varFlag;
+  verify_.rowFlag = rowFlag;
+  verify_.dirtyVars = dirtyVars;
+  verify_.dirtyRows = dirtyRows;
+  verify_.d = d;
+  verify_.dAllow = dAllow;
+  verify_.dErr = dErr;
+  verify_.y = y;
   ++g_crossChecks;
   if (incrementalOk && !fullOk) ++g_crossUnsound;
   if (!incrementalOk && fullOk) ++g_crossConservative;
@@ -140,16 +140,16 @@ void DualSimplex::crossCheckVerify(bool incrementalOk) {
 bool DualSimplex::verifyOptimal() {
   const bool polished = polishCheckClean_;
   polishCheckClean_ = false;
-  if (cfg_.incrementalVerify && vBaseValid_ && vSinceFull_ < kVerifyFullPeriod) {
+  if (cfg_.incrementalVerify && verify_.baseValid && verify_.sinceFull < kVerifyFullPeriod) {
     const int r = verifyIncremental();
     if (r >= 0 && g_verifyCrossCheck.load(std::memory_order_relaxed)) crossCheckVerify(r == 1);
     if (r >= 0) {
-      polishClean_ = r == 1 && polished && vBaseValid_;
+      polishClean_ = r == 1 && polished && verify_.baseValid;
       return r == 1;
     }
   }
   const bool ok = verifyFullPass();
-  polishClean_ = ok && polished && vBaseValid_;
+  polishClean_ = ok && polished && verify_.baseValid;
   return ok;
 }
 
@@ -193,59 +193,59 @@ int DualSimplex::verifyIncremental() {
     fullWork = std::min(fullWork, dualWork + primalWork + n_ + m_);
   }
   const int64_t limit = int64_t(kVerifyFullFraction * double(fullWork));
-  vRows_.clear();
-  vCols_.clear();
+  verify_.rows.clear();
+  verify_.cols.clear();
   auto addRow = [&](int i) {
-    if (!vActRow_[size_t(i)]) {
-      vActRow_[size_t(i)] = 1;
-      vRows_.push_back(i);
+    if (!verify_.actRow[size_t(i)]) {
+      verify_.actRow[size_t(i)] = 1;
+      verify_.rows.push_back(i);
     }
   };
   int64_t work = 0;
   auto addCol = [&](int j) {
-    if (!vColStamp_[size_t(j)]) {
-      vColStamp_[size_t(j)] = 1;
-      vCols_.push_back(j);
+    if (!verify_.colStamp[size_t(j)]) {
+      verify_.colStamp[size_t(j)] = 1;
+      verify_.cols.push_back(j);
       work += 1 + cs[j + 1] - cs[j];
     }
   };
   // Collect the columns to recheck first (their recomputation dominates);
   // give up early when the full pass is cheaper.
-  for (int32_t v : vDirtyVars_)
+  for (int32_t v : verify_.dirtyVars)
     if (v < n_) {
       addCol(v);
       work += cs[v + 1] - cs[v];
     }
   // Rows whose dual moved: row-wise delta updates of the verified reduced
   // costs (work = the rows' lengths).
-  for (int32_t i : vDirtyRows_) {
+  for (int32_t i : verify_.dirtyRows) {
     work += rs[i + 1] - rs[i];
     if (work > limit) break;
   }
   if (work > limit) {
-    for (int32_t j : vCols_) vColStamp_[size_t(j)] = 0;
-    vCols_.clear();
+    for (int32_t j : verify_.cols) verify_.colStamp[size_t(j)] = 0;
+    verify_.cols.clear();
     counters_.cycles[kCycVerify] += cycles() - t0;
     return -1;
   }
   ++counters_.verifications;
   constexpr double kU = 1.1102230246251565e-16;
   unsigned badAll = 0;
-  double* const act = vAct_.data();
-  double* const actAbs = vActAbs_.data();
-  int32_t* const upd = vUpd_.data();
+  double* const act = verify_.act.data();
+  double* const actAbs = verify_.actAbs.data();
+  int32_t* const upd = verify_.upd.data();
   CompSum obj;
-  obj.s = vObj_;
-  obj.c = vObjC_;
-  for (int32_t v : vDirtyVars_) {
-    vVarFlag_[size_t(v)] = 0;
+  obj.s = verify_.obj;
+  obj.c = verify_.objC;
+  for (int32_t v : verify_.dirtyVars) {
+    verify_.varFlag[size_t(v)] = 0;
     if (v >= n_) {
       addRow(v - n_);
       continue;
     }
     const double xj = s.x[size_t(v)];
     badAll |= unsigned(outside(xj, s.lower[size_t(v)], s.upper[size_t(v)], tolP_[size_t(v)]));
-    const double xo = vX_[size_t(v)];
+    const double xo = verify_.x[size_t(v)];
     if (xj != xo) {
       const double dx = xj - xo;
       const double c = s.cost[size_t(v)];
@@ -261,29 +261,29 @@ int DualSimplex::verifyIncremental() {
         ++upd[i];
         addRow(i);
       }
-      vX_[size_t(v)] = xj;
+      verify_.x[size_t(v)] = xj;
     }
   }
-  vDirtyVars_.clear();
+  verify_.dirtyVars.clear();
   // Delta updates: d_j^v -= a_ij (y_i - y_i^v) for the non-fixed columns
   // not recomputed fresh; each update's rounding is charged to the column
   // (2 u (|a_ij| (|y_i| + |y_i^v|) + |d_j|)), and a column whose charged
   // drift exceeds kDeltaDriftFraction * tolD_j is recomputed fresh instead.
-  vDeltaCols_.clear();
+  verify_.deltaCols.clear();
   {
     // The arrays through local pointers (the stamp stores are byte
     // stores, which otherwise force every member pointer to be reloaded);
     // the same operations per entry in the same order.
-    double* const vD = vD_.data();
-    double* const vErr = vDErr_.data();
-    uint8_t* const stamp = vColStamp_.data();
+    double* const vD = verify_.d.data();
+    double* const vErr = verify_.dErr.data();
+    uint8_t* const stamp = verify_.colStamp.data();
     const uint8_t* const stat = s.status.data();
     const double* const rv = lp_.rowValue();
     const double* const sd = s.d.data();
     const double* const scost = s.cost.data();
-    double* const vy = vY_.data();
-    uint8_t* const rowFlag = vRowFlag_.data();
-    for (int32_t i : vDirtyRows_) {
+    double* const vy = verify_.y.data();
+    uint8_t* const rowFlag = verify_.rowFlag.data();
+    for (int32_t i : verify_.dirtyRows) {
       rowFlag[size_t(i)] = 0;
       addRow(i);
       const size_t li = size_t(n_ + i);
@@ -303,22 +303,22 @@ int DualSimplex::verifyIncremental() {
         vErr[j] += 2 * kU * (std::fabs(a) * ymag + std::fabs(nd));
         if (sj == 0) {
           stamp[j] = 2;
-          vDeltaCols_.push_back(j);
+          verify_.deltaCols.push_back(j);
         }
       }
     }
   }
-  vDirtyRows_.clear();
-  for (int32_t j : vDeltaCols_) {
-    if (vDErr_[size_t(j)] > kDeltaDriftFraction * tolD_[size_t(j)]) {
-      vColStamp_[size_t(j)] = 0;
+  verify_.dirtyRows.clear();
+  for (int32_t j : verify_.deltaCols) {
+    if (verify_.dErr[size_t(j)] > kDeltaDriftFraction * tolD_[size_t(j)]) {
+      verify_.colStamp[size_t(j)] = 0;
       addCol(j);  // fresh below
       continue;
     }
-    vColStamp_[size_t(j)] = 0;
+    verify_.colStamp[size_t(j)] = 0;
     const uint8_t st = s.status[size_t(j)];
-    const double dj = vD_[size_t(j)];
-    const double tolD = tolD_[size_t(j)] + vDAllow_[size_t(j)] + vDErr_[size_t(j)];
+    const double dj = verify_.d[size_t(j)];
+    const double tolD = tolD_[size_t(j)] + verify_.dAllow[size_t(j)] + verify_.dErr[size_t(j)];
     badAll |= unsigned(dualViolated(st, dj, tolD) && !rayExempt(j, dj));
     s.d[size_t(j)] = st == kVarBasic ? 0.0 : dj;
     if (((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) &&
@@ -326,8 +326,8 @@ int DualSimplex::verifyIncremental() {
       s.wrongSign.push_back(j);
   }
   // Reduced costs of the affected columns, as in the full pass.
-  for (int32_t j : vCols_) {
-    vColStamp_[size_t(j)] = 0;
+  for (int32_t j : verify_.cols) {
+    verify_.colStamp[size_t(j)] = 0;
     const uint8_t st = s.status[size_t(j)];
     const double cj = s.cost[size_t(j)];
     double dj = cj, mag = std::fabs(cj);
@@ -340,9 +340,9 @@ int DualSimplex::verifyIncremental() {
     const double allow = double(cs[j + 1] - cs[j] + 64) * kU * mag;
     const double tolD = tolD_[size_t(j)] + allow;
     badAll |= unsigned(dualViolated(st, dj, tolD) && !rayExempt(j, dj));
-    vD_[size_t(j)] = dj;
-    vDAllow_[size_t(j)] = allow;
-    vDErr_[size_t(j)] = 0;
+    verify_.d[size_t(j)] = dj;
+    verify_.dAllow[size_t(j)] = allow;
+    verify_.dErr[size_t(j)] = 0;
     const double keep = s.d[size_t(j)];
     s.d[size_t(j)] = st == kVarBasic ? 0.0 : st == kVarFixed ? keep : dj;
     if (((st == kVarLower && dj < 0) || (st == kVarUpper && dj > 0)) &&
@@ -352,8 +352,8 @@ int DualSimplex::verifyIncremental() {
   // Activities and logical signs of the affected rows.
   const int32_t* const rowNnz = rowNnz_.data();
   double objErr = 0;
-  for (int32_t i : vRows_) {
-    vActRow_[size_t(i)] = 0;
+  for (int32_t i : verify_.rows) {
+    verify_.actRow[size_t(i)] = 0;
     const int v = n_ + i;
     const double tol = tolP_[size_t(v)] + double(rowNnz[i] + 64 + 4 * int64_t(upd[i])) * kU * actAbs[i];
     badAll |=
@@ -367,13 +367,13 @@ int DualSimplex::verifyIncremental() {
   const bool ok = badAll == 0;
   if (ok) {
     s.objective = obj.value();
-    vObj_ = obj.s;
-    vObjC_ = obj.c;
-    ++vSinceFull_;
+    verify_.obj = obj.s;
+    verify_.objC = obj.c;
+    ++verify_.sinceFull;
   } else {
     // A violation found from updated sums is settled by the full pass
     // (fresh sums), not declared here.
-    vBaseValid_ = false;
+    verify_.baseValid = false;
   }
   counters_.cycles[kCycVerify] += cycles() - t0;
   return ok ? 1 : -1;
@@ -446,9 +446,9 @@ bool DualSimplex::verifyFullPass() {
     const double allowD = double(e1 - b + 64) * kU * mag;
     const double tolD = tolD_[size_t(j)] + allowD;
     badAll |= unsigned(dualViolated(st, dj, tolD) && !rayExempt(j, dj));
-    vD_[size_t(j)] = dj;
-    vDAllow_[size_t(j)] = allowD;
-    vDErr_[size_t(j)] = 0;
+    verify_.d[size_t(j)] = dj;
+    verify_.dAllow[size_t(j)] = allowD;
+    verify_.dErr[size_t(j)] = 0;
     if (st != kVarBasic) {
       s.d[size_t(j)] = dj;
       // The fresh value may be wrong-signed within tolerance where the
@@ -483,15 +483,15 @@ bool DualSimplex::verifyFullPass() {
     // Base of the incremental verification (logical costs are 0 here: no
     // shifts at an Optimal).
     if (cfg_.incrementalVerify && s.shifted.empty()) {
-      vAct_.swap(actScratch_);
-      vActAbs_.swap(actAbsScratch_);
-      std::copy(yScratch_.begin(), yScratch_.begin() + m_, vY_.begin());
-      for (int j = 0; j < n_; ++j) vX_[size_t(j)] = s.x[size_t(j)];
-      std::fill(vUpd_.begin(), vUpd_.end(), 0);
-      vObj_ = obj.s;
-      vObjC_ = obj.c;
-      vSinceFull_ = 0;
-      vBaseValid_ = true;
+      verify_.act.swap(actScratch_);
+      verify_.actAbs.swap(actAbsScratch_);
+      std::copy(yScratch_.begin(), yScratch_.begin() + m_, verify_.y.begin());
+      for (int j = 0; j < n_; ++j) verify_.x[size_t(j)] = s.x[size_t(j)];
+      std::fill(verify_.upd.begin(), verify_.upd.end(), 0);
+      verify_.obj = obj.s;
+      verify_.objC = obj.c;
+      verify_.sinceFull = 0;
+      verify_.baseValid = true;
     }
   } else {
     ++counters_.verifyFailures;

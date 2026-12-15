@@ -315,7 +315,7 @@ bool DualSimplex::activateRows(const Checkpoint& cp) {
   // dirty dual rows), so the base stays exact for everything else.  O(n+m)
   // compares against the O(nnz) full pass.  Cold restores (refactor from
   // statuses) and exchange restores keep the full pass.
-  if (vBaseValid_ && cfg_.incrementalVerify) {
+  if (verify_.baseValid && cfg_.incrementalVerify) {
     const DualState& a = state_;
     const DualState& b = src;
     const int nm = n_ + m_;

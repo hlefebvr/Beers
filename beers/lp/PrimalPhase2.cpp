@@ -398,16 +398,16 @@ void DualSimplex::setBaseCost(int j, double c) {
     costEdited_[size_t(j)] = 1;
     costEditList_.push_back(j);
   }
-  if (vBaseValid_) {
+  if (verify_.baseValid) {
     // The verified objective is sum base cost * verified value: keep it so
     // for the new cost; the column's reduced cost is rechecked fresh.
     CompSum o;
-    o.s = vObj_;
-    o.c = vObjC_;
-    o.add(c * vX_[size_t(j)]);
-    o.add(-old * vX_[size_t(j)]);
-    vObj_ = o.s;
-    vObjC_ = o.c;
+    o.s = verify_.obj;
+    o.c = verify_.objC;
+    o.add(c * verify_.x[size_t(j)]);
+    o.add(-old * verify_.x[size_t(j)]);
+    verify_.obj = o.s;
+    verify_.objC = o.c;
     touchVar(j);
   }
 }
@@ -455,7 +455,7 @@ int DualSimplex::applyCostEdits(const Edits& edits) {
   if (rowRhs_.count() > 0 || !rowRhs_.indexed()) {
     factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
     price(rho_);
-    if (vBaseValid_) {
+    if (verify_.baseValid) {
       const int32_t* const ri = rho_.index();
       for (int a = 0, c = rho_.count(); a < c; ++a) touchDualRow(ri[a]);
     }
@@ -913,7 +913,7 @@ DualSimplex::LoopStep DualSimplex::primalFlipOrRay(PrimalLoop& L, PrimalPivot& P
     const double step = dir * range;
     // The verification touches (touchPositions, then q) in the same
     // pass, in the same order.
-    const bool touch = vBaseValid_;
+    const bool touch = verify_.baseValid;
     const int32_t* const head = s.head.data();
     double* const xv = s.x.data();
     const double* const lo = s.lower.data();
@@ -922,7 +922,7 @@ DualSimplex::LoopStep DualSimplex::primalFlipOrRay(PrimalLoop& L, PrimalPivot& P
     const double* const tolP = tolP_.data();
     double* const iv = s.infeasVal.data();
     uint8_t* const inList = s.inList.data();
-    const uint8_t* const vflag = touch ? vVarFlag_.data() : nullptr;
+    const uint8_t* const vflag = touch ? verify_.varFlag.data() : nullptr;
     double obj = s.objective;  // Register accumulation
     for (int a = 0; a < ac; ++a) {
       const int i = ai[a];
@@ -1038,7 +1038,7 @@ void DualSimplex::primalUpdate(PrimalLoop& L, const PrimalPivot& P) {
   {
     CycleScope us_(counters_.primalCycles[kPrimUpdate]);
     const double thetaD = s.d[size_t(q)] / acr;
-    const bool touch = vBaseValid_;
+    const bool touch = verify_.baseValid;
     if (touch) {
       if (thetaD != 0) {
         const int32_t* const rri = rho_.index();
@@ -1073,7 +1073,7 @@ void DualSimplex::primalUpdate(PrimalLoop& L, const PrimalPivot& P) {
       // entry.  The list appends and first touches are rare.
       double* const iv = s.infeasVal.data();
       uint8_t* const inList = s.inList.data();
-      const uint8_t* const vflag = touch ? vVarFlag_.data() : nullptr;
+      const uint8_t* const vflag = touch ? verify_.varFlag.data() : nullptr;
       double obj = s.objective;  // Register accumulation
       for (int a = 0; a < ac; ++a) {
         const int i = ai[a];

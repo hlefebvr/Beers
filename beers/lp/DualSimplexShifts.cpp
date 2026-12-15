@@ -325,7 +325,7 @@ bool DualSimplex::removeShifts() {
     PassScope p_(counters_, kPassShiftRemovalPrice);
     factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
     if (!priceRows(rho_)) price(rho_);
-    if (vBaseValid_) {
+    if (verify_.baseValid) {
       const int32_t* const ri = rho_.index();
       for (int a = 0, c = rho_.count(); a < c; ++a) touchDualRow(ri[a]);
     }

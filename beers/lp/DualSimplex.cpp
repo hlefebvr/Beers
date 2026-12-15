@@ -716,7 +716,7 @@ void DualSimplex::perturbAtEntry(bool repair) {
       factor_.solveRow(rowRhs_, rho_, SolveClass::kOther);
       if (!priceRows(rho_)) price(rho_);
     }
-    if (vBaseValid_) {
+    if (verify_.baseValid) {
       const int32_t* const ri = rho_.index();
       for (int a = 0, c = rho_.count(); a < c; ++a) touchDualRow(ri[a]);
     }
@@ -1109,9 +1109,9 @@ DualSimplex::LoopStep DualSimplex::optimalityExit(IterLoop& L) {
     // beyond the polish tolerance; the marking pass below runs only
     // when one is (with no violator it writes the zeros already there).
     bool full = true;
-    if (polishClean_ && vBaseValid_) {
+    if (polishClean_ && verify_.baseValid) {
       full = false;
-      for (const int32_t v : vDirtyVars_)
+      for (const int32_t v : verify_.dirtyVars)
         if (s.status[size_t(v)] == kVarBasic &&
             DualState::violation(s.x[size_t(v)], s.lower[size_t(v)], s.upper[size_t(v)],
                                  kPolishFraction * tolP_[size_t(v)]) > 0) {
@@ -1845,7 +1845,7 @@ void DualSimplex::updateIterate(IterLoop& L, Pivot& P) {
   {
     CycleScope us_(counters_.extraCycles[kXUpdates]);
     // Dual update.
-    if (vBaseValid_) {
+    if (verify_.baseValid) {
       // Verification base: y moves on supp(rho) (and on the rows of a
       // logical p / q); x moves on supp(alphaCol) and at p, q.
       if (thetaD != 0) {

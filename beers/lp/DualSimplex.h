@@ -1059,29 +1059,29 @@ class DualSimplex {
   void crossCheckVerify(bool incrementalOk);
   bool badCostEdit(const Edits& edits) const;
   void invalidateVerifyBase() {
-    if (!vBaseValid_) return;
-    vBaseValid_ = false;
-    for (int32_t v : vDirtyVars_) vVarFlag_[size_t(v)] = 0;
-    for (int32_t i : vDirtyRows_) vRowFlag_[size_t(i)] = 0;
-    vDirtyVars_.clear();
-    vDirtyRows_.clear();
+    if (!verify_.baseValid) return;
+    verify_.baseValid = false;
+    for (int32_t v : verify_.dirtyVars) verify_.varFlag[size_t(v)] = 0;
+    for (int32_t i : verify_.dirtyRows) verify_.rowFlag[size_t(i)] = 0;
+    verify_.dirtyVars.clear();
+    verify_.dirtyRows.clear();
   }
   // Records a variable whose value, bounds, status or reduced cost changed.
   void touchVar(int v) {
-    if (vBaseValid_ && !vVarFlag_[size_t(v)]) {
-      vVarFlag_[size_t(v)] = 1;
-      vDirtyVars_.push_back(v);
+    if (verify_.baseValid && !verify_.varFlag[size_t(v)]) {
+      verify_.varFlag[size_t(v)] = 1;
+      verify_.dirtyVars.push_back(v);
     }
   }
   // Records a row whose dual y_i changed.
   void touchDualRow(int i) {
-    if (vBaseValid_ && !vRowFlag_[size_t(i)]) {
-      vRowFlag_[size_t(i)] = 1;
-      vDirtyRows_.push_back(i);
+    if (verify_.baseValid && !verify_.rowFlag[size_t(i)]) {
+      verify_.rowFlag[size_t(i)] = 1;
+      verify_.dirtyRows.push_back(i);
     }
   }
   void touchPositions(const IndexedVector& byPosition) {
-    if (!vBaseValid_) return;
+    if (!verify_.baseValid) return;
     const int32_t* const idx = byPosition.index();
     for (int a = 0, c = byPosition.count(); a < c; ++a) touchVar(state_.head[size_t(idx[a])]);
   }
@@ -1544,18 +1544,53 @@ class DualSimplex {
   // Incremental verification base (valid after a successful full pass):
   // A x and sum |a_ij x_j| per row, structural values and c^T x at the last
   // verification, update counts per row since the full pass.
-  bool vBaseValid_ = false;
-  int vSinceFull_ = 0;
-  std::vector<double> vAct_, vActAbs_, vX_;
-  std::vector<int32_t> vUpd_;
-  double vObj_ = 0, vObjC_ = 0;
-  std::vector<uint8_t> vVarFlag_, vRowFlag_, vColStamp_, vActRow_;
-  std::vector<int32_t> vDirtyVars_, vDirtyRows_, vCols_, vRows_;
-  // Verified reduced costs d_j^v (structurals), the full pass's rounding
-  // allowance at their last fresh computation, the charged drift of the
-  // delta updates since, and the verified row duals y^v.
-  std::vector<double> vD_, vDAllow_, vDErr_, vY_;
-  std::vector<int32_t> vDeltaCols_;
+  struct VerifyState {
+    bool baseValid = false;
+    int sinceFull = 0;
+    std::vector<double> act, actAbs, x;
+    std::vector<int32_t> upd;
+    double obj = 0, objC = 0;
+    std::vector<uint8_t> varFlag, rowFlag, colStamp, actRow;
+    std::vector<int32_t> dirtyVars, dirtyRows, cols, rows;
+    // Verified reduced costs d_j^v (structurals), the full pass's rounding
+    // allowance at their last fresh computation, the charged drift of the
+    // delta updates since, and the verified row duals y^v.
+    std::vector<double> d, dAllow, dErr, y;
+    std::vector<int32_t> deltaCols;
+    // Sizing at load (n columns, m rows): no base, every array zero.
+    void reset(int n, int m) {
+      const size_t nm = size_t(n) + size_t(m);
+      baseValid = false;
+      sinceFull = 0;
+      dirtyVars.clear();
+      dirtyRows.clear();
+      act.assign(size_t(m), 0.0);
+      actAbs.assign(size_t(m), 0.0);
+      upd.assign(size_t(m), 0);
+      x.assign(size_t(n), 0.0);
+      varFlag.assign(nm, 0);
+      rowFlag.assign(size_t(m), 0);
+      colStamp.assign(size_t(n), 0);
+      actRow.assign(size_t(m), 0);
+      d.assign(size_t(n), 0.0);
+      dAllow.assign(size_t(n), 0.0);
+      dErr.assign(size_t(n), 0.0);
+      y.assign(size_t(m), 0.0);
+    }
+    // Sizing after a row event (the base is already invalid): the row and
+    // variable arrays for m rows; the column arrays keep their n entries.
+    void resizeRows(int n, int m) {
+      const size_t nm = size_t(n) + size_t(m);
+      sinceFull = 0;
+      act.assign(size_t(m), 0.0);
+      actAbs.assign(size_t(m), 0.0);
+      upd.assign(size_t(m), 0);
+      varFlag.assign(nm, 0);
+      rowFlag.assign(size_t(m), 0);
+      actRow.assign(size_t(m), 0);
+      y.assign(size_t(m), 0.0);
+    }
+  } verify_;
   std::vector<uint8_t> rejected_;  // m: rows rejected in this solve
   std::vector<int32_t> rejectedList_;
   std::vector<int32_t> refactorScratch_;
@@ -1707,7 +1742,7 @@ class DualSimplex {
   bool perturbCandValid_ = false;
   // Polish check: the last successful verification followed a polish
   // check that found no basic beyond kPolishFraction * tolP (polishClean_),
-  // so the next check needs only the basics changed since (vDirtyVars_).
+  // so the next check needs only the basics changed since (verify_.dirtyVars).
   // polishCheckClean_ hands the result of this pass's check to the
   // verification right after it (consumed there).
   bool polishClean_ = false;
