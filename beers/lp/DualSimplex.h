@@ -1279,55 +1279,70 @@ class DualSimplex {
   // one of its rows (farkasRepairColumn), and the repaired vector checked.
   // relativeDrop false: the nonbasic logical entries below kFarkasDropRel *
   // max|ybar| that pair with a finite bound are kept (the vector as given,
-  // up to the entries the check must drop); farkasRelativeDrops_ tells
+  // up to the entries the check must drop); farkas_.relativeDrops tells
   // whether the last check dropped any such entry.
   Farkas farkasCheck(int p, double sign, const int8_t* keepPos, bool relativeDrop = true);
-  bool farkasRelativeDrops_ = false;
   // Cancels z_j of a voiding column through one of its rows (see the
   // definition); at most kFarkasRepairs per check.
   bool farkasRepairColumn(int j, double zj);
   static constexpr int kFarkasRepairs = 4;
-  // Of the last finite farkasTest ray, in scaled units of the leaving
-  // variable: farkasGap_ = -M, the violation left with every column at
-  // its best true bound as computed, and farkasGapError_ = errM, the
-  // bound on the rounding of that value (the exact gap is at least
-  // farkasGap_ - farkasGapError_).
-  double farkasGap_ = 0;
-  double farkasGapError_ = 0;
-  // The tolerance test (toleranceCandidate): farkasCheck with
-  // farkasTolerant_ drops the logical entries that point at an infinite row
-  // side and sums |z_j| over the structurals on an infinite side into
-  // farkasInfMass_ instead of voiding the vector; tolRayY_ holds the
-  // standalone step's multiplier vector of the row under test (scaled rows,
-  // as farkasTest fixed it; a vector the test refuses after the relative
-  // drop of farkasCheck is tested once more without it).  tolClaim_ keeps
-  // the best candidate of the step (largest radius), claimed in recover()
-  // when the chain has no answer.
-  bool farkasTolerant_ = false;
-  double farkasInfMass_ = 0;
-  // The last farkasCheck ignored an entry on an infinite side by its
-  // rounding bound tau_j whose exact value is not zero, or charged an
-  // entry within tau_j against its finite side whose exact sign points at
-  // the infinite one (see there): a proof on that vector is a tolerance
-  // proof (Result::proof).  Decided only for a finite vector whose label
-  // a rule reads; false otherwise.
-  bool farkasRoundingSkip_ = false;
-  // proofKind_ is kTolerance by farkasRoundingSkip_ alone.
+  // What the last farkasCheck left and the scratch of the checks.
+  struct FarkasScratch {
+    // The last check dropped a nonbasic logical entry by the relative rule.
+    bool relativeDrops = false;
+    // Of the last finite farkasTest ray, in scaled units of the leaving
+    // variable: gap = -M, the violation left with every column at its best
+    // true bound as computed, and gapError = errM, the bound on the
+    // rounding of that value (the exact gap is at least gap - gapError).
+    double gap = 0;
+    double gapError = 0;
+    // The tolerance test (toleranceCandidate): farkasCheck with tolerant
+    // drops the logical entries that point at an infinite row side and sums
+    // |z_j| over the structurals on an infinite side into infMass instead
+    // of voiding the vector.
+    bool tolerant = false;
+    double infMass = 0;
+    // The last farkasCheck ignored an entry on an infinite side by its
+    // rounding bound tau_j whose exact value is not zero, or charged an
+    // entry within tau_j against its finite side whose exact sign points at
+    // the infinite one (see there): a proof on that vector is a tolerance
+    // proof (Result::proof).  Decided only for a finite vector whose label
+    // a rule reads; false otherwise.
+    bool roundingSkip = false;
+    // The structurals the last farkasCheck pass ignored on an infinite side.
+    std::vector<int32_t> ignored;
+    // The structurals it charged within tau_j against a finite side whose
+    // other side is infinite: j for z_j > 0, ~j for z_j < 0.
+    std::vector<int32_t> signUnsure;
+    ExactSum exactSum;  // farkasExactSign's expansion
+    // The nonbasic variables that carried the last tolerance test's
+    // unbounded mass (structurals on an infinite side above tau_j, logicals
+    // dropped for an infinite row side).
+    std::vector<int32_t> massVars;
+    // toleranceMix scratch.
+    std::vector<double> mixY, mixTarget, mixMatrix, mixTryY, mixTryTarget, mixBestY, mixBestTarget;
+    std::vector<uint8_t> mixEligible, mixRowDone;
+    std::vector<std::pair<int, double>> mixProposals;
+    std::vector<int> mixProposalEnd;
+    std::vector<std::pair<double, int>> mixOrder;
+    std::vector<std::pair<int, int>> mixPivots;
+  } farkas_;
+  // proofKind_ is kTolerance by farkas_.roundingSkip alone.
   bool proofSkipLabel_ = false;
-  // The structurals the last farkasCheck pass ignored on an infinite side.
-  std::vector<int32_t> farkasIgnored_;
-  // The structurals it charged within tau_j against a finite side whose
-  // other side is infinite: j for z_j > 0, ~j for z_j < 0.
-  std::vector<int32_t> farkasSignUnsure_;
-  ExactSum farkasExactSum_;  // farkasExactSign's expansion
   // The exact sign of z_j = ybar^T a_j (rayDense_): -1, 0, 1, or 2 when
   // it could not be determined (ExactSum::sign).
   int farkasExactSign(int j);
+  // tolRayY_ holds the standalone step's multiplier vector of the row
+  // under test (scaled rows, as farkasTest fixed it; a vector the
+  // tolerance test refuses after the relative drop of farkasCheck is
+  // tested once more without it).  tolClaim_ keeps the best candidate of
+  // the step (largest radius), claimed in recover() when the chain has no
+  // answer.
   std::vector<double> tolRayY_;
   struct ToleranceClaim {
     bool valid = false;
     double radius = 0;  // kLpInf: no unbounded entry (an exact proof)
-    bool roundingSkip = false;  // farkasRoundingSkip_ of its check
+    bool roundingSkip = false;  // farkas_.roundingSkip of its check
     bool extra = false;         // not the default vector (toleranceCandidate)
     std::vector<int32_t> index;
     std::vector<double> value;
@@ -1348,23 +1363,12 @@ class DualSimplex {
   bool pointWithinTolerance(const double* rowLower, const double* rowUpper);
   std::vector<double> refuteRowLower_, refuteRowUpper_;
   bool toleranceTest(int p, double sign, bool relativeDrop, double& gap, double& err, double& mu);
-  // The nonbasic variables that carried the last tolerance test's
-  // unbounded mass (structurals on an infinite side above tau_j, logicals
-  // dropped for an infinite row side).
-  std::vector<int32_t> farkasMassVars_;
   int toleranceMix(int p, double sign, std::vector<double>& y, std::vector<double>& target, double& gap,
                    double& err, double& mu);
   static constexpr int kToleranceMixVars = 8;
   static constexpr int kToleranceMixRounds = 4;
   static constexpr int kToleranceMixTrials = 8;
   static constexpr double kToleranceMixPivot = 1e-9;
-  std::vector<double> tolMixY_, tolMixTarget_, tolMixMatrix_, tolMixTryY_, tolMixTryTarget_, tolMixBestY_,
-      tolMixBestTarget_;
-  std::vector<uint8_t> tolMixEligible_, tolMixRowDone_;
-  std::vector<std::pair<int, double>> tolMixProposals_;
-  std::vector<int> tolMixProposalEnd_;
-  std::vector<std::pair<double, int>> tolMixOrder_;
-  std::vector<std::pair<int, int>> tolMixPivots_;
   // What the next Infeasible answer with a ray or Unbounded answer stands
   // on (Result::proof).
   ProofKind proofKind_ = ProofKind::kNone;

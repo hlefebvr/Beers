@@ -1629,13 +1629,13 @@ DualSimplex::LoopStep DualSimplex::chooseColumn(IterLoop& L, Pivot& P) {
       // v the LP holds, selected by the comparison of (1)), and (3) on a
       // gap far above t whose rounding bound exceeds the share of it.  The
       // LP is infeasible in exact arithmetic either way.
-      const bool claim = lastResort_ ? farkasGap_ - farkasGapError_ >= (1 - kAbsoluteRoundingShare) * tol
-                                     : farkasGap_ > tol && farkasGapError_ <= kAbsoluteRoundingShare * farkasGap_;
+      const bool claim = lastResort_ ? farkas_.gap - farkas_.gapError >= (1 - kAbsoluteRoundingShare) * tol
+                                     : farkas_.gap > tol && farkas_.gapError <= kAbsoluteRoundingShare * farkas_.gap;
       if (violated && claim) {
         ++counters_.absoluteClaims;
         hasRay_ = true;
-        proofKind_ = farkasRoundingSkip_ ? ProofKind::kTolerance : ProofKind::kExact;
-        proofSkipLabel_ = farkasRoundingSkip_;
+        proofKind_ = farkas_.roundingSkip ? ProofKind::kTolerance : ProofKind::kExact;
+        proofSkipLabel_ = farkas_.roundingSkip;
         finish(res, Status::kInfeasible, Decline::kNone);
         return LoopStep::kReturn;
       }

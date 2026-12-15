@@ -392,7 +392,7 @@ bool DualSimplex::smallPivotRefutes(const std::function<Request()>& attemptReque
 // decided exactly.
 bool DualSimplex::pointWithinTolerance(const double* rowLower, const double* rowUpper) {
   const double tol = tol_.primal;
-  ExactSum& sum = farkasExactSum_;
+  ExactSum& sum = farkas_.exactSum;
   auto within = [&](double lo, double up, const std::function<void()>& terms) {
     if (lo > -kLpInf) {
       sum.clear();

@@ -118,7 +118,7 @@ int DualSimplex::farkasExactSign(int j) {
   const int32_t* const ri = lp_.rowIndex();
   const double* const cv = lp_.colValue();
   const std::vector<double>& yb = rayDense_;
-  ExactSum& sum = farkasExactSum_;
+  ExactSum& sum = farkas_.exactSum;
   sum.clear();
   for (int32_t e = cs[j]; e < cs[j + 1]; ++e) {
     const double yv = yb[size_t(ri[e])];
@@ -157,8 +157,8 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   double ymax = 0;
   for (int i = 0; i < m_; ++i) ymax = std::max(ymax, std::fabs(yb[size_t(i)]));
   const double yDrop = relativeDrop ? kFarkasDropRel * ymax : 0.0;
-  farkasRelativeDrops_ = false;
-  farkasMassVars_.clear();
+  farkas_.relativeDrops = false;
+  farkas_.massVars.clear();
   for (int i = 0; i < m_; ++i) {
     const int v = n_ + i;
     const double yv = yb[size_t(i)];
@@ -171,12 +171,12 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       } else {
         const double z = -yv;
         const double b = z > 0 ? trueUpper(v) : trueLower(v);
-        if (std::isinf(b) && (farkasTolerant_ || std::fabs(yv) <= tol_.candidate)) {
+        if (std::isinf(b) && (farkas_.tolerant || std::fabs(yv) <= tol_.candidate)) {
           keep = false;
-          if (farkasTolerant_) farkasMassVars_.push_back(v);
+          if (farkas_.tolerant) farkas_.massVars.push_back(v);
         } else if (std::fabs(yv) <= yDrop) {
           keep = false;
-          if (!std::isinf(b)) farkasRelativeDrops_ = true;
+          if (!std::isinf(b)) farkas_.relativeDrops = true;
         }
       }
     }
@@ -207,14 +207,14 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // certain (for z_j = 0, tau_j max(|l_j|, |u_j|)).  Such an entry
   // that points at its finite side while the other is infinite is
   // charged against the finite side only: its exact sign is tested like
-  // an ignored entry's value (farkasSignUnsure_), and a proof is a
+  // an ignored entry's value (farkas_.signUnsure), and a proof is a
   // tolerance proof unless that sign is the evaluated one or zero.
   // An entry so ignored whose exact value z_j (ExactSum over the products
   // ybar_i a_ij as stored) is not zero makes the vector no exact
   // certificate: it is one only up to that rounding, and every proof
-  // built on it is reported as a tolerance proof (farkasRoundingSkip_).
+  // built on it is reported as a tolerance proof (farkas_.roundingSkip).
   // The test that ignores the entry, and so every claim, is unchanged.
-  // The pass only lists the ignored entries (farkasIgnored_); their exact
+  // The pass only lists the ignored entries (farkas_.ignored); their exact
   // values are decided after it, and only for a vector a proof can be
   // built on.
   constexpr double kU = 1.1102230246251565e-16;  // 2^-53
@@ -227,10 +227,10 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     M = CompSum();
     absSum = CompSum();
     errM = 0;
-    farkasInfMass_ = 0;
-    farkasRoundingSkip_ = false;
-    farkasIgnored_.clear();
-    farkasSignUnsure_.clear();
+    farkas_.infMass = 0;
+    farkas_.roundingSkip = false;
+    farkas_.ignored.clear();
+    farkas_.signUnsure.clear();
     claim = true;
     int voidCol = -1;
     double voidZ = 0;
@@ -261,7 +261,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
         // the rounding of a nonzero entry (and tau_j to the relaxation).
         const double lo = trueLower(j), up = trueUpper(j);
         if (std::isinf(lo) || std::isinf(up)) {
-          farkasIgnored_.push_back(j);
+          farkas_.ignored.push_back(j);
         } else {
           errM += tau * std::max(std::fabs(lo), std::fabs(up));
           absSum.add(tau / scale_[size_t(j)]);
@@ -271,14 +271,14 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       const double b = zd > 0 ? trueUpper(j) : trueLower(j);
       if (std::isinf(b)) {
         if (std::fabs(zd) <= tau) {
-          farkasIgnored_.push_back(j);
+          farkas_.ignored.push_back(j);
           continue;
         }
-        if (farkasTolerant_) {
+        if (farkas_.tolerant) {
           // The tolerance test: the entry is not charged, its mass is
           // summed (toleranceCandidate bounds it).
-          farkasInfMass_ += std::fabs(zd);
-          if (s.status[size_t(j)] != kVarBasic) farkasMassVars_.push_back(j);
+          farkas_.infMass += std::fabs(zd);
+          if (s.status[size_t(j)] != kVarBasic) farkas_.massVars.push_back(j);
           continue;
         }
         claim = false;
@@ -290,7 +290,7 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
       if (std::fabs(zd) <= tau) {
         const double other = zd > 0 ? trueLower(j) : trueUpper(j);
         if (std::isinf(other))
-          farkasSignUnsure_.push_back(zd > 0 ? j : ~j);
+          farkas_.signUnsure.push_back(zd > 0 ? j : ~j);
         else
           reach = std::max(reach, std::fabs(other));
       }
@@ -333,17 +333,17 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
   // (lhs < 0), the absolute rule (chooseColumn, without the certified
   // rule) and the tolerance claim with no unbounded mass (tolClaim_).
   // ybar is still in yb here.
-  const bool labelRead = farkasTolerant_ ? farkasInfMass_ == 0 : lhs < 0 || !cfg_.certifiedInfeasible;
+  const bool labelRead = farkas_.tolerant ? farkas_.infMass == 0 : lhs < 0 || !cfg_.certifiedInfeasible;
   if (finite && labelRead) {
-    for (int j : farkasIgnored_)
+    for (int j : farkas_.ignored)
       if (farkasExactSign(j) != 0) {
-        farkasRoundingSkip_ = true;
+        farkas_.roundingSkip = true;
         break;
       }
-    for (size_t a = 0; a < farkasSignUnsure_.size() && !farkasRoundingSkip_; ++a) {
-      const int32_t k = farkasSignUnsure_[a];
+    for (size_t a = 0; a < farkas_.signUnsure.size() && !farkas_.roundingSkip; ++a) {
+      const int32_t k = farkas_.signUnsure[a];
       const int exact = farkasExactSign(k >= 0 ? k : ~k);
-      if (exact != 0 && exact != (k >= 0 ? 1 : -1)) farkasRoundingSkip_ = true;
+      if (exact != 0 && exact != (k >= 0 ? 1 : -1)) farkas_.roundingSkip = true;
     }
   }
   if (finite) {
@@ -356,17 +356,17 @@ DualSimplex::Farkas DualSimplex::farkasCheck(int p, double sign, const int8_t* k
     rayValue_.clear();
     return Farkas::kVoid;
   }
-  farkasGap_ = -M.value();
-  farkasGapError_ = errM;
-  if (farkasTolerant_) {
+  farkas_.gap = -M.value();
+  farkas_.gapError = errM;
+  if (farkas_.tolerant) {
     // Not a certificate of any kind by itself (toleranceCandidate decides).
     hasRay_ = false;
     return Farkas::kMargin;
   }
   hasRay_ = lhs < 0;
   if (hasRay_) {
-    proofKind_ = farkasRoundingSkip_ ? ProofKind::kTolerance : ProofKind::kCertified;
-    proofSkipLabel_ = farkasRoundingSkip_;
+    proofKind_ = farkas_.roundingSkip ? ProofKind::kTolerance : ProofKind::kCertified;
+    proofSkipLabel_ = farkas_.roundingSkip;
   }
   return hasRay_ ? Farkas::kProven : Farkas::kMargin;
 }
@@ -382,19 +382,19 @@ bool DualSimplex::toleranceTest(int p, double sign, bool relativeDrop, double& g
   // resolves in double precision.
   constexpr double kU = 1.1102230246251565e-16;  // 2^-53
   const double tol = tolP_[size_t(p)];
-  farkasTolerant_ = true;
+  farkas_.tolerant = true;
   const Farkas f = farkasCheck(p, sign, nullptr, relativeDrop);
-  farkasTolerant_ = false;
-  gap = farkasGap_;
-  err = farkasGapError_;
-  mu = f == Farkas::kVoid ? kLpInf : farkasInfMass_;
+  farkas_.tolerant = false;
+  gap = farkas_.gap;
+  err = farkas_.gapError;
+  mu = f == Farkas::kVoid ? kLpInf : farkas_.infMass;
   return f != Farkas::kVoid && mu <= tol_.candidate && gap - err >= (1 - kAbsoluteRoundingShare) * tol &&
          gap - err >= mu * (tol / kU);
 }
 
 // One round of the mass move of toleranceCandidate.  The nonbasic
 // variables j that carried the last tolerance test's unbounded mass
-// (farkasMassVars_: structurals on an infinite side above their rounding
+// (farkas_.massVars: structurals on an infinite side above their rounding
 // bound, logicals dropped for an infinite row side) have z_j = y^T a_j
 // != 0 (y: the vector that test checked, as given).  Adding t_q times row q
 // of B^{-1} to y moves z_j by t_q alpha_qj (alpha_j = B^{-1} a_j), sets z
@@ -414,11 +414,11 @@ bool DualSimplex::toleranceTest(int p, double sign, bool relativeDrop, double& g
 // proposed; the test decides on each as on any other.
 // 1: a vector passed (the last check is its check; y, target hold it).
 // 0: none passed; y, target hold the one with the least mass, and the
-// last check is its check (farkasMassVars_ for the next round).
+// last check is its check (farkas_.massVars for the next round).
 // -1: nothing to propose; y, target unchanged.
 int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::vector<double>& target, double& gap,
                               double& err, double& mu) {
-  const int k = int(farkasMassVars_.size());
+  const int k = int(farkas_.massVars.size());
   if (k == 0 || k > kToleranceMixVars || alphaCol_.count() != 0) return -1;
   const DualState& s = state_;
   const int r = s.pos[size_t(p)];
@@ -427,10 +427,10 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
   const double* const cv = lp_.colValue();
   // Rows of the system: alpha_j by position, then -z_j.
   const size_t w = size_t(m_) + 1;
-  std::vector<double>& M = tolMixMatrix_;
+  std::vector<double>& M = farkas_.mixMatrix;
   M.assign(size_t(k) * w, 0.0);
   for (int a = 0; a < k; ++a) {
-    const int j = farkasMassVars_[size_t(a)];
+    const int j = farkas_.massVars[size_t(a)];
     double* const row = M.data() + size_t(a) * w;
     factor_.solveVariable(j, alphaCol_, SolveClass::kOther);
     const double* const av = alphaCol_.values();
@@ -445,7 +445,7 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
     row[m_] = -double(z);
   }
   constexpr uint8_t kMixBoth = 1, kMixLower = 2, kMixUpper = 3;
-  std::vector<uint8_t>& eligible = tolMixEligible_;
+  std::vector<uint8_t>& eligible = farkas_.mixEligible;
   eligible.assign(size_t(m_), 0);
   for (int q = 0; q < m_; ++q) {
     // Structurals only: farkasCheck sets the multiplier of a row with a
@@ -459,12 +459,12 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
     return e != 0 && !(e == kMixLower && t > 0) && !(e == kMixUpper && t < 0);
   };
   // Proposals: (position, t) lists, one list per proposal.
-  std::vector<std::pair<int, double>>& props = tolMixProposals_;
-  std::vector<int>& propEnd = tolMixProposalEnd_;
+  std::vector<std::pair<int, double>>& props = farkas_.mixProposals;
+  std::vector<int>& propEnd = farkas_.mixProposalEnd;
   props.clear();
   propEnd.clear();
   if (k == 1) {
-    std::vector<std::pair<double, int>>& order = tolMixOrder_;
+    std::vector<std::pair<double, int>>& order = farkas_.mixOrder;
     order.clear();
     for (int q = 0; q < m_; ++q)
       if (std::fabs(M[size_t(q)]) >= kToleranceMixPivot && fits(q, M[size_t(m_)] / M[size_t(q)]))
@@ -476,9 +476,9 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
       propEnd.push_back(int(props.size()));
     }
   } else {
-    std::vector<uint8_t>& rowDone = tolMixRowDone_;
+    std::vector<uint8_t>& rowDone = farkas_.mixRowDone;
     rowDone.assign(size_t(k), 0);
-    std::vector<std::pair<int, int>>& piv = tolMixPivots_;  // (row, position)
+    std::vector<std::pair<int, int>>& piv = farkas_.mixPivots;  // (row, position)
     piv.clear();
     for (int step = 0; step < k; ++step) {
       int ba = -1, bq = -1;
@@ -515,10 +515,10 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
     if (!props.empty()) propEnd.push_back(int(props.size()));
   }
   if (propEnd.empty()) return -1;
-  std::vector<double>& ty = tolMixTryY_;
-  std::vector<double>& tt = tolMixTryTarget_;
-  std::vector<double>& by = tolMixBestY_;
-  std::vector<double>& bt = tolMixBestTarget_;
+  std::vector<double>& ty = farkas_.mixTryY;
+  std::vector<double>& tt = farkas_.mixTryTarget;
+  std::vector<double>& by = farkas_.mixBestY;
+  std::vector<double>& bt = farkas_.mixBestTarget;
   double bestMu = kLpInf;
   bool bestLast = false;
   for (size_t c = 0; c < propEnd.size(); ++c) {
@@ -539,7 +539,7 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
       mu = mm;
       return 1;
     }
-    if (mm < bestMu && !farkasMassVars_.empty()) {
+    if (mm < bestMu && !farkas_.massVars.empty()) {
       bestMu = mm;
       by.swap(ty);
       bt.swap(tt);
@@ -553,9 +553,9 @@ int DualSimplex::toleranceMix(int p, double sign, std::vector<double>& y, std::v
     std::copy(y.begin(), y.end(), rayDense_.begin());
     toleranceTest(p, sign, false, gap, err, mu);
   } else {
-    gap = farkasGap_;
-    err = farkasGapError_;
-    mu = farkasInfMass_;
+    gap = farkas_.gap;
+    err = farkas_.gapError;
+    mu = farkas_.infMass;
   }
   return 0;
 }
@@ -609,7 +609,7 @@ void DualSimplex::noteSmallPivotStart(int p, double sign) {
 // The tolerance test of a leaving row r (basic variable p) that has no
 // ratio-test candidate from a fresh factor and no exact proof (the
 // standalone step of the recovery chain only).  The multiplier vector the
-// exact tests checked (tolRayY_) is checked again with farkasTolerant_:
+// exact tests checked (tolRayY_) is checked again with farkas_.tolerant:
 // logical entries pointing at an infinite row side are dropped (z is then
 // evaluated from the vector without them) and structurals on an infinite
 // side are not charged but their |z_j| summed into the mass mu.  With
@@ -636,7 +636,7 @@ void DualSimplex::toleranceCandidate(int p, double sign) {
                                  : DualState::violation(s.x[size_t(p)], -kLpInf, trueUpper(p), tol) > 0;
   if (!violated) return;
   // farkasCheck replaces the exact test's ray and gap: keep them.
-  const double gap0 = farkasGap_, err0 = farkasGapError_;
+  const double gap0 = farkas_.gap, err0 = farkas_.gapError;
   // The vector is tested (toleranceTest) as farkasCheck forms it by
   // default first.  When the test refuses it and the check dropped small
   // multipliers of rows with a finite side (the relative drop), the same
@@ -657,20 +657,20 @@ void DualSimplex::toleranceCandidate(int p, double sign) {
   std::copy(tolRayY_.begin(), tolRayY_.end(), rayDense_.begin());
   bool pass = toleranceTest(p, sign, true, gap, err, mu);
   const bool extra = !pass;
-  if (!pass && farkasRelativeDrops_) {
+  if (!pass && farkas_.relativeDrops) {
     std::copy(tolRayY_.begin(), tolRayY_.end(), rayDense_.begin());
     pass = toleranceTest(p, sign, false, gap, err, mu);
     if (pass) ++counters_.toleranceUndropped;
   }
-  if (!pass && !farkasMassVars_.empty()) {
+  if (!pass && !farkas_.massVars.empty()) {
     // The last test ran without a relative drop (none was made, or the
     // second pass): its mass is that of tolRayY_ as given.
-    std::vector<double>& y = tolMixY_;
-    std::vector<double>& target = tolMixTarget_;
+    std::vector<double>& y = farkas_.mixY;
+    std::vector<double>& target = farkas_.mixTarget;
     y.assign(tolRayY_.begin(), tolRayY_.end());
     target.assign(size_t(m_), 0.0);
     target[size_t(s.pos[size_t(p)])] = sign;
-    for (int round = 0; round < kToleranceMixRounds && !pass && !farkasMassVars_.empty(); ++round) {
+    for (int round = 0; round < kToleranceMixRounds && !pass && !farkas_.massVars.empty(); ++round) {
       const int moved = toleranceMix(p, sign, y, target, gap, err, mu);
       if (moved < 0) break;
       pass = moved > 0;
@@ -678,8 +678,8 @@ void DualSimplex::toleranceCandidate(int p, double sign) {
     if (pass) ++counters_.toleranceMixed;
   }
   tolRayY_.clear();
-  farkasGap_ = gap0;
-  farkasGapError_ = err0;
+  farkas_.gap = gap0;
+  farkas_.gapError = err0;
   if (!pass) return;
   const double radius = mu > 0 ? (gap - err) / mu : kLpInf;
   // A candidate of the default vector is preferred to one of the further
@@ -691,7 +691,7 @@ void DualSimplex::toleranceCandidate(int p, double sign) {
   tolClaim_.valid = true;
   tolClaim_.extra = extra;
   tolClaim_.radius = radius;
-  tolClaim_.roundingSkip = farkasRoundingSkip_;
+  tolClaim_.roundingSkip = farkas_.roundingSkip;
   tolClaim_.index = rayIndex_;
   tolClaim_.value = rayValue_;
 }
