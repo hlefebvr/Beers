@@ -116,6 +116,16 @@ namespace beers { namespace util {
     bool owner_ = false;
   };
 
+  /// The BEERS_NODE_PROFILE gate of the node-profile timers and of the
+  /// [node-profile] lines in the solving report.  The variable counts when
+  /// it is set, whatever its value.  Read on the first call and kept for
+  /// the rest of the process, so every site sees the same answer.
+  inline bool beers_node_profile()
+  {
+    static const bool on = std::getenv("BEERS_NODE_PROFILE") != nullptr;
+    return on;
+  }
+
   /// Double knob (fractions, seconds, penalties).  Same word handling as
   /// beers_env_int: off-words mean 0.0, on-words mean the default, and a
   /// non-numeric value warns and keeps the default rather than silently

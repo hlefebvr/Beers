@@ -255,6 +255,7 @@ set(highs_sources
     ../beers/mip/SearchMembers.cpp
     ../beers/forked/mip/HighsSeparation.cpp
     ../beers/mip/SeparationMembers.cpp
+    ../beers/mip/SeparationDiagnostics.cpp
     ../third_party/highs/highs/mip/HighsSeparator.cpp
     ../third_party/highs/highs/mip/HighsTableauSeparator.cpp
     ../beers/mip/ComplementarityBranching.cpp
@@ -475,6 +476,7 @@ set(highs_headers
     ../beers/mip/MipSolverDataTypes.h
     ../beers/mip/ProbePass.h
     ../beers/mip/ProbeSideThread.h
+    ../beers/mip/SeparationDiagnostics.h
     ../beers/mip/root_primal.hpp
     ../beers/node/cut_handover.h
     ../beers/node/default_node_relaxation.h

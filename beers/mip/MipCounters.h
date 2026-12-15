@@ -10,8 +10,9 @@
  * incremented and reported: separator cut totals, worker busy time, root
  * timing, repair-LP counters, the addIncumbent profile, the guessed-cutoff
  * sub-MIPs' LP iterations, the SD template remap's seconds, the
- * asynchronous tree's frontier report, the BEERS_NODE_PROFILE node profile
- * and the leaf and node-rule counters.
+ * asynchronous tree's frontier report, the BEERS_NODE_PROFILE node profile,
+ * the leaf and node-rule counters and the complementarity separator
+ * statistics.
  */
 #ifndef BEERS_MIP_MIP_COUNTERS_H_
 #define BEERS_MIP_MIP_COUNTERS_H_
@@ -19,11 +20,13 @@
 #include <atomic>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "beers/mip/SeparationDiagnostics.h"
 #include "mip/HighsNodeQueue.h"
 
 namespace beers {
@@ -206,6 +209,12 @@ struct MipCounters {
   // separated a capacity cut with its own incumbent bound.
   std::atomic<int64_t> sdcap_cuts_parallel_{0};
   std::atomic<int64_t> sdcap_cuts_side_workers_{0};
+  // The env-gated complementarity separator statistics of this solve and
+  // of its sub-MIPs (HighsMipSolver::separation_diagnostics_), printed
+  // by HighsMipSolver::reportSolveDiagnostics.  Created by HighsMipSolver::
+  // run for a top-level solve only; a sub-MIP counts into its starting
+  // solve's object and leaves this empty.
+  std::unique_ptr<SeparationDiagnostics> separation_diagnostics;
 };
 
 }  // namespace mip

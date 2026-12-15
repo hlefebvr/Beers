@@ -41,6 +41,18 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Changed
 
+- The complementarity separator's statistics (`BEERS_CUT_DIAG`,
+  `BEERS_CANDSTAT`, `BEERS_FLOORSTAT`, `BEERS_COMPL_GLOBAL_STATS` and the
+  `[depthstat-cut]` lines of `BEERS_DEPTHSTAT`) belong to the MIP solve, its
+  sub-MIPs included, and print at the end of each top-level solve of a model
+  with pairs instead of once at process exit: two such solves in one process
+  print one block each, not one accumulated block; nothing is printed for a
+  pair model that the bilevel driver closes without entering the MIP solver,
+  for a solve that leaves by an exception, or by a process that solves no
+  pair model; and the `[depthstat-round]`/`[depthstat-loop]` lines, still
+  printed at exit, now follow them.  The five switches and
+  `BEERS_NODE_PROFILE` are each read once, at their first use, and fixed for
+  the process (`BEERS_NODE_PROFILE` through `beers_node_profile()`) (#485).
 - The complementarity probe pass is the class `beers::mip::ProbePass`
   (`beers/mip/ProbePass.{h,cpp}`): the state its lambdas shared is data
   members, the lambdas are member functions, and `run()` is the sequence of

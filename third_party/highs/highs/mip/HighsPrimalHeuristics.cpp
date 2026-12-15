@@ -192,6 +192,7 @@ bool HighsPrimalHeuristics::solveSubMip(
   submipsolver.submip_lp_iteration_limit = lp_iteration_limit;
   // A stop flag handed in, or the one this MIP watches itself.
   submipsolver.tree_stop = tree_stop ? tree_stop : mipsolver.tree_stop;
+  submipsolver.separation_diagnostics_ = mipsolver.separation_diagnostics_;
   HighsPseudocostInitialization pscostinit(worker.getPseudocost(), 1);
   submipsolver.pscostinit = &pscostinit;
   submipsolver.clqtableinit = &mipsolver.mipdata_->cliquetable;

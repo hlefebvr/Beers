@@ -101,6 +101,7 @@
 
 #include "Highs.h"
 #include "beers/util/env_flag.hpp"
+#include "beers/mip/SeparationDiagnostics.h"
 #include "beers/mip/SeparationHelpers.h"
 #include "lp_data/HConst.h"
 #include "lp_data/HighsLp.h"
@@ -206,143 +207,6 @@ static constexpr HighsInt kGlobalizeMinAttempts = 50;
 // (measurements + the lambda-bound false-suspect story:
 // docs/intersection_cuts.md)
 
-// Diagnostics (BEERS_CUT_DIAG=1): exit-time summary of where the cut depth goes.
-struct CutDiag {
-  const bool enabled = std::getenv("BEERS_CUT_DIAG") != nullptr;
-  // apex-shift composition
-  long shift_cols = 0, shift_rows = 0;
-  double shift_col_abs = 0.0, shift_row_abs = 0.0;
-  long shift_lambda_cols = 0;
-  double shift_lambda_abs = 0.0;
-  long shift_side_flip = 0;      // entities where minshift would pick the
-                                 // other side than the status rule
-  double shift_flip_saved = 0.0; // |delta| avoided by those
-  // margin outcome of the shift
-  long g_attempt = 0, g_dead_s = 0, g_dead_l = 0;
-  double g_absdvs = 0.0, g_absdvl = 0.0;
-  // per-cut geometry (local winning cuts)
-  long cuts = 0, bind_l = 0, bind_s = 0, argmin_col_upper = 0,
-       argmin_col_lower = 0, argmin_row = 0, argmin_is_lambda = 0;
-  double sum_ratio = 0.0;  // min_t / min(s*, l*)
-  double sum_mint = 0.0, sum_minmarg = 0.0, sum_score = 0.0;
-  // build failures
-  long f_needzero = 0, f_minstep = 0, f_dyn = 0, f_viol = 0, f_empty = 0;
-  // Abandoned because a coefficient on a free column is not a double.
-  long f_unpayable = 0;
-  // Abandoned because an entity's rate could not be certified negligible
-  // over its full reachable range (see rayStep).
-  long f_widerisk = 0;
-  // Rays whose rate the margin-scaled eps floor would have written off but
-  // the range-aware rule binds -- each of these is a cut the pre-fix code
-  // would have published unsoundly.
-  long g_eps_rescued = 0;
-  ~CutDiag() {
-    if (!enabled) return;
-    std::fprintf(stderr,
-                 "[cutdiag] shift: cols %ld (sum|d| %.4g, of which lambda %ld "
-                 "sum|d| %.4g) rows %ld (sum|d| %.4g) | side-flips %ld "
-                 "saving %.4g\n",
-                 shift_cols, shift_col_abs, shift_lambda_cols,
-                 shift_lambda_abs, shift_rows, shift_row_abs, shift_side_flip,
-                 shift_flip_saved);
-    std::fprintf(stderr,
-                 "[cutdiag] globalize: attempts %ld dead-s %ld dead-l %ld "
-                 "avg|dv_s| %.4g avg|dv_l| %.4g\n",
-                 g_attempt, g_dead_s, g_dead_l,
-                 g_attempt ? g_absdvs / g_attempt : 0.0,
-                 g_attempt ? g_absdvl / g_attempt : 0.0);
-    std::fprintf(stderr,
-                 "[cutdiag] node builds %ld: avg min(s*,l*) %.4g avg min_t "
-                 "%.4g avg ratio %.4g avg score %.4g | bind l %ld s %ld | "
-                 "argmin ray: col@lo %ld col@up %ld row %ld (lambda %ld)\n",
-                 cuts, cuts ? sum_minmarg / cuts : 0.0,
-                 cuts ? sum_mint / cuts : 0.0, cuts ? sum_ratio / cuts : 0.0,
-                 cuts ? sum_score / cuts : 0.0, bind_l, bind_s,
-                 argmin_col_lower, argmin_col_upper, argmin_row,
-                 argmin_is_lambda);
-    std::fprintf(stderr,
-                 "[cutdiag] build failures: needs-zero %ld min-step %ld "
-                 "dynamism %ld viol %ld empty %ld wide-risk %ld unpayable "
-                 "%ld | eps-rescued rays %ld\n",
-                 f_needzero, f_minstep, f_dyn, f_viol, f_empty, f_widerisk,
-                 f_unpayable, g_eps_rescued);
-  }
-};
-static CutDiag cdiag;
-
-// TEMPORARY INSTRUMENTATION (BEERS_CANDSTAT=1): node-cut candidate accounting.
-// Counts, per non-root separation call in the MAIN solve only (sub-MIPs are
-// excluded), how many violated pairs existed, how many candidates were
-// actually built, how many the greedy selection accepted, and why the rest
-// were dropped.
-struct CandStat {
-  const bool enabled = std::getenv("BEERS_CANDSTAT") != nullptr;
-  std::atomic<long> calls{0}, viol{0}, cand_limit{0}, built{0}, accepted{0},
-      rej_par{0}, hit_limit{0}, viol_gt_limit{0}, sub_calls{0}, sub_built{0},
-      sub_accepted{0};
-  ~CandStat() {
-    if (!enabled) return;
-    const double c = (double)std::max<long>(1, calls.load());
-    std::fprintf(stderr,
-                 "[candstat] main-node calls %ld | violated %ld (%.2f/call, "
-                 "calls with n_violated>cand_limit: %ld) | built %ld "
-                 "(%.2f/call) | accepted %ld (%.2f/call) | rejected-parallel "
-                 "%ld | calls hitting cut limit %ld\n",
-                 calls.load(), viol.load(), viol.load() / c,
-                 viol_gt_limit.load(), built.load(), built.load() / c,
-                 accepted.load(), accepted.load() / c, rej_par.load(),
-                 hit_limit.load());
-    std::fprintf(stderr,
-                 "[candstat] sub-MIP node calls %ld built %ld accepted %ld\n",
-                 sub_calls.load(), sub_built.load(), sub_accepted.load());
-  }
-};
-static CandStat cstat;
-
-// ---------------------------------------------------------------------------
-// Node-cut per-depth accounting.
-//
-// BEERS_DEPTHSTAT=1 prints, per log2 depth bucket, how many node separation
-// calls happened and how many cuts they accepted.
-// ---------------------------------------------------------------------------
-static const char* const kCutDepthName[13] = {
-    "0",      "1",       "2-3",     "4-7",    "8-15", "16-31", "32-63",
-    "64-127", "128-255", "256-511", "512-1k", "1k-2k", "2k+"};
-struct CutDepthStat {
-  const bool enabled = std::getenv("BEERS_DEPTHSTAT") != nullptr;
-  std::atomic<long> calls[13];
-  std::atomic<long> cuts[13];
-  CutDepthStat() {
-    for (int i = 0; i < 13; ++i) {
-      calls[i].store(0);
-      cuts[i].store(0);
-    }
-  }
-  ~CutDepthStat() {
-    if (!enabled) return;
-    long tc = 0, tk = 0;
-    for (int i = 0; i < 13; ++i) {
-      tc += calls[i].load();
-      tk += cuts[i].load();
-    }
-    std::fprintf(stderr,
-                 "[depthstat-cut] main-node sepa calls %ld, cuts accepted %ld "
-                 "(%.2f/call)\n",
-                 tc, tk, tc ? (double)tk / tc : 0.0);
-    for (int i = 0; i < 13; ++i) {
-      const long c = calls[i].load();
-      if (!c) continue;
-      std::fprintf(stderr,
-                   "[depthstat-cut]   d=%-8s calls %8ld (%5.1f%%) cuts %8ld "
-                   "(%5.1f%%, %.2f/call)\n",
-                   kCutDepthName[i], c, 100.0 * c / std::max(1L, tc),
-                   cuts[i].load(), 100.0 * cuts[i].load() / std::max(1L, tk),
-                   (double)cuts[i].load() / c);
-    }
-  }
-};
-static CutDepthStat cdepth;
-
 // ---------------------------------------------------------------------------
 // Add-time efficacy floor on the NODE cut path.
 //
@@ -369,59 +233,6 @@ static constexpr double kNodeCutMinScoreFactor = 0.5;
 // Exempting the shallow rounds keeps the cut supply of the instances that need
 // it while still filtering the deep churn.
 static constexpr HighsInt kNodeCutMinScoreDepth = 8;
-struct FloorStat {
-  const bool enabled = std::getenv("BEERS_FLOORSTAT") != nullptr;
-  std::atomic<long> rounds{0}, cand{0}, passed{0}, tightened{0};
-  ~FloorStat() {
-    if (!enabled) return;
-    const double r = (double)std::max<long>(1, rounds.load());
-    std::fprintf(stderr,
-                 "[floorstat] node rounds %ld | candidates %ld (%.2f/round) | "
-                 "cleared floor %ld (%.1f%%) | rounds all-passed %ld\n",
-                 rounds.load(), cand.load(), cand.load() / r, passed.load(),
-                 100.0 * passed.load() / std::max<long>(1, cand.load()),
-                 tightened.load());
-  }
-};
-static FloorStat fstat;
-
-// Exit-time one-liner under BEERS_COMPL_GLOBAL_STATS=1: outcome counts of
-// node-cut globalization attempts.  Atomic: the increments run
-// unconditionally (only the print is env-gated) and separation runs in
-// parallel MIP workers.
-struct GlobalizeStats {
-  std::atomic<long> attempts{0}, pooled{0}, margin_dead{0}, build_dead{0},
-      score_dead{0}, bpc{0};
-  // Why a violated pair produced NO bound-product cut (same env gate).  The
-  // family is emitted only where BOTH pair sides carry a finite globally
-  // valid bound, so "which filter ate them" is the first question whenever a
-  // family reports zero of them.
-  std::atomic<long> bpc_pass_blocked{0},  // whole pass skipped: pool too full
-      bpc_pass_run{0}, bpc_seen{0},       // violated pairs offered to the pass
-      bpc_no_lub{0},                      // lambda side has no finite ub
-      bpc_no_sub{0},                      // s side residual ub is infinite
-      bpc_not_viol{0},                    // finite both sides, but not cut off
-      bpc_throttled{0},                   // same bound level as last emission
-      bpc_dynamism{0},                    // rejected by the dynamism screen
-      bpc_unpayable{0};  // a coefficient on a free column is not a double
-  const bool enabled = std::getenv("BEERS_COMPL_GLOBAL_STATS") != nullptr;
-  ~GlobalizeStats() {
-    if (enabled && (attempts.load() || bpc.load() || bpc_seen.load()))
-      std::fprintf(stderr,
-                   "[compl-globalize] attempts %ld pooled %ld margin-dead %ld "
-                   "build-dead %ld score-dead %ld bpc %ld\n"
-                   "[compl-bpc] pass run %ld blocked(pool-full) %ld | pairs "
-                   "seen %ld -> no-lambda-ub %ld no-s-ub %ld not-violated %ld "
-                   "throttled %ld dynamism %ld unpayable %ld emitted %ld\n",
-                   attempts.load(), pooled.load(), margin_dead.load(),
-                   build_dead.load(), score_dead.load(), bpc.load(),
-                   bpc_pass_run.load(), bpc_pass_blocked.load(),
-                   bpc_seen.load(), bpc_no_lub.load(), bpc_no_sub.load(),
-                   bpc_not_viol.load(), bpc_throttled.load(),
-                   bpc_dynamism.load(), bpc_unpayable.load(), bpc.load());
-  }
-};
-static GlobalizeStats gstats;
 
 // Debug: when BEERS_COMPL_CUT_CHECK_SOL names a file with one column value
 // per line (a known complementarity-feasible solution in the LP's column
@@ -630,6 +441,8 @@ void ComplementarityCuts::addGlobalCutToPool(SepCtx& ctx,
                                                   std::vector<HighsInt>& inds,
                                                   std::vector<double>& vals,
                                                   double rhs, bool is_bpc) {
+  SeparationDiagnostics& diag = *ctx.mip.separation_diagnostics_;
+  GlobalizeStats& gstats = diag.globalize;
   const HighsInt row = ctx.cutpool.addCut(
       ctx.mip, inds.data(), vals.data(), static_cast<HighsInt>(inds.size()),
       rhs, CutSense::kGe,
@@ -754,6 +567,8 @@ ComplementarityCuts::cutBreakdown() const {
 // violated at the current point, and re-emitted only when a bound
 // improved by >1% since the pair's last emission.
 void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
+  SeparationDiagnostics& diag = *ctx.mip.separation_diagnostics_;
+  GlobalizeStats& gstats = diag.globalize;
   // Root BPC is measurably causally inert: rootnobpc-300 vs rootcuts-300
   // put a bound-product line in 115 of 434 logs (~16k cuts) with sgeo
   // 0.9991, zero status changes -- pure work for no effect.  Skipped at
@@ -971,6 +786,8 @@ void ComplementarityCuts::emitBoundProductCuts(SepCtx& ctx) {
 // ctx.shifted_rows) of every nonbasic entity whose anchor differs from its
 // LP value.
 void ComplementarityCuts::buildGlobalizationTables(SepCtx& ctx) {
+  SeparationDiagnostics& diag = *ctx.mip.separation_diagnostics_;
+  CutDiag& cdiag = diag.cut;
   const HighsLpRelaxation& lp = ctx.lpRelaxation;
   const HighsDomain& gdom = ctx.gdom;
   const HighsLpRelaxation::Solution& sol = ctx.sol;
@@ -1106,6 +923,8 @@ bool ComplementarityCuts::buildCutForPair(SepCtx& ctx, double alpha,
                                                double beta, double v_s,
                                                double v_l, double s_sign,
                                                bool global, BuiltCut& out) {
+  SeparationDiagnostics& diag = *ctx.mip.separation_diagnostics_;
+  CutDiag& cdiag = diag.cut;
   const HighsInt numCol = ctx.numCol;
   const HighsInt numRow = ctx.numRow;
   const HighsInt numModelRow = ctx.numModelRow;
@@ -1744,6 +1563,9 @@ void ComplementarityCuts::selectNodeCuts(SepCtx& ctx,
                                               HighsInt node_depth,
                                               HighsInt effective_limit,
                                               HighsInt& cutsAdded) {
+  SeparationDiagnostics& diag = *ctx.mip.separation_diagnostics_;
+  CandStat& cstat = diag.candidates;
+  FloorStat& fstat = diag.floor;
   if (ctx.atRoot || candidates.empty()) return;
   std::sort(candidates.begin(), candidates.end(),
             [](const Candidate& a, const Candidate& b) {
@@ -1913,6 +1735,9 @@ void ComplementarityCuts::debugCheckCut(const SepCtx& ctx, size_t vi,
 // caller only invokes this when globalization is armed for the round.
 bool ComplementarityCuts::buildGlobalApexVariant(SepCtx& ctx, size_t vi,
                                                       BuiltCut& gcut) {
+  SeparationDiagnostics& diag = *ctx.mip.separation_diagnostics_;
+  CutDiag& cdiag = diag.cut;
+  GlobalizeStats& gstats = diag.globalize;
   const ViolatedPair& vp = ctx.violated[vi];
   const double s_val = vp.s_val;
   const double l_val = vp.l_val;
@@ -2023,6 +1848,9 @@ static double denseCutLength(HighsInt numCol) {
 void ComplementarityCuts::buildCutCandidates(
     SepCtx& ctx, bool globalize, std::vector<Candidate>& candidates,
     HighsInt& cutsAdded) {
+  SeparationDiagnostics& diag = *ctx.mip.separation_diagnostics_;
+  CutDiag& cdiag = diag.cut;
+  GlobalizeStats& gstats = diag.globalize;
   HighsLpRelaxation& lp = ctx.lpRelaxation;
   const HighsMipSolver& mip = ctx.mip;
   const HighsInt numCol = ctx.numCol;
@@ -2275,11 +2103,17 @@ void ComplementarityCuts::separateLpSolution(
   const auto& row_pairs = mip.model_->bilevel_.row_pairs;
   if (pairs.empty() && row_pairs.empty()) return;
 
-  // The file-static diagnostic accumulators (cdiag/gstats/debug analytics)
-  // are unsynchronized; when any of them is enabled, serialize separation
-  // calls so parallel workers do not race on them.  All are env-gated
-  // measurement aids, normally run at -j 1, so this costs nothing in
-  // production runs.
+  SeparationDiagnostics& diag = *mip.separation_diagnostics_;
+  CutDiag& cdiag = diag.cut;
+  CandStat& cstat = diag.candidates;
+  CutDepthStat& cdepth = diag.cut_depth;
+  GlobalizeStats& gstats = diag.globalize;
+
+  // The diagnostic accumulators (cdiag/gstats/debug analytics), shared by
+  // the tree workers and sub-MIPs of one solve, are unsynchronized; when
+  // any of them is enabled, serialize separation calls so parallel workers
+  // do not race on them.  All are env-gated measurement aids, normally run
+  // at -j 1, so this costs nothing in production runs.
   static std::mutex diag_mu;
   std::unique_lock<std::mutex> diag_lock;
   static const bool analytics_on =

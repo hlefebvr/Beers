@@ -93,6 +93,11 @@ class HighsMipSolver {
   // its limit checks, in its presolve (HPresolve::checkTimeLimit) and in its
   // complementarity probe passes (probePass).
   const std::atomic<bool>* tree_stop = nullptr;
+  // Where the separators of this solve count their statistics: the object
+  // run() creates in this solve's MIP data for a top-level solve, and the
+  // starting solve's object for a sub-MIP (solveSubMip), so a sub-MIP's
+  // counts appear in the report of the solve that started it.
+  beers::mip::SeparationDiagnostics* separation_diagnostics_ = nullptr;
   const HighsBasis* rootbasis;
   const HighsPseudocostInitialization* pscostinit;
   const HighsCliqueTable* clqtableinit;

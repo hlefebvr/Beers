@@ -271,6 +271,11 @@ void HighsMipSolver::run() {
         fopen(options_mip_->mip_improving_solution_file.c_str(), "w");
 
   mipdata_ = decltype(mipdata_)(new HighsMipSolverData(*this));
+  if (!submip || separation_diagnostics_ == nullptr) {
+    mipdata_->counters_.separation_diagnostics.reset(
+        new beers::mip::SeparationDiagnostics());
+    separation_diagnostics_ = mipdata_->counters_.separation_diagnostics.get();
+  }
   for (HighsInt iLp = 0; iLp < static_cast<HighsInt>(mipdata_->lps.size());
        iLp++)
     mipdata_->lps[iLp].setProfiling(this->profiling_);

@@ -3089,7 +3089,7 @@ bool HighsDomain::propagate() {
     // changes re-seed the queues, so the loop continues to a joint fixpoint.
     // Terminates: every deduction sets an upper bound to zero or pins a row,
     // each of which can happen at most once per pair.
-    static const bool node_profile = std::getenv("BEERS_NODE_PROFILE") != nullptr;
+    const bool node_profile = beers::util::beers_node_profile();
     if (!infeasible_ && !havePropagationRows()) {
       if (node_profile) {
         const size_t _c0 = domchgstack_.size();

@@ -633,7 +633,7 @@ All are cached on first read (one value per process).
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `BEERS_COMPL_GLOBAL_STATS` | `-C node`/`both` for its counters (all counted events are node-only) | 10 runs set it — the most-used knob in the DB — but all 10 predate the `-C root` flip | print-only; under today's default it prints nothing | set/unset | Exit-time one-liner with globalization outcome counts (attempts / pooled / margin-dead / build-dead / score-dead / bpc) |
+| `BEERS_COMPL_GLOBAL_STATS` | `-C node`/`both` for its counters (all counted events are node-only) | 10 runs set it — the most-used knob in the DB — but all 10 predate the `-C root` flip | print-only; under today's default it prints nothing | set/unset | End-of-solve one-liner with globalization outcome counts (attempts / pooled / margin-dead / build-dead / score-dead / bpc) |
 | `BEERS_COMPL_ANALYTICS` | fires on the ROOT pass — live on the default path | never set in any of the 157 recorded runs | print-only | set/unset | One-shot pair/bound analytics at the first separation call |
 | `BEERS_COMPL_CUT_CHECK_SOL` | any cut pass; works in a NORMAL build | never set in any of the 157 recorded runs | **soundness instrument — do not delete.** Covers root and node cuts | file path | Reference solution for cut-validity checks (each cut is tested against it; violations by global/root cuts are only flagged VIOLATED when the reference still lies inside the current global domain, else reported as excluded-by-domain) |
 
@@ -827,10 +827,10 @@ cuts cost what they save.
 
 | Variable | Gate | Exercised? | Verdict | Values | Meaning |
 |---|---|---|---|---|---|
-| `BEERS_CUT_DIAG` | counters fire on both passes; print-only | never set in any of the 157 recorded runs | print-only | unset / set / `2` for per-cut `[cutrow]` lines | `[cutdiag]` exit summary (`ComplementarityCuts.cpp`) |
+| `BEERS_CUT_DIAG` | counters fire on both passes; print-only | never set in any of the 157 recorded runs | print-only | unset / set / `2` for per-cut `[cutrow]` lines | `[cutdiag]` end-of-solve summary (`ComplementarityCuts.cpp`) |
 | `BEERS_CANDSTAT` | `-C node`/`both` — **every increment is `!atRoot`** | never set in any of the 157 recorded runs | print-only, and under today's default it prints an all-zero line | set/unset (presence-test) | `[candstat]` candidate accounting (`ComplementarityCuts.cpp`) |
-| `BEERS_FLOORSTAT` | `-C node`/`both` — incremented only inside `selectNodeCuts` | never set in any of the 157 recorded runs | print-only; nothing prints under today's default | set/unset (presence-test) | `[floorstat]` score-floor accounting at exit: node rounds, candidates, the share that cleared the floor, rounds where all passed (the "relaxed-to-half" count of the deleted floor mode 1 is gone) |
-| `BEERS_DEPTHSTAT` | `[depthstat-cut]` is node-only; **`[depthstat-round]`/`[depthstat-loop]` DO fill on the default path** (`HighsSeparation.cpp`) | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | Two histograms (`ComplementarityCuts.cpp` and `HighsSeparation.cpp`) |
+| `BEERS_FLOORSTAT` | `-C node`/`both` — incremented only inside `selectNodeCuts` | never set in any of the 157 recorded runs | print-only; nothing prints under today's default | set/unset (presence-test) | `[floorstat]` score-floor accounting at the end of the solve: node rounds, candidates, the share that cleared the floor, rounds where all passed (the "relaxed-to-half" count of the deleted floor mode 1 is gone) |
+| `BEERS_DEPTHSTAT` | `[depthstat-cut]` is node-only; **`[depthstat-round]`/`[depthstat-loop]` DO fill on the default path** (`HighsSeparation.cpp`) | never set in any of the 157 recorded runs | print-only | set/unset (presence-test) | Two histograms: `[depthstat-cut]` (`ComplementarityCuts.cpp`) per top-level solve of a model with pairs, at the end of that solve; `[depthstat-round]`/`[depthstat-loop]` (`HighsSeparation.cpp`) once per process at exit, over every MIP solve of the process (PADM block MIPs included) |
 | `BEERS_DBGSOL_LPSCAN` | **`HIGHS_DEBUGSOL` build** AND `debugSolActive` | not recorded — `runs.db` has no build-type column; no recorded run is a DEBUGSOL build | soundness instrument | `0`/`off` disables, **default off** (shared word parser, latched once in a `static`) | Scans all LP cut rows against the DebugSol reference (`ComplementarityCuts.cpp`) |
 
 ### Node LP, propagation and simplex (`mip/HighsLpRelaxation.cpp`, `HighsDomain.cpp`, `simplex/`)

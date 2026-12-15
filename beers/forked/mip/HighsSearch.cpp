@@ -12,6 +12,7 @@
 #include <cstring>
 #include <numeric>
 
+#include "beers/util/env_flag.hpp"
 #include "beers/util/feature_controls.h"
 #include "beers/node/default_node_relaxation.h"
 #include "lp_data/HConst.h"
@@ -906,7 +907,7 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     return NodeResult::kSubOptimal;
 
   // BEERS_NODE_PROFILE: time the entry FBBT propagation vs the node LP resolve.
-  static const bool node_profile = std::getenv("BEERS_NODE_PROFILE") != nullptr;
+  const bool node_profile = beers::util::beers_node_profile();
   // Whole-evaluateNode() wall (residual decomposition): covers the full call
   // from here (matching node_eval_count_ gating) through every return path.
   const bool _prof_eval = node_profile && !inheuristic;
@@ -1350,7 +1351,7 @@ HighsSearch::NodeResult HighsSearch::branch() {
   // Whole-branch() wall (residual decomposition): branching-candidate
   // selection (incl. any strong-branching LPs) + child-node open. Note it also
   // covers the rare all-integer-fixed fresh-LP re-eval path.
-  static const bool _branch_prof = std::getenv("BEERS_NODE_PROFILE") != nullptr;
+  const bool _branch_prof = beers::util::beers_node_profile();
   const bool _prof_branch = _branch_prof && !inheuristic;
   const double _branch_t0 = _prof_branch ? mipsolver.timer_.read() : 0.0;
   struct BranchTimer {
