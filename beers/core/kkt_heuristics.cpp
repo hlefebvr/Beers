@@ -1,17 +1,16 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  Call-point dispatch of KktHeuristics (run_heuristics and the
-///         root-LP, root-done, separation-round and DVS no-point entries).
-///         SolverHeuristics (solver_heuristics.cpp) constructs it.  The
-///         other KktHeuristics and RootHeuristicPass bodies are in the
-///         kkt_heuristics_*.cpp files; the header carries the declarations
-///         and their contract comments.
+/// @brief  KktHeuristics bodies (see kkt_heuristics.h): run_heuristics,
+///         the adoption of the effective bounds, and the root-LP,
+///         root-done, separation-round and node entries.
+///         SolverHeuristics (solver_heuristics.cpp) constructs it.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
 
 #include <beers/core/kkt_heuristics.h>
+#include <beers/core/root_heuristic_pass.h>
 
 #include <beers/data/aux_lp.h>
 #include <beers/util/log_layout.hpp>
@@ -84,6 +83,64 @@ namespace beers
               node_heuristics(data_out, data_in);
               break;
           }
+      }
+
+      void
+      KktHeuristics::adopt_effective_bounds(const HighsCallbackOutput* data_out)
+      {
+        if (!heur_.facts.eff_lb_.empty()) return;   // once
+        if (!data_out || !data_out->effective_col_lower ||
+            !data_out->effective_col_upper)
+          return;
+        const HighsLp& lp = v_.model.getLp();
+        const std::vector<double>& pl = *data_out->effective_col_lower;
+        const std::vector<double>& pu = *data_out->effective_col_upper;
+        const Index n = Index(lp.num_col_);
+        if (Index(pl.size()) != n || Index(pu.size()) != n) return;
+        RealVector lb(lp.col_lower_), ub(lp.col_upper_);
+        const Index n_pv = v_.data.num_primal_vars;
+        const Index d0 = v_.first_dual_var_idx;
+        const Index d1 = d0 + Index(v_.data.num_ll_duals());
+        Count primal = 0, dual = 0, other = 0, pins = 0;
+        for (Index j = 0; j < n; ++j)
+          {
+            const Real nl = std::max(lb[j], Real(pl[j]));
+            const Real nu = std::min(ub[j], Real(pu[j]));
+            if (nl > nu) continue;   // never cross a box (numerical dust)
+            if (!(nl > lb[j] || nu < ub[j])) continue;
+            if (nl == nu && lb[j] < ub[j]) ++pins;
+            if (j < n_pv) ++primal;
+            else if (j >= d0 && j < d1) ++dual;
+            else ++other;
+            lb[j] = nl;
+            ub[j] = nu;
+          }
+        heur_.facts.eff_lb_ = std::move(lb);
+        heur_.facts.eff_ub_ = std::move(ub);
+        const bool log =
+          ::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
+          ::beers::util::beers_verbose();
+        if (log)
+          std::cerr << "[padm-dbg] effective KKT bounds: " << primal
+                    << " primal + " << dual << " dual + " << other
+                    << " other column(s) tightened vs the KKT model (" << pins
+                    << " of them pins)\n";
+        // Every other heuristic LP takes the same effective box.  PADM reads
+        // eff_lb_/eff_ub_ at build time (padm_*_bound_snapshot).  DVS and the
+        // rounding polish are built lazily on a later call and pick it up
+        // then (ensure_rounding / the DVS construction); an instance built
+        // EARLIER is reset or re-pointed here.  Greedy exists since setup,
+        // so its LPs are updated in place.
+        dvs_.adopt_effective_bounds();
+        greedy_.adopt_effective_bounds(log);
+        // NOT the follower_response service's greedy (user_greedy_): see
+        // user_follower_response.
+        if (log)
+          std::cerr << "[eff-bounds] DVS and rounding polish: "
+                    << (primal + dual + other)
+                    << " column(s) tightened (PADM: " << primal
+                    << " primal in the 1st block, " << dual
+                    << " dual in the 2nd)\n";
       }
 
       bool
@@ -214,6 +271,79 @@ namespace beers
               data_in->user_printed_log = true;
               break;
             }
+      }
+
+      void
+      KktHeuristics::run_root_heuristic_pass(
+        const HighsCallbackOutput* data_out, HighsCallbackInput* data_in,
+        unsigned user_bits)
+      {
+        RootHeuristicPass pass(greedy_, padm_, dvs_, user_, injector_,
+                               report_, heur_, v_, data_out, data_in,
+                               user_bits);
+        pass.run();
+      }
+
+      void
+      KktHeuristics::node_heuristics(const HighsCallbackOutput* data_out,
+                      HighsCallbackInput* data_in)
+      {
+        if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
+          std::cout << "[padm-node-debug] node query, published size="
+                    << data_out->mip_solution.size() << "\n";
+        report_.stratcut_diag("node", data_out);
+        // Warm-up gate for the node heuristics (PADM re-solve, user kNode
+        // heuristics): hold off until the search has run past
+        // BEERS_NODE_HEUR_START (default 5s). Easy instances finish inside
+        // the warm-up and never pay; only genuinely hard instances, still
+        // running after it, get node-level heuristic effort.
+        if (!heur_.latches.node_heur_off_
+            && heur_.budget.heur_clock(data_out)
+                 >= heur_.options.node_heur_start)
+          {
+            heur_.latches.node_heur_ran_this_call_ = false;
+            heur_.latches.node_heur_improved_this_call_ = false;
+            padm_.padm_run_node(data_out, data_in);
+            // Hard-stop bookkeeping: only genuine RUNS (past each
+            // heuristic's budget/backoff/dedup guards) count toward the
+            // dry streak; a callback where both were skipped is not a
+            // "dry pass".  An improvement resets the streak.
+            //
+            // NO-INCUMBENT EXEMPTION.  "No improvement" presupposes an
+            // incumbent to improve: with best-sol = inf the test is
+            // vacuously true on every pass, so the streak filled up and
+            // permanently disabled the only remaining primal effort on
+            // exactly the instances that never found a point (measured:
+            // nidda_50_50 / mine-166-5_50_50, total heuristic time 0.07s of
+            // 300s -- see the unsolved census in the review backlog).
+            // Passes without an incumbent neither count nor reset; the
+            // streak only runs once there is a solution to improve on.
+            const bool have_incumbent =
+              std::fabs(data_out->mip_primal_bound) < Real(1e30);
+            if (heur_.latches.node_heur_dry_max_ > Count(0) &&
+                heur_.latches.node_heur_ran_this_call_ && have_incumbent)
+              {
+                if (heur_.latches.node_heur_improved_this_call_)
+                  heur_.latches.node_heur_dry_streak_ = Count(0);
+                else if (++heur_.latches.node_heur_dry_streak_
+                         >= heur_.latches.node_heur_dry_max_)
+                  {
+                    heur_.latches.node_heur_off_ = true;
+                    if (::beers::util::beers_verbose())
+                      std::cout << "[node-heur] no improvement in "
+                                << heur_.latches.node_heur_dry_streak_
+                                << " consecutive node passes -- disabling "
+                                   "node heuristics for the rest of the "
+                                   "solve\n";
+                  }
+              }
+          }
+        // User heuristics: OUTSIDE the built-ins' warm-up gate, dry-streak
+        // bookkeeping and kill switch -- they have their own budget, their
+        // own warm-up (HeuristicSchedule::node_start) and keep running after
+        // the built-in node heuristics latch off.
+        if (!heur_.user.heuristics.empty())
+          user_.user_run_node(data_out, data_in);
       }
 
   } // namespace core

@@ -102,7 +102,7 @@ drift):
 | PADM blocks | the block clock (`padm_block.cpp`, `BeersLpWorkClock::kBlock`) | block measure | yes | no |
 | DVS | its work model (`DualVertexSearch::effort`) | model | yes | no |
 | CLNS | its work model (`HighsPrimalHeuristics::complementarityLns`, `clns_effort_`) | model | yes | no |
-| User heuristics and their services | their accounts, `kUserCertFixedTicks` (`kkt_heuristics_user.cpp`) | ticks + fixed | when the callback is | no |
+| User heuristics and their services | their accounts, `kUserCertFixedTicks` (`user_heuristic_host.h`) | ticks + fixed | when the callback is | no |
 | Root lambda overlay | its clean-up worker's ticks and the repair LP's (`HighsMipSolverData::rootLambdaOverlay`) | ticks, booked nowhere | yes | no |
 | Stock dives (RENS/RINS dives, CLNS's search) on LP copies | the dive route's `dive_work_charged` (`BeersLpRoute.cpp`) | ticks | yes | no |
 | Guessed-cutoff and stock sub-MIPs | `MipCounters::guessed_cutoff_lp_iterations_`, `heuristic_lp_iterations` | LP iterations | yes | no |
@@ -331,7 +331,7 @@ the relative parts apply in wall mode only, see above):
 | user follower response | per call: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s) |
 | PADM (`padm_run_root`) | max(1, `-t` left): the `-t` deadline only, floored at 1 s, no factor x cap; every LP block solve is tick-clamped at 1x the remaining budget since 2026-11-15 (see "Root-PADM work budget") |
 | node PADM (`padm_run_node`) | per run: min(`-t` left, max(1, kHeurWallFactor x F x budget) + 0.05 s), F = the block-solve clamp factor (1 with an incumbent or a MIP 1st block, 5 otherwise); see "Node-PADM work budget" |
-| PADM lane (`padm_run_lane`; default on at `-j` >= 2, `bilevel_padm_lanes=on`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`kkt_heuristics.h`) |
+| PADM lane (`padm_run_lane`; default on at `-j` >= 2, `bilevel_padm_lanes=on`) | min(max(1, `-t` left), max(1, kLaneWallFactor x time_cap) - time spent since the lane's t0); kLaneWallFactor = 2 (`padm_driver.h`) |
 | greedy follower LP (`BilevelGreedy::solve_time_limit`) | the `-t` deadline only (no factor x cap) |
 | rounding polish (`BilevelRounding::run`, #27) | per FIRE: min(`-t` left, max(1, kHeurWallFactor x cap) + 0.05 s), shared by its solves |
 | LP presolve of an auxiliary LP (HiGHS backend, since 2026-11-16) | none needed: the presolve's work is counted and stops on the request's work stop (`Highs::setPresolveWorkLimit`); the site's net above still applies |

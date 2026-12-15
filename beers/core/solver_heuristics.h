@@ -111,8 +111,8 @@ namespace beers
       KktReformulation& problem_;
       // ALL root/node heuristic state -- engines, flags, seeds, latches,
       // budgets, node backoff, results -- lives on the manager (see
-      // core/heuristic_manager.h).  The KktHeuristics component works on it
-      // as heur_.<name>.
+      // core/heuristic_manager.h).  The KktHeuristics dispatcher hands each
+      // driver its own slice of it.
       HeuristicManager heur_;
       HookAdapter hook_;
       bool hook_installed_ = false;

@@ -85,17 +85,25 @@ here is **pairs eliminated (Δk)**, not rows and columns removed.
 | `gated_network_structure.h` | Structural fingerprint detecting the "gated network" shape (network interdiction), which unlocks the capacity-bound cuts. |
 | `strategy_cuts.h` | Strategy-value root cuts for that gated-network structure (`bilevel_strategy_value_cuts`, off by default). |
 | **Heuristics** | |
-| `kkt_heuristics.h` | Orchestration behind the solver-driven heuristic hook: the engine chain and its budget, node re-fires, candidate injection and certification, reporting. See [`docs/heuristics.md`](docs/heuristics.md). |
+| `kkt_heuristics.h` | `KktHeuristics`, the dispatcher behind the solver-driven heuristic hook: which engines run at which call point (first root LP, separation rounds, end of root, nodes), the adoption of the effective bounds, the node warm-up and dry streak. See [`docs/heuristics.md`](docs/heuristics.md). |
+| `root_heuristic_pass.h` | `RootHeuristicPass`, one root heuristic round: the engines in their fixed order with the between-engine budget checks, the PADM lanes, the user heuristics' root slots, the injection and the round's table. |
+| `greedy_driver.h` | `GreedyDriver`: the greedy completion at the root and on separation rounds, the polish of its points, the rounding instance both use. |
+| `padm_driver.h` | `PadmDriver`: PADM instance build on the KKT model's facts, the root runs and lanes, node PADM and its node scaffold. |
+| `dvs_driver.h` | `DvsDriver`: the seeded dual-vertex search, the walks from the root LP point, the no-point fallback. |
+| `user_heuristic_host.h` | `UserHeuristicHost`: the calls of the registered user heuristics, their context, sink and services. |
+| `candidate_injector.h` | `HeurCandidate` and `CandidateInjector`: integrality pre-gate, acceptance gate (`try_candidate`, `inject_best`), KKT point assembly. |
+| `heuristic_report.h` | `HeuristicReport`: the root heuristics table, the attribution lines, the heuristics report (-V), display names and source letters. |
 | `bilevel_greedy.h` | Follower-response heuristic. For a fixed leader `x`, solve the true follower LP; `(x, y(x))` is bilevel feasible *by construction*. |
 | `bilevel_rounding.h` | LP-point rounding: decode a side per pair, round integers, re-solve. A feasible polish is an *exact* bilevel point. |
 | `dual_vertex_search.h` | Dual-vertex search (`bilevel_dvs_seeded`): walks the vertices of the follower's dual polyhedron, each giving a pinned KKT LP whose optimum is bilevel feasible, so a simplex pivot there is the coordinated two-pair move single flips cannot make. |
 | `solver_heuristics.h` | `SolverHeuristics`, owned by `Solver`: holds the heuristic state (`HeuristicManager`) and the hook the MIP core calls, sets the heuristics up on the KKT model, re-bases their budget and prints their summary. The heuristics read the reformulation only through its const `KktView`. |
-| `heuristic_manager.h` | Every piece of root/node heuristic state; one per `SolverHeuristics`, so one per `Solver`. The reformulation keeps none. Holds the parts below as members, next to the instance facts every engine reads. |
+| `heuristic_manager.h` | Every piece of root/node heuristic state; one per `SolverHeuristics`, so one per `Solver`. The reformulation keeps none. Holds the parts below as members; each driver gets references to its own engine state and the shared parts only. |
+| `heuristic_facts.h` | `HeuristicFacts`: the effective KKT bounds, the leader twins and the leader lift, the root dual bound and the root-bound test, the point-in-hand test. |
 | `heuristic_options.h` | `HeuristicOptions`: the options the heuristics run with, resolved once at their setup: the PADM options, the run's feature controls, the KKT model's tolerances and value limit. |
 | `heuristic_budget.h` | `HeuristicBudget`: the time/effort budget of the heuristics (branch-and-bound time limit, soft root pool and its draw-down, hard wall allowance, the cap formula, node pools). |
 | `heuristic_latches.h` | `HeuristicLatches`: which engines are on, which root passes and once-per-solve lanes have run, the node kill switch. |
 | `heuristic_results.h` | `HeuristicResults`: the root heuristics table, the live row of running engines, the injected row. |
-| `heuristic_engine_state.h` | The state each engine keeps between runs: `PadmState`, `GreedyState`, `RoundingState`, `DvsState`, `UserHeuristicState` (registered user heuristics and their services), plus `NodeCadence` and `ServiceThread`. |
+| `heuristic_engine_state.h` | The state each engine keeps between runs: `PadmState`, `GreedyState` (with `GreedySeed`, the point it hands PADM), `RoundingState`, `DvsState`, `UserHeuristicState` (registered user heuristics and their services), plus `NodeCadence` and `ServiceThread`. |
 | `bilevel_heuristic.h` | **Public interface for user-defined heuristics**: derive from `BilevelHeuristic`, register with `Solver::add_heuristic` before `solve()`. A read-only call-scoped context (instance with minimize-convention helpers, KKT layout, LP seeds, search state, budget, `follower_response`) and a sink whose every submission goes through the solver's certification gate. Root slots `kFirst`/`kLast`, node dispatch, own per-call cap. `Options::builtin_root_heuristics(false)` (`--no-builtin-root-heur`) leaves only user and HiGHS heuristics at the root. Guide: [`docs/heuristics.md`](docs/heuristics.md#user-defined-heuristics-issue-3-2026-10); example: [`examples/bilevel_user_heuristic.cpp`](examples/bilevel_user_heuristic.cpp). |
 | `sd_exact_row.h` | Who says the linking leader columns are binary, for the exact strong-duality rows: the per-column binarity answer (declared types, implied-binary certificate) and the gated-network facts. |
 

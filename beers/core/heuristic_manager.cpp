@@ -104,7 +104,7 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         // matters: greedy's PRIMARY pass still produces its point before
         // padm-alt is reached, so have_point() is already true there and
         // padm-alt's cap still collapses to 0.  The budget comes back from
-        // the QUALITY gate (have_point, kkt_heuristics_root_pass.cpp), which
+        // the QUALITY gate (have_point, root_heuristic_pass.cpp), which
         // stops a 99.93%-gap point from counting as a point.  The two are
         // one change in two commits.
         //
