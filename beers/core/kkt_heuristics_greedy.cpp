@@ -61,7 +61,7 @@ namespace beers
         // For the heuristics report.  The main thread waits on this lane,
         // so the pass state the test reads stands still.
         heur_.greedy.run_had_point_ =
-          heur_.point_in_hand(data_out->mip_primal_bound);
+          heur_.facts.point_in_hand(data_out->mip_primal_bound);
         if (!heur_.greedy.engine)
           return false;
         if (Index(data_out->mip_solution.size()) < v_.data.num_primal_vars)
@@ -108,11 +108,11 @@ namespace beers
         // computeNewUpperLimit would accept, so the sweep that stops is work
         // the solver was going to call finished.
         const Real target =
-          (std::fabs(heur_.root_dual_bound_) < Real(1e30))
-            ? heur_.root_dual_bound_
-                + Real(std::max(opt_gap_tol()
-                                  * std::fabs(double(heur_.root_dual_bound_)),
-                                abs_gap_tol()))
+          (std::fabs(heur_.facts.root_dual_bound_) < Real(1e30))
+            ? heur_.facts.root_dual_bound_
+                + Real(std::max(heur_.options.opt_gap_tol()
+                                  * std::fabs(double(heur_.facts.root_dual_bound_)),
+                                heur_.options.abs_gap_tol()))
             : -std::numeric_limits<Real>::infinity();
         const auto t0 = std::chrono::steady_clock::now();
         // A throw out of run() used to unwind across the std::async and get

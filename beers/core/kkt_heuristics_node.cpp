@@ -120,9 +120,9 @@ namespace beers
             heur_.rounding.engine.reset(new rounding::BilevelRounding(
               v_.model, v_.compl_pairs, v_.compl_row_pairs,
               v_.compl_at_upper, v_.compl_bound_val));
-            if (!heur_.eff_lb_.empty())
-              heur_.rounding.engine->set_column_bounds(&heur_.eff_lb_,
-                                                    &heur_.eff_ub_);
+            if (!heur_.facts.eff_lb_.empty())
+              heur_.rounding.engine->set_column_bounds(&heur_.facts.eff_lb_,
+                                                    &heur_.facts.eff_ub_);
           }
       }
 

@@ -230,24 +230,6 @@ namespace beers
       void
       adopt_effective_bounds(const HighsCallbackOutput* data_out);
 
-      // Effective bound of KKT column `col` (model_'s when none adopted).
-      Real eff_lb(Index col) const;
-      Real eff_ub(Index col) const;
-
-      // The leader-lifted root point (docs/heuristics.md, "Leader-lifted
-      // second seed").  Twins are a leader and a follower primal column with
-      // the same column in the KKT model (same rows, same coefficients),
-      // the same leader cost and integrality, and follower cost 0 on the
-      // follower column.  The lift moves each follower twin's value onto
-      // its leader twins, within the effective boxes; every KKT row and the
-      // objective keep their values.  Returns false, leaving `lifted`
-      // untouched, when nothing moves by more than the feasibility
-      // tolerance (always on a model without twins).
-      bool leader_lift(const RealVector& point, RealVector& lifted);
-      // The twin classes of leader_lift, among the cost-free follower
-      // columns `free_followers` (non-empty) and the leader columns.
-      void detect_twins(const std::vector<Index>& free_followers);
-
       // restrict_dual_columns plus its BEERS_PADM_DEBUG line.
       static void
       restrict_padm_duals(PadmProblem& p, const RealVector& lb,
@@ -479,19 +461,6 @@ namespace beers
                const char* row = "dvs-seeded");
       // The root dual bound DVS may stop at (-inf when there is none).
       double dvs_stop_obj() const;
-      // The solver's two gap options -- mip_rel_gap and mip_abs_gap -- read
-      // in ONE place each.  at_root_bound is the predicate built from them;
-      // DVS gets a copy through its Params because it must not reach into
-      // the model.  Five scattered readings, one pair of them with a
-      // different formula, is how the max(1, |obj|) bug survived in two
-      // places at once.
-      double opt_gap_tol() const;   // mip_rel_gap
-      double abs_gap_tol() const;   // mip_abs_gap
-      // True when `obj` is within the solver's own gap
-      // max(opt_gap_tol() * |obj|, mip_abs_gap) of the root dual bound
-      // (false without a usable bound or point): every root-primal-stack
-      // heuristic skips / stops there (the heur_proves_optimal idiom).
-      bool at_root_bound(double obj) const;
       // Deterministic-effort vs wall budget of a DVS call (det_effort()).
       void dvs_budget_mode(DualVertexSearch::Params& P,
                            const HighsCallbackOutput* data_out) const;
@@ -992,7 +961,7 @@ namespace beers
       using PadmLaneSpec    = KktHeuristics::PadmLaneSpec;
 
       RootHeuristicPass(KktHeuristics& h, HeuristicManager& m,
-                        const Highs& model,
+                        const KktView& v,
                         const HighsCallbackOutput* data_out,
                         HighsCallbackInput* data_in,
                         unsigned user_bits =
@@ -1123,6 +1092,7 @@ namespace beers
       // ---- collaborators -------------------------------------------------
       KktHeuristics&             h_;
       HeuristicManager&          m_;
+      const KktView              v_;
       const Highs&               model_;
       const HighsCallbackOutput* data_out_;
       HighsCallbackInput*        data_in_;

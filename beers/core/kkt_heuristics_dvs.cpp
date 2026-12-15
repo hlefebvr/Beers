@@ -76,38 +76,8 @@ namespace beers
         // DVS applies the same rule on its own copy of the two constants --
         // it must not reach into the model -- so they come from the one
         // place that reads them.
-        P.stop_gap = opt_gap_tol();
-        P.stop_abs_gap = abs_gap_tol();
-      }
-
-      double
-      KktHeuristics::opt_gap_tol() const
-      {
-        return double(heur_.options.rel_gap);
-      }
-
-      double
-      KktHeuristics::abs_gap_tol() const
-      {
-        return double(heur_.options.abs_gap);
-      }
-
-      bool
-      KktHeuristics::at_root_bound(double obj) const
-      {
-        const double lb = double(heur_.root_dual_bound_);
-        if (!(std::fabs(lb) < 1e30) || !(std::fabs(obj) < 1e30))
-          return false;
-        // The solver's own stop (HighsMipSolverData::computeNewUpperLimit
-        // for a continuous objective): lb >= ub - max(rel * |ub|, abs), with
-        // |ub| the original-space objective.  NOT rel * max(1, |ub|): below
-        // |ub| = 1 that is an absolute 1e-4 the solver does not grant, so
-        // the root stack would skip its engines (PADM, DVS, the whole
-        // portfolio under bilevel_root_dual_overlay) on a root the tree still has to
-        // close.  The integral-objective rounding only makes the solver
-        // stop earlier, so this test stays on the safe side of it.
-        return obj - lb <= std::max(opt_gap_tol() * std::fabs(obj),
-                                    abs_gap_tol());
+        P.stop_gap = heur_.options.opt_gap_tol();
+        P.stop_abs_gap = heur_.options.abs_gap_tol();
       }
 
       // DVS stops once its best point reaches the root dual bound (to 1e-9
@@ -115,9 +85,9 @@ namespace beers
       double
       KktHeuristics::dvs_stop_obj() const
       {
-        if (!(std::fabs(heur_.root_dual_bound_) < Real(1e30)))
+        if (!(std::fabs(heur_.facts.root_dual_bound_) < Real(1e30)))
           return -1e300;
-        return double(heur_.root_dual_bound_);
+        return double(heur_.facts.root_dual_bound_);
       }
 
       // One DVS call: clamp the cap to the effort and live wall left
@@ -160,7 +130,7 @@ namespace beers
         P.count_row_viol = root_primal_log();
         dvs_budget_mode(P, data_out);
         HeuristicResults::HeurRunning live_mark(heur_.results, "DVS");
-        const bool had_point = heur_.point_in_hand(data_out->mip_primal_bound);
+        const bool had_point = heur_.facts.point_in_hand(data_out->mip_primal_bound);
         const bool seeded = z_obj < 1e300;
         bool ok = false;
         auto fut = std::async(std::launch::async, [&] {
@@ -168,8 +138,8 @@ namespace beers
             heur_.dvs.engine.reset(new DualVertexSearch(
               v_.model, int(v_.first_dual_var_idx),
               int(v_.data.num_ll_duals()),
-              heur_.eff_lb_.empty() ? nullptr : &heur_.eff_lb_,
-              heur_.eff_ub_.empty() ? nullptr : &heur_.eff_ub_));
+              heur_.facts.eff_lb_.empty() ? nullptr : &heur_.facts.eff_lb_,
+              heur_.facts.eff_ub_.empty() ? nullptr : &heur_.facts.eff_ub_));
           return seeded ? heur_.dvs.engine->run(z, z_obj, P)
                         : heur_.dvs.engine->run_relax(z, P);
         });
@@ -282,8 +252,9 @@ namespace beers
           return;
         // Universal early exit: the source (or the tree's incumbent) is
         // already within the solver's gap of the root bound.
-        if (at_root_bound(double(src->obj))
-            || at_root_bound(double(data_out->mip_primal_bound)))
+        if (heur_.facts.at_root_bound(double(src->obj), heur_.options)
+            || heur_.facts.at_root_bound(double(data_out->mip_primal_bound),
+                                         heur_.options))
           {
             if (::beers::core::root_primal_log())
               std::fprintf(stderr, "%s src=%s src_obj=%.10g "

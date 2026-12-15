@@ -243,7 +243,7 @@ namespace beers
         cand.producer = HeurCandidate::Producer::kPadm;
         if (Dimension(data_out->mip_solution.size()) != ::beers::util::hgs_num_vars(v_.model))
           return cand;  // no root point available
-        const bool had_point = heur_.point_in_hand(data_out->mip_primal_bound);
+        const bool had_point = heur_.facts.point_in_hand(data_out->mip_primal_bound);
 
         RealVector root_primals(v_.data.num_primal_vars);
         for (Index v = 0; v < v_.data.num_primal_vars; ++v)
@@ -811,7 +811,7 @@ namespace beers
             const auto padm_t0 = std::chrono::steady_clock::now();
             const long long clamp_hits0 =
               heur_.padm.problem->clamp_hits();
-            const bool had_point = heur_.point_in_hand(ub);
+            const bool had_point = heur_.facts.point_in_hand(ub);
             PadmNodeSolver padm(*heur_.padm.problem);
             typename PadmNodeSolver::Options padm_options;
             // The wall-clock budget this run would have got.  The time limit

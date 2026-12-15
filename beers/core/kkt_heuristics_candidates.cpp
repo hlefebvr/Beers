@@ -249,7 +249,7 @@ namespace beers
         // Heuristics report: the row, the point in hand at the start, and
         // the stop (its per-call cap, else its own end).
         const std::string row = std::string(tag).substr(1, std::strlen(tag) - 2);
-        const bool had_point = heur_.point_in_hand(data_out->mip_primal_bound);
+        const bool had_point = heur_.facts.point_in_hand(data_out->mip_primal_bound);
         const auto polish_stop = [&](Real effort) {
           return effort >= cap ? MipHeuristicTally::kCap
                                : MipHeuristicTally::kOwn;

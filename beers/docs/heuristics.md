@@ -1686,7 +1686,7 @@ coefficients, at least one row), they have the same leader cost and the
 same integrality type, and the follower cost of y is 0. The roles come from the
 instance layout (leader columns first), never from names. In the
 satellites family each twin pair sits alone in a row `x + y - s = 0` with
-leader cost 0 on both. `KktHeuristics::leader_lift` finds the twin classes
+leader cost 0 on both. `HeuristicFacts::leader_lift` finds the twin classes
 once per solve: the cost-free follower columns are keyed by an
 order-independent hash of their entries (no allocation per column; nothing
 more happens on a model without them), the leader columns are matched

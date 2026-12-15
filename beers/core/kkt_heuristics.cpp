@@ -227,7 +227,7 @@ namespace beers
         // the end-of-root bound is at least as tight as the first root
         // LP's (the fallback stops at it, to the solver's gap)
         if (std::fabs(data_out->mip_dual_bound) < Real(1e30))
-          heur_.root_dual_bound_ = data_out->mip_dual_bound;
+          heur_.facts.root_dual_bound_ = data_out->mip_dual_bound;
         std::vector<HeurCandidate> cands;
         heur_.results.clear_heur_results();
         // up to 30 s: the Heuristics row is live meanwhile on a terminal,
@@ -339,7 +339,7 @@ namespace beers
           heur_.rounding.engine->decode_key(data_out->mip_solution);
         if (!heur_.latches.sepa_round_sigmas_.insert(key).second)
           return false;   // face already tried at an earlier round
-        heur_.root_dual_bound_ = data_out->mip_dual_bound;
+        heur_.facts.root_dual_bound_ = data_out->mip_dual_bound;
         if (heur_.latches.greedy_enabled_)
           {
             // fresh thread: aux solves must not run on the engine thread

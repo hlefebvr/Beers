@@ -115,11 +115,6 @@ namespace beers { namespace core {
       using Tally = MipHeuristicTally;
       using Stop  = MipHeuristicTally::Stop;
       std::vector<Tally> tallies_;
-      // Whether the current run started with a point in hand
-      // (RootHeuristicPass::have_point during a root pass; the tree's
-      // incumbent against the root bound otherwise), read by the engines
-      // when they start; set by the pass for its lifetime.
-      std::function<bool()> pass_has_point_;
       // One run of `row`: what it charged (effort seconds under
       // BEERS_DETERMINISTIC, its budget's wall seconds otherwise), its wall,
       // whether it found a point, why it ended, whether a point was in hand

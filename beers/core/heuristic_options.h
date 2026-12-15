@@ -74,6 +74,15 @@ namespace beers { namespace core {
     // node heuristic runs before it (BEERS_NODE_HEUR_START, default 5).
     Real node_heur_start = Real(5);
 
+    // The solver's two gap options -- mip_rel_gap and mip_abs_gap -- read
+    // in ONE place each.  HeuristicFacts::at_root_bound is the predicate
+    // built from them; DVS gets a copy through its Params because it must
+    // not reach into the model.  Five scattered readings, one pair of them
+    // with a different formula, is how the max(1, |obj|) bug survived in
+    // two places at once.
+    double opt_gap_tol() const { return double(rel_gap); }   // mip_rel_gap
+    double abs_gap_tol() const { return double(abs_gap); }   // mip_abs_gap
+
     static HeuristicOptions
     resolve(const PadmRootOptions& padm,
             const FeatureControlFields& features, const Highs& model);

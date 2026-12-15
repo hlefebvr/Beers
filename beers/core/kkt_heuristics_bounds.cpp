@@ -1,9 +1,8 @@
 // -----------------------------------------------------------------------------
 /// @file
 /// @brief  KktHeuristics bodies for the bounds the heuristics work with:
-///         effective bounds, certified integer columns, leader twins and
-///         the leader-lifted root point, and the PADM bound snapshots (see
-///         kkt_heuristics.h).
+///         the adoption of the effective bounds, certified integer columns,
+///         and the PADM bound snapshots (see kkt_heuristics.h).
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
@@ -81,8 +80,8 @@ namespace beers
         for (Index k = 0; k < n_duals; ++k)
           {
             const Index col = v_.first_dual_var_idx + k;
-            lb[k] = eff_lb(col);
-            ub[k] = eff_ub(col);
+            lb[k] = heur_.facts.eff_lb(v_.model, col);
+            ub[k] = heur_.facts.eff_ub(v_.model, col);
           }
       }
 
@@ -92,240 +91,16 @@ namespace beers
       {
         lb.clear();
         ub.clear();
-        if (heur_.eff_lb_.empty()) return;
+        if (heur_.facts.eff_lb_.empty()) return;
         const Index n = v_.data.num_primal_vars;
-        lb.assign(heur_.eff_lb_.begin(), heur_.eff_lb_.begin() + n);
-        ub.assign(heur_.eff_ub_.begin(), heur_.eff_ub_.begin() + n);
-      }
-
-      KktHeuristics::Real
-      KktHeuristics::eff_lb(Index col) const
-      {
-        return heur_.eff_lb_.empty()
-                 ? ::beers::util::hgs_lb(v_.model, col)
-                 : heur_.eff_lb_[col];
-      }
-
-      KktHeuristics::Real
-      KktHeuristics::eff_ub(Index col) const
-      {
-        return heur_.eff_ub_.empty()
-                 ? ::beers::util::hgs_ub(v_.model, col)
-                 : heur_.eff_ub_[col];
-      }
-
-      // ---- the leader-lifted root point ------------------------------------
-      // Twins: a leader primal column x and a follower primal column y whose
-      // KKT columns are identical (the same rows with bitwise the same
-      // coefficients, at least one row), with the same leader cost and
-      // integrality, and follower cost 0 on y.  The roles come from the
-      // instance layout (leader columns first), never from names.
-      //
-      // Validity.  Because the two columns are identical, every row of the
-      // KKT model reads x and y only through a * (x + y), and the objective
-      // only through c * (x + y).  Moving t from y to x therefore leaves
-      // every row activity and the objective value unchanged, and t is
-      // clipped so that x stays inside its effective upper bound and y
-      // inside its effective lower bound.  So the lifted point satisfies
-      // every KKT row and the effective box with the root point's
-      // objective: it is feasible and optimal for the KKT LP relaxation
-      // over the effective box whenever the root point is.  That is not
-      // the root LP itself: the root LP's own column bounds (root
-      // propagation and probing, pins) can be tighter than the effective
-      // box, and the rows the MIP adds at the root are not KKT rows, so
-      // either may cut the lifted point off, as the rows cut off the
-      // SD-free alternate seed.  It is only a seed: every candidate a
-      // heuristic builds from it goes through the MIP's own acceptance.
-      //
-      // Why move toward the leader: the follower re-optimises its own
-      // columns at a fixed leader, so the value a follower twin carries in
-      // the root point is not the leader's to keep.  Held by the leader
-      // twin, the same value is a leader decision the follower has to
-      // respond to.
-      // Twin classes among `free_followers` (cost-free follower columns) and
-      // the leader columns, into heur_.twin_leaders_ / twin_followers_.
-      // A column's key is an order-independent hash of its entries, its
-      // cost and its integrality, computed without allocation.  The
-      // follower keys go into one sorted array; a sorted copy of a column
-      // is built only for a leader column whose key matches a follower key
-      // (and for those followers), and the twin test compares the copies
-      // exactly.
-      void
-      KktHeuristics::detect_twins(const std::vector<Index>& free_followers)
-      {
-        HeuristicManager& m = heur_;
-        const HighsLp& lp = v_.model.getLp();
-        const Index n_ul = v_.data.ul_num_primal_vars;
-        HighsSparseMatrix colwise;
-        const HighsSparseMatrix* a = &lp.a_matrix_;
-        if (!a->isColwise())
-          {
-            colwise = lp.a_matrix_;
-            colwise.ensureColwise();
-            a = &colwise;
-          }
-        auto vartype = [&](Index j) {
-          return lp.integrality_.empty() ? HighsVarType::kContinuous
-                                         : lp.integrality_[j];
-        };
-        auto mix = [](std::uint64_t h) {
-          h ^= h >> 33;
-          h *= 0xff51afd7ed558ccdULL;
-          h ^= h >> 33;
-          h *= 0xc4ceb9fe1a85ec53ULL;
-          h ^= h >> 33;
-          return h;
-        };
-        auto bits = [](double d) {
-          std::uint64_t u;
-          std::memcpy(&u, &d, sizeof u);
-          return u;
-        };
-        auto key = [&](Index j) {
-          std::uint64_t h = 0;
-          for (HighsInt k = a->start_[j]; k < a->start_[j + 1]; ++k)
-            h += mix(mix(std::uint64_t(a->index_[k])) ^ bits(a->value_[k]));
-          h ^= mix(bits(lp.col_cost_[j]) + 0x9e3779b97f4a7c15ULL);
-          h ^= mix(std::uint64_t(int(vartype(j))) + 0x632be59bd9b4e019ULL);
-          return h;
-        };
-        using Column = std::vector<std::pair<HighsInt, double>>;
-        auto column = [&](Index j) {
-          Column c;
-          for (HighsInt k = a->start_[j]; k < a->start_[j + 1]; ++k)
-            c.emplace_back(a->index_[k], a->value_[k]);
-          std::sort(c.begin(), c.end());
-          return c;
-        };
-        auto same = [&](Index i, Index j) {
-          return lp.col_cost_[i] == lp.col_cost_[j]
-            && vartype(i) == vartype(j);
-        };
-        // the cost-free follower columns by key, in one sorted array
-        std::vector<std::pair<std::uint64_t, Index>> fkeys;
-        for (const Index j : free_followers)
-          if (a->start_[j + 1] > a->start_[j])
-            fkeys.emplace_back(key(j), j);
-        if (fkeys.empty())
-          return;
-        std::sort(fkeys.begin(), fkeys.end());
-        struct TwinClass
-        {
-          Column col;
-          Index rep;
-          std::vector<int> leaders, followers;
-        };
-        std::vector<TwinClass> classes;
-        std::unordered_map<std::uint64_t, std::vector<std::size_t>> class_of;
-        for (Index j = 0; j < n_ul; ++j)
-          {
-            if (a->start_[j + 1] == a->start_[j]) continue;
-            const std::uint64_t h = key(j);
-            auto lo = std::lower_bound(
-              fkeys.begin(), fkeys.end(),
-              std::make_pair(h, std::numeric_limits<Index>::min()));
-            if (lo == fkeys.end() || lo->first != h) continue;
-            Column c = column(j);
-            bool joined = false;
-            for (const std::size_t k : class_of[h])
-              if (classes[k].col == c && same(classes[k].rep, j))
-                {
-                  classes[k].leaders.push_back(int(j));
-                  joined = true;
-                  break;
-                }
-            if (joined) continue;
-            TwinClass tc;
-            for (auto it = lo; it != fkeys.end() && it->first == h; ++it)
-              if (same(it->second, j) && column(it->second) == c)
-                tc.followers.push_back(int(it->second));
-            if (tc.followers.empty()) continue;
-            tc.col = std::move(c);
-            tc.rep = j;
-            tc.leaders.push_back(int(j));
-            class_of[h].push_back(classes.size());
-            classes.push_back(std::move(tc));
-          }
-        for (TwinClass& tc : classes)
-          if (!tc.leaders.empty())
-            {
-              m.twin_leaders_.push_back(std::move(tc.leaders));
-              m.twin_followers_.push_back(std::move(tc.followers));
-            }
-      }
-
-      bool
-      KktHeuristics::leader_lift(const RealVector& point, RealVector& lifted)
-      {
-        HeuristicManager& m = heur_;
-        if (!m.leader_twins_found_)
-          {
-            m.leader_twins_found_ = true;
-            const HighsLp& lp = v_.model.getLp();
-            const Index n_ul = v_.data.ul_num_primal_vars;
-            const Index n_pv = v_.data.num_primal_vars;
-            if (n_ul > 0
-                && n_pv > n_ul && Index(lp.num_col_) >= n_pv)
-              {
-                RealVector fcost(n_pv, Real(0));
-                for (Count p = 0; p < v_.data.dl.num_nonzeros(); ++p)
-                  if (v_.data.dl.index(p) < n_pv)
-                    fcost[v_.data.dl.index(p)] = v_.data.dl.value(p);
-                // the follower side first: cost-free follower columns; with
-                // none there is nothing to compare and nothing to build
-                std::vector<Index> free_followers;
-                for (Index j = n_ul; j < n_pv; ++j)
-                  if (fcost[j] == Real(0))
-                    free_followers.push_back(j);
-                if (!free_followers.empty())
-                  detect_twins(free_followers);
-              }
-            if (root_primal_log() && !m.twin_leaders_.empty())
-              {
-                std::size_t nl = 0, nf = 0;
-                for (std::size_t k = 0; k < m.twin_leaders_.size(); ++k)
-                  {
-                    nl += m.twin_leaders_[k].size();
-                    nf += m.twin_followers_[k].size();
-                  }
-                std::fprintf(stderr, "[leader-lift] twins classes=%d "
-                             "leader=%d follower=%d\n",
-                             int(m.twin_leaders_.size()), int(nl), int(nf));
-              }
-          }
-        if (m.twin_leaders_.empty()
-            || Dimension(point.size()) != ::beers::util::hgs_num_vars(v_.model))
-          return false;
-        const double tol = heur_.options.feasibility_tol;
-        RealVector out(point);
-        int moved = 0;
-        for (std::size_t k = 0; k < m.twin_leaders_.size(); ++k)
-          for (const int y : m.twin_followers_[k])
-            {
-              const Real ly = eff_lb(y);
-              if (!std::isfinite(ly)) continue;
-              for (const int x : m.twin_leaders_[k])
-                {
-                  if (!(out[y] - ly > Real(tol))) break;   // y is empty
-                  const Real t = std::min(out[y] - ly, eff_ub(x) - out[x]);
-                  if (!(t > Real(tol))) continue;
-                  out[x] += t;
-                  out[y] -= t;
-                  ++moved;
-                }
-            }
-        if (moved == 0)
-          return false;
-        if (root_primal_log())
-          std::fprintf(stderr, "[leader-lift] moves=%d\n", moved);
-        lifted.swap(out);
-        return true;
+        lb.assign(heur_.facts.eff_lb_.begin(), heur_.facts.eff_lb_.begin() + n);
+        ub.assign(heur_.facts.eff_ub_.begin(), heur_.facts.eff_ub_.begin() + n);
       }
 
       void
       KktHeuristics::adopt_effective_bounds(const HighsCallbackOutput* data_out)
       {
-        if (!heur_.eff_lb_.empty()) return;   // once
+        if (!heur_.facts.eff_lb_.empty()) return;   // once
         if (!data_out || !data_out->effective_col_lower ||
             !data_out->effective_col_upper)
           return;
@@ -352,8 +127,8 @@ namespace beers
             lb[j] = nl;
             ub[j] = nu;
           }
-        heur_.eff_lb_ = std::move(lb);
-        heur_.eff_ub_ = std::move(ub);
+        heur_.facts.eff_lb_ = std::move(lb);
+        heur_.facts.eff_ub_ = std::move(ub);
         const bool log =
           ::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
           ::beers::util::beers_verbose();
@@ -370,14 +145,14 @@ namespace beers
         // so its LPs are updated in place.
         if (heur_.dvs.engine) heur_.dvs.engine.reset();
         if (heur_.rounding.engine &&
-            !heur_.rounding.engine->set_column_bounds(&heur_.eff_lb_,
-                                                   &heur_.eff_ub_))
+            !heur_.rounding.engine->set_column_bounds(&heur_.facts.eff_lb_,
+                                                   &heur_.facts.eff_ub_))
           heur_.rounding.engine.reset();
         if (heur_.greedy.engine && heur_.greedy.engine->ok())
           {
             Index nl = 0, nf = 0;
-            heur_.greedy.engine->apply_column_bounds(heur_.eff_lb_,
-                                                  heur_.eff_ub_,
+            heur_.greedy.engine->apply_column_bounds(heur_.facts.eff_lb_,
+                                                  heur_.facts.eff_ub_,
                                                   v_.first_dual_var_idx,
                                                   nl, nf);
             const double gate_tol = heur_.options.feasibility_tol;

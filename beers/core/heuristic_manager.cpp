@@ -211,12 +211,4 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         // 2026-07-30 node-heuristic sweep.
       }
 
-bool
-HeuristicManager::point_in_hand(Real primal_bound) const
-{
-  if (results.pass_has_point_)
-    return results.pass_has_point_();
-  return heuristicPointInHand(double(primal_bound), double(root_dual_bound_));
-}
-
 } // namespace beers::core

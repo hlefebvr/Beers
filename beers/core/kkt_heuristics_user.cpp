@@ -683,10 +683,10 @@ namespace beers
             ctx.first_dual = v_.first_dual_var_idx;
             ctx.col_pairs = &v_.compl_pairs;
             ctx.row_pairs_v = &v_.compl_row_pairs;
-            if (!heur_.eff_lb_.empty())
+            if (!heur_.facts.eff_lb_.empty())
               {
-                ctx.eff_lb = &heur_.eff_lb_;
-                ctx.eff_ub = &heur_.eff_ub_;
+                ctx.eff_lb = &heur_.facts.eff_lb_;
+                ctx.eff_ub = &heur_.facts.eff_ub_;
               }
             ctx.d = data_out;
             ctx.cp = HeuristicCallPoint::kRoot;
@@ -744,10 +744,10 @@ namespace beers
         ctx.first_dual = v_.first_dual_var_idx;
         ctx.col_pairs = &v_.compl_pairs;
         ctx.row_pairs_v = &v_.compl_row_pairs;
-        if (!m.eff_lb_.empty())
+        if (!m.facts.eff_lb_.empty())
           {
-            ctx.eff_lb = &m.eff_lb_;
-            ctx.eff_ub = &m.eff_ub_;
+            ctx.eff_lb = &m.facts.eff_lb_;
+            ctx.eff_ub = &m.facts.eff_ub_;
           }
         ctx.d = data_out;
         ctx.cp = call_point;
@@ -775,7 +775,7 @@ namespace beers
         UserHeurSink sink(*this, u, ctx, data_in, buffer);
 
         HeuristicResults::HeurRunning live_mark(m.results, u.name);
-        const bool had_point = m.point_in_hand(
+        const bool had_point = m.facts.point_in_hand(
           data_out ? Real(data_out->mip_primal_bound) : Real(1e300));
         res.ran = true;
         try

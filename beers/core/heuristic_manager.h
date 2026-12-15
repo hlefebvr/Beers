@@ -11,8 +11,8 @@
 ///                     the state of one engine each
 ///                     (heuristic_engine_state.h)
 ///         and next to them the run's heuristic options, resolved once
-///         (heuristic_options.h), and the instance facts every engine reads
-///         (effective bounds, leader twins, root dual bound).
+///         (heuristic_options.h), and the facts every engine reads
+///         (effective bounds, leader twins, root dual bound; heuristic_facts.h).
 ///
 ///         The heuristics remain KKT-SPECIFIC by nature, not by accident:
 ///         every candidate is a KKT-space vector [x, y | lambda, mu] in the
@@ -57,6 +57,7 @@
 #include <beers/core/dual_vertex_search.h>
 #include <beers/core/heuristic_budget.h>
 #include <beers/core/heuristic_engine_state.h>
+#include <beers/core/heuristic_facts.h>
 #include <beers/core/heuristic_latches.h>
 #include <beers/core/heuristic_options.h>
 #include <beers/core/heuristic_results.h>
@@ -93,21 +94,9 @@ namespace beers { namespace core {
       configure_root_engines(const InstanceData& data,
                              const PadmRootOptions& opts,
                              const FeatureControlFields& features);
-      // EFFECTIVE KKT bounds: model_'s column bounds intersected with the
-      // presolved boxes the MIP core publishes through the hook
-      // (HighsCallbackOutput::effective_col_lower/upper), adopted once, at
-      // the first call that carries them (KktHeuristics::adopt_effective_bounds).
-      // Empty until then; every reader falls back to model_.
-      RealVector eff_lb_, eff_ub_;
-      // Leader/follower twin classes of the KKT model, found once by
-      // KktHeuristics::leader_lift: per class the leader and the follower
-      // columns of one identical KKT column.  Empty on a model without twins.
-      bool leader_twins_found_ = false;
-      std::vector<std::vector<int>> twin_leaders_, twin_followers_;
-
-      // Root dual bound as of the root-heuristic callback: a candidate that
-      // attains it is optimal, so the remaining root heuristics are skipped.
-      Real root_dual_bound_ = Real(1e300);
+      // The effective bounds, the leader twins, the root dual bound and
+      // the point-in-hand test every engine reads (heuristic_facts.h).
+      HeuristicFacts facts;
 
       HeuristicBudget  budget;
       HeuristicLatches latches;
@@ -119,13 +108,6 @@ namespace beers { namespace core {
       RoundingState      rounding;
       DvsState           dvs;
       UserHeuristicState user;
-
-      // Whether a run that starts now has a point in hand, for the
-      // heuristics report: during a root pass the pass's own have_point()
-      // (results.pass_has_point_), otherwise the same test on the tree's
-      // incumbent `primal_bound` alone (within kHeuristicPointGap of the root
-      // dual bound; no bound: any incumbent).
-      bool point_in_hand(Real primal_bound) const;
 
       // What the built-in node heuristics have charged so far: node PADM's
       // cumulative node pool units (effort seconds under

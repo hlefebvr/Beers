@@ -66,11 +66,12 @@ namespace beers
 
       RootHeuristicPass::RootHeuristicPass(KktHeuristics& h,
                                            HeuristicManager& m,
-                                           const Highs& model,
+                                           const KktView& v,
                                            const HighsCallbackOutput* data_out,
                                            HighsCallbackInput* data_in,
                                            unsigned user_bits)
-        : h_(h), m_(m), model_(model), data_out_(data_out), data_in_(data_in),
+        : h_(h), m_(m), v_(v), model_(v.model), data_out_(data_out),
+          data_in_(data_in),
           rpc_(root_primal_config()),
           entry_primal_bound_(data_out->mip_primal_bound),
           padm_nopoint_cap_(rpc_.padm_nopoint_cap),
@@ -99,21 +100,22 @@ namespace beers
         // report is this pass's have_point(), for the pass's lifetime.
         struct PointInHand
         {
-          HeuristicResults& r;
-          ~PointInHand() { r.pass_has_point_ = nullptr; }
-        } point_in_hand{m_.results};
-        m_.results.pass_has_point_ = [this] { return have_point(); };
+          HeuristicFacts& f;
+          ~PointInHand() { f.pass_has_point_ = nullptr; }
+        } point_in_hand{m_.facts};
+        m_.facts.pass_has_point_ = [this] { return have_point(); };
         note_entry_state();
         // Options::builtin_root_heuristics(false): no built-in engine runs
         // and none is built -- the round is the user heuristics' slots.
         const bool builtin = m_.latches.builtin_root_;
         // The leader-lifted root point, the second seed of the completion,
-        // the DVS root-LP runs and PADM (KktHeuristics::leader_lift).  Null
+        // the DVS root-LP runs and PADM (HeuristicFacts::leader_lift).  Null
         // on a model without twins, and whenever the lift moves nothing.
         {
           RealVector lifted;
           if (builtin && !stopped_at_bound_
-              && h_.leader_lift(data_out_->mip_solution, lifted))
+              && m_.facts.leader_lift(v_, m_.options,
+                                      data_out_->mip_solution, lifted))
             {
               lifted_.reset(new HighsCallbackOutput(*data_out_));
               lifted_->mip_solution.swap(lifted);
@@ -275,18 +277,19 @@ namespace beers
         // work the solver was going to declare finished anyway; it never
         // decides optimality itself (the tree still proves it) and never
         // suppresses a heuristic that could still improve the incumbent.
-        m_.root_dual_bound_ = data_out_->mip_dual_bound;
+        m_.facts.root_dual_bound_ = data_out_->mip_dual_bound;
         // bilevel_root_dual_overlay (default ON): the MIP side ran the lambda
         // overlay on the root LP point before this callback, and the tree
         // may already hold an incumbent at the root bound -- then the whole
         // portfolio is pure cost (the tree closes at the root).
         stopped_at_bound_ = m_.options.features.bilevel_root_dual_overlay
-          && h_.at_root_bound(double(data_out_->mip_primal_bound));
+          && m_.facts.at_root_bound(double(data_out_->mip_primal_bound),
+                                   m_.options);
         if (stopped_at_bound_ && ::beers::core::root_primal_log())
           std::fprintf(stderr, "[root-stack] skip-at-bound incumbent=%.10g "
                        "bound=%.10g: root portfolio skipped\n",
                        double(data_out_->mip_primal_bound),
-                       double(m_.root_dual_bound_));
+                       double(m_.facts.root_dual_bound_));
 
         // The SOFT budget for the whole consecutive chain (see
         // HeuristicBudget::heur_pool_size).  A fraction of the user's time
@@ -312,7 +315,7 @@ namespace beers
       bool
       RootHeuristicPass::heur_proves_optimal()
       {
-        if (!(std::fabs(m_.root_dual_bound_) < Real(1e30)))
+        if (!(std::fabs(m_.facts.root_dual_bound_) < Real(1e30)))
           return false;   // no usable bound: never short-circuit
         // at_root_bound IS the solver's own stop (mip_rel_gap against |obj|,
         // floored by mip_abs_gap).  This used to test
@@ -325,7 +328,7 @@ namespace beers
         // finished anyway".
         for (HeurCandidate& c : cands_)
           if (in_hand(c) && h_.candidate_integral(c)
-              && h_.at_root_bound(c.obj)
+              && m_.facts.at_root_bound(c.obj, m_.options)
               && h_.try_candidate(c, data_in_))
             return true;
         return false;
@@ -401,7 +404,7 @@ namespace beers
         // no point at all: false; no bound (quality unjudgeable): true;
         // else the gap test (MipHeuristicHook.h, heuristicPointInHand)
         return heuristicPointInHand(double(best_point_obj()),
-                                    double(m_.root_dual_bound_));
+                                    double(m_.facts.root_dual_bound_));
       }
 
       // Is this candidate worth SEEDING from?  See the seed sites.
@@ -750,7 +753,8 @@ namespace beers
         // polish; the other is kept as it is.  Without a lifted point, or
         // with a completion at the bound, this is the plain path below.
         if (lifted
-            && !(gc.found && h_.at_root_bound(double(gc.obj)))
+            && !(gc.found
+                 && m_.facts.at_root_bound(double(gc.obj), m_.options))
             && wall_left_now() > Real(0))
           {
             HeurCandidate lc =
@@ -934,7 +938,8 @@ namespace beers
         // ACCEPTS (heur_proves_optimal puts it through try_candidate --
         // a point merely reporting a good objective may still be
         // rejected), is within the solver's gap of the root bound.
-        if (h_.at_root_bound(double(data_out_->mip_primal_bound))
+        if (m_.facts.at_root_bound(double(data_out_->mip_primal_bound),
+                                   m_.options)
             || heur_proves_optimal())
           {
             if (::beers::core::root_primal_log())
@@ -1258,7 +1263,7 @@ namespace beers
         switch (stop_reason())
           {
             case StopReason::kAtBound:
-              std::cout << "  (root bound " << m_.root_dual_bound_
+              std::cout << "  (root bound " << m_.facts.root_dual_bound_
                         << " attained: remaining root heuristics skipped)\n";
               break;
             case StopReason::kBudget:
@@ -1291,7 +1296,7 @@ namespace beers
         const HighsCallbackOutput* data_out, HighsCallbackInput* data_in,
         unsigned user_bits)
       {
-        RootHeuristicPass pass(*this, heur_, v_.model, data_out, data_in,
+        RootHeuristicPass pass(*this, heur_, v_, data_out, data_in,
                                user_bits);
         pass.run();
       }
