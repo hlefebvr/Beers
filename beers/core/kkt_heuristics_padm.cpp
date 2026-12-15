@@ -968,7 +968,7 @@ namespace beers
         // solutionFeasible.  It is a PRIMAL fault, out of the dual repair's
         // reach, so refusing it here can never discard a rescuable point --
         // and it saves the certification.
-        data_in->user_solution_source = source_for_tag(tag ? tag : "");
+        data_in->user_solution_source = HeuristicReport::source_for_tag(tag ? tag : "");
         if (!point_integral(xy))
           {
             if (::beers::util::beers_verbose())

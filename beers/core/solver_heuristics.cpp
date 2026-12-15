@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <beers/core/heuristic_report.h>
 #include <beers/core/kkt_heuristics.h>
 #include <beers/util/env_flag.hpp>
 
@@ -40,7 +41,9 @@ SolverHeuristics::set_heuristic_time_budget(Real bnb_budget)
 void
 SolverHeuristics::print_heuristics_report(const MipHeuristicReport& mip)
       {
-        KktHeuristics(problem_.heuristic_view(), heur_)
+        HeuristicReport(problem_.heuristic_view(), heur_.results, heur_.budget,
+                        heur_.padm.padm_node_, heur_.user.heuristics,
+                        heur_.sc_diag_nodes_)
           .print_heuristics_report(mip);
       }
 

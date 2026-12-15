@@ -86,7 +86,7 @@ namespace beers
       void
       RootHeuristicPass::run()
       {
-        h_.stratcut_diag("root", data_out_);
+        h_.report_.stratcut_diag("root", data_out_);
         m_.results.clear_heur_results();
         // The pass runs for tens of seconds on hard roots and its table can
         // only print once every engine is back (the injected row's star is
@@ -1255,11 +1255,11 @@ namespace beers
       RootHeuristicPass::publish()
       {
         h_.inject_best(cands_, data_in_, entry_primal_bound_);
-        h_.print_heuristics_table();
+        h_.report_.print_heuristics_table();
         // Per-engine attribution (BEERS_HEUR_ATTR), after the injection so
         // the two channels agree about who won.  heur_results_ was cleared
         // at the top of this pass, so the whole vector is this pass's.
-        h_.emit_attribution("root", entry_primal_bound_, 0);
+        h_.report_.emit_attribution("root", entry_primal_bound_, 0);
         switch (stop_reason())
           {
             case StopReason::kAtBound:

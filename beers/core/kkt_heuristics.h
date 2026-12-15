@@ -51,6 +51,7 @@
 // state the heuristics write.
 #include <beers/core/bilevel_heuristic.h>
 #include <beers/core/heuristic_manager.h>
+#include <beers/core/heuristic_report.h>
 #include <beers/core/kkt_reformulation.h>
 #include <beers/mip/root_primal.hpp>
 #include <beers/padm/padm_heuristic.h>
@@ -78,7 +79,10 @@ namespace beers
     {
     public:
       KktHeuristics(const KktView& v, HeuristicManager& heur)
-        : v_(v), heur_(heur) {}
+        : v_(v), heur_(heur),
+          report_(v_, heur_.results, heur_.budget, heur_.padm.padm_node_,
+                  heur_.user.heuristics, heur_.sc_diag_nodes_)
+      {}
 
       // the reformulation's vocabulary
       using Real          = KktReformulation::Real;
@@ -612,14 +616,6 @@ namespace beers
                        const HighsCallbackOutput* data_out,
                        const char* tag = "[round-cand]");
 
-      // Diagnostic (BEERS_STRATCUT_DIAG): report the strategy-value family cut
-      // violation at the LP solution the fork publishes (KKT root LP, then a
-      // capped number of node LPs).  violation > 0 at a point means a family
-      // cut is violated there -- i.e. re-separating the family at that point
-      // (dynamically / at nodes) would tighten the bound; ~0 everywhere means
-      // the family is at its closure and a richer family is needed.
-      void
-      stratcut_diag(const char* where, const HighsCallbackOutput* data_out);
 
       // Root PADM run from the published point (greedy seed + cut when one
       // is in hand).  `pass_best` is the best objective earlier engines of
@@ -842,77 +838,14 @@ namespace beers
       RealVector
       assemble_kkt_solution(const RealVector& xy, const RealVector& duals);
 
-      // ---- per-engine attribution (BEERS_HEUR_ATTR) -------------------------
-      //
-      // BEERS_HEUR_INJECT_DEBUG answers "who won the injection".  That is one
-      // line per PASS, and it cannot say what the engines that did NOT win
-      // were worth -- which is exactly the question a diminishing-returns
-      // rule has to answer before it can be written.  This is the same
-      // channel widened to one line per ENGINE, so the two turn on together
-      // (BEERS_HEUR_INJECT_DEBUG implies this) rather than becoming two knobs
-      // for one measurement.
-      //
-      // Latched once per process: the chain re-reads nothing per fire.
-      static bool
-      attr_on();
-
-      // One line per engine per instance, stderr, FIXED field order and a
-      // fixed field count so a 400-instance sweep aggregates with one awk.
-      // Never interleaves with the B&B table, which goes to cout.
-      //
-      //   [heur-attr] phase=P engine=E secs=S found=0|1 obj=O
-      //               verdict=V entry=X best_before=B d_entry=DE d_best=DB
-      //
-      // Two reference points, because they answer different questions and
-      // only one of them is in the brief:
-      //   entry       the incumbent as the PASS started -- "did this engine
-      //               beat what the solver already had", the brief's
-      //               CREATED / IMPROVED split.
-      //   best_before the best objective in hand when THIS engine started
-      //               (entry, plus every earlier engine's find).  This is
-      //               what makes `this engine re-derived an earlier one's
-      //               answer` legible: d_best = 0 where d_entry says
-      //               CREATED.  Without it every engine on tbfp-network
-      //               reports CREATED 67.9797 and the waste is invisible.
-      //
-      // verdict is taken against ENTRY (the brief's definition):
-      //   NONE       produced no point
-      //   CREATED    produced a point and no incumbent existed at entry
-      //   IMPROVED   strictly better than the entry incumbent
-      //   DOMINATED  produced a point that does not beat the entry incumbent
-      //
-      // Undefined objectives print `inf`, never a sentinel magnitude.
-      void
-      emit_attribution(const char* phase, Real entry_bound, size_t from) const;
-
-      void
-      print_heuristics_table();
-
-      /// Mechanism name for a heuristic's internal tag, for the log only
-      /// (kkt_heuristics_report.cpp).  The tags themselves are an interface: knobs,
-      /// docs and benchmark scripts key on them.
-      static std::string display_heur_name(const std::string& tag);
-
-      /// MipSolutionSource for a candidate's tag, so an accepted point shows
-      /// its lane's letter in the tree table
-      /// (kkt_heuristics_report.cpp).
-      static int source_for_tag(const std::string& tag);
-
-      // The heuristics report (-V), printed inside the solving report
-      // (MipHeuristicHook::reportHeuristics): one row per engine of the
-      // solve, the bilevel engines' tallies (HeuristicResults) and the MIP
-      // solver's own engines (`mip`), with calls, effort booked, wall,
-      // points, accepted points, the stop reasons and the runs that started
-      // with a point in hand; then the solve's own work W, the final
-      // incumbent's engine, the incumbents by source and the check that the
-      // rows add up to what the root and node pools were charged.  Quiet
-      // when nothing ran.  (docs/heuristics.md, "Heuristics report")
-      void
-      print_heuristics_report(const MipHeuristicReport& mip) const;
 
     private:
       const KktView v_;
       HeuristicManager& heur_;
+
+    public:
+      // What the heuristics print (heuristic_report.h).
+      HeuristicReport report_;
     }; // class KktHeuristics
 
     // ---- ONE heuristic round --------------------------------------------

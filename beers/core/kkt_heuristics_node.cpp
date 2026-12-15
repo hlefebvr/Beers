@@ -57,7 +57,7 @@ namespace beers
         if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
           std::cout << "[padm-node-debug] node query, published size="
                     << data_out->mip_solution.size() << "\n";
-        stratcut_diag("node", data_out);
+        report_.stratcut_diag("node", data_out);
         // Warm-up gate for the node heuristics (PADM re-solve, user kNode
         // heuristics): hold off until the search has run past
         // BEERS_NODE_HEUR_START (default 5s). Easy instances finish inside

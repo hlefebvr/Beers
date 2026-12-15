@@ -106,7 +106,7 @@ namespace beers
             data_in->user_solution_letter = c.letter;
           }
         else
-          data_in->user_solution_source = source_for_tag(c.tag);
+          data_in->user_solution_source = HeuristicReport::source_for_tag(c.tag);
         bool accepted;
         if (!c.full.empty())
           accepted = data_in->trySolution(HighsInt(c.full.size()),

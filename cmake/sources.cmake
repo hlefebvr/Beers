@@ -286,6 +286,7 @@ set(highs_sources
     ../beers/core/heuristic_facts.cpp
     ../beers/core/heuristic_manager.cpp
     ../beers/core/heuristic_options.cpp
+    ../beers/core/heuristic_report.cpp
     ../beers/core/kkt_heuristics.cpp
     ../beers/core/kkt_heuristics_bounds.cpp
     ../beers/core/kkt_heuristics_candidates.cpp
@@ -293,7 +294,6 @@ set(highs_sources
     ../beers/core/kkt_heuristics_greedy.cpp
     ../beers/core/kkt_heuristics_node.cpp
     ../beers/core/kkt_heuristics_padm.cpp
-    ../beers/core/kkt_heuristics_report.cpp
     ../beers/core/kkt_heuristics_root_pass.cpp
     ../beers/core/kkt_heuristics_user.cpp
     ../beers/core/sd_exact_row.cpp
@@ -505,6 +505,7 @@ set(highs_headers
     ../beers/core/heuristic_latches.h
     ../beers/core/heuristic_manager.h
     ../beers/core/heuristic_options.h
+    ../beers/core/heuristic_report.h
     ../beers/core/heuristic_results.h
     ../beers/core/kkt_heuristics.h
     ../beers/core/sd_exact_row.h

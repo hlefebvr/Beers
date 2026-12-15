@@ -240,7 +240,7 @@ namespace beers
         if (heur_.results.heur_results_.empty())
           return;
         inject_best(cands, data_in, data_out->mip_primal_bound);
-        print_heuristics_table();
+        report_.print_heuristics_table();
         data_in->user_printed_log = true;
       }
 
@@ -293,7 +293,8 @@ namespace beers
         if (!ran)
           return;
         inject_best(cands, data_in, data_out->mip_primal_bound);
-        emit_attribution("sepa", data_out->mip_primal_bound, attr_from);
+        report_.emit_attribution("sepa", data_out->mip_primal_bound,
+                                 attr_from);
         for (const HeurCandidate& c : cands)
           if (c.cert == HeurCandidate::Cert::kAccepted)
             {

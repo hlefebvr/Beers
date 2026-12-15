@@ -1,14 +1,14 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  KktHeuristics bodies for reporting: the strategy-cut diagnostic,
-///         improvement attribution, display names, and the heuristics table
-///         and summary (see kkt_heuristics.h).
+/// @brief  HeuristicReport bodies (see heuristic_report.h): the
+///         strategy-cut diagnostic, improvement attribution, display names,
+///         and the heuristics table and report.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
 
-#include <beers/core/kkt_heuristics.h>
+#include <beers/core/heuristic_report.h>
 
 #include <beers/data/aux_lp.h>
 #include <beers/util/log_layout.hpp>
@@ -52,23 +52,23 @@ namespace beers
   namespace core
   {
       void
-      KktHeuristics::stratcut_diag(const char* where, const HighsCallbackOutput* data_out)
+      HeuristicReport::stratcut_diag(const char* where, const HighsCallbackOutput* data_out)
       {
         if (!::beers::util::beers_env_on("BEERS_STRATCUT_DIAG", false))
           return;
         if (Dimension(data_out->mip_solution.size()) < v_.data.num_primal_vars)
           return;
-        if (std::string(where) == "node" && heur_.sc_diag_nodes_ >= 20)
+        if (std::string(where) == "node" && sc_diag_nodes_ >= 20)
           return;
         bool structured = false;
         const Real viol = strategy_cuts::family_cut_violation(
           v_.model, v_.data, data_out->mip_solution, structured);
         if (!structured)
           {
-            if (heur_.sc_diag_nodes_ == 0)
+            if (sc_diag_nodes_ == 0)
               std::cout << "[stratcut-diag] family not present on this "
                            "instance\n";
-            heur_.sc_diag_nodes_ = 21;   // suppress further prints
+            sc_diag_nodes_ = 21;   // suppress further prints
             return;
           }
         std::cout << "[stratcut-diag] " << where
@@ -76,11 +76,11 @@ namespace beers
                   << " family-cut violation=" << viol
                   << (viol > Real(1e-6) ? "  (UNDER-SEPARATED)"
                                         : "  (at closure)") << "\n";
-        if (std::string(where) == "node") ++heur_.sc_diag_nodes_;
+        if (std::string(where) == "node") ++sc_diag_nodes_;
       }
 
       bool
-      KktHeuristics::attr_on()
+      HeuristicReport::attr_on()
       {
         static const bool v =
           ::beers::util::beers_env_on("BEERS_HEUR_ATTR", false)
@@ -90,7 +90,7 @@ namespace beers
       }
 
       void
-      KktHeuristics::emit_attribution(const char* phase, Real entry_bound, size_t from) const
+      HeuristicReport::emit_attribution(const char* phase, Real entry_bound, size_t from) const
       {
         if (!attr_on())
           return;
@@ -105,9 +105,9 @@ namespace beers
         Real best_before = std::fabs(entry_bound) < Real(1e30)
           ? entry_bound : Real(1e300);
         const Real entry = best_before;
-        for (size_t i = from; i < heur_.results.heur_results_.size(); ++i)
+        for (size_t i = from; i < results_.heur_results_.size(); ++i)
           {
-            const auto& h = heur_.results.heur_results_[i];
+            const auto& h = results_.heur_results_[i];
             const Real obj = h.has_obj ? h.obj : Real(1e300);
             const char* verdict = "NONE";
             if (h.has_obj)
@@ -146,7 +146,7 @@ namespace beers
       // re-solving LP(sigma) (it is not a rounding of the LP relaxation; those
       // lanes were culled), and PADM is PADM.  The suffix names the pass.
       std::string
-      KktHeuristics::display_heur_name(const std::string& tag)
+      HeuristicReport::display_heur_name(const std::string& tag)
       {
         auto suffix = [&](const char* base, const char* pass) {
           return std::string(base) + (pass[0] ? std::string(" (") + pass + ")"
@@ -195,7 +195,7 @@ namespace beers
       // log reports.  An unmapped tag keeps the generic user-solution source
       // rather than borrowing a letter that means something else.
       int
-      KktHeuristics::source_for_tag(const std::string& tag)
+      HeuristicReport::source_for_tag(const std::string& tag)
       {
         if (tag.rfind("[greedy", 0) == 0 || tag.rfind("greedy", 0) == 0)
           return kSolutionSourceBilevelCompletion;
@@ -209,9 +209,9 @@ namespace beers
       }
 
       void
-      KktHeuristics::print_heuristics_table()
+      HeuristicReport::print_heuristics_table()
       {
-        if (heur_.results.heur_results_.empty())
+        if (results_.heur_results_.empty())
           return;
         const std::ios_base::fmtflags f = std::cout.flags();
         const std::streamsize p = std::cout.precision();
@@ -241,9 +241,9 @@ namespace beers
         // one the B&B received as first incumbent), not the lowest
         // objective: an uninjectable fractional candidate can carry a
         // relaxation-grade objective no feasible point beats.
-        for (const auto& h : heur_.results.heur_results_)
+        for (const auto& h : results_.heur_results_)
           {
-            const bool injected = h.name == heur_.results.injected_heur_;
+            const bool injected = h.name == results_.injected_heur_;
             std::cout << "  " << (injected ? lg::log_accent("*")
                                            : std::string(" "))
                       << " " << std::left << std::setw(17)
@@ -257,7 +257,7 @@ namespace beers
       }
 
       void
-      KktHeuristics::print_heuristics_report(
+      HeuristicReport::print_heuristics_report(
         const MipHeuristicReport& mip) const
       {
         if (!::beers::util::beers_verbose()) return;
@@ -267,7 +267,7 @@ namespace beers
         // with its tally.
         std::vector<Tally> rows;
         {
-          HeuristicResults& r = heur_.results;
+          HeuristicResults& r = results_;
           std::lock_guard<std::mutex> lk(r.heur_progress_mutex_);
           for (const Tally& t : r.tallies_)
             {
@@ -275,7 +275,7 @@ namespace beers
               d.name = display_heur_name(t.name);
               char letter = 0;
               for (const UserHeuristicState::UserHeuristic& u :
-                     heur_.user.heuristics)
+                     user_heuristics_)
                 if (t.name.rfind(u.name, 0) == 0)
                   letter = u.letter;
               if (!letter)
@@ -410,8 +410,8 @@ namespace beers
             else if (t.account == Tally::kNodePool) node_rows += t.effort;
           std::ostringstream os;
           os << std::setprecision(10) << "pools charged: root "
-             << double(heur_.budget.heur_charged_total_) << " (rows "
-             << root_rows << "), node " << double(heur_.padm.padm_node_.secs)
+             << double(budget_.heur_charged_total_) << " (rows "
+             << root_rows << "), node " << double(padm_node_.secs)
              << " (rows " << node_rows << ")";
           std::cout << lg::log_row_cont(os.str());
         }
