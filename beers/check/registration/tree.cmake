@@ -9,6 +9,17 @@
 
 beers_test_executable(beers-test-sd-root-restart TestSdRootRestart.cpp)
 beers_test(NAME beers_unit_sd_root_restart COMMAND beers-test-sd-root-restart)
+# The restart decisions of pair models on hand-made inputs
+# (TestPairRestartDecisions.cpp): the gate of the incumbent-triggered
+# restart (incumbentTriggerDue) and the thresholds of the incumbent cutoff
+# check (cutoffCheckIntegersDecide, cutoffCheckPairsDecide,
+# cutoffCheckVerdict), each branch and its boundary values.
+beers_test_executable(beers-test-pair-restart-decisions
+  TestPairRestartDecisions.cpp
+  INCLUDE_DIRECTORIES
+    "${PROJECT_SOURCE_DIR}/third_party/highs/extern/catch")
+beers_test(NAME beers_unit_pair_restart_decisions
+  COMMAND beers-test-pair-restart-decisions)
 # Two root solves keep to the solve's limits (TestRootSolveLimits.cpp):
 # the analytic centre's interior point solve on a random LP with 600000
 # columns (52 s without a limit) ends within its 2 s limit plus 5 s with

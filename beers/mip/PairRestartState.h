@@ -15,7 +15,10 @@
  * The decisions that read it need the solver's options, bounds and global
  * domain and are members of HighsMipSolverData (MipSolverDataRestart.cpp:
  * restartAllowed, pairIncumbentRestartDue, consumeGuessedCutoffRestart,
- * incumbentCutoffDecides); the tree search's restart check
+ * incumbentCutoffDecides).  The gate of the incumbent trigger and the
+ * thresholds of the cutoff check are pure functions over their inputs,
+ * declared here and defined beside their callers (incumbentTriggerDue,
+ * cutoffCheckIntegersDecide, cutoffCheckPairsDecide, cutoffCheckVerdict); the tree search's restart check
  * (PairRestartCheck, beers/mip/PairRestartCheck.h) logs them and applies the
  * check's decisions.  cutoffCheckApplies is a
  * member here: it reads only this state, the model's bounds and the global
@@ -40,8 +43,8 @@ namespace mip {
 
 // Written and read on the thread that runs the solve (the main thread for
 // the main MIP; a sub-MIP constructs its own HighsMipSolverData and with it
-// a fresh state at the initial values below, `incumbent_restarts`
-// included); performRestart sets `rebuild_stalled` and drops the
+// a fresh state at the initial values below).  init() resets
+// `incumbent_restarts`; performRestart sets `rebuild_stalled` and drops the
 // guessed-cutoff request, and every call of it comes after the tasks of the
 // root or of the tree have finished (taskWait) and before the next tree
 // spawns its workers, so no worker task runs while they are written.  The
@@ -78,7 +81,7 @@ struct PairRestartState {
   bool rebuild_stalled = false;
   // Incumbent-triggered restarts this solve, pure-pair and (under
   // bilevel_mixed_pair_restarts) mixed models alike (pairIncumbentRestartDue
-  // caps them at 2); not reset per restart.
+  // caps them at 2); reset in init(), not per restart.
   HighsInt incumbent_restarts = 0;
 
   // What the last incumbent cutoff check found.  cutoffCheckApplies sets
@@ -125,6 +128,55 @@ struct PairRestartState {
   double guessedCutoffRequest() const;
   void dropGuessedCutoffRequest();
 };
+
+// The gate of the incumbent-triggered restart
+// (HighsMipSolverData::pairIncumbentRestartDue), over the values it reads.
+// Due when the model takes the trigger (a pure-pair model under
+// bilevel_pair_restarts, or `mixed`), restarts are on, presolve is on, the
+// stall flag does not stop it (it stops only the pure-pair trigger), fewer
+// than two incumbent restarts were taken, less than the tree weight limit
+// is pruned (0.5, a mixed model 0.1), and the incumbent has closed
+// HighsMipSolverData::kIncumbentRestartGapShare of the finite, positive gap
+// at tree start (`ref_ub` - `ref_lb`).
+struct IncumbentTriggerInput {
+  bool submip = false;           // the solve is a sub-MIP
+  bool mixed = false;            // mixedPairRestartsApply
+  bool pair_restarts = false;    // bilevel_pair_restarts
+  bool pure_pair = false;        // isPurePairModel
+  bool allow_restart = false;    // mip_allow_restart
+  bool presolve_off = false;     // presolve is "off"
+  bool rebuild_stalled = false;  // PairRestartState::rebuild_stalled
+  HighsInt incumbent_restarts = 0;  // PairRestartState::incumbent_restarts
+  double ref_ub = kHighsInf;        // incumbent at tree start
+  double ref_lb = -kHighsInf;       // dual bound at tree start
+  double upper_bound = kHighsInf;   // incumbent
+  double pruned_treeweight = 0.0;   // tree weight pruned
+};
+bool incumbentTriggerDue(const IncumbentTriggerInput& in);
+
+// The thresholds of the incumbent cutoff check
+// (HighsMipSolverData::incumbentCutoffDecides).  The global domain decides
+// enough when it has fixed PairRestartState::kDecidedPercent of the integer
+// columns (`inactive_integer_percent`, percentageInactiveIntegers), or when
+// `resolved_pairs` of the `open_pairs` pairs the model's bounds leave open
+// make up that share of them.
+bool cutoffCheckIntegersDecide(double inactive_integer_percent);
+bool cutoffCheckPairsDecide(HighsInt resolved_pairs, HighsInt open_pairs);
+// What the check concludes once it has counted the open pairs (at least
+// one) and those the global domain resolves: kDecides when they make up the
+// share, or when the probes' budget (HighsMipSolverData::kComplProbeBudget)
+// is spent, so the check cannot look and the restart goes ahead as without
+// it; kUndecided when no probe pass can run (bilevel_root_probing off, no
+// cutoff); kProbe otherwise: a probe pass under the cutoff decides.
+enum class CutoffCheckVerdict { kDecides, kUndecided, kProbe };
+struct CutoffCheckInput {
+  HighsInt open_pairs = 0;      // pairs the model's bounds leave open
+  HighsInt resolved_pairs = 0;  // of them resolved in the global domain
+  bool root_probing = false;    // bilevel_root_probing
+  double upper_limit = kHighsInf;  // the cutoff
+  double probe_spent = 0.0;  // the probes' budget meter (effort or seconds)
+};
+CutoffCheckVerdict cutoffCheckVerdict(const CutoffCheckInput& in);
 
 }  // namespace mip
 }  // namespace beers

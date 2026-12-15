@@ -20,6 +20,9 @@
 #include "beers/util/det_effort.hpp"
 #include "mip/HighsMipSolverData.h"
 
+using beers::mip::CutoffCheckInput;
+using beers::mip::CutoffCheckVerdict;
+using beers::mip::IncumbentTriggerInput;
 using beers::mip::PairRestartState;
 
 bool HighsMipSolverData::isPurePairModel() const {
@@ -51,13 +54,10 @@ static constexpr double kMaxTreeWeightMixedRestart = 0.1;
 // Pair models with integer columns take it too under
 // mixedPairRestartsApply (bilevel_mixed_pair_restarts).
 // (measurements: docs/restart_policy.md)
-bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
-                                                 double ref_lb) const {
-  const bool mixed = mixedPairRestartsApply();
-  if (mipsolver.submip) return false;
-  if (!(mixed || (mipsolver.options_mip_->bilevel_pair_restarts &&
-                  isPurePairModel())))
-    return false;
+bool beers::mip::incumbentTriggerDue(const IncumbentTriggerInput& in) {
+  const bool mixed = in.mixed;
+  if (in.submip) return false;
+  if (!(mixed || (in.pair_restarts && in.pure_pair))) return false;
   // The stall flag (a byte-identical rebuild) guards the level-based stock
   // triggers, which would re-fire on the unchanged state.  On a model with
   // integer columns the stock rebuild can come back unchanged while the tree
@@ -67,10 +67,8 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   // (interKP-400-100-4-4 -r mip-lp, issue #87); the tree driver then
   // restarts only if the cutoff decides something (incumbentCutoffDecides,
   // issue #271).
-  if (!mipsolver.options_mip_->mip_allow_restart ||
-      (pair_restart_.rebuild_stalled && !mixed))
-    return false;
-  if (mipsolver.options_mip_->presolve == kHighsOffString) return false;
+  if (!in.allow_restart || (in.rebuild_stalled && !mixed)) return false;
+  if (in.presolve_off) return false;
   // kIncumbentRestartGapShare: share of the gap at tree start, ref_ub -
   // ref_lb, the incumbent must have closed since then (a primal-only test
   // against a fixed yardstick); max_restarts: cap on
@@ -79,14 +77,33 @@ bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
   // it away).
   constexpr HighsInt max_restarts = 2;
   constexpr double max_treewt = 0.5;
-  if (pair_restart_.incumbent_restarts >= max_restarts) return false;
-  if (ref_ub == kHighsInf || !(upper_bound < ref_ub)) return false;
-  if (double(pruned_treeweight) >=
+  if (in.incumbent_restarts >= max_restarts) return false;
+  if (in.ref_ub == kHighsInf || !(in.upper_bound < in.ref_ub)) return false;
+  if (in.pruned_treeweight >=
       (mixed ? kMaxTreeWeightMixedRestart : max_treewt))
     return false;
-  const double gap = ref_ub - ref_lb;
+  const double gap = in.ref_ub - in.ref_lb;
   if (!(gap > 0) || gap == kHighsInf) return false;
-  return ref_ub - upper_bound >= kIncumbentRestartGapShare * gap;
+  return in.ref_ub - in.upper_bound >=
+         HighsMipSolverData::kIncumbentRestartGapShare * gap;
+}
+
+bool HighsMipSolverData::pairIncumbentRestartDue(double ref_ub,
+                                                 double ref_lb) const {
+  IncumbentTriggerInput in;
+  in.submip = mipsolver.submip;
+  in.mixed = mixedPairRestartsApply();
+  in.pair_restarts = mipsolver.options_mip_->bilevel_pair_restarts;
+  in.pure_pair = isPurePairModel();
+  in.allow_restart = mipsolver.options_mip_->mip_allow_restart;
+  in.presolve_off = mipsolver.options_mip_->presolve == kHighsOffString;
+  in.rebuild_stalled = pair_restart_.rebuild_stalled;
+  in.incumbent_restarts = pair_restart_.incumbent_restarts;
+  in.ref_ub = ref_ub;
+  in.ref_lb = ref_lb;
+  in.upper_bound = upper_bound;
+  in.pruned_treeweight = double(pruned_treeweight);
+  return beers::mip::incumbentTriggerDue(in);
 }
 
 // Whether pair p (the flat index space of numComplementarityPairs: column
@@ -112,6 +129,29 @@ static bool pairResolvedUnder(const HighsLp& model, size_t p,
                      : row_upper[rp.first] <= rp.bound_val + feastol;
 }
 
+bool beers::mip::cutoffCheckIntegersDecide(double inactive_integer_percent) {
+  return inactive_integer_percent >= PairRestartState::kDecidedPercent;
+}
+
+bool beers::mip::cutoffCheckPairsDecide(HighsInt resolved_pairs,
+                                        HighsInt open_pairs) {
+  const double needed =
+      0.01 * PairRestartState::kDecidedPercent * double(open_pairs);
+  return resolved_pairs >= needed;
+}
+
+CutoffCheckVerdict beers::mip::cutoffCheckVerdict(const CutoffCheckInput& in) {
+  if (cutoffCheckPairsDecide(in.resolved_pairs, in.open_pairs))
+    return CutoffCheckVerdict::kDecides;
+  // The restarted root probes only under bilevel_root_probing; without it
+  // the rebuild sees the global domain alone.
+  if (!in.root_probing || in.upper_limit == kHighsInf)
+    return CutoffCheckVerdict::kUndecided;
+  if (in.probe_spent >= HighsMipSolverData::kComplProbeBudget)
+    return CutoffCheckVerdict::kDecides;
+  return CutoffCheckVerdict::kProbe;
+}
+
 // Issue #271.  The incumbent trigger fires on a share of the gap; whether
 // the better incumbent's cutoff changes the model is a separate question.
 // Once a rebuild has come back byte-identical and the global domain has not
@@ -126,7 +166,7 @@ static bool pairResolvedUnder(const HighsLp& model, size_t p,
 // look, and the restart goes ahead as without the check.
 bool HighsMipSolverData::incumbentCutoffDecides() {
   pair_restart_.clearCheck();
-  if (percentageInactiveIntegers() >= PairRestartState::kDecidedPercent) {
+  if (beers::mip::cutoffCheckIntegersDecide(percentageInactiveIntegers())) {
     pair_restart_.check_open_pairs = -1;
     return true;
   }
@@ -141,8 +181,6 @@ bool HighsMipSolverData::incumbentCutoffDecides() {
       open.push_back(p);
   pair_restart_.check_open_pairs = (HighsInt)open.size();
   if (open.empty()) return false;
-  const double needed =
-      0.01 * PairRestartState::kDecidedPercent * double(open.size());
   HighsDomain dom(getDomain());
   auto countResolved = [&]() {
     HighsInt n = 0;
@@ -154,18 +192,19 @@ bool HighsMipSolverData::incumbentCutoffDecides() {
   };
   const HighsInt resolved_globally = countResolved();
   pair_restart_.check_decided_pairs = resolved_globally;
-  if (pair_restart_.check_decided_pairs >= needed) return true;
-  // The restarted root probes only under bilevel_root_probing; without it
-  // the rebuild sees the global domain alone.
-  if (!mipsolver.options_mip_->bilevel_root_probing ||
-      upper_limit == kHighsInf)
-    return false;
   const bool det_budget = ::beers::core::det_effort() &&
                           mipsolver.model_->bilevel_.from_bilevel_driver();
-  if ((det_budget ? compl_probe_.total_effort
-                  : compl_probe_.total_time + pair_restart_.check_wall) >=
-      kComplProbeBudget)
-    return true;
+  CutoffCheckInput in;
+  in.open_pairs = pair_restart_.check_open_pairs;
+  in.resolved_pairs = pair_restart_.check_decided_pairs;
+  in.root_probing = mipsolver.options_mip_->bilevel_root_probing;
+  in.upper_limit = upper_limit;
+  in.probe_spent = det_budget
+                       ? compl_probe_.total_effort
+                       : compl_probe_.total_time + pair_restart_.check_wall;
+  const CutoffCheckVerdict verdict = beers::mip::cutoffCheckVerdict(in);
+  if (verdict != CutoffCheckVerdict::kProbe)
+    return verdict == CutoffCheckVerdict::kDecides;
   const double t0 = mipsolver.timer_.read();
   const double lp_work0 = compl_probe_.lp ? compl_probe_.lp->effort() : 0.0;
   const auto prop_work0 = dom.getPropWork();
@@ -202,7 +241,8 @@ bool HighsMipSolverData::incumbentCutoffDecides() {
   pair_restart_.check_decided_pairs = countResolved();
   pair_restart_.check_probe_pairs =
       pair_restart_.check_decided_pairs - resolved_globally;
-  return pair_restart_.check_decided_pairs >= needed;
+  return beers::mip::cutoffCheckPairsDecide(
+      pair_restart_.check_decided_pairs, pair_restart_.check_open_pairs);
 }
 
 bool HighsMipSolverData::guessedCutoffApplies() const {
