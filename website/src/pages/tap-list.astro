@@ -2,7 +2,7 @@
 import Base from "../layouts/Base.astro";
 import options from "../generated/options.json";
 import { taps, groups } from "../data/taps.js";
-import { flags, exitCodes } from "../data/site.js";
+import { flags, exitCodes, tapQuickStart } from "../data/site.js";
 
 // Options come from beers/docs/solver_options.md (scripts/prepare.mjs); the notes from taps.js.
 const rows = options.map((o) => ({
@@ -20,6 +20,26 @@ rows.sort((a, b) => used.indexOf(a.group) - used.indexOf(b.group));
         <div class="eyebrow">Options</div>
         <h1 class="page-title">Tap list</h1>
         <p class="lede">Every feature has a switch named <code>bilevel_&lt;feature&gt;</code>. Set it with <code>-o name=value</code>, an options file or a preset. Defaults are what we pour. This list is generated from <code>beers/docs/solver_options.md</code>, which has the full detail.</p>
+      </div>
+
+      <div class="problem-block" id="pour-your-own">
+      <h2>Pour your own</h2>
+      <div class="split">
+        <div>
+          <p class="lede">Switches go on the command line with <code>-o</code>, one per setting, or in an options file with one <code>name = value</code> per line. A preset comes first and your own settings override it; when a name is set twice, the last setting wins. <code>inst</code> is the instance path without its extension.</p>
+        </div>
+        <div class="code">
+          <button class="copy" type="button" data-copy={tapQuickStart}>Copy</button>
+<pre><span class="c"># 300 s, four threads, node PADM off</span>
+beers -i inst -t 300 -j 4 -o bilevel_padm_node=off
+
+<span class="c"># the settings in a file</span>
+beers -i inst --options-file my-blend.opt
+
+<span class="c"># the classic, plus complementarity root cuts</span>
+beers -i inst --preset literature -C root</pre>
+        </div>
+      </div>
       </div>
 
       <div>
