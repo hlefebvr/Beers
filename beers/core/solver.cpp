@@ -560,7 +560,10 @@ Solver::print_config_banner(const Options& options, RelaxationMode relaxation)
         // every row is a knob, and five headings for eight rows was the worst
         // offender in a log that mixed four indent levels.
         namespace lg = ::beers::util;
-        std::cout << "\n" << lg::log_brand(algorithm_info()) << "\n"
+        // Cheers (U+1F37B, UTF-8 bytes) on a terminal only: piped logs stay
+        // byte-identical.
+        std::cout << "\n" << (lg::log_styled() ? "\xF0\x9F\x8D\xBB " : "")
+                  << lg::log_brand(algorithm_info()) << "\n"
                   << copyright() << "\n\n";
 
         const char* padm =
