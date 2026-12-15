@@ -460,6 +460,7 @@ set(highs_headers
     ../third_party/highs/highs/mip/HighsTableauSeparator.h
     ../beers/mip/ComplementarityBranching.h
     ../beers/mip/ComplementarityCuts.h
+    ../beers/mip/ComplementarityPairValue.h
     ../beers/mip/ComplProbeSettings.h
     ../beers/mip/ComplProbeState.h
     ../beers/mip/CutGlobalizeState.h
@@ -666,6 +667,7 @@ set(beers_support_headers
     ../beers/lp_iface/LpSolverTypes.h
     ../beers/mip/ComplProbeState.h
     ../beers/mip/ComplementarityPairCheck.h
+    ../beers/mip/ComplementarityPairValue.h
     ../beers/mip/CutGlobalizeState.h
     ../beers/mip/DeferredSolution.h
     ../beers/mip/Forward.h

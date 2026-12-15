@@ -47,7 +47,7 @@ using namespace beers::mip;
 namespace {
 
 using Source = ComplBranchSelection::Source;
-using PairValue = HighsMipSolverData::ComplementarityPairValue;
+using PairValue = ComplementarityPairValue;
 
 // ---------------------------------------------------------------------------
 // The example rule: branch on the violated candidate with the largest dual

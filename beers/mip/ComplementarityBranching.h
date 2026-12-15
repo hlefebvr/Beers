@@ -126,8 +126,8 @@
 #include <string>
 #include <vector>
 
+#include "beers/mip/ComplementarityPairValue.h"
 #include "lp_data/HConst.h"
-#include "mip/HighsMipSolverData.h"
 #include "util/HighsInt.h"
 
 class HighsDomain;
@@ -137,6 +137,8 @@ class HighsOptions;
 
 namespace beers {
 namespace mip {
+
+struct ComplBranchPointSolveState;
 
 // One engine-validated branching candidate.
 struct ComplBranchCandidate {
@@ -148,7 +150,7 @@ struct ComplBranchCandidate {
   // (HighsMipSolverData::complementarityPairValue with the local domain).
   // For a column pair, col_boundtype/col_boundval are the pin the engine
   // will impose -- after the pin-side flip when pin_flipped is set.
-  HighsMipSolverData::ComplementarityPairValue value;
+  ComplementarityPairValue value;
   // The standard primal-tight pin was a no-op, so the engine pins the OTHER
   // side of the primal column at the reference bound (see the .cpp).
   bool pin_flipped = false;

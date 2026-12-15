@@ -39,12 +39,13 @@
 #include <vector>
 
 #include "beers/lp_iface/LpSolverTypes.h"
-#include "mip/HighsMipSolverData.h"
+#include "util/HighsInt.h"
 
 class BeersObjectLp;
 namespace beers {
 namespace mip {
 
+struct ComplementarityPairValue;
 struct LambdaCleanupWorker;
 
 namespace lambda_cleanup_trace {
@@ -74,7 +75,7 @@ class Call {
   // basis hash, the raw-violated pairs.
   void begin(
       LambdaCleanupWorker& worker, BeersObjectLp& lp,
-      const std::vector<HighsMipSolverData::ComplementarityPairValue>& pv,
+      const std::vector<ComplementarityPairValue>& pv,
       HighsInt numpairs, const std::vector<HighsInt>& pair_dual_col,
       double feastol);
   // b / o / r: the sparse edits sent (two values per entry for bounds).

@@ -16,6 +16,7 @@
 #include <mutex>
 
 #include "beers/lp_iface/BeersObjectLp.h"
+#include "beers/mip/ComplementarityPairValue.h"
 #include "beers/mip/LambdaCleanup.h"
 
 namespace beers {
@@ -133,7 +134,7 @@ Call::~Call() {
 
 void Call::begin(
     LambdaCleanupWorker& worker, BeersObjectLp& lp,
-    const std::vector<HighsMipSolverData::ComplementarityPairValue>& pv,
+    const std::vector<ComplementarityPairValue>& pv,
     HighsInt numpairs, const std::vector<HighsInt>& pair_dual_col,
     double feastol) {
   using detail::putDouble;
