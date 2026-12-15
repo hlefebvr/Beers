@@ -11,13 +11,15 @@
  * timing, repair-LP counters, the addIncumbent profile, the guessed-cutoff
  * sub-MIPs' LP iterations, the SD template remap's seconds, the
  * asynchronous tree's frontier report, the BEERS_NODE_PROFILE node profile,
- * the leaf and node-rule counters and the complementarity separator
- * statistics.
+ * the leaf and node-rule counters, the complementarity separator
+ * statistics and the accounts of the solve's own work.
  */
 #ifndef BEERS_MIP_MIP_COUNTERS_H_
 #define BEERS_MIP_MIP_COUNTERS_H_
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -26,7 +28,9 @@
 #include <utility>
 #include <vector>
 
+#include "beers/mip/MipHeuristicHook.h"
 #include "beers/mip/SeparationDiagnostics.h"
+#include "beers/mip/SolveWork.h"
 #include "mip/HighsNodeQueue.h"
 
 namespace beers {
@@ -214,6 +218,101 @@ struct MipCounters {
   // run for a top-level solve only; a sub-MIP counts into its starting
   // solve's object and leaves this empty.
   std::unique_ptr<SeparationDiagnostics> separation_diagnostics;
+  // The accounts of the solve's own work W (SolveWork.h; read through
+  // HighsMipSolverData::solveWork).  Cumulative over the solve, restarts
+  // included; the threads are stated in SolveWork.h.
+  SolveWork solve_work;
+
+  // The heuristics report (MipHeuristicHook::reportHeuristics): one row per
+  // engine the MIP solver runs itself (CLNS, the root lambda overlay, the
+  // guessed-cutoff sub-MIP, the stock HiGHS heuristics), and the improving
+  // incumbents by solution source.  The stock heuristics run on tree
+  // workers, so the rows are taken under heuristic_rows_mutex;
+  // incumbents_by_source is written by addIncumbent on the solving thread.
+  std::mutex heuristic_rows_mutex;
+  std::vector<MipHeuristicTally> heuristic_rows;
+  int64_t incumbents_by_source[64] = {};
+  // One run of the engine `name` (its row is made at the first call).
+  // `effort` what it charged (books_effort false: the engine books none),
+  // `account` the account it charges, `lp_iterations` -1 unless that is
+  // its unit, `points_measured` false where found, accepted and had_point
+  // are not measured (they are then passed false).
+  void bookHeuristicRun(const char* name, char source, bool books_effort,
+                        double effort, double wall, bool found,
+                        bool accepted, double accepted_obj,
+                        MipHeuristicTally::Stop stop, bool had_point,
+                        MipHeuristicTally::Account account,
+                        int64_t lp_iterations = -1,
+                        bool points_measured = true) {
+    std::lock_guard<std::mutex> lk(heuristic_rows_mutex);
+    MipHeuristicTally& t = heuristicRow(name, source);
+    t.books_effort = books_effort;
+    t.points_measured = points_measured;
+    t.account = account;
+    ++t.calls;
+    t.effort += effort;
+    t.wall += wall;
+    if (found) ++t.points;
+    if (accepted) {
+      ++t.accepted;
+      if (accepted_obj < t.best_accepted) t.best_accepted = accepted_obj;
+    }
+    if (had_point) ++t.with_point;
+    ++t.stops[stop];
+    if (lp_iterations >= 0)
+      t.lp_iterations = std::max<int64_t>(0, t.lp_iterations) + lp_iterations;
+  }
+  // A call of `name` that its budget refused.
+  void bookHeuristicSkip(const char* name, char source, bool books_effort,
+                         MipHeuristicTally::Account account) {
+    std::lock_guard<std::mutex> lk(heuristic_rows_mutex);
+    MipHeuristicTally& t = heuristicRow(name, source);
+    t.books_effort = books_effort;
+    t.account = account;
+    ++t.stops[MipHeuristicTally::kSkipped];
+  }
+
+ private:
+  MipHeuristicTally& heuristicRow(const char* name, char source) {
+    for (MipHeuristicTally& t : heuristic_rows)
+      if (t.name == name) return t;
+    heuristic_rows.emplace_back();
+    heuristic_rows.back().name = name;
+    heuristic_rows.back().source = source;
+    return heuristic_rows.back();
+  }
+};
+
+// One call of a stock HiGHS heuristic for the heuristics report: its wall
+// and the LP iterations it added to the worker's heuristic count, booked
+// into `name`'s row when the scope ends.  The stock heuristics book no
+// effort; their points are counted by solution source.
+class StockHeuristicScope {
+ public:
+  StockHeuristicScope(MipCounters& counters, const char* name,
+                      const int64_t& heur_lp_iterations)
+      : counters_(counters),
+        name_(name),
+        iters_(heur_lp_iterations),
+        iters0_(heur_lp_iterations),
+        t0_(std::chrono::steady_clock::now()) {}
+  ~StockHeuristicScope() {
+    const double wall = std::chrono::duration<double>(
+                            std::chrono::steady_clock::now() - t0_)
+                            .count();
+    counters_.bookHeuristicRun(name_, 0, false, 0.0, wall, false, false,
+                               kHighsInf, MipHeuristicTally::kOwn, false,
+                               MipHeuristicTally::kNoAccount,
+                               std::max<int64_t>(0, iters_ - iters0_),
+                               /*points_measured=*/false);
+  }
+
+ private:
+  MipCounters& counters_;
+  const char* name_;
+  const int64_t& iters_;
+  const int64_t iters0_;
+  const std::chrono::steady_clock::time_point t0_;
 };
 
 }  // namespace mip

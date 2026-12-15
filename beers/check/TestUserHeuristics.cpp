@@ -1283,7 +1283,7 @@ namespace
         // the process's peak resident set varies from run to run
         if (line.find("Peak memory") != std::string::npos) continue;
         // the report's heuristic run count includes the user rows
-        if (std::regex_match(line, std::regex(R"(^  Heuristics\s+[0-9]+$)")))
+        if (std::regex_match(line, std::regex(R"(^  Heuristics\s+[0-9]+ runs, .*)")))
           continue;
         line = std::regex_replace(line, std::regex(R"([0-9]+\.[0-9]+s)"), "Ts");
         line = std::regex_replace(line, std::regex(R"(\b[0-9]+s\b)"), "Ts");

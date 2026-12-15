@@ -244,6 +244,8 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   const int64_t setup =
       int64_t(kSetupItersPerNonzero * double(mipsolver.model_->a_matrix_.numNz()));
   if (setup >= allowance) {
+    counters_.bookHeuristicSkip("Guessed cutoff", 'L', false,  // report
+                                MipHeuristicTally::kOwnAccount);
     if (::beers::core::root_primal_log())
       printf("[guessed-cutoff] at work %lld: skipped, setup %lld >= allowance "
              "%lld\n", (long long)work, (long long)setup, (long long)allowance);
@@ -280,6 +282,17 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   root_primal_.guessed_cutoff_last_lb_ = lb + offset;
   if (ub - ub_after >= kIncumbentRestartGapShare * (ub - lb))
     pair_restart_.requestGuessedCutoffRestart(ub_after);
+  // Heuristics report: its unit is LP iterations; a sub-MIP that used its
+  // whole allowance stopped on that cap.
+  {
+    const int64_t used = counters_.guessed_cutoff_lp_iterations_ - iters0;
+    counters_.bookHeuristicRun(
+        "Guessed cutoff", 'L', false, 0.0, mipsolver.timer_.read() - t0,
+        ub_after < ub, ub_after < ub, ub_after + offset,
+        used >= allowance - setup ? MipHeuristicTally::kCap
+                                  : MipHeuristicTally::kOwn,
+        heuristicPointInHand(ub, lb), MipHeuristicTally::kOwnAccount, used);
+  }
   if (::beers::core::root_primal_log())
     printf("[guessed-cutoff] at work %lld node %lld: allowance %lld setup "
            "%lld sub-MIP LP iterations %lld guess %.10g lb %.10g ub_before "
@@ -586,6 +599,23 @@ void HighsMipSolverData::rootLambdaOverlay(const std::vector<double>& sol,
                                       ? "overlay-rejected"
                                       : "lp-point-rejected";
   }
+  // Heuristics report: the overlay books its LP work nowhere; the row
+  // shows it (clean-up and repair ticks) with the clamp as its stop.
+  {
+    const double ticks = w.ticks() - ticks0 + repair_ticks_ - rticks0;
+    const bool found = std::strncmp(res, "overlay", 7) == 0 ||
+                       std::strncmp(res, "lp-point", 8) == 0;
+    const bool accepted = upper_bound < ub0;
+    counters_.bookHeuristicRun(
+        "Root lambda overlay", 'D', false,
+        ticks / beers::core::det_ticks_per_sec(),
+        mipsolver.timer_.read() - t0, found, accepted,
+        upper_bound + mipsolver.model_->offset_,
+        clamp_factor > 0.0 && w.ticks() - ticks0 >= w.tick_budget
+            ? MipHeuristicTally::kClamp
+            : MipHeuristicTally::kOwn,
+        heuristicPointInHand(ub0, lower_bound), MipHeuristicTally::kNoAccount);
+  }
   if (beers::core::root_primal_log())
     printf("[root-overlay] origin=%s result=%s ub_before=%.10g "
          "ub_after=%.10g lb=%.10g closed=%d ticks=%.4g rticks=%.4g "
@@ -861,6 +891,22 @@ int HighsPrimalHeuristics::complementarityLns(
   const double eff = effort();
   md.root_primal_.clns_effort_ += eff;
   const bool improved = md.upper_bound < ub_before;
+  // Heuristics report: a deadline stop with the budget spent is the
+  // ladder's per-call cap, the node limit is its cap too; the dry window,
+  // the bound and exhaustion are its own ends.
+  {
+    MipHeuristicTally::Stop stop = MipHeuristicTally::kOwn;
+    if (std::strcmp(death, "deadline") == 0)
+      stop = eff >= time_budget ? MipHeuristicTally::kCap
+                                : MipHeuristicTally::kDeadline;
+    else if (std::strcmp(death, "nodes") == 0)
+      stop = MipHeuristicTally::kCap;
+    md.counters_.bookHeuristicRun(
+        "CLNS", 'N', true, eff, dt, improved, improved,
+        md.upper_bound + mipsolver.model_->offset_, stop,
+        heuristicPointInHand(ub_before, md.lower_bound),
+        MipHeuristicTally::kOwnAccount);
+  }
   // The probe runs once per incumbent improvement while no node has been
   // processed; the nested pass was suppressed above, and the improvement
   // must not arm a fresh probe pass either -- consume the gate.

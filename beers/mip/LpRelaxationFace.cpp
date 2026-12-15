@@ -150,6 +150,7 @@ bool HighsLpRelaxation::faceCanonicalPoint(const std::vector<double>& cost,
       return false;
     }
     face_lp_ = std::move(lane);
+    if (work_tally_) face_lp_->setWorkAccount(&work_tally_->face);
   }
   return faceCanonicalLane(cost, obj0, m.col_cost, out, stats, t0, depth);
 }

@@ -58,6 +58,10 @@ namespace beers
         // .get()); reset it here so an early bail-out cannot leave a STALE
         // time from a previous run for the join-side charge to re-bill.
         heur_.greedy.greedy_secs_ = Real(0);
+        // For the heuristics report.  The main thread waits on this lane,
+        // so the pass state the test reads stands still.
+        heur_.greedy.run_had_point_ =
+          heur_.point_in_hand(data_out->mip_primal_bound);
         if (!heur_.greedy.engine)
           return false;
         if (Index(data_out->mip_solution.size()) < v_.data.num_primal_vars)
@@ -186,6 +190,20 @@ namespace beers
         const Real obj = found ? heur_.greedy.engine->best_obj() : Real(0);
         heur_.results.record_heur_result(
           {row, found, obj, heur_.greedy.greedy_secs_});
+        // Heuristics report: uncapped, so a follower, HPR or dual LP that
+        // stopped on the work limit stopped on the effort the whole
+        // branch-and-bound budget had left, i.e. the deadline.
+        {
+          HeuristicResults::Stop stop = MipHeuristicTally::kOwn;
+          for (int k = 0; k < 3; ++k)
+            if (heur_.greedy.engine->tally(k).work_stops > 0)
+              stop = MipHeuristicTally::kDeadline;
+          // what was charged above, in its unit
+          heur_.results.tally_run(row, det_effort() ? c.effort : c.secs,
+                                  heur_.greedy.greedy_secs_, found, stop,
+                                  heur_.greedy.run_had_point_,
+                                  MipHeuristicTally::kRootPool);
+        }
         // The completion's own accounting, on stderr.
         if (::beers::util::beers_env_on("BEERS_PADM_DEBUG", false) ||
             ::beers::util::beers_verbose())

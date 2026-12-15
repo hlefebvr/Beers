@@ -120,8 +120,17 @@ namespace beers { namespace core {
       DvsState           dvs;
       UserHeuristicState user;
 
-      // Sum of the per-engine wall accumulators, i.e. total node-heur
-      // wall so far.  Cheap to recompute from the existing *_secs_ members.
+      // Whether a run that starts now has a point in hand, for the
+      // heuristics report: during a root pass the pass's own have_point()
+      // (results.pass_has_point_), otherwise the same test on the tree's
+      // incumbent `primal_bound` alone (within kHeuristicPointGap of the root
+      // dual bound; no bound: any incumbent).
+      bool point_in_hand(Real primal_bound) const;
+
+      // What the built-in node heuristics have charged so far: node PADM's
+      // cumulative node pool units (effort seconds under
+      // BEERS_DETERMINISTIC, wall seconds otherwise), the only built-in node
+      // heuristic.
       Real node_heur_wall() const
       { return padm.padm_node_.secs; }
 

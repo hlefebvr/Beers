@@ -293,6 +293,9 @@ void BeersObjectLp::copyFrom(BeersObjectLp& source) {
   timed_solves_ = source.timed_solves_;
   load_work_ = 0;
   noteLoad();
+  // Not the source's work account: a copy books only where its owner
+  // attaches it (setWorkAccount).
+  work_booked_ = effort();
 }
 
 HighsStatus BeersObjectLp::setOption(const std::string& name, const bool value) {
@@ -370,6 +373,22 @@ void BeersObjectLp::setReportLevel(const int level) {
 
 // ---- Model loads -------------------------------------------------------------------
 
+// ---- Work account ------------------------------------------------------------
+
+void BeersObjectLp::setWorkAccount(double* account) {
+  bookWork();
+  work_account_ = account;
+  work_booked_ = effort();
+}
+
+void BeersObjectLp::bookWork() {
+  // A load may restart the solver object's counters: book before it, and
+  // never book a decrease.
+  const double now = effort();
+  if (work_account_ && now > work_booked_) *work_account_ += now - work_booked_;
+  work_booked_ = now;
+}
+
 LpReturn BeersObjectLp::loadModel(const LpModel& model) {
   if (!model.consistent() ||
       !lpBoundsValid(model.num_col, model.col_lower.data(),
@@ -379,6 +398,7 @@ LpReturn BeersObjectLp::loadModel(const LpModel& model) {
     return LpReturn::kError;
   HighsLp lp;
   toHighsLp(model, lp);
+  bookWork();
   const LpReturn status = lpReturn(lp_.passModel(std::move(lp)));
   noteLoad();
   return status;
@@ -393,6 +413,7 @@ LpReturn BeersObjectLp::loadModel(LpModel&& model) {
     return LpReturn::kError;
   HighsLp lp;
   toHighsLp(std::move(model), lp);
+  bookWork();
   const LpReturn status = lpReturn(lp_.passModel(std::move(lp)));
   noteLoad();
   return status;
@@ -400,6 +421,7 @@ LpReturn BeersObjectLp::loadModel(LpModel&& model) {
 
 LpReturn BeersObjectLp::loadLp(const HighsLp& lp) {
   if (!loadableLp(lp)) return LpReturn::kError;
+  bookWork();
   const LpReturn status = lpReturn(lp_.passModel(lp));
   noteLoad();
   return status;
@@ -407,6 +429,7 @@ LpReturn BeersObjectLp::loadLp(const HighsLp& lp) {
 
 LpReturn BeersObjectLp::loadLp(HighsLp&& lp) {
   if (!loadableLp(lp)) return LpReturn::kError;
+  bookWork();
   const LpReturn status = lpReturn(lp_.passModel(std::move(lp)));
   noteLoad();
   return status;
@@ -1009,6 +1032,7 @@ LpReturn BeersObjectLp::solve(const LpSolveRequest& request,
   solved_primal_tolerance_ = lp_.getOptions().primal_feasibility_tolerance;
   fillResult(call_status, result);
   result.work = effort() - effort_now;
+  if (work_account_) bookWork();
   finish(request, result, dump, whole_start);
   return result.call_status;
 }

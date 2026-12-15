@@ -128,7 +128,7 @@ namespace beers
       /// upper-level objective is not linear)
       int   padm_mode_;
       Real  padm_penalty_;        //< Initial penalty (0 = scale-aware default)
-      Real  padm_time_limit_;     //< Seconds for the PADM run (0 = 10% of B&B limit)
+      Real  padm_time_limit_;     //< Seconds for a root PADM run (0: the root pool decides)
       Count padm_max_iteration_;  //< ADM iteration cap for the PADM run
       int   padm_node_freq_;      //< Node-level PADM every K-th open node (K >= 1; the
                                    //  switch is the option bilevel_padm_node)

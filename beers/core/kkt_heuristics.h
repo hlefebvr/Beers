@@ -136,6 +136,8 @@ namespace beers
         /// deadline) cut before its tick budget: its point depends on
         /// timing and is not offered (padm_run_lane, the lane join).
         bool wall_cut = false;
+        /// Why the run ended (heuristics report); set by the PADM runs.
+        MipHeuristicTally::Stop stop = MipHeuristicTally::kOwn;
         RealVector xy, duals, full;
         // Memo of the MIP side's acceptance verdict on this point (see
         // HighsCallbackInput::trySolution), so a candidate that the
@@ -748,6 +750,13 @@ namespace beers
         Real effort = Real(0);      // deterministic work (wall otherwise)
         bool wall_cut = false;      // a wall limit, not the tick budget,
                                     // ended the run (StopLimit::WALL)
+        // Why the run ended, for the heuristics report (padm_stop).
+        MipHeuristicTally::Stop stop = MipHeuristicTally::kOwn;
+        // The stall rescue ran: its share of `effort` and `secs` (the
+        // report books it on its own row).
+        bool rescued = false;
+        Real rescue_effort = Real(0);
+        Real rescue_secs = Real(0);
       };
       PadmRunResult
       padm_run_core(std::unique_ptr<PadmProblem>& slot, PadmRunSpec spec,
@@ -920,13 +929,17 @@ namespace beers
       /// (kkt_heuristics_report.cpp).
       static int source_for_tag(const std::string& tag);
 
-      // Heuristics fire-count summary, printed right after HiGHS's solving
-      // report so it reads as one more report section. Lists every heuristic
-      // that ran and how many times -- root heuristics fire once each (from
-      // heur_results_), node heuristics accumulate run counts. Supersedes the
-      // old one-line [node-heuristics] block. Quiet when nothing fired.
+      // The heuristics report (-V), printed inside the solving report
+      // (MipHeuristicHook::reportHeuristics): one row per engine of the
+      // solve, the bilevel engines' tallies (HeuristicResults) and the MIP
+      // solver's own engines (`mip`), with calls, effort booked, wall,
+      // points, accepted points, the stop reasons and the runs that started
+      // with a point in hand; then the solve's own work W, the final
+      // incumbent's engine, the incumbents by source and the check that the
+      // rows add up to what the root and node pools were charged.  Quiet
+      // when nothing ran.  (docs/heuristics.md, "Heuristics report")
       void
-      print_heuristics_summary() const;
+      print_heuristics_report(const MipHeuristicReport& mip) const;
 
     private:
       const KktView v_;
@@ -1157,6 +1170,8 @@ namespace beers
       Real padm_root_min_cap_ = Real(0);
       int  n_lanes_ = 0;
       bool lanes_seq_ = false;
+      // Whether a point was in hand when the lanes started (report).
+      bool lanes_had_point_ = false;
       // The joined lane candidates, held apart until the round's own DVS
       // has run (see join_padm_lanes).
       std::vector<HeurCandidate> lane_cands_;

@@ -1774,6 +1774,8 @@ HighsSearch::NodeResult HighsSearch::branch() {
     // workers run.  Set before loadNodeLp, so that loadModel takes the
     // worker's global bounds (the master's at -j 1, where they agree).
     lpCopy.setMipWorker(mipworker);
+    // It books where the search's LP books (SolveWork.h).
+    lpCopy.setWorkTally(lp ? lp->workTally() : nullptr);
     loadNodeLp(lpCopy);
     // temporarily use the fresh LP for the HighsSearch class
     std::unique_ptr<beers::NodeRelaxation> outerRelaxation =

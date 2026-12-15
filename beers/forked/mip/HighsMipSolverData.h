@@ -887,6 +887,20 @@ struct HighsMipSolverData {
 
   bool hasMultipleWorkers() const { return workers.size() > 1; }
 
+  // The solve's own work W by part, in LP work units (beers/mip/SolveWork.h;
+  // beers/docs/determinism.md, "The solve's own work").  Read on the
+  // solving thread: the master worker's tally and the solving thread's
+  // accounts as they stand, every other tree worker's tally as of the last
+  // syncSolveWork.  Single-threaded, every read is current and
+  // deterministic.  Reads existing counters only: no search decision
+  // depends on it.
+  beers::mip::SolveWorkParts solveWork() const;
+  // The sync point of the other tree workers' tallies: copies them for
+  // solveWork.  Called on the solving thread while they are parked or
+  // joined (a pause and the end of the asynchronous tree, the end of each
+  // round of the parallel round loop, before workers are destroyed).
+  void syncSolveWork();
+
   HighsDomain& getDomain() { return domains[0]; }
   HighsConflictPool& getConflictPool() { return conflictpools[0]; }
   HighsCutPool& getCutPool() { return cutpools[0]; }

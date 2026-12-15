@@ -240,6 +240,7 @@ set(highs_sources
     ../beers/mip/MipSolverDataRestart.cpp
     ../beers/mip/MipSolverDataRoot.cpp
     ../beers/mip/MipSolverDataTreeSnapshot.cpp
+    ../beers/mip/MipSolverDataWork.cpp
     ../beers/forked/mip/HighsMipWorker.cpp
     ../beers/mip/MipWorkerMembers.cpp
     ../beers/mip/TreeSearchDriver.cpp
@@ -483,6 +484,7 @@ set(highs_headers
     ../beers/mip/ProbePass.h
     ../beers/mip/ProbeSideThread.h
     ../beers/mip/SeparationDiagnostics.h
+    ../beers/mip/SolveWork.h
     ../beers/mip/root_primal.hpp
     ../beers/node/cut_handover.h
     ../beers/node/default_node_relaxation.h
@@ -682,6 +684,7 @@ set(beers_support_headers
     ../beers/mip/RootPrimalState.h
     ../beers/mip/SdRootState.h
     ../beers/mip/SeparationDiagnostics.h
+    ../beers/mip/SolveWork.h
     ../beers/mip/UserSolutionState.h
     ../beers/padm/padm_block.h
     ../beers/padm/padm_reformulation.h

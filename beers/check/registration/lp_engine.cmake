@@ -92,6 +92,14 @@ beers_test(NAME beers_heuristic_nominal_budget COMMAND beers-test-heuristic-budg
 beers_test_executable(beers-test-aux-lp-work TestAuxLpWork.cpp)
 beers_test(NAME beers_aux_lp_work COMMAND beers-test-aux-lp-work)
 
+# The work account of an LP (BeersObjectLp::setWorkAccount), on which the
+# solve's own work W is built (beers/mip/SolveWork.h; docs/determinism.md,
+# "The solve's own work").
+beers_test_executable(beers-test-solve-work TestSolveWork.cpp
+  DEFINITIONS
+    BEERS_E226_MPS="${PROJECT_SOURCE_DIR}/third_party/highs/check/instances/e226.mps")
+beers_test(NAME beers_unit_solve_work COMMAND beers-test-solve-work)
+
 # The probe route (M11): the complementarity probe's warm re-solves
 # (its private LP copy past the first, native solve) on Beers LP,
 # checkpointed at the pass base.  Proven optimum, and the probe backend's

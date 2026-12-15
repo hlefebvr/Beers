@@ -129,6 +129,9 @@ namespace beers { namespace core {
       using GreedyHeuristic = greedy::BilevelGreedy;
 
       Real greedy_secs_ = Real(0);         // wall time of the last greedy run
+      // Whether the last run started with a point in hand (heuristics
+      // report; HeuristicManager::point_in_hand).
+      bool run_had_point_ = false;
       std::unique_ptr<GreedyHeuristic> engine;
 
       // Greedy runs ahead of PADM and its point becomes PADM's warm start +

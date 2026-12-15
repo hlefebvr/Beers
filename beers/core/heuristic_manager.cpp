@@ -11,6 +11,9 @@
 
 #include <beers/core/heuristic_manager.h>
 
+#include <algorithm>
+#include <cmath>
+
 namespace beers::core
 {
 // Decide which root engines run, and under what gates, from the instance's
@@ -207,5 +210,13 @@ HeuristicManager::configure_root_engines(const InstanceData& data,
         // The node re-fires of the rounding polish were retired after the
         // 2026-07-30 node-heuristic sweep.
       }
+
+bool
+HeuristicManager::point_in_hand(Real primal_bound) const
+{
+  if (results.pass_has_point_)
+    return results.pass_has_point_();
+  return heuristicPointInHand(double(primal_bound), double(root_dual_bound_));
+}
 
 } // namespace beers::core

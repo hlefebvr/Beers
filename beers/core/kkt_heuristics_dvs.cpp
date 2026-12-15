@@ -151,6 +151,8 @@ namespace beers
             if (root_primal_log())
               std::fprintf(stderr, "%s result=skip-budget cap=%.3f "
                            "time=0.000\n", tag, P.time_cap);
+            heur_.results.tally_skip(row,   // heuristics report
+                                    MipHeuristicTally::kNoAccount);
             return false;
           }
         P.stop_obj = dvs_stop_obj();
@@ -158,6 +160,7 @@ namespace beers
         P.count_row_viol = root_primal_log();
         dvs_budget_mode(P, data_out);
         HeuristicResults::HeurRunning live_mark(heur_.results, "DVS");
+        const bool had_point = heur_.point_in_hand(data_out->mip_primal_bound);
         const bool seeded = z_obj < 1e300;
         bool ok = false;
         auto fut = std::async(std::launch::async, [&] {
@@ -213,6 +216,23 @@ namespace beers
           }
         heur_.results.record_heur_result(
           {row, dc.found, dc.found ? dc.obj : Real(0), dc.secs});
+        // Heuristics report: the walk's own work model is its effort; a
+        // walk out of time stopped on its per-call cap, or on the wall
+        // deadline when its effort was still under the cap.
+        {
+          Real effort = Real(0);
+          HeuristicResults::Stop stop = MipHeuristicTally::kOwn;
+          if (heur_.dvs.engine)
+            {
+              const auto& st = heur_.dvs.engine->stats();
+              effort = Real(st.effort);
+              if (std::strncmp(st.result, "time", 4) == 0)
+                stop = st.effort >= P.time_cap ? MipHeuristicTally::kCap
+                                               : MipHeuristicTally::kDeadline;
+            }
+          heur_.results.tally_run(row, effort, dc.secs, dc.found, stop,
+                                  had_point, MipHeuristicTally::kNoAccount);
+        }
         cands.push_back(std::move(dc));
         return true;
       }

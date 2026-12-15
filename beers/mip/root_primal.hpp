@@ -25,12 +25,12 @@
 
 namespace beers { namespace core {
 
-/// Last-resort wall clamp of every DVS call and CLNS ladder under
-/// BEERS_DETERMINISTIC: at most max(1, factor x cap) + 0.05 s of wall (DVS),
-/// max(1, factor x budget) + 0.05 s (CLNS ladder).  A safety net against work
-/// models that mis-rate a huge cold solve; within it the search stays
-/// deterministic.  At 2-3 it fired in normal operation and made root hits
-/// load-dependent.
+/// Last-resort wall clamp of a DVS call in wall mode (BEERS_DETERMINISTIC=0):
+/// at most max(1, factor x cap) + 0.05 s of wall (dvs_budget_mode).  Under
+/// BEERS_DETERMINISTIC (the default) DVS stops on its work model and the -t
+/// deadline only, and CLNS checks only the -t deadline: neither applies this
+/// factor (docs/determinism.md, "Known remaining wall stops").  At 2-3 it
+/// fired in normal operation and made root hits load-dependent.
 constexpr double kHeurWallFactor = 5.0;
 
 struct RootPrimalConfig

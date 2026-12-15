@@ -775,6 +775,8 @@ namespace beers
         UserHeurSink sink(*this, u, ctx, data_in, buffer);
 
         HeuristicResults::HeurRunning live_mark(m.results, u.name);
+        const bool had_point = m.point_in_hand(
+          data_out ? Real(data_out->mip_primal_bound) : Real(1e300));
         res.ran = true;
         try
           {
@@ -906,6 +908,23 @@ namespace beers
           // in the time)
           m.results.record_heur_result(
             {u.name, res.found, res.found ? res.best_obj : Real(0), res.secs});
+        // Heuristics report: one row per heuristic and call point; a call
+        // that used up its cap stopped on it.
+        {
+          const std::string row =
+            call_point == HeuristicCallPoint::kNode ? u.name + " (nodes)"
+            : call_point == HeuristicCallPoint::kRootSepaRound
+              ? u.name + " (sepa)" : u.name;
+          // what its own account is charged, in its unit
+          m.results.tally_run(row, det_effort() ? res.effort : res.secs,
+                              res.secs, res.found || res.accepted > 0,
+                              ctx.time_left() <= 0.0
+                                ? MipHeuristicTally::kCap
+                                : MipHeuristicTally::kOwn,
+                              had_point, MipHeuristicTally::kOwnAccount);
+          if (!buffer && res.accepted > 0)
+            m.results.tally_accepted(row, res.accepted_obj);
+        }
         if (::beers::util::beers_verbose() && ctx.time_left() <= 0.0
             && res.secs > ctx.cap + 1.0)
           std::cerr << "[user-heur] " << u.name << " overran its cap ("

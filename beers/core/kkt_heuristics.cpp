@@ -329,7 +329,11 @@ namespace beers
           std::max(heur_.budget.heur_pool_, heur_.budget.heur_pool_size());
         if (heur_.budget.heur_pool_ > Real(0)
             && heur_.budget.heur_pool_left() <= Real(0))
-          return false;
+          {
+            heur_.results.tally_skip("greedy-sepa",   // heuristics report
+                                    MipHeuristicTally::kRootPool);
+            return false;
+          }
         ensure_rounding();
         const std::string key =
           heur_.rounding.engine->decode_key(data_out->mip_solution);

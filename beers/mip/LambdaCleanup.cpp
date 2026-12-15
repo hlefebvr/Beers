@@ -730,6 +730,12 @@ void LambdaCleanup::build(const HighsMipSolverData& mipdata) {
   }
 }
 
+void LambdaCleanupWorker::attachWork(double* account) {
+  if (account == work_account) return;
+  work_account = account;
+  if (lp) lp->setWorkAccount(account);
+}
+
 double LambdaCleanupWorker::lpEffort() const {
   return lp ? lp->effort() : 0.0;
 }
@@ -753,11 +759,15 @@ static bool buildWorkerLp(const LambdaCleanup& lc,
                           const HighsMipSolverData& mipdata,
                           LambdaCleanupWorker& worker, bool elastic,
                           LpCount iteration_limit) {
-  if (worker.lp) worker.ticks_retired += worker.lp->effort();
+  if (worker.lp) {
+    worker.ticks_retired += worker.lp->effort();
+    worker.lp->bookWork();
+  }
   // The elastic LP is the dual repair LP of repairAtFixedPrimal: an LP of
   // the user-heuristic services' dual completion (the engine answers it,
   // its solves carrying aux_lp_hints).
   worker.lp.reset(new BeersObjectLp());
+  worker.lp->setWorkAccount(worker.work_account);
   if (elastic)
     ::beers::util::set_up_owned_lp(*worker.lp, *mipdata.mipsolver.options_mip_,
                                    ::beers::util::AuxLpOwner::kUserDuals);

@@ -50,6 +50,34 @@ namespace beers
 {
   namespace core
   {
+      namespace
+      {
+        // Why a PADM run ended, for the heuristics report: the progress
+        // probe (no alternation closed within its ticks), the run's tick
+        // budget -- inside a block solve (`clamped`: the solve was cut at
+        // the clamp) or between solves -- the wall deadline, or the run's
+        // own end (converged, penalty or iteration limit, infeasible, a
+        // stop request, a failed sub-solve).
+        MipHeuristicTally::Stop
+        padm_stop(const beers::padm_heuristic::PadmHeuristic& p,
+                  const beers::padm_heuristic::PadmHeuristic::Options& o,
+                  bool clamped)
+        {
+          using P = beers::padm_heuristic::PadmHeuristic;
+          if (o.probe_tick_limit() > 0.0 && p.iteration() == 0
+              && p.status_code()
+                   == ::beers::padm_heuristic::StatusCode::MAX_ITER_REACHED
+              && p.ticks_used() > o.probe_tick_limit())
+            return MipHeuristicTally::kProbe;
+          if (p.stop_limit() == P::StopLimit::TICKS)
+            return clamped ? MipHeuristicTally::kClamp
+                           : MipHeuristicTally::kPool;
+          if (p.stop_limit() == P::StopLimit::WALL)
+            return MipHeuristicTally::kDeadline;
+          return MipHeuristicTally::kOwn;
+        }
+      }
+
       KktHeuristics::PadmBuildInputs
       KktHeuristics::padm_build_inputs() const
       {
@@ -215,6 +243,7 @@ namespace beers
         cand.producer = HeurCandidate::Producer::kPadm;
         if (Dimension(data_out->mip_solution.size()) != ::beers::util::hgs_num_vars(v_.model))
           return cand;  // no root point available
+        const bool had_point = heur_.point_in_hand(data_out->mip_primal_bound);
 
         RealVector root_primals(v_.data.num_primal_vars);
         for (Index v = 0; v < v_.data.num_primal_vars; ++v)
@@ -238,11 +267,11 @@ namespace beers
         Real time_cap = heur_.options.padm_root.time_limit;
         // the budget of this run without the no-point override (below)
         Real point_cap = Real(-1);
+        // The pool: every pass sizes it (at least 2 s) before its first
+        // engine (RootHeuristicPass::note_entry_state).
         if (time_cap <= Real(0))
           {
-            time_cap = heur_.budget.heur_pool_ > Real(0)
-              ? heur_.budget.heur_pool_left()
-              : Real(0.1) * heur_.budget.bnb_time_limit;
+            time_cap = heur_.budget.heur_pool_left();
             if (min_cap > time_cap)
               point_cap = heur_.budget.heur_budget(time_cap, Real(1), data_out);
             // `min_cap` is the caller's "no point exists yet" override: the
@@ -345,11 +374,32 @@ namespace beers
         if (res.gave_up)
           {
             heur_.results.record_heur_result({row, false, Real(0), res.secs});
+            heur_.results.tally_run(row, res.effort, res.secs, false,
+                                    MipHeuristicTally::kOwn, had_point,
+                                    MipHeuristicTally::kRootPool);
             return cand;
           }
 
         heur_.results.record_heur_result(
           {row, res.found, res.found ? res.obj : Real(0), res.secs});
+        // The stall rescue on its own row: the first attempt ended on the
+        // penalty stall (its own rule) and the rescue took the rest.
+        if (res.rescued)
+          {
+            // The run's point stays on the run's row, where the injection
+            // books its acceptance.
+            heur_.results.tally_run(row, res.effort - res.rescue_effort,
+                                    res.secs - res.rescue_secs, res.found,
+                                    MipHeuristicTally::kOwn, had_point,
+                                    MipHeuristicTally::kRootPool);
+            heur_.results.tally_run("padm-rescue", res.rescue_effort,
+                                    res.rescue_secs, false, res.stop,
+                                    had_point, MipHeuristicTally::kRootPool);
+          }
+        else
+          heur_.results.tally_run(row, res.effort, res.secs, res.found,
+                                  res.stop, had_point,
+                                  MipHeuristicTally::kRootPool);
         if (!res.found)
           return cand;
         cand.found = true;
@@ -379,6 +429,9 @@ namespace beers
         // rescue's rebuild of the instance.
         double padm_ticks = 0.0;
         double padm_ticks0 = slot->synthetic_ticks();
+        // Block solves cut at the clamp, across the rescue's rebuild.
+        long long clamp_hits = 0;
+        long long clamp_hits0 = slot->clamp_hits();
         const auto padm_effort = [&](Real wall_secs) {
           const double t = padm_ticks
             + (slot->synthetic_ticks() - padm_ticks0);
@@ -484,9 +537,17 @@ namespace beers
                       fresh->add_or_update_objective_cut(spec.cut_rhs);
                     padm_ticks += slot->synthetic_ticks() - padm_ticks0;
                     padm_ticks0 = fresh->synthetic_ticks();
+                    clamp_hits += slot->clamp_hits() - clamp_hits0;
+                    clamp_hits0 = fresh->clamp_hits();
                     slot = std::move(fresh);
                     padm_up.reset(new PadmSolver(*slot));
+                    const Real rescue_secs0 = since(t0);
+                    const Real rescue_effort0 = padm_effort(rescue_secs0);
+                    res.rescued = true;
                     padm_attempt(*padm_up);
+                    res.rescue_secs = since(t0) - rescue_secs0;
+                    res.rescue_effort =
+                      padm_effort(since(t0)) - rescue_effort0;
                   }
               }
           }
@@ -520,6 +581,9 @@ namespace beers
         RealVector duals = padm.incumbent_solution_2nd();
         res.wall_cut =
           padm.stop_limit() == PadmSolver::StopLimit::WALL;
+        res.stop = padm_stop(
+          padm, padm_options,
+          clamp_hits + (slot->clamp_hits() - clamp_hits0) > 0);
         res.found = padm.best_upper_bound() < Real(1e40)
           && Index(xy.size()) >= v_.data.num_primal_vars
           && Index(duals.size()) == n_duals;
@@ -547,10 +611,10 @@ namespace beers
         // The pass-entry soft pool -- not its leftovers, and never charged
         // back -- clamped like every engine to the effort and wall left.
         Real cap = heur_.options.padm_root.time_limit;
+        // The pass-entry pool (sized by note_entry_state before the lanes
+        // start).
         if (cap <= Real(0))
-          cap = heur_.budget.heur_pool_ > Real(0)
-            ? heur_.budget.heur_pool_
-            : Real(0.1) * heur_.budget.bnb_time_limit;
+          cap = heur_.budget.heur_pool_;
         L.time_cap = heur_.budget.heur_budget(cap, Real(1), data_out);
         L.effort_left = heur_.budget.bnb_time_left(data_out);
         L.wall_anchor = std::chrono::steady_clock::now();
@@ -646,6 +710,7 @@ namespace beers
                   padm_run_core(problem, spec, lane_best, t0);
                 cand.effort = res.effort;
                 cand.wall_cut = res.wall_cut;
+                cand.stop = res.stop;
                 if (res.found)
                   {
                     cand.found = true;
@@ -746,6 +811,7 @@ namespace beers
             const auto padm_t0 = std::chrono::steady_clock::now();
             const long long clamp_hits0 =
               heur_.padm.problem->clamp_hits();
+            const bool had_point = heur_.point_in_hand(ub);
             PadmNodeSolver padm(*heur_.padm.problem);
             typename PadmNodeSolver::Options padm_options;
             // The wall-clock budget this run would have got.  The time limit
@@ -813,6 +879,12 @@ namespace beers
                   std::max(Real(0), std::min(failed_raw, padm_budget_secs));
                 heur_.padm.padm_node_.secs += failed_secs;
                 ++heur_.padm.padm_node_.runs;
+                heur_.results.tally_run(
+                  "padm-node", failed_secs,
+                  std::chrono::duration<Real>(
+                    std::chrono::steady_clock::now() - padm_t0).count(),
+                  false, MipHeuristicTally::kOwn, had_point,
+                  MipHeuristicTally::kNodePool);
                 return -1;  // aborted: no cadence bookkeeping
               }
 
@@ -871,6 +943,17 @@ namespace beers
             if (improved)
               injected = inject_padm_point(xy, duals, data_in, "[padm-node]");
             injected_obj = padm.best_upper_bound();
+            // Heuristics report: the pool charge above is the run's effort.
+            heur_.results.tally_run(
+              "padm-node", padm_secs,
+              std::chrono::duration<Real>(
+                std::chrono::steady_clock::now() - padm_t0).count(),
+              improved, padm_stop(padm, padm_options,
+                                  heur_.padm.problem->clamp_hits()
+                                    > clamp_hits0),
+              had_point, MipHeuristicTally::kNodePool);
+            if (injected)
+              heur_.results.tally_accepted("padm-node", injected_obj);
             return injected ? 1 : 0;
           });
       }

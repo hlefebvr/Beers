@@ -29,6 +29,7 @@ class HighsPseudocost;
 class HighsMipWorker;
 
 #include "beers/mip/DeferredSolution.h"
+#include "beers/mip/SolveWork.h"
 
 class HighsLpRelaxation {
  public:
@@ -145,6 +146,9 @@ class HighsLpRelaxation {
   bool solved_first_lp;
   HighsInt root_seed_later_rows_ = -1;
   HighsMipWorker* worker_;
+  // The solve-work tally this relaxation's LPs book into (setWorkTally;
+  // nullptr: none, as on every copy).
+  beers::mip::LpWorkTally* work_tally_ = nullptr;
   // Side-thread copy (a parallel root-probe worker): run/resolveLp must never touch
   // shared MIP state -- no addIncumbent/trySolution, no clique extraction,
   // no live global-domain reads, no shared-profiling calls.  Set
@@ -688,6 +692,13 @@ class HighsLpRelaxation {
 
   void setMipWorker(HighsMipWorker& worker) { worker_ = &worker; };
 
+  // The solve-work tally (beers/mip/SolveWork.h) the joint LP, the face
+  // lane and the recovery IPM book into, and that the node relaxation's
+  // lambda clean-up and leaf completions read; nullptr detaches.  A copy
+  // starts detached: the LP copies of the heuristics book nothing.
+  void setWorkTally(beers::mip::LpWorkTally* tally);
+  beers::mip::LpWorkTally* workTally() const { return work_tally_; }
+
   // Mark this relaxation as a detached side-thread copy (parallel root-probe
   // worker).
   void setSideThreadMode() { side_thread_mode_ = true; }
@@ -1043,6 +1054,9 @@ class HighsLpRelaxation {
     double lane_ipm_wall = 0.0;
     double lane_crossover_wall = 0.0;
     LpBasis lane_basis;  // the winning lane's basis, statuses only
+    // The LP work of every lane (BeersObjectLp::effort units), booked by
+    // the lanes on their threads and added up after the join.
+    double lane_work = 0.0;
   };
   // Grace period: the dual runs alone this long before the lanes start
   // (wall clock).  `lane_finish_hints`: the hints under which the node-LP

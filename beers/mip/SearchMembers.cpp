@@ -135,6 +135,10 @@ const std::vector<double>* HighsSearch::completeLeafLambda(
   if (lc.built) {
     if (!completionWorker_)
       completionWorker_.reset(new LambdaCleanupWorker());
+    // A tree worker's completions are the solve's own work; a heuristic
+    // search's LP books nothing.
+    LpWorkTally* tally = lp ? lp->workTally() : nullptr;
+    completionWorker_->attachWork(tally ? &tally->completion : nullptr);
     completedLeaf_ = *outcome.point;
     double residual;
     if (lc.repairAtFixedPrimal(mipdata, *outcome.point, *completionWorker_,
@@ -160,6 +164,8 @@ HighsSearch::NodeResult HighsSearch::recoverWithJointRelaxation() {
   // workers run.  Set before loadNodeLp, so that loadModel takes the
   // worker's global bounds (the master's at -j 1, where they agree).
   lpCopy.setMipWorker(mipworker);
+  // It books where the search's LP books (SolveWork.h).
+  lpCopy.setWorkTally(lp ? lp->workTally() : nullptr);
   loadNodeLp(lpCopy);
   const size_t stack_size = nodestack.size();
   std::unique_ptr<beers::NodeRelaxation> outerRelaxation =

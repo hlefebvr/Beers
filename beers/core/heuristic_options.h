@@ -39,7 +39,7 @@ namespace beers { namespace core {
     bool  root            = true;     //< root PADM runs (bilevel_padm_root)
     int   mode            = 1;        //< stopping mode: 1=first feasible, 2=partial minimum, 3=objective-cut rounds
     Real  initial_penalty = Real(0);  //< 0 => scale-aware default
-    Real  time_limit      = Real(0);  //< seconds; 0 => 10% of the B&B time limit
+    Real  time_limit      = Real(0);  //< seconds; 0: the root pool decides (Options::padm_time_limit; no command-line flag sets it)
     Count max_iteration   = Count(200);
     Count threads         = Count(1);
     int   node_freq       = 0;        //< re-run PADM every K-th open node (0 = no node PADM)

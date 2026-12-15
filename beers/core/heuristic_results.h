@@ -12,12 +12,15 @@
 #define BEERS_HEURISTIC_RESULTS_H 1
 
 #include <algorithm>
+#include <functional>
 #include <iomanip>
 #include <mutex>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "beers/mip/MipHeuristicHook.h"
 
 namespace beers { namespace core {
   struct HeuristicResults
@@ -101,6 +104,66 @@ namespace beers { namespace core {
       // Table row name of the candidate inject_best actually injected
       // (empty: nothing injected).  Drives the report table's "used" star.
       std::string injected_heur_;
+
+      // ---- the heuristics report (solving report, -V) ----------------------
+      // One tally per engine row (the internal row tag, e.g. "padm-root";
+      // the display name is set when the report prints), in the order the
+      // rows first ran, cumulative over the solve: what the heuristic
+      // ledger of issue #461 will need.  Each engine books its own runs
+      // where it records its table row; nothing reads the tallies but the
+      // report.  Under heur_progress_mutex_, as heur_results_.
+      using Tally = MipHeuristicTally;
+      using Stop  = MipHeuristicTally::Stop;
+      std::vector<Tally> tallies_;
+      // Whether the current run started with a point in hand
+      // (RootHeuristicPass::have_point during a root pass; the tree's
+      // incumbent against the root bound otherwise), read by the engines
+      // when they start; set by the pass for its lifetime.
+      std::function<bool()> pass_has_point_;
+      // One run of `row`: what it charged (effort seconds under
+      // BEERS_DETERMINISTIC, its budget's wall seconds otherwise), its wall,
+      // whether it found a point, why it ended, whether a point was in hand
+      // when it started, and the account it charges.
+      void tally_run(const std::string& row, Real effort, Real wall,
+                     bool found, Stop stop, bool had_point,
+                     MipHeuristicTally::Account account)
+      {
+        std::lock_guard<std::mutex> lk(heur_progress_mutex_);
+        Tally& t = tally_locked(row);
+        t.account = account;
+        ++t.calls;
+        t.effort += effort;
+        t.wall += wall;
+        if (found) ++t.points;
+        if (had_point) ++t.with_point;
+        ++t.stops[stop];
+      }
+      // A call of `row` that its budget refused (no run).
+      void tally_skip(const std::string& row,
+                      MipHeuristicTally::Account account)
+      {
+        std::lock_guard<std::mutex> lk(heur_progress_mutex_);
+        Tally& t = tally_locked(row);
+        t.account = account;
+        ++t.stops[MipHeuristicTally::kSkipped];
+      }
+      // A point of `row` that the acceptance gate took.
+      void tally_accepted(const std::string& row, Real obj)
+      {
+        std::lock_guard<std::mutex> lk(heur_progress_mutex_);
+        Tally& t = tally_locked(row);
+        ++t.accepted;
+        t.best_accepted = std::min(t.best_accepted, double(obj));
+      }
+    private:
+      Tally& tally_locked(const std::string& row)
+      {
+        for (Tally& t : tallies_)
+          if (t.name == row) return t;
+        tallies_.emplace_back();
+        tallies_.back().name = row;
+        return tallies_.back();
+      }
   };
 
 }}  // namespace beers::core

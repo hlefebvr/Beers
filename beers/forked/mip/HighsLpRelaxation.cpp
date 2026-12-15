@@ -1317,6 +1317,12 @@ void HighsLpRelaxation::setObjectiveLimit(double objlim) {
 
 HighsLpRelaxation::~HighsLpRelaxation() = default;
 
+void HighsLpRelaxation::setWorkTally(beers::mip::LpWorkTally* tally) {
+  work_tally_ = tally;
+  lp_object_.setWorkAccount(tally ? &tally->lp : nullptr);
+  if (face_lp_) face_lp_->setWorkAccount(tally ? &tally->face : nullptr);
+}
+
 
 
 HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
@@ -1598,6 +1604,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         // re-solve from its basis.
         std::unique_ptr<BeersObjectLp> ipm(new BeersObjectLp());
         ipm->selectSimplexSolver(*mipsolver.options_mip_);
+        if (work_tally_) ipm->setWorkAccount(&work_tally_->lp);
         // check if only root presolve is allowed
         const bool use_presolve =
             !mipsolver.options_mip_->mip_root_presolve_only;

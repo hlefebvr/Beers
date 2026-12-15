@@ -917,10 +917,9 @@ Solver::run_native_bnb(const Options& options, Real prep_total)
         if (!solves_as_mip)
           std::cout << ::beers::util::log_phase_close() << "\n";
 
-        // The heuristics fire-count section is appended to the solving
-        // report the HiGHS solve emits.
-        MIPSolverExitCode rc = problem_.run_mip(
-          bnb_budget, [this] { heuristics_->print_heuristics_summary(); });
+        // The heuristics report is part of the solving report the HiGHS
+        // solve emits (the hook's reportHeuristics, -V).
+        MIPSolverExitCode rc = problem_.run_mip(bnb_budget);
 
         switch (rc)
           {

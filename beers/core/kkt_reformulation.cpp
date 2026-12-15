@@ -946,8 +946,7 @@ KktReformulation::add_complementarity_pairs()
       }
 
 MIPSolverExitCode
-KktReformulation::run_mip(Real time_limit,
-                          const std::function<void()>& after_solve)
+KktReformulation::run_mip(Real time_limit)
       {
         ::beers::util::hgs_param(model_, util::SolverRealParam::TIME_LIMIT, time_limit, false);
         // NOTE: nothing forces presolve or restarts off. Every published
@@ -962,8 +961,6 @@ KktReformulation::run_mip(Real time_limit,
             std::cout << "[write-model] KKT model written to " << wp << "\n";
           }
         ::beers::util::hgs_optimize(model_);
-        if (after_solve)
-          after_solve();
         // Diagnostic: dump the full KKT-space solution (all columns) so it
         // can serve as a reference point for cut-validity checks
         // (BEERS_COMPL_CUT_CHECK_SOL in ComplementarityCuts).

@@ -92,6 +92,8 @@ struct RootRaceLane {
   double ipm_wall = 0.0;
   double crossover_wall = 0.0;
   double wall = 0.0;
+  // The lane's LP work (its LPs' work account, on the lane's thread).
+  double work = 0.0;
   std::thread thread;
 };
 // Largest LP that is raced (memory gate: every lane holds a copy).
@@ -372,6 +374,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
               // A HiGHS solve needs the calling thread in a task scheduler of
               // the lane's size, and a profiling target of its own.
               highs::parallel::initialize_scheduler(lane.threads);
+              lane.lp->setWorkAccount(&lane.work);
               lane.profiling.reset(new HighsProfiling());
               lane.lp->highs().initializeSingleThreadedProfiling(
                   lane.profiling.get());
@@ -417,6 +420,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
                 LpBasis crossover_basis;
                 lane.lp->getBasis(crossover_basis);
                 lane.finish.reset(new BeersObjectLp());
+                lane.finish->setWorkAccount(&lane.work);
                 lane.finish->setUpRouted(mo);
                 lane.finish->setRunEntry(true);
                 applyRelaxationTuning(lane.finish->highs(), mo);
@@ -546,6 +550,7 @@ HighsLpRelaxation::RaceOutcome HighsLpRelaxation::raceLp(
     shared->lane_stop.store(true, std::memory_order_release);
   }
   joiner.join();
+  for (const RootRaceLane& lane : lanes) out.lane_work += lane.work;
   out.raced = true;
   out.dual_result = dual_result;
   out.dual_wall = dual_wall;
@@ -633,6 +638,9 @@ const LpSolveResult& HighsLpRelaxation::runRootRace(
         return solveLpWith(request.method, dual_hints, /*trace=*/true, stop);
       },
       std::string(), root_lp_method_);
+  // The lanes' work is the solve's own where this relaxation's is.
+  if (work_tally_)
+    mipsolver.mipdata_->counters_.solve_work.root_race += race.lane_work;
   if (race.winner > 0) {
     // A lane won: install its basis and re-solve warm so lpsolver's internal
     // state is consistent (the iteration-limit IPM fallback below does the

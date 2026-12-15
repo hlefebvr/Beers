@@ -131,6 +131,11 @@ struct LambdaCleanupWorker {
   int64_t backoff_generation = -1;
   // Work of LPs this worker has already discarded (rebuilds).
   double ticks_retired = 0.0;
+  // The solve-work account its LPs book into (beers/mip/SolveWork.h;
+  // nullptr: none).  Set by the owner before a call; a rebuilt LP takes it.
+  double* work_account = nullptr;
+  // Points the current LP and every later one at `account`.
+  void attachWork(double* account);
   // Work of every cleanup LP this worker has solved.
   double ticks() const;
   // Work of the current LP alone (0 without one): the counter stop_tick is

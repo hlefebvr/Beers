@@ -505,6 +505,9 @@ void AsyncTreeSearch::pauseAndSync() {
     std::this_thread::sleep_for(std::chrono::microseconds(50));
   mip_.setParallelLock(false);
   flushPendingQueries();
+  // The sync point of W (SolveWork.h): the parked workers' work becomes
+  // visible here, before the deferred node heuristics below run.
+  mipdata_->syncSolveWork();
   // Solutions first: addIncumbent broadcasts the bounds to every worker
   // and runs the root reduced-cost tightenings into the master domain.
   driver_.syncSolutions();
@@ -671,7 +674,9 @@ void AsyncTreeSearch::setHeuristicWorkers() {
 
 bool AsyncTreeSearch::finish() {
   // Final bookkeeping: buffered solutions, leftover nodes back into the
-  // global queue (a time limit leaves some), bound and display.
+  // global queue (a time limit leaves some), bound and display.  Every
+  // worker has left its loop: the last sync point of W.
+  mipdata_->syncSolveWork();
   driver_.syncSolutions();
   if (st.restart) {
     // Every worker has left its loop (the taskWait of runWorkers), so

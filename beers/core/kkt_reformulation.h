@@ -297,12 +297,10 @@ namespace beers
 
       // Run HiGHS native MIP B&B (complementarity branching inside HiGHS)
       // with the options configure() set: the time limit is the only one
-      // written here.  `after_solve`, when set, runs right after the HiGHS
-      // solve and before the BEERS_WRITE_SOL dump; the solver appends the
-      // heuristics section to the solving report there.
+      // written here.  (The heuristics section of the solving report comes
+      // through the heuristic hook, MipHeuristicHook::reportHeuristics.)
       MIPSolverExitCode
-      run_mip(Real time_limit,
-              const std::function<void()>& after_solve = {});
+      run_mip(Real time_limit);
 
       Real         mip_obj_val()    const { return ::beers::util::hgs_obj_val(model_); }
       Real         mip_dual_bound() const { return ::beers::util::hgs_mip_dual_bound(model_); }

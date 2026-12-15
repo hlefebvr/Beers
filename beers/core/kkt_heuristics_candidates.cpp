@@ -180,6 +180,8 @@ namespace beers
                   heur_.results.injected_heur_ =
                     heur_.results.injected_heur_.substr(
                       1, heur_.results.injected_heur_.size() - 2);
+                heur_.results.tally_accepted(heur_.results.injected_heur_,
+                                             c.obj);
                 return;
               }
           }
@@ -244,6 +246,18 @@ namespace beers
                                    data_out);
 
         const auto t0 = std::chrono::steady_clock::now();
+        // Heuristics report: the row, the point in hand at the start, and
+        // the stop (its per-call cap, else its own end).
+        const std::string row = std::string(tag).substr(1, std::strlen(tag) - 2);
+        const bool had_point = heur_.point_in_hand(data_out->mip_primal_bound);
+        const auto polish_stop = [&](Real effort) {
+          return effort >= cap ? MipHeuristicTally::kCap
+                               : MipHeuristicTally::kOwn;
+        };
+        // the units its cap is in: effort, or wall seconds in wall mode
+        const auto polish_units = [&] {
+          return det_effort() ? pc.effort : pc.secs;
+        };
         {
             const HeurCandidate& c = src;
             const RealVector vec = c.full.empty()
@@ -289,8 +303,10 @@ namespace beers
                 pc.secs = std::chrono::duration<Real>(
                   std::chrono::steady_clock::now() - t0).count();
                 heur_.results.record_heur_result(
-                  {std::string(tag).substr(1, std::strlen(tag) - 2),
-                   false, Real(0), pc.secs});
+                  {row, false, Real(0), pc.secs});
+                heur_.results.tally_run(row, polish_units(), pc.secs, false,
+                                        polish_stop(pc.effort), had_point,
+                                        MipHeuristicTally::kNoAccount);
                 return pc;
               }
             const Real obj = heur_.rounding.engine->best_obj();
@@ -313,8 +329,10 @@ namespace beers
         pc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
         heur_.results.record_heur_result(
-          {std::string(tag).substr(1, std::strlen(tag) - 2),
-           pc.found, pc.found ? pc.obj : Real(0), pc.secs});
+          {row, pc.found, pc.found ? pc.obj : Real(0), pc.secs});
+        heur_.results.tally_run(row, polish_units(), pc.secs, pc.found,
+                                polish_stop(pc.effort), had_point,
+                                MipHeuristicTally::kNoAccount);
         return pc;
       }
 

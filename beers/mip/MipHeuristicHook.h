@@ -36,6 +36,11 @@
 #ifndef BEERS_MIP_MIP_HEURISTIC_HOOK_H_
 #define BEERS_MIP_MIP_HEURISTIC_HOOK_H_
 
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "lp_data/HighsCallback.h"
 
 // The solver-chosen call points, mirroring where evaluateRootNode runs the
@@ -60,9 +65,79 @@ enum class MipHeuristicCallPoint {
   kNode,
 };
 
+// "A point in hand" for the bilevel heuristics: the best point's gap to the
+// root dual bound, (best - bound) / max(1, |best|), is at most this
+// (RootHeuristicPass::have_point; measured and isolated on 19 instances).
+constexpr double kHeuristicPointGap = 0.50;
+// The same test on one objective and one bound (no point: best not finite;
+// no usable bound: any point counts).
+inline bool heuristicPointInHand(double best, double bound) {
+  if (!(best < 1e30 && best > -1e30)) return false;
+  if (!(bound < 1e30 && bound > -1e30)) return true;
+  const double scale = best > 1.0 ? best : (best < -1.0 ? -best : 1.0);
+  return (best - bound) / scale <= kHeuristicPointGap;
+}
+
+// One engine's row of the heuristics report (the Heuristics table of the
+// solving report under -V; beers/docs/heuristics.md, "Heuristics report").
+// Cumulative over the solve.  Nothing reads it but the report.
+struct MipHeuristicTally {
+  // Why a run ended: its own rule (converged, dry, found, gave up); the
+  // shared pool or allowance its cap came from; its own per-call cap; the
+  // tick clamp inside a block solve; the progress probe; the wall deadline;
+  // and the calls the engine was due but a budget refused (not runs).
+  enum Stop { kOwn = 0, kPool, kCap, kClamp, kProbe, kDeadline, kSkipped,
+              kStopCount };
+  // The account the engine charges: none, the shared root pool, the node
+  // pool, or an account of its own (CLNS's ladder budget, a user
+  // heuristic's, the guessed cutoff's LP iterations).  Set by the engine.
+  enum Account { kNoAccount = 0, kRootPool, kNodePool, kOwnAccount };
+  std::string name;          // the engine's row (display name)
+  char source = 0;           // tree-table letter of its points (0: none)
+  int64_t calls = 0;         // runs
+  int64_t with_point = 0;    // runs that started with a point in hand
+  int64_t points = 0;        // runs that found a point
+  int64_t accepted = 0;      // points the acceptance gate took as offered
+  bool books_effort = true;  // false: the engine books no effort today
+  // false: points, accepted points and the point at the start are not
+  // measured for this engine (the stock HiGHS heuristics: their points
+  // count by solution source only), and its calls are invocations.
+  bool points_measured = true;
+  Account account = kNoAccount;
+  // What the engine charged its account (or would charge): effort seconds
+  // under BEERS_DETERMINISTIC, its budget's wall seconds otherwise.
+  double effort = 0.0;
+  double wall = 0.0;         // wall seconds
+  int64_t stops[kStopCount] = {};
+  // The engine's unit where it is LP iterations (the guessed-cutoff and
+  // stock sub-MIPs and dives; -1: not that unit).
+  int64_t lp_iterations = -1;
+  // Objective of its best accepted point (+inf: none): the final-incumbent
+  // credit goes to the row whose best accepted point is the final primal.
+  double best_accepted = kHighsInf;
+};
+
+// What the MIP solver hands the heuristics report at the end of the
+// solving report: the solve's own work W (effort seconds, at the end of the
+// solve and of the first root evaluation, -1 when the root did not end),
+// the rows of the engines the MIP solver runs itself, and the final
+// incumbent's source letter and objective (no incumbent: source 0).
+struct MipHeuristicReport {
+  double work_end = 0.0;
+  double work_root = -1.0;
+  std::vector<MipHeuristicTally> rows;
+  char final_source = 0;
+  double final_objective = kHighsInf;
+  // The improving incumbents of the solve by tree-table letter.
+  std::vector<std::pair<char, int64_t>> incumbents_by_source;
+};
+
 class MipHeuristicHook {
  public:
   virtual ~MipHeuristicHook() = default;
+  // The heuristics report, called once at the end of the solving report
+  // of the top-level solve (prints under -V only).
+  virtual void reportHeuristics(const MipHeuristicReport& report) {}
   // data_out carries the published seed(s) and search state (bounds,
   // synthetic_ticks for deterministic budgeting); data_in is the injection
   // channel, with the solver's certifier installed for the duration of the

@@ -38,10 +38,25 @@ SolverHeuristics::set_heuristic_time_budget(Real bnb_budget)
       }
 
 void
-SolverHeuristics::print_heuristics_summary()
+SolverHeuristics::print_heuristics_report(const MipHeuristicReport& mip)
       {
         KktHeuristics(problem_.heuristic_view(), heur_)
-          .print_heuristics_summary();
+          .print_heuristics_report(mip);
+      }
+
+void
+SolverHeuristics::HookAdapter::reportHeuristics(
+          const MipHeuristicReport& report)
+      {
+        // A report must not unwind into the MIP solver either.
+        try
+          {
+            owner->print_heuristics_report(report);
+          }
+        catch (const std::exception& e)
+          {
+            std::cerr << "[heuristics-report] failed: " << e.what() << "\n";
+          }
       }
 
 void

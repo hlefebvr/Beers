@@ -360,6 +360,9 @@ BranchingDuals DefaultNodeRelaxation::branchingDuals(
   LambdaCleanup& lc = mipdata.lambda_cleanup_;
   if (!mipdata.mipsolver.options_mip_->bilevel_dual_cleanup || !lc.built)
     return duals;
+  // Its LPs are the solve's own work when the joint LP's are.
+  beers::mip::LpWorkTally* tally = lp_->workTally();
+  cleanup_.attachWork(tally ? &tally->cleanup : nullptr);
   const LambdaCleanup::Result result =
       lc.run(mipdata, request.localdom, request.point, cleanup_, cleaned_dual_,
              nullptr);

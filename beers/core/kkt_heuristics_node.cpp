@@ -140,7 +140,18 @@ namespace beers
         const Real pool = heur_.budget.node_pool();
         if (cadence.secs >= pool
             || heur_.budget.node_heur_pool_exhausted(heur_.node_heur_wall()))
-          return;
+          {
+            // Heuristics report: a call the cadence made due that the pools
+            // refused.  Both pools are cumulative and never refill, so the
+            // cadence counter due() advances is never read again.
+            if (cadence.due())
+              {
+                const std::string t(tag);
+                heur_.results.tally_skip(t.substr(1, t.size() - 2),
+                                         MipHeuristicTally::kNodePool);
+              }
+            return;
+          }
         if (!cadence.due())
           return;
         if (!prepare())

@@ -242,9 +242,11 @@ verbose = run([])
 for label in ("Features", "Env knobs", "Follower check", "Memory stop",
               "Synthetic ticks", "Budget policy", "LP threads"):
     assert not re.search(r"^  " + label + r" +", quiet, re.M), (label, quiet)
-assert not re.search(r"^  Heuristics +[0-9]+$", quiet, re.M), quiet
+assert not re.search(r"^  Heuristics +[0-9]+ runs, ", quiet, re.M), quiet
 assert re.search(r"^  Synthetic ticks +[1-9][0-9]*$", verbose, re.M), verbose
-assert re.search(r"^  Heuristics +[1-9][0-9]*$", verbose, re.M), verbose
+assert re.search(r"^  Heuristics +[1-9][0-9]* runs, ", verbose, re.M), verbose
+# The solve's own work is part of the default report (W > 0).
+assert re.search(r"^  Work +[0-9.]*[1-9][0-9.]* effort-s", quiet, re.M), quiet
 assert re.search(r"^  Deterministic +yes$", quiet, re.M), quiet
 assert re.search(r"^  Branching +max-product, automatic point$", quiet, re.M), quiet
 assert re.search(r"^    Unboundedness +.* \([0-9.]+s\)$", quiet, re.M), quiet

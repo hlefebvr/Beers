@@ -274,6 +274,8 @@ void HighsMipSolverData::complementarityProbeSeedLp(
   // so it must be re-attached on every copied relaxation (matches the
   // setProfiling calls upstream makes for feasibilityPump/shifting copies).
   compl_probe_.lp->setProfiling(mipsolver.profiling_);
+  // The probe LPs are the solve's own work (SolveWork.h).
+  compl_probe_.lp->setWorkTally(&counters_.solve_work.probe);
   // Per-solve simplex iteration cap of the probe LP (a limited-out solve
   // returns no bound: kError -> z=-inf, no decision); kProbeIterLimit
   // replaces the historical 1000.
@@ -661,6 +663,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       std::vector<DeferredSolution> sols;
       double lb = -kHighsInf;
       bool proved = false;
+      // The side worker's LP work, added to W after the join.
+      beers::mip::LpWorkTally work;
     };
     std::vector<ParWorker> workers(num_workers);
     // Per-solve iteration cap scaled by the worker count: a worker's LP is
@@ -676,6 +680,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       workers[w].dom.reset(new HighsDomain(probedom));
       workers[w].dom->detachFromPools();
       workers[w].lp.reset(new HighsLpRelaxation(*compl_probe_.lp));
+      workers[w].lp->setWorkTally(&workers[w].work);
       workers[w].lp->setSideThreadMode();
       // Each side worker's copy on its own engine (own LP), as
       // worker 0's compl_probe_.lp; its warm solve in probePass stays native.
@@ -732,6 +737,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
                     workers[0].dec, cfg0, sinks0);
       for (std::thread& t : threads) t.join();
     }
+    for (int w = 1; w < num_workers; ++w)
+      counters_.solve_work.probe += workers[w].work;
     compl_probe_.lp->setDeferredSharedWrites(nullptr);
     const int64_t side_hits = probeSideThreadHits() - side_hits0;
     compl_probe_.lp->setIterationLimit(kProbeIterLimit);

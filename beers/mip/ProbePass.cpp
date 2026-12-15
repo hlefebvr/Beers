@@ -350,6 +350,7 @@ void ProbePass::runPreSniff() {
   std::unique_ptr<HighsLpRelaxation> sniff_lp;
   {
     sniff_lp.reset(new HighsLpRelaxation(*lp));
+    sniff_lp->setWorkTally(lp->workTally());
     // A side worker's copy inherits side-thread mode (copy constructor)
     // and gets a private profiler: binding a profiler to a Highs object
     // re-initializes it against that object's timer, so the worker's own

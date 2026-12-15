@@ -161,6 +161,10 @@ bool HighsMipSolver::runRootRestartPhase(HighsMipWorker& master_worker,
   mipdata_->root_eval_active_ = true;
   mipdata_->evaluateRootNode(master_worker);
   mipdata_->root_eval_active_ = false;
+  // W at the end of the first root evaluation (its internal restarts
+  // included; a tree restart's root counts as tree work).
+  if (mipdata_->counters_.solve_work.root_end < 0.0)
+    mipdata_->counters_.solve_work.root_end = mipdata_->solveWork().total();
   // The handover from the root phase to the tree, stated once: everything
   // above is preparation reported in blocks, everything below is the tree
   // table and the report, at column 0.  Only for a bilevel model -- a
@@ -1103,6 +1107,39 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
            " (heuristics)");
     }
   }
+  // The solve's own work W (beers/mip/SolveWork.h): the LP work of the
+  // whole solve with the heuristics' work excluded, in effort seconds
+  // (BEERS_TICKS_PER_SEC work units each), at the end of the solve and of
+  // the first root evaluation; -V adds the parts.
+  if (bl && !submip) {
+    const double tps = beers::core::det_ticks_per_sec();
+    const beers::mip::SolveWorkParts w = mipdata_->solveWork();
+    const double root_end = mipdata_->counters_.solve_work.root_end;
+    char wk[160];
+    if (root_end >= 0.0)
+      std::snprintf(wk, sizeof(wk), "%.3f effort-s (root %.3f)",
+                    w.total() / tps, root_end / tps);
+    else
+      std::snprintf(wk, sizeof(wk), "%.3f effort-s", w.total() / tps);
+    row("Work", wk);
+    if (beers::util::beers_verbose()) {
+      std::snprintf(wk, sizeof(wk),
+                    "%.3f joint LP, %.3f face, %.3f clean-up, "
+                    "%.3f completion",
+                    w.joint / tps, w.face / tps, w.cleanup / tps,
+                    w.completion / tps);
+      cont(wk);
+      std::snprintf(wk, sizeof(wk),
+                    "%.3f probe, %.3f SD root, %.3f root race",
+                    w.probe / tps, w.sd_root / tps, w.root_race / tps);
+      cont(wk);
+      std::snprintf(wk, sizeof(wk),
+                    "tree workers: %.3f master, %.3f others, %.3f retired",
+                    w.master / tps, w.other_workers / tps,
+                    w.retired_workers / tps);
+      cont(wk);
+    }
+  }
   // Hinted LP routes (lp_iface/LpRouteTally.h), summed over every LP of the
   // run (worker, probe and cleanup clones, sub-MIPs).  Printed on bilevel
   // runs whose LPs carry a route only.
@@ -1314,6 +1351,34 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                    (long long)(bpc_in - bpc_out), (long long)bpc_in,
                    (long long)bpc_out);
   }
+  // The heuristics report (-V): the bilevel layer prints the one table from
+  // its own engines' rows and the ones the MIP solver ran (MipCounters).
+  if (bl && !submip && callback_ && callback_->mip_heuristic_hook)
+    callback_->mip_heuristic_hook->reportHeuristics(heuristicReport());
+}
+
+MipHeuristicReport HighsMipSolver::heuristicReport() const {
+  MipHeuristicReport report;
+  const double tps = beers::core::det_ticks_per_sec();
+  report.work_end = mipdata_->solveWork().total() / tps;
+  const double root_end = mipdata_->counters_.solve_work.root_end;
+  report.work_root = root_end >= 0.0 ? root_end / tps : -1.0;
+  {
+    std::lock_guard<std::mutex> lk(mipdata_->counters_.heuristic_rows_mutex);
+    report.rows = mipdata_->counters_.heuristic_rows;
+  }
+  if (hasAcceptedIncumbent()) {
+    report.final_source =
+        mipdata_->solutionSourceToString(mipdata_->display_.incumbent_source_)
+            .c_str()[0];
+    report.final_objective = solution_objective_;
+  }
+  for (int k = 0; k < kSolutionSourceCount && k < 64; ++k)
+    if (mipdata_->counters_.incumbents_by_source[k] > 0)
+      report.incumbents_by_source.emplace_back(
+          mipdata_->solutionSourceToString(k).c_str()[0],
+          mipdata_->counters_.incumbents_by_source[k]);
+  return report;
 }
 
 // Only called in Highs::runPresolve

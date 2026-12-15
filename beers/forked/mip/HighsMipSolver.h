@@ -21,6 +21,7 @@
 #include "parallel/HighsParallel.h"
 
 struct HighsMipSolverData;
+struct MipHeuristicReport;
 class HighsCutPool;
 struct HighsPseudocostInitialization;
 class HighsCliqueTable;
@@ -171,6 +172,8 @@ class HighsMipSolver {
   // model's solution could not be checked at all; and the derivation of the
   // reported bounds and the final model status.
   void reportSolveDiagnostics();
+  // The heuristics report's MIP side (MipHeuristicHook::reportHeuristics).
+  MipHeuristicReport heuristicReport() const;
   bool verifyComplementarityInOriginalSpace(bool havesolution);
   bool hasAcceptedIncumbent() const;
   void finalizeModelStatus(bool feasible, bool havesolution,

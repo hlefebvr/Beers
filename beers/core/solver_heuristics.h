@@ -78,10 +78,10 @@ namespace beers
       // run_mip, alongside publish_prep_time.
       void set_heuristic_time_budget(Real bnb_budget);
 
-      // Heuristics fire-count summary, appended to the solving report right
-      // after the HiGHS solve (KktReformulation::run_mip's after_solve).
+      // The heuristics report (-V), inside the solving report: the MIP
+      // solver calls it through the hook (HookAdapter::reportHeuristics).
       void
-      print_heuristics_summary();
+      print_heuristics_report(const MipHeuristicReport& mip);
 
     private:
       // Build greedy with its C1.d dominated-multiplier shift list (see
@@ -104,6 +104,8 @@ namespace beers
         runHeuristics(MipHeuristicCallPoint call_point,
                       const HighsCallbackOutput& data_out,
                       HighsCallbackInput& data_in) override;
+        void
+        reportHeuristics(const MipHeuristicReport& report) override;
       };
 
       KktReformulation& problem_;

@@ -52,6 +52,11 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   inside sub-MIPs).
 - A user solution whose length is not the column count of the model is
   declined with a message instead of being read.
+- The solving report states the solve's own work (`Work`: the LP work of the
+  whole solve with every heuristic's work excluded, at the end of the root
+  and of the solve, in effort seconds) and, under `-V`, a Heuristics table
+  per engine with calls, effort charged, wall time, points, injections and
+  stop reasons; no search decision reads either (#461).
 
 ### Changed
 

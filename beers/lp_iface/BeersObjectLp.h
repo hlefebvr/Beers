@@ -116,6 +116,18 @@ class BeersObjectLp {
   // The load work the auxiliary clock has counted so far.
   double loadWork() const { return load_work_; }
 
+  // ---- Work account ------------------------------------------------------
+  // The account this LP books its work into (nullptr: none), in the units
+  // of effort(): the solve's own work clock attaches the LPs that count as
+  // the solve's work (beers/mip/SolveWork.h).  The work since the last
+  // booking is added at the end of every solve and before every model load,
+  // so the account trails effort() at most by the work done outside a
+  // solve since the last one.  A new LP and a copy (copyFrom) start without
+  // an account.  Only the thread that solves this LP may own the account.
+  void setWorkAccount(double* account);
+  double* workAccount() const { return work_account_; }
+  void bookWork();
+
   // ---- Set-up ------------------------------------------------------------
   // Silent, bounds of magnitude kLpInfiniteBound and above infinite; with
   // the engine selected in `host`, the class of an LP with routes (the
@@ -399,6 +411,9 @@ class BeersObjectLp {
   Highs& lp_;
   BeersLpWorkClock work_clock_ = BeersLpWorkClock::kTicks;
   double load_work_ = 0;
+  // The work account (setWorkAccount) and effort() at its last booking.
+  double* work_account_ = nullptr;
+  double work_booked_ = 0;
   bool timed_solves_ = false;
   HighsCallbackFunctionType chain_;
   void* chain_data_ = nullptr;

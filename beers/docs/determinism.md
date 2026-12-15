@@ -63,6 +63,107 @@ Match jobs, threads, limits and membership when measuring performance, using
 the evaluation repository's benchmark skill. This architectural change carries
 no performance claim.
 
+## The solve's own work (issue #461, 2026-12-15)
+
+W is the solve's own work so far with every heuristic's work excluded, in LP
+work units (`BeersObjectLp::effort()`, the simplex ticks; `BEERS_TICKS_PER_SEC`
+of them make one effort second). It is the reference of the heuristic ledger
+that follows #461; today it is only computed and reported (the solving
+report's `Work` row, its parts under `-V`), and no decision reads it. The
+budgets' clock `heur_clock()` still reads `HighsCallbackOutput::synthetic_ticks`,
+the master joint LP alone (`HighsMipSolverData::setCallbackDataOut`).
+
+**How it is booked.** An LP that counts as the solve's own work has a work
+account (`BeersObjectLp::setWorkAccount`); at the end of each solve and before
+each model load it adds the growth of its `effort()` since its last booking
+(`BeersObjectLp.cpp`, `bookWork`). Nothing is added per simplex iteration, and
+a read of W sums a handful of doubles (`HighsMipSolverData::solveWork`,
+`beers/mip/MipSolverDataWork.cpp`). A new LP and an LP copy start without an
+account, so an LP is in W only where its owner attaches it; the LP copies of
+the heuristics never are.
+
+**Inventory of the work booked today** (by file and function; line numbers
+drift):
+
+| Work | Where it is booked | Unit | Deterministic at `-j 1` | In W |
+|---|---|---|---|---|
+| Joint LP of the master worker: root LP, separation re-solves, strong branching, node LPs, lambda-probe re-solves | `lps[0]`, attached in the `HighsMipSolverData` constructor; its effort is also `synthetic_ticks` (`HighsMipSolverData::setCallbackDataOut`) and the `-V` row `Synthetic ticks` | ticks | yes | yes, `joint` |
+| Joint LPs of the other tree workers | `TreeSearchDriver::createNewWorkers` | ticks | (`-j >= 2` only) | yes, `joint` |
+| Face LPs | `HighsLpRelaxation` face lane (`LpRelaxationFace.cpp`, where `face_lp_` is created); report-only `stats.ticks` there | ticks | yes | yes, `face` |
+| Node lambda clean-up LPs | `DefaultNodeRelaxation::branchingDuals` (attach), `buildWorkerLp` (`LambdaCleanup.cpp`); the lane's report-only `stats_.ticks` (`BeersLpCleanupLane.cpp`) | ticks | yes | yes, `cleanup` |
+| Leaf lambda completions (relaxations without joint duals) | `HighsSearch::completeLeafLambda` | ticks | yes | yes, `completion` |
+| Fallback node LPs (unsolved node, recovery evaluation) | `HighsSearch::branch`'s fresh-LP fallback for an unsolved node, `HighsSearch::recoverWithJointRelaxation` | ticks | yes | yes, `joint` |
+| Recovery IPM of an iteration-limited LP | `HighsLpRelaxation::run`'s IPM recovery | ticks: IPX and crossover book none, so this share of `joint` is the simplex work after them only | yes | yes, `joint` (simplex part) |
+| Complementarity probe LPs (serial, restart check, sniff copies, parallel side workers) | `compl_probe_.lp` where it is created (`MipSolverDataProbe.cpp`), the side workers' tallies added after their join (`complementarityRootProbe`), the sniff copy in `probePass`; the probe's admission meter `compl_probe_.total_effort` (`complementarityRootProbe`, the restart check in `MipSolverDataRestart.cpp`) adds propagation work, deterministic mode only | ticks | yes | yes, `probe` |
+| Strong-duality root block LPs (first LP, EF, plain optimum) | `addSdRootAggregateModelRows`; `sd_first_lp_ticks` / `root_seed_ticks_` (`MipSolverDataRoot.cpp`) feed `firstlp_ticks_` | ticks | yes | yes, `sd_root` |
+| Root LP race lanes | `HighsLpRelaxation::raceLp` (lane threads), added after the join by `runRootRace` and `addSdRootAggregateModelRows` | ticks: IPX and crossover book none, so `root_race` is the lanes' simplex work only (a simplex lane, the LP that finishes a crossover basis) | (raced at `-j >= 2`; the winner depends on timing) | yes, `root_race` (simplex part) |
+| Completion (greedy) | `BilevelGreedy::ticks_used` | auxiliary clock | yes | no (heuristic) |
+| Polish | `BilevelRounding::effort_used` | auxiliary clock | yes | no |
+| PADM blocks | the block clock (`padm_block.cpp`, `BeersLpWorkClock::kBlock`) | block measure | yes | no |
+| DVS | its work model (`DualVertexSearch::effort`) | model | yes | no |
+| CLNS | its work model (`HighsPrimalHeuristics::complementarityLns`, `clns_effort_`) | model | yes | no |
+| User heuristics and their services | their accounts, `kUserCertFixedTicks` (`kkt_heuristics_user.cpp`) | ticks + fixed | when the callback is | no |
+| Root lambda overlay | its clean-up worker's ticks and the repair LP's (`HighsMipSolverData::rootLambdaOverlay`) | ticks, booked nowhere | yes | no |
+| Stock dives (RENS/RINS dives, CLNS's search) on LP copies | the dive route's `dive_work_charged` (`BeersLpRoute.cpp`) | ticks | yes | no |
+| Guessed-cutoff and stock sub-MIPs | `MipCounters::guessed_cutoff_lp_iterations_`, `heuristic_lp_iterations` | LP iterations | yes | no |
+| Repair LPs of the acceptance gate | `repair_ticks_` (`HighsMipSolverData::transformNewIntegerFeasibleSolution`) | ticks | yes | no |
+
+**What the IPX rows leave out.** At `-j >= 2` each IPX lane of the root LP
+race runs beside the dual simplex for the whole race, so the work W omits is
+of the order of the root LP's joint work per lane (ex10_0_100 at `-j 3`: an
+IPX lane of 16 IPM and 7845 crossover iterations beside a dual simplex of
+37.5 effort-s, `root_race` 0). For a work-relative budget this matters only
+at the root at `-j >= 2`; at `-j 1` no lane runs.
+
+**Units in both modes.** W is LP work in ticks under `BEERS_DETERMINISTIC=1`
+and under `=0` alike: the report prints it divided by `BEERS_TICKS_PER_SEC`,
+in effort seconds, in both modes. Wall mode does not turn W into wall
+seconds; only the heuristics' own charges change unit there (the Heuristics
+table's `budget-s` column, heuristics.md, "Heuristics report").
+
+**What W does not cover, and why.** MIP presolve and the separators' own work
+(cut generation, aggregation, tableau rows outside a solve) book no work
+anywhere, so there is nothing to add; the LP re-solves between separation
+rounds are in `joint`. Domain propagation counts its own units
+(`HighsDomain::getPropWork`, `getScanWork`) that no calibration ties to ticks;
+W stays LP work. The repair LPs of the acceptance gate and the user-solution
+dual repair serve whichever producer offered the point, heuristics above all,
+and stay out. The bilevel presolve's LPs run before the MIP solve (W starts
+there). The relaxation verdict LP of `decideUnboundedOrInfeasible` runs after
+the search. A node relaxation without a joint LP (none in the tree; the
+interface's `cumulativeWork()`) is not added: such a relaxation's LPs book
+nothing unless it attaches them.
+
+**One solve per `Solver`.** W starts at zero with each MIP solve (its accounts
+live in the MIP solver's data). The heuristics report's tallies and the root
+pool's running total `heur_charged_total_` live in `SolverHeuristics`, as
+long as the `Solver`, like the rest of the heuristic budget state (the node
+pools, the latches); none of it is reset between two `Solver::solve` calls on
+one object, so a second solve would add to the first one's rows.
+
+**When the workers' work becomes visible.** The master worker's tally and the
+solving thread's accounts are current at every read. The other tree workers'
+tallies are copied at sync points (`HighsMipSolverData::syncSolveWork`): at
+each pause of the asynchronous tree, before the deferred node heuristics run
+(`AsyncTreeSearch::pauseAndSync`), at its end (`AsyncTreeSearch::finish`), at
+the end of each round of the parallel round loop (`TreeSearchDriver::runTask`),
+and before workers are destroyed (their tallies retire,
+`TreeSearchDriver::destroyOldWorkers`). Under `-V` the Work rows split the
+tree workers' part into master, others (as of the last sync point) and
+retired. The probe's side
+workers and the race lanes are added after their join. At `-j 1` there are no
+other workers, so W at a read is exact and repeatable for a fixed build, seed
+and settings, before the global wall deadline binds; at `-j >= 2` it is what
+the last sync point saw, which is as reproducible as the search (not).
+
+`beers_unit_solve_work` checks the booking of one LP, that `copyFrom` keeps
+the target's account, that the master joint LP books exactly its effort into W
+and that a copied relaxation books nothing. `beers_work_report` checks W > 0,
+the root's W no larger than the end's, W's joint part against the master LP's
+own counter (`Synthetic ticks`) at `-j 1`, two `-j 1` runs printing the same W,
+and at `-j 2` on a restarting asynchronous tree that the destroyed workers'
+work is in W.
+
 # Staged: determinism / effort accounting (from source comments)
 
 ## Why wall-clock budgets are irreproducible (from det_effort.hpp, file header)
@@ -266,17 +367,15 @@ work):
 - `bnb_time_left()`, and so every `heur_budget()` clamp near the end of the
   effort budget;
 - PADM's root/alt tick cap, `heur_pool_left()` (`padm_run_root`): what is
-  left of the soft root pool, which is drawn down in WALL seconds by the
-  engines ahead of PADM, so the cap carries their wall time -- the accepted
-  cost of the 2026-09-19 decision recorded at `charge_heur_spent` in
-  `heuristic_budget.h`;
+  left of the soft root pool, which the engines ahead of PADM draw down in
+  their effort under `BEERS_DETERMINISTIC` and in WALL seconds in wall mode
+  (`greedy_candidate`, `padm_run_root`), so in wall mode the cap carries
+  their wall time -- the accepted cost of the 2026-09-19 decision recorded
+  at `charge_heur_spent` in `heuristic_budget.h`;
 - the PADM lane cap, `heur_pool_` = max(2, 0.05 x `bnb_time_limit`)
   (`BEERS_HEUR_POOL_FRAC`; the lane launch): the pass-entry pool, never drawn
   down, whose load-dependent digits come from the wall-reduced
   `bnb_time_limit` itself;
-- the same two caps' `0.1 x bnb_time_limit` fallback, reached only when
-  `heur_pool_` is 0, i.e. before `heur_pool_size` has sized it (it returns
-  at least 2 s);
 - the greedy completion's uncapped budget; `user_call_cap()`'s 0.05 default;
   the node-heuristic pools.
 
@@ -336,10 +435,19 @@ deterministic polish: the old result depended on how much LP work fit into
 
 ## Known remaining wall stops
 
-A DVS call whose work model underestimates its LPs by more than
-`kHeurWallFactor` still ends on the wall net (archived `-t 300` logs:
+In wall mode (`BEERS_DETERMINISTIC=0`) a DVS call whose work model
+underestimates its LPs by more than `kHeurWallFactor` still ends on the
+wall net, max(1, 5 x cap) + 0.05 s (archived `-t 300` logs:
 `DVS (no point)` 150.05 s on neos-5049753-cuanza_50_50, i.e. exactly
-5 x 30 + 0.05), and is load-dependent there by construction.
+5 x 30 + 0.05), and is load-dependent there by construction.  In
+deterministic mode, the default, that net is not applied
+(`dvs_budget_mode`): a DVS call stops on its work model's cap or on the
+`-t` deadline only, and CLNS checks only the `-t` deadline
+(`complementarityLns`).  A mis-rated work model therefore overruns its cap
+in wall time without bound: the 434 campaign of 2026-12-14 shows
+`DVS (no point)` running 217 s on kasavu_50_50, 187 s on cuanza_50_50 and
+141 s on cygnet_50_50 against a 30 effort-s cap (#461; checked against the
+code 2026-12-15).
 
 The owner decided on 2026-11-16 (root greedy completion study, re-measured
 under the honest auxiliary-LP clock) to keep the root Completion uncapped as the documented exception

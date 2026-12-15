@@ -1208,6 +1208,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // the engine answers it behind the LP presolve.
     const bool cold_route = mipsolver.options_mip_->bilevel_node_lp_cold_solves;
     std::unique_ptr<BeersObjectLp> first(new BeersObjectLp());
+    first->setWorkAccount(&mipdata.counters_.solve_work.sd_root);
     if (cold_route)
       first->setUpRouted(*mipsolver.options_mip_);
     else
@@ -1278,6 +1279,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             return result;
           },
           "first LP", "dual simplex");
+      mipdata.counters_.solve_work.root_race += race.lane_work;
       bool first_lane_installed = false;
       first_result = sdBlockLpRaceAnswer(
           *first, race, "first LP",
@@ -1346,6 +1348,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       // The extended formulation: solved cold with its own presolve, serial
       // on the calling thread; every other setting is the LP's default.
       std::unique_ptr<BeersObjectLp> ef(new BeersObjectLp());
+      ef->setWorkAccount(&mipdata.counters_.solve_work.sd_root);
       if (cold_route)
         ef->setUpRouted(*mipsolver.options_mip_);
       else
@@ -1426,6 +1429,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
               return result;
             },
             "EF", "dual simplex");
+        mipdata.counters_.solve_work.root_race += race.lane_work;
         ef_result = sdBlockLpRaceAnswer(
             *ef, race, "EF",
             tl < kHighsInf ? std::max(0.0, tl - mipsolver.timer_.read())
@@ -1479,6 +1483,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
             !mipdata.checkLimits()) {
           const double tp = mipsolver.timer_.read();
           std::unique_ptr<BeersObjectLp> plain(new BeersObjectLp());
+          plain->setWorkAccount(&mipdata.counters_.solve_work.sd_root);
           if (cold_route)
             plain->setUpRouted(*mipsolver.options_mip_);
           else
