@@ -260,7 +260,7 @@ void ProbePass::initPassState() {
   base_lb = (use_lp && lp->unscaledDualFeasible(warm_status))
                 ? lp->getObjective()
                 : -kHighsInf;
-  cur_base_obj = base_lb > -kHighsInf ? base_lb : mipdata.complrootlpobj;
+  cur_base_obj = base_lb > -kHighsInf ? base_lb : mipdata.compl_root_.lpobj;
   redcost_on =
       use_lp && (mipsolver.options_mip_->bilevel_reduced_cost_tightening & 1);
   tail_on = tail_min > 0.0 && use_lp && config.effort_gates;
@@ -806,7 +806,7 @@ double ProbePass::solveForcedSide(const HighsDomainChange& force) {
     else if (seed_pseudocost && !force.isRow && force.column >= 0 &&
              force.column < num_col) {
       mipdata.compl_probe_.force0_degradation[force.column] =
-          std::max(0.0, o - mipdata.complrootlpobj);
+          std::max(0.0, o - mipdata.compl_root_.lpobj);
       // record WHERE the force pinned the column (0 for duals and
       // lower-side members; an upper-side member pins UP at its
       // reference bound), so the seeding computes a signed move
@@ -1439,7 +1439,7 @@ void ProbePass::scanColumnPairs() {
       // added to the root objective, so the root-relative threshold in
       // complementarityRootProbe measures leverage, not base drift.
       const double pairV =
-          std::min(zA, zB) - (cur_base_obj - mipdata.complrootlpobj);
+          std::min(zA, zB) - (cur_base_obj - mipdata.compl_root_.lpobj);
       if (pairV > (*pair_minz)[i]) (*pair_minz)[i] = pairV;
     }
     if (rA && rB) {

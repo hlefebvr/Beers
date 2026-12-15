@@ -466,6 +466,8 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   the time limit as a hang guard, and tests judged by an output pattern also
   check the exit code (#468).
 - `BeersLpCleanupReplay.cpp` and `ab_compare.py` live in `beers/tools/` (#469).
+- The root reduced-cost snapshot of the complementarity probe is one
+  struct, `beers::mip::ComplRootSnapshot`, held as `compl_root_` (#512).
 - The incumbent restart check of the tree search of pair models is the
   class `beers::mip::PairRestartCheck` (`beers/mip/PairRestartCheck.{h,cpp}`),
   owned by `TreeSearchDriver` and passed to `AsyncTreeSearch` by reference;

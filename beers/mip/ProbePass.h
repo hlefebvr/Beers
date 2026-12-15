@@ -189,7 +189,7 @@ ProbeValueVerdict probeValueVerdict(const ProbeValueVerdictInput& in);
 //    and `gate_stop` (gatesStopLoop, gateLeaveLoop, GatePassScope, and the
 //    closure store at the end of run());
 //  - `cancel`, the atomic share.proved, read between evaluations;
-//  - read only: the solver data through `mipdata` (feastol, complrootlpobj,
+//  - read only: the solver data through `mipdata` (feastol, compl_root_.lpobj,
 //    num_nodes, num_nodes_before_run, the root snapshots read by
 //    applyRootRedcostCaps) and `mipsolver` (model_, options_mip_, timer_,
 //    tree_stop, numCol());

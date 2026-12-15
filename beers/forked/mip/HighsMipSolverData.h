@@ -224,13 +224,9 @@ struct HighsMipSolverData {
   // root: rows delivered, the plain LP's point, the first LP's basis and
   // cost that seed the root LP (see SdRootState).
   beers::mip::SdRootState sd_root_;
-  // Root LP snapshot for complementarityPropagateRootRedcost: reduced
-  // costs, values, the lower bounds the LP was solved over, and its
-  // objective
-  std::vector<double> complrootredcost;
-  std::vector<double> complrootvalue;
-  std::vector<double> complrootlower;
-  double complrootlpobj;
+  // Root LP snapshot for complementarityPropagateRootRedcost and the
+  // probe (see ComplRootSnapshot).
+  beers::mip::ComplRootSnapshot compl_root_;
   // True while evaluateRootLp's clock is running (nesting counter: the root
   // LP loop re-enters through resolveLp).
   int in_root_lp_eval_ = 0;

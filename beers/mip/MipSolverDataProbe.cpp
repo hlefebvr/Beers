@@ -229,10 +229,10 @@ void HighsMipSolverData::complementarityAddRootRedcost(
   if (!sol.dual_valid || !sol.value_valid) return;
   // Latest root LP wins: each successive root LP carries more cuts,
   // hence the tightest objective and the smallest gap at replay time
-  complrootredcost = sol.col_dual;
-  complrootvalue = sol.col_value;
-  complrootlower = getDomain().col_lower_;
-  complrootlpobj = lprelax.getObjective();
+  compl_root_.redcost = sol.col_dual;
+  compl_root_.value = sol.col_value;
+  compl_root_.lower = getDomain().col_lower_;
+  compl_root_.lpobj = lprelax.getObjective();
   if (complRedcostLog()) {
     double maxd = 0.0;
     const HighsInt num_col = mipsolver.numCol();
@@ -245,7 +245,7 @@ void HighsMipSolverData::complementarityAddRootRedcost(
     }
     for (const auto& pair : model->bilevel_.row_pairs) upd(pair.second);
     printf("[compl-redcost] root snapshot: obj=%g max pair redcost=%g\n",
-           complrootlpobj, maxd);
+           compl_root_.lpobj, maxd);
   }
 }
 
@@ -314,18 +314,19 @@ void HighsMipSolverData::applyRootRedcostCaps(HighsDomain& dom, double cutoff) {
   const auto& pairs = model->bilevel_.pairs;
   const auto& row_pairs = model->bilevel_.row_pairs;
   const HighsInt num_col = mipsolver.numCol();
-  if (dom.infeasible() || (HighsInt)complrootredcost.size() < num_col ||
-      (HighsInt)complrootvalue.size() < num_col ||
-      (HighsInt)complrootlower.size() < num_col)
+  if (dom.infeasible() || (HighsInt)compl_root_.redcost.size() < num_col ||
+      (HighsInt)compl_root_.value.size() < num_col ||
+      (HighsInt)compl_root_.lower.size() < num_col)
     return;
-  const double gap = cutoff - complrootlpobj;
+  const double gap = cutoff - compl_root_.lpobj;
   if (!(gap > 0 && gap < kHighsInf)) return;
   const double tolerance = std::max(10 * feastol, epsilon * gap);
   auto capCol = [&](HighsInt col) {
     if (dom.infeasible() || col < 0 || col >= num_col) return;
-    const double d = complrootredcost[col];
+    const double d = compl_root_.redcost[col];
     if (d <= tolerance) return;
-    const double base = std::max(complrootvalue[col], complrootlower[col]);
+    const double base =
+        std::max(compl_root_.value[col], compl_root_.lower[col]);
     if (base >= kHighsInf) return;
     const double newub = base + gap / d;
     const double oldub = dom.col_upper_[col];
@@ -412,10 +413,10 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
   const HighsInt num_col = mipsolver.numCol();
   std::vector<size_t> order(pairs.size());
   for (size_t i = 0; i < pairs.size(); ++i) order[i] = i;
-  if ((HighsInt)complrootvalue.size() < num_col) return order;
+  if ((HighsInt)compl_root_.value.size() < num_col) return order;
   auto prio = [&](size_t k) -> double {
     auto v = [&](HighsInt c) {
-      return (c >= 0 && c < num_col) ? std::fabs(complrootvalue[c]) : 0.0;
+      return (c >= 0 && c < num_col) ? std::fabs(compl_root_.value[c]) : 0.0;
     };
     // s side ranked by |residual from its reference bound|, not |value|
     // (they coincide for the historic lower-side-at-zero pairs)
@@ -423,8 +424,8 @@ std::vector<size_t> HighsMipSolverData::complementarityProbeOrder() const {
     const double s_res =
         (s >= 0 && s < num_col)
             ? std::fabs(pairs[k].at_upper
-                            ? pairs[k].bound_val - complrootvalue[s]
-                            : complrootvalue[s] - pairs[k].bound_val)
+                            ? pairs[k].bound_val - compl_root_.value[s]
+                            : compl_root_.value[s] - pairs[k].bound_val)
             : 0.0;
     return std::max(s_res, v(pairs[k].second));
   };
@@ -821,7 +822,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // objective degradation -- exactly a down-branch pseudocost observation. Done
   // serially here (after any parallel merge), so the addObservation calls on
   // the shared pseudocost are single-threaded.
-  if (seed_pseudocost && (HighsInt)complrootvalue.size() >= num_col) {
+  if (seed_pseudocost && (HighsInt)compl_root_.value.size() >= num_col) {
     HighsPseudocost& ps = getPseudoCost();
     for (HighsInt col = 0; col < num_col; ++col) {
       const double deg = compl_probe_.force0_degradation[col];
@@ -830,7 +831,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
       // (target 0 for duals and lower-side members reproduces the historic
       // "down to 0"; an upper-side member seeds an UP observation)
       const double delta =
-          compl_probe_.force0_target[col] - complrootvalue[col];
+          compl_probe_.force0_target[col] - compl_root_.value[col];
       if (std::fabs(delta) <= feastol) continue;  // need a nonzero move
       ps.addObservation(col, delta, deg);   // delta<0 down, delta>0 up
     }
@@ -853,10 +854,11 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // root gap the probe measured against, and at most `kLeverageMax`
   // pairs.  PRIORITY only, never a correctness input.
   // (mechanism + measurements: docs/compl_probe.md)
-  if (leverage_on && upper_limit < kHighsInf && complrootlpobj > -kHighsInf) {
-    const double root_gap = upper_limit - complrootlpobj;
+  if (leverage_on && upper_limit < kHighsInf &&
+      compl_root_.lpobj > -kHighsInf) {
+    const double root_gap = upper_limit - compl_root_.lpobj;
     if (root_gap > feastol) {
-      const double thresh = complrootlpobj + complLeverageFrac() * root_gap;
+      const double thresh = compl_root_.lpobj + complLeverageFrac() * root_gap;
       std::vector<std::pair<double, HighsInt>> cand;
       for (size_t i = 0; i < pair_minz.size(); ++i)
         if (pair_minz[i] >= thresh) cand.emplace_back(pair_minz[i], (HighsInt)i);
@@ -873,8 +875,8 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
         fprintf(stderr,
                 "[probe-lev] %zu/%zu promoted pair(s), rootlp=%.6g gap=%.6g "
                 "thr=%.6g:",
-                compl_probe_.leverage_pairs.size(), cand.size(), complrootlpobj,
-                root_gap, thresh);
+                compl_probe_.leverage_pairs.size(), cand.size(),
+                compl_root_.lpobj, root_gap, thresh);
         for (HighsInt p : compl_probe_.leverage_pairs)
           fprintf(stderr, " %d(%.6g)", (int)p, pair_minz[p]);
         fprintf(stderr, "\n");
@@ -960,13 +962,13 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
 HighsInt HighsMipSolverData::complementarityPropagateRootRedcost() {
   if (!(mipsolver.options_mip_->bilevel_reduced_cost_tightening & 1))
     return 0;
-  if (complrootredcost.empty()) return 0;
+  if (compl_root_.redcost.empty()) return 0;
   HighsInt num_changes = complementarityRedcostTighten(
-      complrootredcost, complrootvalue, complrootlower, complrootlpobj,
-      getDomain());
+      compl_root_.redcost, compl_root_.value, compl_root_.lower,
+      compl_root_.lpobj, getDomain());
   if (num_changes && complRedcostLog())
     printf("[compl-redcost] root: %d tightenings (gap=%g%s)\n",
-           (int)num_changes, upper_limit - complrootlpobj,
+           (int)num_changes, upper_limit - compl_root_.lpobj,
            getDomain().infeasible() ? ", infeasible" : "");
   if (num_changes && !getDomain().infeasible()) getDomain().propagate();
   return num_changes;

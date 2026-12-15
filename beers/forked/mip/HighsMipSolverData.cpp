@@ -72,7 +72,6 @@ HighsMipSolverData::HighsMipSolverData(HighsMipSolver& mipsolver)
       dispfreq(0),
       firstlpsolobj(-kHighsInf),
       rootlpsolobj(-kHighsInf),
-      complrootlpobj(-kHighsInf),
       numintegercols(0),
       maxTreeSizeLog2(0),
       pruned_treeweight(0),
@@ -1061,10 +1060,7 @@ void HighsMipSolverData::runSetup() {
   // Fresh regime of the complementarity node cuts for this search phase
   // (see CutGlobalizeState): reset on each restart, as a separator is.
   cut_globalize_.reset();
-  complrootredcost.clear();
-  complrootvalue.clear();
-  complrootlower.clear();
-  complrootlpobj = -kHighsInf;
+  compl_root_.clear();
   // Re-arm the probe only when the last restart actually changed the model
   // (compl_probe_.rearm, set by performRestart; true on the first setup).
   // An unchanged rebuild leaves cutoff and domain as the previous pass saw

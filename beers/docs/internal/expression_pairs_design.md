@@ -347,7 +347,7 @@ child; `evalSide` is agnostic once the change is well-formed.
 Sites that hard-require a dual *column* and should simply **skip repointed
 pairs** in increment 1 (declining a valid tightening is always sound):
 - `complementarityRedcostTighten` (`:1000-1050`) and `applyRootRedcostCaps`
-  (`:1162-1190`) index `redcost[col]`/`complrootredcost[col]`. A row-side
+  (`:1162-1190`) index `redcost[col]`/`compl_root_.redcost[col]`. A row-side
   analogue would read the row dual — possible, separate work item, not
   required for soundness.
 - The `probe_is_lambda[p.second]` block classifier (`:1786-1794`) and probe

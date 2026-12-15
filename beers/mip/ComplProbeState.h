@@ -26,6 +26,26 @@ class HighsLpRelaxation;
 namespace beers {
 namespace mip {
 
+// The root LP snapshot of the complementarity probe
+// (complementarityPropagateRootRedcost, the probe passes' reduced-cost caps,
+// the probe order and the leverage threshold): reduced costs, values, the
+// lower bounds the LP was solved over, and its objective.  Taken after the
+// root LP solve, cleared by runSetup.  Written on the main thread while the
+// tree is empty; the parallel root pass's side workers read it.
+struct ComplRootSnapshot {
+  std::vector<double> redcost;
+  std::vector<double> value;
+  std::vector<double> lower;
+  double lpobj = -kHighsInf;
+
+  void clear() {
+    redcost.clear();
+    value.clear();
+    lower.clear();
+    lpobj = -kHighsInf;
+  }
+};
+
 // Written by complementarityRootProbe and the passes it runs (serial root
 // probe, parallel root pass on the main thread's side); read by the
 // incumbent cutoff check, the lower-bound update, the root report and
