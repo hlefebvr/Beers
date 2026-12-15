@@ -489,6 +489,9 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
 
 ### Removed
 
+- The `move` command of `beers/tools/standalone_split.py`, with its edit
+  tables and path rewrite: the split it carried out is in the tree; the
+  `manifest`, `records`, `names` and `check` commands are unchanged.
 - The probe value gate judges re-solves in groups only; the mode that judged
   every re-solve on its own, which no run selected, is gone, and so is the
   test accessor `liveLp()` of the Beers LP engine, a duplicate of `data()`.

@@ -37,7 +37,8 @@ move that carries it there and its class:
      of the Highs object, the cut helpers)
   B  a Beers build file
 
-Two moves carry the tree from upstream's layout to the split layout:
+The manifest's move column names one of the two moves that carry a file
+from upstream's layout to the split layout:
 
   vendored   git mv of the V, P and A files and of the W files already in
              upstream's directories to third_party/highs/, a copy of
@@ -45,19 +46,11 @@ Two moves carry the tree from upstream's layout to the split layout:
   beers      git mv of the F and N files to beers/forked/ and of the B
              files to beers/.
 
-A move rewrites build files (CMake lists, include roots, the CI workflow,
-test scripts) and, with --docs, Markdown paths; it changes no C or C++
-source apart from the include lines that name the N files leaving
-beers/mip/ (INCLUDE_EDITS).
-
 Commands
   manifest [--check]        write the manifest (needs the v1.15.1 and
                             v1.16.0 tags)
   records  [--check]        write third_party/highs/VENDORED.md and one
                             patch per P file under third_party/highs/patches/
-  move --step S [--docs] [--check]
-                            carry out move S (vendored or beers); with
-                            --docs only the Markdown path rewrite
   names [--check]           apply beers/tools/rename-map.tsv, the names
                             Beers wrote: git mv of the renamed files and the
                             token rewrite of every tracked text file outside
@@ -85,7 +78,6 @@ import hashlib
 import os
 import posixpath
 import re
-import shutil
 import subprocess
 import sys
 
@@ -95,7 +87,6 @@ PORT_TAG = "v1.16.0"
 
 VENDOR = "third_party/highs"
 FORKED = "beers/forked"
-SELF = "beers/tools/standalone_split.py"
 MANIFEST = "beers/tools/split-manifest.tsv"
 VENDORED_MD = VENDOR + "/VENDORED.md"
 PORTS_MD = VENDOR + "/PORTS.md"
@@ -184,15 +175,6 @@ BUILD_FILES = {
 # why).  A source under beers/ joins the block with the beers move, one in
 # upstream's directories with the vendored move.
 BEERS_IN_VENDOR = {}
-# The include lines that follow them (the only source edits of a move).
-INCLUDE_EDITS = {
-    "beers": [
-        ('#include "beers/mip/CutSafety.h"',
-         '#include "mip/CutSafety.h"'),
-        ('#include "beers/mip/CutSense.h"',
-         '#include "mip/CutSense.h"'),
-    ],
-}
 
 # Includes of beers/ headers a vendored file may have, literal or reached
 # through a relative path: (source path, header, the move after which the
@@ -206,140 +188,7 @@ INCLUDE_ALLOWLIST = (
     ("highs/mip/HighsCutPool.h", "beers/mip/CutSense.h", "beers"),
 )
 
-# Build edits a move needs beyond the path rewrite: (path after the move,
-# old text, new text, number of occurrences).
-BUILD_EDITS = {
-    "vendored": [
-        ("CMakeLists.txt", "set_version(VERSION ${CMAKE_CURRENT_SOURCE_DIR})",
-         "set_version(VERSION ${CMAKE_CURRENT_SOURCE_DIR}/" + VENDOR + ")", 1),
-        ("CMakeLists.txt", "add_subdirectory(check)",
-         "add_subdirectory(" + VENDOR + "/check check)", 2),
-        ("CMakeLists.txt", "add_subdirectory(examples)",
-         "add_subdirectory(" + VENDOR + "/examples examples)", 1),
-        ("CMakeLists.txt",
-         "      README.md\n      " + VENDOR + "/README.md\n",
-         "      README.md\n", 1),
-        ("CMakeLists.txt",
-         "      DESTINATION ${CMAKE_INSTALL_DOCDIR})\nendif()\n",
-         "      DESTINATION ${CMAKE_INSTALL_DOCDIR})\n"
-         "  install(FILES " + VENDOR + "/README.md\n"
-         "      DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME README_HiGHS.md)\n"
-         "endif()\n", 1),
-        ("highs/CMakeLists.txt",
-         '      string(REPLACE ../' + VENDOR + '/extern/ "" dir ${dir})\n',
-         '      string(REGEX REPLACE "^\\\\.\\\\./(' + VENDOR + '/highs|'
-         + VENDOR + '/extern|' + FORKED + ')(/|$)" "" dir ${dir})\n', 2),
-        (VENDOR + "/check/CMakeLists.txt",
-         "configure_file(${PROJECT_SOURCE_DIR}/" + VENDOR
-         + "/check/HCheckConfig.h.in ${HIGHS_BINARY_DIR}/HCheckConfig.h)",
-         "beers_configure_check_config()", 2),
-        (VENDOR + "/check/CMakeLists.txt",
-         "include(CTest)\n",
-         "include(CTest)\n"
-         "\n"
-         "# HIGHS_DIR in HCheckConfig.h is the root of the vendored HiGHS tree,\n"
-         "# where the upstream tests find check/instances.  HCheckConfig.h.in\n"
-         "# spells it @CMAKE_SOURCE_DIR@, so the variable is set for this call.\n"
-         "function(beers_configure_check_config)\n"
-         "  set(CMAKE_SOURCE_DIR \"${PROJECT_SOURCE_DIR}/" + VENDOR + "\")\n"
-         "  configure_file(${CMAKE_CURRENT_SOURCE_DIR}/HCheckConfig.h.in\n"
-         "    ${HIGHS_BINARY_DIR}/HCheckConfig.h)\n"
-         "endfunction()\n", 1),
-        ("cmake/cpp-highs.cmake",
-         "  $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}>\n",
-         "  $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}>\n"
-         "  # lp_data, mip and presolve are split between the vendored block and\n"
-         "  # the forked files, whose headers include each other by bare name.\n"
-         + "".join("  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/%s/%s>\n" % (top, d)
-                   for top in (VENDOR + "/highs", "highs")
-                   for d in ("lp_data", "mip", "presolve")), 1),
-        (VENDOR + "/check/CMakeLists.txt",
-         "  add_executable(unit_tests ${TEST_SOURCES})\n",
-         "  add_executable(unit_tests ${TEST_SOURCES})\n"
-         "  # The Beers cases include upstream test helpers as check/<file>.\n"
-         "  target_include_directories(unit_tests PRIVATE\n"
-         "    ${PROJECT_SOURCE_DIR}/" + VENDOR + ")\n", 1),
-        ("beers/check/check_simplex_access.py",
-         'DIRS = ("highs", "beers", "app", "check", "examples", "extern")',
-         'DIRS = ("highs", "beers", "app", "' + VENDOR + '")', 1),
-    ],
-    "beers": [
-        ("cmake/cpp-highs.cmake", "add_subdirectory(highs)",
-         "add_subdirectory(beers highs)", 1),
-        ("CMakeLists.txt", "add_subdirectory(highs)",
-         "add_subdirectory(beers highs)", 1),
-        ("CMakeLists.txt", "add_subdirectory(app)",
-         "add_subdirectory(beers/app app)", 2),
-        ("beers/check/check_simplex_access.py",
-         'DIRS = ("highs", "beers", "app", "' + VENDOR + '")',
-         'DIRS = ("beers", "' + VENDOR + '")', 1),
-    ],
-}
-
-# Text edits of the --docs pass beyond the path rewrite: (path, old text,
-# new text, number of occurrences).
-DOC_EDITS = {
-    "vendored": [
-        ("README.md",
-         "Every file the fork adds is under `beers/`, apart from the "
-         "repository's meta files and one\n"
-         "test fixture, `" + VENDOR + "/check/instances/"
-         "general20-20-20-20-20-2.kkt.mps`, next to the upstream test\n"
-         "that reads it. The other files under `highs/`, `app/`, `" + VENDOR
-         + "/check/` and `cmake/` are HiGHS's own;\n"
-         "about eighty of them carry the fork's patches, because "
-         "complementarity has to be understood\n"
-         "by the MIP layer itself ([`UPSTREAM_DIFF.md`](UPSTREAM_DIFF.md)).\n",
-         "Every file the fork adds is under `beers/`, apart from the "
-         "repository's meta files and the few\n"
-         "files written for Beers that live in the vendored block, "
-         "listed in\n"
-         "[`" + VENDORED_MD + "`](" + VENDORED_MD + "). Upstream HiGHS "
-         "lives in\n"
-         "`" + VENDOR + "/`, in upstream's own layout: verbatim files, files "
-         "with a recorded patch, and\n"
-         "upstream's tests and instances. The upstream files the fork "
-         "changed most are under `highs/`,\n"
-         "because complementarity has to be understood by the MIP layer "
-         "itself; `app/` and `cmake/` hold the build.\n", 1),
-        ("README.md", "| everything else | Upstream HiGHS |",
-         "| `" + VENDOR + "/` | Upstream HiGHS 1.15.1, verbatim or with the "
-         "patches recorded in `VENDORED.md` |", 1),
-    ],
-    "beers": [
-        ("README.md",
-         "upstream's tests and instances. The upstream files the fork "
-         "changed most are under `" + FORKED + "/`,\n"
-         "because complementarity has to be understood by the MIP layer "
-         "itself; `app/` and `cmake/` hold the build.\n",
-         "upstream's tests and instances. The upstream files the fork "
-         "changed most are Beers code under\n"
-         "`" + FORKED + "/`, with their HiGHS names, because complementarity "
-         "has to be understood by the MIP\n"
-         "layer itself; `VENDORED.md` also says which of the fork's changes "
-         "are bilevel-specific.\n"
-         "The build is the top-level `CMakeLists.txt` with `cmake/`, "
-         "`beers/CMakeLists.txt` (the library)\n"
-         "and `beers/app/CMakeLists.txt`.\n", 1),
-        ("README.md", "| `" + FORKED + "/mip/` | Patched HiGHS MIP files:",
-         "| `" + FORKED + "/mip/` | HiGHS MIP files Beers owns:", 1),
-    ],
-}
-
-# Files the path rewrite of a move reads.  Markdown only with --docs.
-BUILD_NAMES = {"CMakeLists.txt"}
-BUILD_SUFFIXES = (".cmake", ".yml", ".yaml", ".py", ".sh")
-REWRITE_SKIP = {
-    SELF, MANIFEST,
-    # Records of past changes and of upstream's own paths.
-    "CHANGELOG.md", VENDORED_MD, PORTS_MD,
-}
 CXX_SUFFIXES = (".h", ".hh", ".hpp", ".c", ".cc", ".cpp")
-
-# The library's CMake file: paths in it and in cmake/sources.cmake are
-# relative to its directory.
-LIB_CMAKE = "highs/CMakeLists.txt"
-SOURCES_CMAKE = "cmake/sources.cmake"
 
 
 class SplitError(Exception):
@@ -1157,361 +1006,6 @@ def cmd_check(root, args):
     return 0
 
 
-# ---------------------------------------------------------------- move
-
-class Layout:
-    """The file sets before and after one move."""
-
-    def __init__(self, root, rows, step):
-        self.step = step
-        self.map = {}
-        pre = set()
-        dests = {}
-        for r in rows:
-            if r.op == "mv":
-                dests[r.destination] = r
-        for p in tracked(root):
-            r = dests.get(p)
-            if r is not None and r.move == step:
-                pre.add(r.source)
-            else:
-                pre.add(p)
-        for r in rows:
-            if r.op == "mv" and r.move == step:
-                self.map[r.source] = r.destination
-        self.pre = pre
-        self.post = {self.map.get(p, p) for p in pre}
-        self.pre_dirs = set()
-        for p in pre:
-            d = posixpath.dirname(p)
-            while d:
-                self.pre_dirs.add(d)
-                d = posixpath.dirname(d)
-
-    def file(self, p):
-        return self.map.get(p, p)
-
-    def roots(self, d):
-        """Directories that take the place of d (paths below d kept)."""
-        out = set()
-        prefix = d + "/"
-        for p in self.pre:
-            # A build file is no reason to keep a directory as a root.
-            if not p.startswith(prefix) or p in BUILD_FILES:
-                continue
-            rel = p[len(prefix):]
-            new = self.file(p)
-            if new.endswith("/" + rel):
-                out.add(new[:-len(rel) - 1])
-            else:
-                out.add(None)
-        return out
-
-
-_TOP = r"(?:Version\.txt|README_HiGHS\.md|THIRD_PARTY_NOTICES\.md)(?![\w-]|\.\w)"
-_DIRS = r"(?:highs|check|extern|examples|app|beers/mip)"
-_REST = r"(?:/[\w.+-]+)*/?(?:\{[\w.,+-]+\})?"
-# A path from the top of the tree: after ${PROJECT_SOURCE_DIR}/ a bare
-# directory name counts, elsewhere the name needs a slash after it.
-ROOT_TOKEN = re.compile(
-    r"(?:(?<=\$\{PROJECT_SOURCE_DIR\}/)|(?<=\$\{CMAKE_SOURCE_DIR\}/))"
-    r"(?P<path>" + _DIRS + _REST + r"(?![\w+-]|\.\w)|" + _TOP + ")"
-    r"|(?<![\w./${}@-])(?P<path2>" + _DIRS
-    + r"/(?:[\w.+-]+(?:/[\w.+-]+)*/?)?(?:\{[\w.,+-]+\})?(?![\w+-]|\.\w)|"
-    + _TOP + ")")
-REL_TOKEN = re.compile(r"(?<![\w./${}@\\-])(?P<path>(?:\.\./)+[\w.+/-]*)")
-SOURCE_ENTRY = re.compile(r"^(?P<ind>\s+)(?P<path>[\w.+-]+(?:/[\w.+-]+)*"
-                          r"\.(?:cpp|cc|c|h|hh|hpp))(?P<tail>\)?)\s*$")
-BRACE = re.compile(r"^(?P<pre>.*)\{(?P<alts>[\w.,+-]+)\}$")
-
-
-def map_root_token(lay, tok):
-    """New text for a root-relative path token; None = leave; [] = ambiguous."""
-    trail = ""
-    while tok and tok[-1] in ".":
-        trail = tok[-1] + trail
-        tok = tok[:-1]
-    m = BRACE.match(tok)
-    if m:
-        pre = m.group("pre")
-        alts = m.group("alts").split(",")
-        full = [pre + a for a in alts]
-        if not all(f in lay.pre for f in full):
-            return None
-        news = [lay.file(f) for f in full]
-        if news == full:
-            return None
-        heads = {n[:len(n) - len(a)] for n, a in zip(news, alts)
-                 if n.endswith(a)}
-        if len(heads) != 1 or any(not n.endswith(a) for n, a in zip(news, alts)):
-            return []
-        return heads.pop() + "{" + m.group("alts") + "}" + trail
-    slash = tok.endswith("/")
-    p = tok.rstrip("/")
-    if not slash and p in lay.pre:
-        new = lay.file(p)
-        return None if new == p else new + trail
-    if p in lay.pre_dirs:
-        roots = lay.roots(p)
-        if roots == {p}:
-            return None
-        if len(roots) != 1 or None in roots:
-            return []
-        return roots.pop() + ("/" if slash else "") + trail
-    return None
-
-
-def rel_resolve(base, tok):
-    return posixpath.normpath(posixpath.join(base, tok))
-
-
-def map_path(lay, p):
-    """New repository path for a file or directory path; None = unchanged."""
-    if p in lay.pre:
-        new = lay.file(p)
-        return None if new == p else new
-    if p in lay.pre_dirs:
-        roots = lay.roots(p)
-        if roots == {p}:
-            return None
-        if len(roots) != 1 or None in roots:
-            return []
-        return roots.pop()
-    return None
-
-
-def lib_dir(rows, lay, after):
-    p = lay.file(LIB_CMAKE) if after else LIB_CMAKE
-    for r in rows:
-        if r.source == LIB_CMAKE:
-            if not after and STEPS.index(lay.step) > STEPS.index(r.move):
-                p = r.destination
-            elif after and STEPS.index(lay.step) >= STEPS.index(r.move):
-                p = r.destination
-    return posixpath.dirname(p)
-
-
-def rewrite_text(lay, rows, path_pre, path_post, text, notes, docs):
-    """Path rewrite of one build, script or Markdown file."""
-    is_cmake = path_pre.endswith((".cmake", "CMakeLists.txt"))
-    rel_base_pre = rel_base_post = None
-    if is_cmake:
-        rel_base_pre = posixpath.dirname(path_pre)
-        rel_base_post = posixpath.dirname(path_post)
-        if path_pre in (SOURCES_CMAKE, LIB_CMAKE) or path_post == \
-                lay.file(LIB_CMAKE) and path_pre == LIB_CMAKE:
-            rel_base_pre = lib_dir(rows, lay, False)
-            rel_base_post = lib_dir(rows, lay, True)
-    out_lines = []
-    for line in text.splitlines(True):
-        # A list line that names one directory the move splits: one line per
-        # new directory.
-        m = re.match(r"^(\s*(?:\$<BUILD_INTERFACE:)?\$\{PROJECT_SOURCE_DIR\}/)"
-                     r"([\w./-]+?)(>?\)?\s*)$", line)
-        if is_cmake and m and m.group(2) in lay.pre_dirs:
-            roots = lay.roots(m.group(2))
-            others = [r for r in roots if r != m.group(2)]
-            if len(roots) > 1 and None not in roots and not all(
-                    "${PROJECT_SOURCE_DIR}/" + r + (m.group(3).strip() or "\n")
-                    in text for r in others):
-                order = sorted(roots, key=lambda r: (not r.startswith(VENDOR),
-                                                     r.startswith("highs"), r))
-                tail = m.group(3)
-                lines = [m.group(1) + r + tail.rstrip(")\n").rstrip() + "\n"
-                         for r in order]
-                if tail.strip().endswith(")"):
-                    lines[-1] = m.group(1) + order[-1] + tail
-                out_lines.extend(lines)
-                continue
-
-        def root_sub(mm):
-            tok = mm.group("path") or mm.group("path2")
-            new = map_root_token(lay, tok)
-            if new is None:
-                return mm.group(0)
-            if new == []:
-                notes.append("%s: left %s (split between directories)"
-                             % (path_post, tok))
-                return mm.group(0)
-            return new
-        line = ROOT_TOKEN.sub(root_sub, line)
-        if is_cmake:
-            def rel_sub(mm):
-                tok = mm.group("path")
-                slash = tok.endswith("/")
-                p = rel_resolve(rel_base_pre, tok.rstrip("/"))
-                new = map_path(lay, p)
-                if new is None:
-                    new = p
-                if new == []:
-                    notes.append("%s: left %s (split between directories)"
-                                 % (path_post, tok))
-                    return tok
-                if rel_resolve(rel_base_post, tok.rstrip("/")) == new:
-                    return tok
-                if path_pre == SOURCES_CMAKE or rel_base_pre == \
-                        lib_dir(rows, lay, False):
-                    txt = "../" + new
-                else:
-                    txt = posixpath.relpath(new, rel_base_post)
-                return txt + ("/" if slash else "")
-            line = REL_TOKEN.sub(rel_sub, line)
-            if path_pre == SOURCES_CMAKE or (rel_base_pre == lib_dir(
-                    rows, lay, False) and path_pre == LIB_CMAKE):
-                se = SOURCE_ENTRY.match(line)
-                if se:
-                    p = rel_resolve(rel_base_pre, se.group("path"))
-                    if p in lay.pre:
-                        new = lay.file(p)
-                        if rel_resolve(rel_base_post, se.group("path")) != new:
-                            line = se.group("ind") + "../" + new + \
-                                se.group("tail") + "\n"
-        out_lines.append(line)
-    return "".join(out_lines)
-
-
-def rewrite_candidates(lay, docs):
-    out = []
-    for p in sorted(lay.pre):
-        post = lay.file(p)
-        if p in REWRITE_SKIP or post in REWRITE_SKIP:
-            continue
-        if post.startswith(PATCH_DIR + "/"):
-            continue
-        name = posixpath.basename(post)
-        if docs:
-            if not post.endswith(".md"):
-                continue
-            # Upstream's own documents keep upstream's paths.
-            if post.startswith(VENDOR + "/") or p in TOP_FILES:
-                continue
-        else:
-            if not (name in BUILD_NAMES or post.endswith(BUILD_SUFFIXES)):
-                continue
-        out.append((p, post))
-    return out
-
-
-def cmd_move(root, args):
-    step = args.step
-    rows = read_manifest(root)
-    done = applied_steps(root, rows)
-    idx = STEPS.index(step)
-    for s in STEPS[:idx]:
-        if s not in done:
-            raise SplitError("move %s needs move %s first" % (step, s))
-    if args.docs and step not in done:
-        raise SplitError("--docs follows the move; run move --step %s first"
-                         % step)
-    if not args.docs and step in done:
-        print("move %s: already applied" % step)
-        return 0
-    lay = Layout(root, rows, step)
-    changes = []
-    notes = []
-    moves = []
-    copies = []
-    if not args.docs:
-        for r in rows:
-            if r.move != step:
-                continue
-            cur = current_path(root, r)
-            if r.op == "cp":
-                if not os.path.exists(os.path.join(root, r.destination)):
-                    copies.append(r)
-            elif cur == r.source:
-                moves.append(r)
-        changes += ["git mv %s %s" % (r.source, r.destination) for r in moves]
-        changes += ["copy %s %s" % (r.source, r.destination) for r in copies]
-    edits = {}
-
-    def current(post):
-        if post in edits:
-            return edits[post]
-        pre = [p for p in lay.pre if lay.file(p) == post]
-        src = post if os.path.exists(os.path.join(root, post)) else pre[0]
-        return read_bytes(root, src).decode("latin-1")
-
-    for pre, post in rewrite_candidates(lay, args.docs):
-        old = current(post)
-        new = rewrite_text(lay, rows, pre, post, old, notes, args.docs)
-        if new != old:
-            edits[post] = new
-    for post, old_s, new_s, count in (DOC_EDITS if args.docs
-                                      else BUILD_EDITS).get(step, []):
-        text = current(post)
-        n = text.count(old_s)
-        if n == count:
-            edits[post] = text.replace(old_s, new_s)
-        elif n == 0 and text.count(new_s) >= 1:
-            pass
-        else:
-            raise SplitError("%s: expected %d occurrence(s) of %r, found %d"
-                             % (post, count, old_s[:60], n))
-    if not args.docs:
-        for p in sorted(lay.pre):
-            post = lay.file(p)
-            if not post.endswith(CXX_SUFFIXES):
-                continue
-            if not post.startswith(("beers/", VENDOR + "/")) \
-                    and not p.startswith(UPSTREAM_DIRS):
-                continue
-            text = current(post)
-            new = text
-            for old_s, new_s in INCLUDE_EDITS.get(step, []):
-                new = new.replace(old_s, new_s)
-            if new != text:
-                edits[post] = new
-    # Edits that end where they began are not changes.
-    real = {}
-    for post, text in edits.items():
-        pre = [p for p in lay.pre if lay.file(p) == post]
-        src = post if os.path.exists(os.path.join(root, post)) else pre[0]
-        if read_bytes(root, src).decode("latin-1") != text:
-            real[post] = text
-    changes += ["edit %s" % p for p in sorted(real)]
-    for n in sorted(set(notes)):
-        print("note: " + n)
-    if not changes:
-        print("move %s%s: nothing to do" % (step, " --docs" if args.docs else ""))
-        return 0
-    for c in changes if len(changes) < 60 else changes[:20] + [
-            "... %d more" % (len(changes) - 20)]:
-        print(("would " if args.check else "") + c)
-    if args.check:
-        return 1
-    for r in moves:
-        os.makedirs(os.path.dirname(os.path.join(root, r.destination)),
-                    exist_ok=True)
-        run_git(root, "mv", r.source, r.destination)
-    for r in moves:
-        d = os.path.dirname(r.source)
-        while d and os.path.isdir(os.path.join(root, d)) and \
-                not os.listdir(os.path.join(root, d)):
-            os.rmdir(os.path.join(root, d))
-            d = os.path.dirname(d)
-    for r in copies:
-        os.makedirs(os.path.dirname(os.path.join(root, r.destination)),
-                    exist_ok=True)
-        shutil.copyfile(os.path.join(root, r.source),
-                        os.path.join(root, r.destination))
-        run_git(root, "add", r.destination)
-    for post, text in sorted(real.items()):
-        write_bytes(root, post, text.encode("latin-1"))
-        run_git(root, "add", post)
-    if not args.docs:
-        # The move edits vendored build files; their records follow.
-        rec = argparse.Namespace(check=False, upstream=None)
-        written = []
-        cmd_records(root, rec, written)
-        for p in written:
-            run_git(root, "add", "--all", "--", p)
-    print("move %s%s: %d moves, %d copies, %d edits" % (
-        step, " --docs" if args.docs else "", len(moves), len(copies),
-        len(real)))
-    return 0
-
-
 # ---------------------------------------------------------------- main
 
 # ---------------------------------------------------------------- names
@@ -1732,15 +1226,12 @@ def cmd_names(root, args):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=("manifest", "records", "move", "names",
+    ap.add_argument("command", choices=("manifest", "records", "names",
                                         "check"))
     ap.add_argument("--root", help="work tree (default: the one holding this "
                     "script)")
     ap.add_argument("--check", action="store_true",
                     help="write nothing; exit 1 when something would change")
-    ap.add_argument("--step", choices=STEPS, help="the move to carry out")
-    ap.add_argument("--docs", action="store_true",
-                    help="move: only the Markdown path rewrite")
     ap.add_argument("--upstream", help="unpacked HiGHS v1.15.1 tree used "
                     "instead of the git tag")
     ap.add_argument("--require-base", action="store_true",
@@ -1749,8 +1240,6 @@ def main(argv=None):
     args = ap.parse_args(argv)
     root = args.root or os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))))
-    if args.command == "move" and not args.step:
-        ap.error("move needs --step")
     try:
         run_git(root, "rev-parse", "--git-dir")
     except (SplitError, OSError):
@@ -1761,8 +1250,6 @@ def main(argv=None):
             return cmd_manifest(root, args)
         if args.command == "records":
             return cmd_records(root, args)
-        if args.command == "move":
-            return cmd_move(root, args)
         if args.command == "names":
             return cmd_names(root, args)
         return cmd_check(root, args)
