@@ -57,7 +57,7 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
   // relaxation point to agree with.
   if (!firstlp_solved_ || firstlpsol.size() != (size_t)mipsolver.numCol())
     return false;
-  const double effort0 = clns_effort_;
+  const double effort0 = root_primal_.clns_effort_;
   // One Heuristics-table row for the whole ladder, printed below.  The ladder
   // runs AFTER the root chain's table (KktHeuristics::print_heuristics_table)
   // and BEFORE the complementarity probe, so its row goes between them: the
@@ -70,7 +70,7 @@ bool HighsMipSolverData::runComplementarityLnsLadder(HighsMipWorker& worker) {
     if (upper_limit == kHighsInf ||
         (HighsInt)incumbent.size() != mipsolver.numCol())
       break;
-    const double left = rpc.clns_time - (clns_effort_ - effort0);
+    const double left = rpc.clns_time - (root_primal_.clns_effort_ - effort0);
     if (left <= 0) break;
     // Universal early exit: the incumbent already closes the root gap
     // by the solver's own criterion (evaluateRootLp's prune test).
@@ -213,7 +213,7 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // The incumbent and bounds kept across calls are compared with the model
   // offset added: a restart moves the offset of the presolved objective.
   const double offset = mipsolver.model_->offset_;
-  int64_t next = guessed_cutoff_next_work_.load(std::memory_order_relaxed);
+  int64_t next = root_primal_.guessed_cutoff_next_work_.load(std::memory_order_relaxed);
   if (work < (next < 0 ? kFirstWork : next)) return;
   // At -j >= 2 this worker's own incumbent can be ahead of the synced one.
   const double ub = std::min(double(upper_bound), worker.upper_bound);
@@ -222,24 +222,24 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // The lower end of the guess interval: the dual bound, or the guess of the
   // last call whose sub-MIP ended Infeasible when that lies between the dual
   // bound and the cutoff, so a refuted guess is not tried again.
-  const double refuted_stored = guessed_cutoff_refuted_.load();
+  const double refuted_stored = root_primal_.guessed_cutoff_refuted_.load();
   const double refuted = refuted_stored - offset;
   const double lo = refuted > lb && refuted < limit ? refuted : lb;
   if (limit == kHighsInf || lb == -kHighsInf || !(lb < limit) ||
       ub - lo < kMinRelGap * std::max(1.0, std::fabs(ub)))
     return;
-  guessed_cutoff_next_work_.store(work * kGrowth, std::memory_order_relaxed);
+  root_primal_.guessed_cutoff_next_work_.store(work * kGrowth, std::memory_order_relaxed);
   // A tenth of the work so far, divided by four for each call in a row that
   // found no better point (at most 4^10), unless the tree has since closed
   // the incumbent trigger's share of the gap the last call ended with.
   {
-    const double last_ub = guessed_cutoff_last_ub_.load() - offset;
-    const double last_lb = guessed_cutoff_last_lb_.load() - offset;
+    const double last_ub = root_primal_.guessed_cutoff_last_ub_.load() - offset;
+    const double last_lb = root_primal_.guessed_cutoff_last_lb_.load() - offset;
     if (last_ub == kHighsInf ||
         last_ub - ub >= kIncumbentRestartGapShare * (last_ub - last_lb))
-      guessed_cutoff_misses_ = 0;
+      root_primal_.guessed_cutoff_misses_ = 0;
   }
-  const int misses = std::min(guessed_cutoff_misses_.load(), 10);
+  const int misses = std::min(root_primal_.guessed_cutoff_misses_.load(), 10);
   const int64_t allowance = work / (kWorkShare << (2 * misses));
   const int64_t setup =
       int64_t(kSetupItersPerNonzero * double(mipsolver.model_->a_matrix_.numNz()));
@@ -262,7 +262,7 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
     fflush(stdout);
   }
   const double t0 = mipsolver.timer_.read();
-  const int64_t iters0 = guessed_cutoff_lp_iterations_;
+  const int64_t iters0 = counters_.guessed_cutoff_lp_iterations_;
   HighsDomain& dom = worker.getGlobalDomain();
   heuristics.solveSubMip(worker, *mipsolver.model_, firstrootbasis, 0.0,
                          dom.col_lower_, dom.col_upper_, kHighsIInf,
@@ -273,11 +273,11 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
   // -j >= 2 it is in this worker's bound until the next sync.
   const double ub_after = std::min(double(upper_bound), worker.upper_bound);
   if (ub_after < ub)
-    guessed_cutoff_misses_ = 0;
+    root_primal_.guessed_cutoff_misses_ = 0;
   else
-    ++guessed_cutoff_misses_;
-  guessed_cutoff_last_ub_ = ub_after + offset;
-  guessed_cutoff_last_lb_ = lb + offset;
+    ++root_primal_.guessed_cutoff_misses_;
+  root_primal_.guessed_cutoff_last_ub_ = ub_after + offset;
+  root_primal_.guessed_cutoff_last_lb_ = lb + offset;
   if (ub - ub_after >= kIncumbentRestartGapShare * (ub - lb))
     pair_restart_.requestGuessedCutoffRestart(ub_after);
   if (::beers::core::root_primal_log())
@@ -286,9 +286,9 @@ void HighsMipSolverData::runGuessedCutoffSubMip(
            "%.10g ub_after %.10g time %.3f%s\n",
            (long long)work, (long long)num_nodes, (long long)allowance,
            (long long)setup,
-           (long long)(guessed_cutoff_lp_iterations_ - iters0), guess, lb, ub,
+           (long long)(counters_.guessed_cutoff_lp_iterations_ - iters0), guess, lb, ub,
            ub_after, mipsolver.timer_.read() - t0,
-           guessed_cutoff_refuted_.load() != refuted_stored ? " infeasible"
+           root_primal_.guessed_cutoff_refuted_.load() != refuted_stored ? " infeasible"
                                                             : "");
 }
 
@@ -317,8 +317,8 @@ void HighsMipSolverData::setupCandidateOneOpt() {
   // are moved where the main solve receives them, so the step runs once per
   // point; a model without such columns (every lp-lp model) gets an empty
   // list and is not touched.
-  one_opt_cols_.clear();
-  one_opt_pair_row_.clear();
+  root_primal_.one_opt_cols_.clear();
+  root_primal_.one_opt_pair_row_.clear();
   const HighsLp& model = *mipsolver.model_;
   const auto& bl = model.bilevel_;
   if (!mipsolver.options_mip_->bilevel_candidate_one_opt || mipsolver.submip ||
@@ -331,9 +331,9 @@ void HighsMipSolverData::setupCandidateOneOpt() {
     if (p.first >= 0 && p.first < ncol) member[p.first] = 1;
     if (p.second >= 0 && p.second < ncol) member[p.second] = 1;
   }
-  one_opt_pair_row_.assign(nrow, 0);
+  root_primal_.one_opt_pair_row_.assign(nrow, 0);
   for (const auto& p : bl.row_pairs) {
-    if (p.first >= 0 && p.first < nrow) one_opt_pair_row_[p.first] = 1;
+    if (p.first >= 0 && p.first < nrow) root_primal_.one_opt_pair_row_[p.first] = 1;
     if (p.second >= 0 && p.second < ncol) member[p.second] = 1;
   }
   const auto& A = model.a_matrix_;
@@ -344,20 +344,20 @@ void HighsMipSolverData::setupCandidateOneOpt() {
       continue;
     bool free_of_pairs = true;
     for (HighsInt k = A.start_[j]; k < A.start_[j + 1]; ++k)
-      if (one_opt_pair_row_[A.index_[k]]) {
+      if (root_primal_.one_opt_pair_row_[A.index_[k]]) {
         free_of_pairs = false;
         break;
       }
-    if (free_of_pairs) one_opt_cols_.push_back(j);
+    if (free_of_pairs) root_primal_.one_opt_cols_.push_back(j);
   }
-  if (one_opt_cols_.empty()) one_opt_pair_row_.clear();
+  if (root_primal_.one_opt_cols_.empty()) root_primal_.one_opt_pair_row_.clear();
 }
 
 bool HighsMipSolverData::candidateOneOpt(const std::vector<double>& sol,
                                          double solobj, double upper,
                                          std::vector<double>& moved,
                                          double& moved_obj) const {
-  if (one_opt_cols_.empty()) return false;
+  if (root_primal_.one_opt_cols_.empty()) return false;
   const HighsLp& model = *mipsolver.model_;
   const HighsInt nrow = model.num_row_;
   if ((HighsInt)sol.size() != model.num_col_ ||
@@ -380,7 +380,7 @@ bool HighsMipSolverData::candidateOneOpt(const std::vector<double>& sol,
   // The bounds alone limit the gain: when even the full move cannot bring
   // the point below the caller's upper bound, there is nothing to offer.
   double reach = solobj;
-  for (HighsInt j : one_opt_cols_) {
+  for (HighsInt j : root_primal_.one_opt_cols_) {
     double xr;
     if (!rounded(j, xr)) continue;
     const double room = std::floor(bound_room(j, xr) + kRoundingSlack);
@@ -402,7 +402,7 @@ bool HighsMipSolverData::candidateOneOpt(const std::vector<double>& sol,
   };
   moved = sol;
   double delta = 0.0;
-  for (HighsInt j : one_opt_cols_) {
+  for (HighsInt j : root_primal_.one_opt_cols_) {
     double xr;
     if (!rounded(j, xr)) continue;
     const double x0 = sol[j];
@@ -614,9 +614,9 @@ int HighsPrimalHeuristics::complementarityLns(
   // too measured 20/40 vs 35/52 on miss99 at 200 nodes).
   const double t0 = mipsolver.timer_.read();
   const double ub_before = md.upper_bound;
-  const double addinc_t0 = md.addinc_time_, transform_t0 = md.transform_time_;
-  const int64_t addinc_calls0 = md.addinc_calls_,
-                addinc_impr0 = md.addinc_improving_;
+  const double addinc_t0 = md.counters_.addinc_time_, transform_t0 = md.counters_.transform_time_;
+  const int64_t addinc_calls0 = md.root_primal_.addinc_calls_,
+                addinc_impr0 = md.counters_.addinc_improving_;
 
   HighsPseudocost pscost(worker.getPseudocost());
   HighsSearch heur(worker, pscost);
@@ -761,7 +761,7 @@ int HighsPrimalHeuristics::complementarityLns(
     const double work =
         k_tick * search_ticks() + k_rtick * (md.repair_ticks_ - rticks0) +
         k_node * std::sqrt(lp_size) * double(heur.getLocalNodes()) +
-        k_publish * lp_size * double(md.addinc_calls_ - addinc_calls0);
+        k_publish * lp_size * double(md.root_primal_.addinc_calls_ - addinc_calls0);
     return work / tps;
   };
   // Only the global wall deadline may truncate deterministic work.
@@ -787,8 +787,8 @@ int HighsPrimalHeuristics::complementarityLns(
   const int64_t dry_nodes = 100;
   // Publishes go through addIncumbent; clns_active_ suppresses the nested
   // probe pass and the node-cadence user-solution query for the duration.
-  const bool active_before = md.clns_active_;
-  md.clns_active_ = true;
+  const bool active_before = md.root_primal_.clns_active_;
+  md.root_primal_.clns_active_ = true;
   while (true) {
     if (out_of_budget()) {
       death = "deadline";
@@ -853,14 +853,13 @@ int HighsPrimalHeuristics::complementarityLns(
       break;
     }
   }
-  md.clns_active_ = active_before;
+  md.root_primal_.clns_active_ = active_before;
   const int64_t nodes = heur.getLocalNodes();
   const int64_t iters = heur.getLocalLpIterations();
   worker.getHeurLpIterations() += iters;
   const double dt = mipsolver.timer_.read() - t0;
   const double eff = effort();
-  md.clns_time_ += dt;
-  md.clns_effort_ += eff;
+  md.root_primal_.clns_effort_ += eff;
   const bool improved = md.upper_bound < ub_before;
   // The probe runs once per incumbent improvement while no node has been
   // processed; the nested pass was suppressed above, and the improvement
@@ -878,9 +877,9 @@ int HighsPrimalHeuristics::complementarityLns(
       improved ? "published" : death, death, unpin_frac, ub_before,
       md.upper_bound, (int)npairs, n_pinned, n_skipped, n_free,
       (long long)nodes, dives, (long long)iters,
-      (long long)(md.addinc_improving_ - addinc_impr0),
-      (long long)(md.addinc_calls_ - addinc_calls0),
-      md.addinc_time_ - addinc_t0, md.transform_time_ - transform_t0,
+      (long long)(md.counters_.addinc_improving_ - addinc_impr0),
+      (long long)(md.root_primal_.addinc_calls_ - addinc_calls0),
+      md.counters_.addinc_time_ - addinc_t0, md.counters_.transform_time_ - transform_t0,
       search_ticks(), md.repair_ticks_ - rticks0, lp_size, eff, dt,
       (long long)nodes_pub, eff_pub, (long long)max_dry_nodes,
       md.firstlp_ticks_ / tps);

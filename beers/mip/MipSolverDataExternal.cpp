@@ -23,8 +23,8 @@
 void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
     const HighsInt depth, const std::vector<double>* node_point,
     const std::vector<double>* own_lp_point) {
-  if (usersol_node_freq_ <= 0) return;
-  if (clns_active_) return;  // CLNS search nodes are not tree nodes
+  if (user_solutions_.usersol_node_freq_ <= 0) return;
+  if (root_primal_.clns_active_) return;  // CLNS search nodes are not tree nodes
   // The callback machinery is main-thread-only (addIncumbent asserts
   // !parallelLockActive()); dive() also runs on parallel workers, so the
   // query never runs there.  A plain user callback is skipped under the
@@ -45,42 +45,42 @@ void HighsMipSolverData::possiblyQueryExternalSolutionAtNode(
   const std::vector<double>* defer_src =
       locked ? (node_point ? node_point : own_lp_point) : nullptr;
   if (locked && (!defer_src || defer_src->empty())) return;
-  if ((usersol_node_count_.fetch_add(1, std::memory_order_relaxed) + 1) %
-          usersol_node_freq_ !=
+  if ((user_solutions_.usersol_node_count_.fetch_add(1, std::memory_order_relaxed) + 1) %
+          user_solutions_.usersol_node_freq_ !=
       0)
     return;
   if (locked) {
     // Copied before taking the lock: the source is this worker's.
-    DeferredNodeQuery q{depth, *defer_src};
+    beers::mip::UserSolutionState::DeferredNodeQuery q{depth, *defer_src};
     // (copies: std::min binds references, which would odr-use the members)
-    const size_t max_points = kMaxDeferredNodeQueries;
-    const size_t max_doubles = kMaxDeferredNodeDoubles;
+    const size_t max_points = beers::mip::UserSolutionState::kMaxDeferredNodeQueries;
+    const size_t max_doubles = beers::mip::UserSolutionState::kMaxDeferredNodeDoubles;
     const size_t cap = std::max<size_t>(
         1, std::min(max_points, max_doubles / q.point.size()));
-    std::lock_guard<std::mutex> lk(deferred_node_mx_);
+    std::lock_guard<std::mutex> lk(user_solutions_.deferred_node_mx_);
     // Newest kept: an older point is staler (its node has moved on).
-    while (deferred_node_queries_.size() >= cap) {
-      deferred_node_queries_.pop_front();
-      ++deferred_node_evicted_;
+    while (user_solutions_.deferred_node_queries_.size() >= cap) {
+      user_solutions_.deferred_node_queries_.pop_front();
+      ++user_solutions_.deferred_node_evicted_;
     }
-    deferred_node_queries_.push_back(std::move(q));
-    ++deferred_node_buffered_;
+    user_solutions_.deferred_node_queries_.push_back(std::move(q));
+    ++user_solutions_.deferred_node_buffered_;
     return;
   }
-  usersol_query_depth_ = depth;
-  usersol_node_point_ = node_point;
+  user_solutions_.usersol_query_depth_ = depth;
+  user_solutions_.usersol_node_point_ = node_point;
   queryExternalSolution(mipsolver.solution_objective_,
                         kExternalMipSolutionQueryOriginDive);
-  usersol_query_depth_ = -1;
-  usersol_node_point_ = nullptr;
+  user_solutions_.usersol_query_depth_ = -1;
+  user_solutions_.usersol_node_point_ = nullptr;
 }
 
 void HighsMipSolverData::runDeferredNodeQueries() {
   assert(!parallelLockActive());
-  std::deque<DeferredNodeQuery> pending;
+  std::deque<beers::mip::UserSolutionState::DeferredNodeQuery> pending;
   {
-    std::lock_guard<std::mutex> lk(deferred_node_mx_);
-    pending.swap(deferred_node_queries_);
+    std::lock_guard<std::mutex> lk(user_solutions_.deferred_node_mx_);
+    pending.swap(user_solutions_.deferred_node_queries_);
   }
   if (pending.empty()) return;
   // Newest first: the queue holds at most kMaxDeferredNodeQueries points
@@ -94,19 +94,19 @@ void HighsMipSolverData::runDeferredNodeQueries() {
   size_t done = 0;
   for (auto it = pending.rbegin(); it != pending.rend(); ++it, ++done) {
     if (checkLimits()) break;
-    usersol_query_depth_ = it->depth;
-    usersol_node_point_ = &it->point;
+    user_solutions_.usersol_query_depth_ = it->depth;
+    user_solutions_.usersol_node_point_ = &it->point;
     queryExternalSolution(mipsolver.solution_objective_,
                           kExternalMipSolutionQueryOriginDive);
-    usersol_query_depth_ = -1;
-    usersol_node_point_ = nullptr;
+    user_solutions_.usersol_query_depth_ = -1;
+    user_solutions_.usersol_node_point_ = nullptr;
   }
-  std::lock_guard<std::mutex> lk(deferred_node_mx_);
-  deferred_node_replayed_ += done;
-  ++deferred_node_syncs_;
-  deferred_node_max_per_sync_ =
-      std::max<int64_t>(deferred_node_max_per_sync_, done);
-  deferred_node_discarded_ += pending.size() - done;
+  std::lock_guard<std::mutex> lk(user_solutions_.deferred_node_mx_);
+  user_solutions_.deferred_node_replayed_ += done;
+  ++user_solutions_.deferred_node_syncs_;
+  user_solutions_.deferred_node_max_per_sync_ =
+      std::max<int64_t>(user_solutions_.deferred_node_max_per_sync_, done);
+  user_solutions_.deferred_node_discarded_ += pending.size() - done;
 }
 
 // The presolved model's column boxes, mapped back to ORIGINAL space, for the
@@ -161,9 +161,9 @@ void HighsMipSolverData::runDeferredNodeQueries() {
 // always intersected with the original bounds, so never looser.  A crossed
 // intersection (numerical) keeps the original bounds for that column.
 void HighsMipSolverData::computeEffectiveOrigBounds() {
-  eff_orig_bounds_computed_ = true;
-  eff_orig_col_lower_.clear();
-  eff_orig_col_upper_.clear();
+  user_solutions_.eff_orig_bounds_computed_ = true;
+  user_solutions_.eff_orig_col_lower_.clear();
+  user_solutions_.eff_orig_col_upper_.clear();
   const HighsLp& orig = *mipsolver.orig_model_;
   const HighsLp& pres = *mipsolver.model_;
   if (pres.bilevel_.pairs.empty() && pres.bilevel_.row_pairs.empty()) return;
@@ -215,8 +215,8 @@ void HighsMipSolverData::computeEffectiveOrigBounds() {
     lo[j] = std::min(nl, nu);
     hi[j] = nu;
   }
-  eff_orig_col_lower_ = std::move(lo);
-  eff_orig_col_upper_ = std::move(hi);
+  user_solutions_.eff_orig_col_lower_ = std::move(lo);
+  user_solutions_.eff_orig_col_upper_ = std::move(hi);
   if (beers::util::beers_verbose() ||
       beers::util::beers_env_on("BEERS_PADM_DEBUG", false))
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,

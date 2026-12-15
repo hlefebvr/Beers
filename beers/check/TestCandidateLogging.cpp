@@ -40,7 +40,7 @@ int main() {
     if (verbose) setenv("BEERS_VERBOSE", "1", 1);
     else unsetenv("BEERS_VERBOSE");
     callback.data_in.user_solution_source = source;
-    solver.mipdata_->user_solution_cert_.valid = false;
+    solver.mipdata_->user_solutions_.user_solution_cert_.valid = false;
     log.clear();
     beers_test::check(!solver.mipdata_->certifyUserSolution(invalid),
                       "infeasible candidate is always rejected");

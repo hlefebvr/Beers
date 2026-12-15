@@ -1060,10 +1060,10 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
       std::to_string((long long unsigned)mipdata_->total_lp_iterations));
   // The guessed-cutoff sub-MIPs' iterations are not part of the count above
   // (guessed_cutoff_lp_iterations_); they are reported beside it.
-  if (mipdata_->guessed_cutoff_lp_iterations_)
+  if (mipdata_->counters_.guessed_cutoff_lp_iterations_)
     cont("+ " +
          std::to_string(
-             (long long unsigned)mipdata_->guessed_cutoff_lp_iterations_) +
+             (long long unsigned)mipdata_->counters_.guessed_cutoff_lp_iterations_) +
          " (guessed-cutoff sub-MIPs)");
   // Preserve ordinary HiGHS reporting; Beers details are verbose-only.
   if (bl && beers::util::beers_verbose()) {

@@ -27,11 +27,11 @@ bool HighsMipSolverData::userSolutionCertifierCallback(
   // ticks -- reported back to the caller (HighsCallbackInput::
   // user_solution_cert_ticks), so it can budget certifications in work
   // rather than wall time.
-  const double ticks0 = md.user_solution_cleanup_worker_.ticks();
+  const double ticks0 = md.user_solutions_.user_solution_cleanup_worker_.ticks();
   const bool ok = md.certifyUserSolution(sol);
   if (md.mipsolver.callback_)
     md.mipsolver.callback_->data_in.user_solution_cert_ticks +=
-        md.user_solution_cleanup_worker_.ticks() - ticks0;
+        md.user_solutions_.user_solution_cleanup_worker_.ticks() - ticks0;
   return ok;
 }
 
@@ -61,15 +61,15 @@ bool HighsMipSolverData::certifyUserSolution(
   }
   // Same point as last time: reuse the verdict rather than re-solving the
   // repair LP (see UserSolutionCertification).
-  if (user_solution_cert_.valid && user_solution_cert_.point == user_solution)
-    return user_solution_cert_.accepted;
-  user_solution_cert_.valid = true;
-  user_solution_cert_.point = user_solution;
-  user_solution_cert_.accepted = false;
-  user_solution_cert_.repaired = false;
-  user_solution_cert_.repair_residual = kHighsInf;
-  user_solution_cert_.reduced.clear();
-  user_solution_cert_.objective = 0;
+  if (user_solutions_.user_solution_cert_.valid && user_solutions_.user_solution_cert_.point == user_solution)
+    return user_solutions_.user_solution_cert_.accepted;
+  user_solutions_.user_solution_cert_.valid = true;
+  user_solutions_.user_solution_cert_.point = user_solution;
+  user_solutions_.user_solution_cert_.accepted = false;
+  user_solutions_.user_solution_cert_.repaired = false;
+  user_solutions_.user_solution_cert_.repair_residual = kHighsInf;
+  user_solutions_.user_solution_cert_.reduced.clear();
+  user_solutions_.user_solution_cert_.objective = 0;
 
   // Objective is assumed to be original_offset +
   // (original_c)^T(original_x), but MIP solver bounds are based on the
@@ -147,7 +147,7 @@ bool HighsMipSolverData::certifyUserSolution(
       // values intact for the report below.
       std::vector<double> repaired_reduced = reduced_user_solution;
       const bool lp_ok = lambda_cleanup_.repairAtFixedPrimal(
-          *this, reduced_user_solution, user_solution_cleanup_worker_,
+          *this, reduced_user_solution, user_solutions_.user_solution_cleanup_worker_,
           repaired_reduced, repair_residual);
       // Report what the LP ACTUALLY said.  An infinite residual covers
       // three different outcomes -- the iteration limit (no verdict), a
@@ -224,11 +224,11 @@ bool HighsMipSolverData::certifyUserSolution(
       return false;
     }
   }
-  user_solution_cert_.accepted = true;
-  user_solution_cert_.reduced = std::move(reduced_user_solution);
-  user_solution_cert_.objective = user_solution_objective_value;
-  user_solution_cert_.repaired = repaired;
-  user_solution_cert_.repair_residual = repair_residual;
+  user_solutions_.user_solution_cert_.accepted = true;
+  user_solutions_.user_solution_cert_.reduced = std::move(reduced_user_solution);
+  user_solutions_.user_solution_cert_.objective = user_solution_objective_value;
+  user_solutions_.user_solution_cert_.repaired = repaired;
+  user_solutions_.user_solution_cert_.repair_residual = repair_residual;
   return true;
 }
 

@@ -40,7 +40,7 @@ class ComplementarityCuts : public HighsSeparator {
   // Adaptive kill-switch for node-cut globalization: during the probing
   // window would-be-pooled cuts are BUFFERED here, not pooled -- nothing
   // may enter the pool until the margin-death regime is known.  The regime
-  // decision is AGGREGATED across workers in HighsMipSolverData
+  // decision is AGGREGATED across workers in CutGlobalizeState
   // (globalize_attempts_/_margin_dead_/_phase_); the buffer stays
   // per-worker and flushes or discards once the shared phase is decided.
   // (rationale + incidents: docs/intersection_cuts.md)

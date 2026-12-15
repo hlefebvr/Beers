@@ -893,7 +893,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   const HighsLogOptions& log_options = mipsolver.options_mip_->log_options;
   if (mipsolver.submip) return 0;
   if (!mipsolver.options_mip_->bilevel_sd_root_block) return 0;
-  if (mipdata.sd_root_agg_rows_done) return 0;
+  if (mipdata.sd_root_.sd_root_agg_rows_done) return 0;
   const HighsLp::SdTemplate& tmpl0 =
       mipsolver.model_->bilevel_.sd_template;
   if (!tmpl0.aggregate_root) return 0;
@@ -951,7 +951,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     v += ": " + verdict;
     char cost[160];
     int n = std::snprintf(cost, sizeof(cost), " [remap %.2fs",
-                          mipdata.sd_remap_secs);
+                          mipdata.counters_.sd_remap_secs);
     if (first_lp_secs >= 0.0 && n > 0 && n < (int)sizeof(cost))
       n += std::snprintf(cost + n, sizeof(cost) - n, ", first LP %.2fs",
                          first_lp_secs);
@@ -962,7 +962,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       v += "]";
     }
     v += beers::util::log_paren(beers::util::log_secs(
-        mipdata.sd_remap_secs + mipsolver.timer_.read() - report_start));
+        mipdata.counters_.sd_remap_secs + mipsolver.timer_.read() - report_start));
     highsLogUser(log_options, HighsLogType::kInfo, "%s",
                  beers::util::log_row("SD root block", v).c_str());
   };
@@ -1020,7 +1020,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       return 0;
     }
     // Only NOW is the delivery real: latch the one-shot, adopt the model.
-    mipdata.sd_root_agg_rows_done = true;
+    mipdata.sd_root_.sd_root_agg_rows_done = true;
     adoptModelWithAppendedRows(mipdata, h);
     // Keep a stable postsolve index for the appended model row across restarts.
     mipdata.postSolveStack.appendRowsToModel(1);
@@ -1052,7 +1052,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     return 0;
   }
   // A successful derivation is final for this solve.
-  mipdata.sd_root_agg_rows_done = true;
+  mipdata.sd_root_.sd_root_agg_rows_done = true;
 
   // ---- One facet per link: the corner IS the projection. ----
   //
@@ -1176,10 +1176,10 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                   : "one facet per link, the corner is the projection";
   // The first LP's basis, kept until the model rows are known.
   bool first_lp_basis_kept = false;
-  mipdata.sd_seed_root_lp = false;
-  mipdata.sd_first_lp_basis = HighsBasis();
-  mipdata.sd_first_lp_iters = 0;
-  mipdata.sd_first_lp_ticks = 0.0;
+  mipdata.sd_root_.sd_seed_root_lp = false;
+  mipdata.sd_root_.sd_first_lp_basis = HighsBasis();
+  mipdata.sd_root_.sd_first_lp_iters = 0;
+  mipdata.sd_root_.sd_first_lp_ticks = 0.0;
   std::vector<HighsInt> agg_inds;
   std::vector<double> agg_vals;
   double agg_rhs = 0.0;
@@ -1295,16 +1295,16 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (first->highs().basisValid()) {
         LpBasis basis;
         first->getBasis(basis);
-        BeersObjectLp::toHighsBasis(basis, mipdata.sd_first_lp_basis);
+        BeersObjectLp::toHighsBasis(basis, mipdata.sd_root_.sd_first_lp_basis);
         // A valid HiGHS basis is always "useful"; the neutral basis has no
         // such flag (as HighsLpRelaxation::getBasis).
-        mipdata.sd_first_lp_basis.useful = mipdata.sd_first_lp_basis.valid;
-        mipdata.sd_first_lp_iters =
+        mipdata.sd_root_.sd_first_lp_basis.useful = mipdata.sd_root_.sd_first_lp_basis.valid;
+        mipdata.sd_root_.sd_first_lp_iters =
             (HighsInt)first_result.simplex_iterations;
         // The first LP's work in LP work units: the same unit as the main
         // LP's effort(), which firstlp_ticks_ reads.
-        mipdata.sd_first_lp_ticks = first_result.work;
-        first_lp_basis_kept = mipdata.sd_first_lp_basis.valid;
+        mipdata.sd_root_.sd_first_lp_ticks = first_result.work;
+        first_lp_basis_kept = mipdata.sd_root_.sd_first_lp_basis.valid;
       }
       verdict = gate_violated
                     ? ""
@@ -1350,7 +1350,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
       if (cold_route && ef && ef->routesHints(kLpHintColdStart))
         ef_request.hints = kLpHintColdStart;
       if (tl < kHighsInf && tl - ta <= 0) {
-        mipdata.sd_first_lp_basis = HighsBasis();
+        mipdata.sd_root_.sd_first_lp_basis = HighsBasis();
         reportRoot("time limit reached before the EF");
         return 0;
       }
@@ -1493,7 +1493,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
                      plain->solve(plain_request, plain_result) !=
                          LpReturn::kError &&
                      plain_result.status == LpStatus::kOptimal;
-          if (plain_ok) mipdata.sd_plain_lp_sol = plain->colValues();
+          if (plain_ok) mipdata.sd_root_.sd_plain_lp_sol = plain->colValues();
           if (sdVerbose())
             highsLogUser(log_options, HighsLogType::kInfo,
                          "[sd-root-agg] plain LP (second root seed): %s, "
@@ -1529,7 +1529,7 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
     // continues (review finding M3).  One presolved-model copy, once per
     // solve, is noise.
     if (h.passModel(mipdata.presolvedModel) != HighsStatus::kOk) {
-      mipdata.sd_first_lp_basis = HighsBasis();
+      mipdata.sd_root_.sd_first_lp_basis = HighsBasis();
       reportRoot(verdict + "; rows not appended (passModel failed)");
       return 0;
     }
@@ -1592,12 +1592,12 @@ HighsInt addSdRootAggregateModelRows(HighsMipSolverData& mipdata) {
   // is a dual simplex re-solve across the row (a few pivots at most without
   // one).  A corner the model refused would make the two LPs differ, so then
   // nothing seeds.
-  mipdata.sd_seed_root_lp = first_lp_basis_kept &&
+  mipdata.sd_root_.sd_seed_root_lp = first_lp_basis_kept &&
                             appended_corners == (HighsInt)d.corners.size();
-  if (!mipdata.sd_seed_root_lp) {
-    mipdata.sd_first_lp_basis = HighsBasis();
-    mipdata.sd_first_lp_iters = 0;
-    mipdata.sd_first_lp_ticks = 0.0;
+  if (!mipdata.sd_root_.sd_seed_root_lp) {
+    mipdata.sd_root_.sd_first_lp_basis = HighsBasis();
+    mipdata.sd_root_.sd_first_lp_iters = 0;
+    mipdata.sd_root_.sd_first_lp_ticks = 0.0;
   }
   // The verdict row.  nnew is the aggregate (at most one) PLUS the regime
   // corner rows, which are a different object -- corners come from box

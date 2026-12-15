@@ -46,7 +46,7 @@ void checkRestarts(HighsProfiling& profiling, bool appendInitially,
   solver.runMipPresolve(-1);
   HighsMipSolverData& data = *solver.mipdata_;
   data.getLp().setProfiling(&profiling);
-  check(data.sd_root_agg_rows_done == appendInitially &&
+  check(data.sd_root_.sd_root_agg_rows_done == appendInitially &&
             solver.numRow() == (appendInitially ? 2 : 1),
         "initial SD delivery follows the option");
   options.bilevel_sd_root_block = true;
@@ -78,7 +78,7 @@ void checkRestarts(HighsProfiling& profiling, bool appendInitially,
     check(data.numRestarts == restart &&
               solver.modelstatus_ == HighsModelStatus::kNotset,
           "restart completed");
-    check(data.sd_root_agg_rows_done && solver.numRow() == 2 &&
+    check(data.sd_root_.sd_root_agg_rows_done && solver.numRow() == 2 &&
               solver.rowLower(1) == 2 &&
               solver.rowUpper(1) == kHighsInf,
           "the lower-only SD row remains a model row");

@@ -456,10 +456,14 @@ set(highs_headers
     ../beers/mip/ComplementarityCuts.h
     ../beers/mip/ComplProbeSettings.h
     ../beers/mip/ComplProbeState.h
+    ../beers/mip/CutGlobalizeState.h
     ../beers/mip/LambdaCleanup.h
     ../beers/mip/LambdaCleanupTrace.h
     ../beers/mip/LambdaProbe.h
     ../beers/mip/PairRestartState.h
+    ../beers/mip/RootPrimalState.h
+    ../beers/mip/SdRootState.h
+    ../beers/mip/UserSolutionState.h
     ../beers/mip/SdRootAggregate.h
     ../beers/mip/MipHeuristicHook.h
     ../beers/mip/ComplementarityPairCheck.h

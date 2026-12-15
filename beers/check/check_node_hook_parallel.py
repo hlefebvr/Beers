@@ -56,7 +56,7 @@ ENV.update(BEERS_PADM_DEBUG="1", BEERS_NODE_HEUR_START="0",
            BEERS_TEST_PADM_NODE_FREQ="1", BEERS_ALLOW_MIP_LP="1")
 INSTANCE = {"async": ("benchmark-pure-integer/mod010-0.500000", "lp-lp"),
             "barrier": ("synthetic/synth_barrier_mkp", "mip-lp")}
-CAP = 16  # HighsMipSolverData::kMaxDeferredNodeQueries
+CAP = 16  # beers::mip::UserSolutionState::kMaxDeferredNodeQueries
 CALL_RE = re.compile(r"^\[padm-node-debug\] node query", re.M)
 HOOK_RE = re.compile(r"^\[node-hook\] deferred node points: buffered=(\d+) "
                      r"evicted=(\d+) replayed=(\d+) discarded=(\d+) "

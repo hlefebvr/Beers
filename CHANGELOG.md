@@ -95,6 +95,14 @@ The first release, `beers-v0.1.0`, lists the notable changes merged since
   `beers::mip::PairRestartState` member in `beers/mip/PairRestartState.h`,
   which also holds the test whether the incumbent cutoff check applies;
   trees identical (#482).
+- The remaining Beers state of `HighsMipSolverData` outside the asynchronous
+  tree is held in four Beers structs under `beers/mip`: `RootPrimalState`
+  (guessed-cutoff sub-MIP, candidate one-opt, complementarity LNS effort),
+  `UserSolutionState` (node cadence, deferred node queries, effective boxes,
+  user-solution certification), `SdRootState` (strong-duality root rows and
+  the first LP's seed) and `CutGlobalizeState` (node-cut globalization and
+  cut-usefulness regime); the unread `clns_time_` is removed; trees
+  identical (#488).
 - No environment variable carries data between layers of the solver: the
   node cadence of the heuristic hook is a setting of the solver object,
   `Highs::setMipNodeQueryFrequency`, instead of `BEERS_USERSOL_NODE_FREQ`

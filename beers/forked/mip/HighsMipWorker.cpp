@@ -81,7 +81,7 @@ bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
   // one.  When this worker's own check rejects the moved point, the point
   // as given takes the ordinary path.
   int compl_feasible = -1;
-  if (!mipdata_.one_opt_cols_.empty()) {
+  if (!mipdata_.root_primal_.one_opt_cols_.empty()) {
     compl_feasible = mipdata_.complementarityFeasible(sol) ? 1 : 0;
     std::vector<double> moved;
     double moved_obj;

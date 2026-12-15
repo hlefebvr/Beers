@@ -27,10 +27,14 @@
 #include "mip/HighsDomain.h"
 #include "mip/HighsImplications.h"
 #include "beers/mip/ComplProbeState.h"
+#include "beers/mip/CutGlobalizeState.h"
 #include "beers/mip/LambdaCleanup.h"
 #include "beers/mip/LambdaProbe.h"
 #include "beers/mip/Forward.h"
 #include "beers/mip/PairRestartState.h"
+#include "beers/mip/RootPrimalState.h"
+#include "beers/mip/SdRootState.h"
+#include "beers/mip/UserSolutionState.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipWorker.h"
 #include "mip/HighsNodeQueue.h"
@@ -150,31 +154,9 @@ struct HighsMipSolverData {
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
 
-  // Shared complementarity node-cut globalization kill-switch state. The phase
-  // decision (probing -> active/disabled once kGlobalizeMinAttempts shifted-apex
-  // attempts have accrued and the margin-death rate is known) must be made on
-  // the AGGREGATE cross-worker sample. Kept per-separator, each parallel worker
-  // sees only its fragment of attempts, so some wrongly re-enable the general*-
-  // family pathology that the single serial sample correctly disables -- which
-  // freezes the bound. Aggregating here makes every worker decide as serial does.
-  // phase: 0 = probing, 1 = active, 2 = disabled. Reset per search phase in
-  // runSetup(). See ComplementarityCuts.
-  std::atomic<HighsInt> globalize_attempts_{0};
-  std::atomic<HighsInt> globalize_margin_dead_{0};
-  std::atomic<int> globalize_phase_{0};
-
-  // Cut-usefulness detector (extends the globalization kill-switch to ALL
-  // complementarity cuts). On the general* family the cuts are "bound-neutral
-  // churn": they add rows that shift the LP vertex without lifting the bound, so
-  // they inflate the tree ~3x (measured, serial too). We measure per cut-round
-  // LP-bound improvement (obj can only rise for a min LP when cuts are added);
-  // if, over a probing window, too few rounds actually improve the bound, we
-  // disable complementarity cut generation for the rest of the search. Aggregated
-  // across workers (same rationale as globalize_*). Reset per phase in runSetup.
-  // phase: 0 = probing, 1 = keep, 2 = disabled.
-  std::atomic<HighsInt> cutuse_rounds_{0};
-  std::atomic<HighsInt> cutuse_improving_{0};
-  std::atomic<int> cutuse_phase_{0};
+  // The shared regime of the complementarity node cuts: the globalization
+  // kill-switch and the cut-usefulness detector (see CutGlobalizeState).
+  beers::mip::CutGlobalizeState cut_globalize_;
   // True exactly while evaluateRootNode runs (set around the single call in
   // HighsMipSolver::run, so mid-eval restarts stay inside the window).  The
   // reliable root-vs-node signal for separators: num_nodes is only flushed
@@ -230,84 +212,18 @@ struct HighsMipSolverData {
   std::vector<double> analyticCenter;
   std::vector<double> firstlpsol;
   std::vector<double> rootlpsol;
-  // node cadence for publishing LP points to the heuristic hook
-  // (HighsCallback::mip_node_query_frequency, read in runSetup; 0 = off).
-  int64_t usersol_node_freq_ = 0;
-  // Depth of the node whose LP point the Dive-origin query publishes
-  // (possiblyQueryExternalSolutionAtNode), -1 at every other origin; copied
-  // into HighsCallbackOutput::mip_node_depth.
-  int64_t usersol_query_depth_ = -1;
-  // The point the Dive-origin query publishes: the calling tree search's
-  // node relaxation point (possiblyQueryExternalSolutionAtNode), nullptr at
-  // every other origin and for heuristic dives, which publish getLp()'s.
-  const std::vector<double>* usersol_node_point_ = nullptr;
-  std::atomic<int64_t> usersol_node_count_{0};
-  // Node points the cadence picked while the parallel lock was on.  The
-  // heuristic hook is main-thread-only (it reads and writes the shared
-  // solver data; its incumbents enter through the serial addIncumbent), so
-  // possiblyQueryExternalSolutionAtNode copies the worker's node point here
-  // and the main thread replays it through the Dive origin at the tree's
-  // next sync (runDeferredNodeQueries: the top of each barrier-loop round,
-  // each pause of the asynchronous loop).  Only with a hook installed; a
-  // plain user callback keeps the serial-only query.  The queue keeps the
-  // newest kMaxDeferredNodeQueries points (fewer when that many would
-  // exceed kMaxDeferredNodeDoubles), so it also bounds the replay work of
-  // one sync, during which every worker waits.  All fields under
-  // deferred_node_mx_.
-  struct DeferredNodeQuery {
-    int64_t depth;
-    std::vector<double> point;
-  };
-  static constexpr size_t kMaxDeferredNodeQueries = 16;
-  static constexpr size_t kMaxDeferredNodeDoubles = size_t{1} << 22;
-  std::mutex deferred_node_mx_;
-  std::deque<DeferredNodeQuery> deferred_node_queries_;
-  int64_t deferred_node_buffered_ = 0;   // cadence points copied
-  int64_t deferred_node_evicted_ = 0;    // displaced by a newer point
-  int64_t deferred_node_replayed_ = 0;   // replayed to the hook
-  int64_t deferred_node_discarded_ = 0;  // left at a limit or a restart
-  int64_t deferred_node_syncs_ = 0;      // syncs that replayed any
-  int64_t deferred_node_max_per_sync_ = 0;
+  // The state of the user-solution path: the node cadence of the query,
+  // the node points deferred to the main thread, the effective boxes
+  // published to the heuristic hook and the certification of user
+  // solutions with its cleanup worker (see UserSolutionState).
+  beers::mip::UserSolutionState user_solutions_;
   double firstlpsolobj;
   HighsBasis firstrootbasis;
   double rootlpsolobj;
-  // Root SD aggregation delivered as permanent model rows at the end of
-  // presolve (addSdRootAggregateModelRows).  Never reset: one derivation
-  // per solve, restart presolve reduces the rows with the rest of the model.
-  bool sd_root_agg_rows_done = false;
-  // The optimal point of the plain LP (the presolved model without the SD
-  // corner rows and the aggregated row), solved by the SD root block where
-  // it appends an aggregated row, in presolved-model column space.
-  // Published at the first-root-LP and end-of-root origins ALONGSIDE the
-  // root point (as `mip_solution_alt`) where it differs from it, so the
-  // root heuristics also run from a point that does not depend on which
-  // optimal vertex the root LP returned, and keep whichever incumbent is
-  // better.  Empty without an aggregated row, when the plain LP did not
-  // solve to optimality, or with the option off.  Sized in the PRESOLVED
-  // column space of the moment it was captured; a restart drops it (its
-  // presolve can shift or scale the columns it keeps), and the publish site
-  // re-checks its size against mipsolver.numCol().
-  std::vector<double> sd_plain_lp_sol;
-  // The first root LP's optimal basis (docs/sd_architecture.md).  The root
-  // LP is the first LP, plus the aggregated row when one was appended, so it
-  // is seeded with this basis (that row basic) and re-solved warm.
-  // Consumed once by seedRootLpFromFirstLp.
-  HighsBasis sd_first_lp_basis;
-  // The first LP's simplex iterations behind sd_first_lp_basis: credited
-  // to the seeded root solve (HighsLpRelaxation::creditRootWork).
-  HighsInt sd_first_lp_iters = 0;
-  // ... and its simplex ticks (the first LP solves on its own LP object, so
-  // the main LP's tick counter never sees them); moved into
-  // root_seed_ticks_ by seedRootLpFromFirstLp.
-  double sd_first_lp_ticks = 0.0;
-  // Ticks of a cold root solve done elsewhere for the seeded first root LP
-  // (the SD root block's first LP), added to firstlp_ticks_ (issue #46).
-  double root_seed_ticks_ = 0.0;
-  // Set by the SD root block when sd_first_lp_basis is to seed the root LP.
-  bool sd_seed_root_lp = false;
-  // Wall seconds of the latest remapSdTemplate, for the SD root block's
-  // verdict row only (reporting; no decision reads it).
-  double sd_remap_secs = 0.0;
+  // The state of the strong-duality root rows between presolve and the
+  // root: rows delivered, the plain LP's point, the first LP's basis and
+  // cost that seed the root LP (see SdRootState).
+  beers::mip::SdRootState sd_root_;
   // Root LP snapshot for complementarityPropagateRootRedcost: reduced
   // costs, values, the lower bounds the LP was solved over, and its
   // objective
@@ -318,35 +234,14 @@ struct HighsMipSolverData {
   // True while evaluateRootLp's clock is running (nesting counter: the root
   // LP loop re-enters through resolveLp).
   int in_root_lp_eval_ = 0;
-  // Complementarity LNS (bilevel_clns, HighsPrimalHeuristics::complementarityLns).
-  // clns_active_ is set while its heuristic HighsSearch runs: that search
-  // publishes through addIncumbent, whose improved-incumbent branch would
-  // re-enter complementarityRootProbe (nested probe pass), and its nodes are
-  // not tree nodes, so they must neither fire the node-cadence user-solution
-  // query (the bilevel node heuristics and their dry-streak switch-off) nor
-  // consume its cadence counter.  Both are skipped while the flag is set.
-  bool clns_active_ = false;
-  double clns_time_ = 0.0;  // cumulative wall in complementarityLns
-  double clns_effort_ = 0.0;  // cumulative budget units (see complementarityLns)
-  // Simplex ticks of the original-space repair LPs (transform), so a
-  // heuristic that publishes can charge its certification deterministically.
-  double repair_ticks_ = 0.0;
-  // addIncumbent profile for the [clns] line: calls, improving calls, wall
-  // in addIncumbent and in its original-space transform (postsolve,
-  // feasibility check, repair LP).
-  int64_t addinc_calls_ = 0;
-  int64_t addinc_improving_ = 0;
-  double addinc_time_ = 0.0;
-  double transform_time_ = 0.0;
-  // Effective original-space column boxes for the heuristic hook
-  // (computeEffectiveOrigBounds): computed once, at the first kFirstRootLp
-  // hook call of the solve; empty when unavailable.
-  bool eff_orig_bounds_computed_ = false;
-  std::vector<double> eff_orig_col_lower_, eff_orig_col_upper_;
+  // The state of the Beers primal heuristics: the guessed-cutoff sub-MIP's
+  // schedule and memory, the candidate one-opt's columns, the
+  // complementarity LNS effort meter, offered-point count and flag (see
+  // RootPrimalState).
+  beers::mip::RootPrimalState root_primal_;
+  // Fills user_solutions_.eff_orig_col_lower_ / _upper_: the effective
+  // original-space column boxes for the heuristic hook.
   void computeEffectiveOrigBounds();
-  // NOTE: the *_time_ accumulators above are read via before/after deltas in
-  // the [root-timing] block and must stay purely cumulative -- do NOT reset
-  // them in runSetup (internal restarts call runSetup mid-root evaluation).
   // State of the complementarity pair probe (complementarityRootProbe and
   // its passes): gate, budgets, tallies, probe LP and the results carried
   // between passes.
@@ -368,8 +263,8 @@ struct HighsMipSolverData {
   // (persistent LP, warm across the two calls).
   beers::mip::LambdaCleanupWorker root_overlay_worker_;
   // cost of the instance's root LP: the main LP's cumulative simplex ticks
-  // at the end of the first round's root LP plus root_seed_ticks_ (a cold
-  // solve done elsewhere for a seeded root); kept across restarts
+  // at the end of the first round's root LP plus sd_root_.root_seed_ticks_
+  // (a cold solve done elsewhere for a seeded root); kept across restarts
   double firstlp_ticks_ = 0.0;
   // The LP that produced firstlpsol / rootlpsol finished (scaledOptimal):
   // false when it stopped early (time limit, iteration limit, error) and
@@ -377,6 +272,13 @@ struct HighsMipSolverData {
   // point.  Gates the root lambda overlay and the root heuristic seeds.
   bool firstlp_solved_ = false;
   bool rootlp_solved_ = false;
+  // Simplex ticks of the certification repair LPs (repair_lp_ and the cold
+  // solves that rebuild it, transformNewIntegerFeasibleSolution), so a
+  // heuristic that publishes can charge its certification
+  // deterministically: complementarityLns charges the deltas to its effort
+  // meter, the root lambda overlay prints them.  Cumulative; written on the
+  // solving thread with the parallel lock off.
+  double repair_ticks_ = 0.0;
   // tick cap of the next certification repair LP (kHighsInf = none); set
   // around rootLambdaOverlay's addIncumbent only, consumed (reset) at the
   // top of the next transformNewIntegerFeasibleSolution
@@ -409,29 +311,10 @@ struct HighsMipSolverData {
   // search: on the serial tree's worker, and in the asynchronous tree on
   // worker 0 only, which passes the tree's stop flag (tree_stop).  It runs
   // when the solve's LP work (iterations outside heuristics) has reached
-  // guessed_cutoff_next_work_, which each call moves on (-1: the first
-  // milestone).
+  // root_primal_.guessed_cutoff_next_work_, which each call moves on (-1:
+  // the first milestone).
   void runGuessedCutoffSubMip(HighsMipWorker& worker,
                               const std::atomic<bool>* tree_stop = nullptr);
-  std::atomic<int64_t> guessed_cutoff_next_work_{-1};
-  // Guessed-cutoff calls in a row that found no better point: each divides
-  // the share of the next call by four.  A call that finds one resets it, and so
-  // does a tree incumbent that has closed kIncumbentRestartGapShare of the
-  // gap the last call ended with (guessed_cutoff_last_ub_ and
-  // guessed_cutoff_last_lb_, with the model offset added).
-  std::atomic<int> guessed_cutoff_misses_{0};
-  std::atomic<double> guessed_cutoff_last_ub_{kHighsInf};
-  std::atomic<double> guessed_cutoff_last_lb_{-kHighsInf};
-  // The guess of the last guessed-cutoff call whose sub-MIP ended
-  // Infeasible (no point below the guess), with the model offset added
-  // (set in solveSubMip).  The next guess is formed above it while it lies
-  // between the dual bound and the cutoff.
-  std::atomic<double> guessed_cutoff_refuted_{-kHighsInf};
-  // LP iterations of the guessed-cutoff sub-MIPs.  Kept out of
-  // total_lp_iterations and heuristic_lp_iterations, so the stock heuristic
-  // budget (moreHeuristicsAllowed) and every other reader of those counters
-  // see the solve they would see without the calls.
-  std::atomic<int64_t> guessed_cutoff_lp_iterations_{0};
   // Serves the guessed-cutoff restart request
   // (pair_restart_.guessed_cutoff_ub) where the incumbent trigger is
   // checked; true when it is served, which drops the request.
@@ -443,15 +326,8 @@ struct HighsMipSolverData {
   // before a candidate point is offered, every integer column with an
   // objective cost that no complementarity pair holds and that is in no row
   // of a row pair moves towards its cheaper bound as far as its rows allow.
-  // one_opt_cols_ lists those columns of the current presolved model (empty
-  // in sub-MIPs and with the option off) and one_opt_pair_row_ marks the
-  // rows of row pairs; setupCandidateOneOpt rebuilds both at every runSetup.
-  // in_one_opt_ marks the offer of a moved point to addIncumbent, which
-  // clears it on entry: that offer is not moved again or counted twice,
-  // and the points published inside it are offered as usual.
-  std::vector<HighsInt> one_opt_cols_;
-  std::vector<uint8_t> one_opt_pair_row_;
-  bool in_one_opt_ = false;
+  // The columns and the offer flag are in root_primal_; setupCandidateOneOpt
+  // rebuilds the columns at every runSetup.
   void setupCandidateOneOpt();
   // The moved point of sol, when it is cheaper than sol and than upper.
   bool candidateOneOpt(const std::vector<double>& sol, double solobj,
@@ -460,36 +336,10 @@ struct HighsMipSolverData {
   // The ladder's row in the root Heuristics table, printed where the ladder
   // RUNS: after the chain's table, before the complementarity probe.
   void printComplementarityLnsRow(double ub_before, double secs) const;
-  // Cleanup worker for the USER-SOLUTION path (candidate dual re-derivation
-  // in repairAtFixedPrimal).  Deliberately NOT borrowed from a search:
-  // those are per-search precisely so concurrent workers never share an LP,
-  // and this path runs from the callback, off the search threads.  It also
-  // carries a structurally different LP -- the elastic min-violation build,
-  // exact row bounds plus slack columns -- which run() must never inherit.
-  beers::mip::LambdaCleanupWorker user_solution_cleanup_worker_;
-  // Outcome of the last user-solution CERTIFICATION (feasibility gate plus,
-  // where it applies, the dual re-derivation).  A callback that holds several
-  // candidates certifies them one by one through
-  // HighsCallbackInput::trySolution while it can still act on the verdict; the
-  // point it finally arms is then certified a second time by the deferred
-  // handler below.  Caching the last verdict keeps that second pass free --
-  // it is the same point, and certifying it again would re-solve the repair
-  // LP.  Keyed by the point itself, so a stale entry can never be mistaken
-  // for a fresh one.
-  struct UserSolutionCertification {
-    bool valid = false;
-    std::vector<double> point;    // certified point, original space
-    bool accepted = false;        // passed the certification gate
-    std::vector<double> reduced;  // the (possibly repaired) reduced point
-    double objective = 0;
-    bool repaired = false;  // accepted only after re-deriving its duals
-    double repair_residual = 0;
-  };
-  UserSolutionCertification user_solution_cert_;
   // Runs the certification gate on a candidate user solution and returns
   // whether it passed; a rejection is reported (once per candidate) exactly
   // where the old single-shot path reported it.  Result cached in
-  // user_solution_cert_ for the arming pass that follows.
+  // user_solutions_.user_solution_cert_ for the arming pass that follows.
   bool certifyUserSolution(const std::vector<double>& user_solution);
   // Trampoline for HighsCallbackInput::user_solution_certifier (the callback
   // header cannot see the MIP solver's types).
@@ -911,9 +761,9 @@ struct HighsMipSolverData {
   HighsLpRelaxation::Status evaluateRootLp(HighsMipWorker& worker);
 
   void evaluateRootNode(HighsMipWorker& worker);
-  // Install sd_first_lp_basis (extended by any later rows as basic) on the
-  // root LP before its first solve when the SD root block asked for it; returns
-  // true iff a basis was installed.
+  // Install sd_root_.sd_first_lp_basis (extended by any later rows as
+  // basic) on the root LP before its first solve when the SD root block
+  // asked for it; returns true iff a basis was installed.
   bool seedRootLpFromFirstLp();
 
   // The root heuristics pass of evaluateRootNode (reduced-cost fixing, RENS,
@@ -1023,7 +873,8 @@ struct HighsMipSolverData {
       const HighsInt depth, const std::vector<double>* node_point,
       const std::vector<double>* own_lp_point = nullptr);
   // Main thread, parallel lock off: run the heuristic hook on the node
-  // points deferred while the lock was on (deferred_node_queries_), newest
+  // points deferred while the lock was on
+  // (user_solutions_.deferred_node_queries_), newest
   // first; stops early at a limit.
   void runDeferredNodeQueries();
 

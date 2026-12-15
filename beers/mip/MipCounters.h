@@ -8,8 +8,10 @@
 /**@file beers/mip/MipCounters.h
  * @brief Beers tallies of the forked MIP solver data that are only
  * incremented and reported: separator cut totals, worker busy time, root
- * timing, repair-LP counters, the asynchronous tree's frontier report, the
- * BEERS_NODE_PROFILE node profile and the leaf and node-rule counters.
+ * timing, repair-LP counters, the addIncumbent profile, the guessed-cutoff
+ * sub-MIPs' LP iterations, the SD template remap's seconds, the
+ * asynchronous tree's frontier report, the BEERS_NODE_PROFILE node profile
+ * and the leaf and node-rule counters.
  */
 #ifndef BEERS_MIP_MIP_COUNTERS_H_
 #define BEERS_MIP_MIP_COUNTERS_H_
@@ -28,8 +30,9 @@ namespace beers {
 namespace mip {
 
 // Held once per HighsMipSolverData (its counters_).  No decision reads these
-// members; the solving report and the -V lines do.  The atomic members are
-// written by the workers of the asynchronous tree.  HighsMipSolverData::init
+// members; the solving report and the log lines do.  The atomic members are
+// written by the workers of the asynchronous tree (guessed_cutoff_lp_
+// iterations_ by worker 0 only).  HighsMipSolverData::init
 // resets the rejected-point, leaf, node-rule and capacity-cut counters; the
 // tree driver sizes worker_busy_time_ and clears async_frontier_ before it
 // records a stop; the other members are cumulative over the solve.
@@ -84,6 +87,26 @@ struct MipCounters {
   // on a rebuilt LP), and warm solves redone cold
   int64_t repair_no_basis_ = 0;
   int64_t repair_cold_redo_ = 0;
+  // HighsMipSolverData::addIncumbent's profile for the [clns] line:
+  // improving calls, wall in addIncumbent and in its original-space
+  // transform (postsolve, feasibility check, repair LP).  Written by
+  // addIncumbent on the solving thread; complementarityLns prints
+  // before/after deltas, so they are never reset.  The call count, which
+  // the LNS effort meter reads, is RootPrimalState::addinc_calls_.
+  int64_t addinc_improving_ = 0;
+  double addinc_time_ = 0.0;
+  double transform_time_ = 0.0;
+  // LP iterations of the guessed-cutoff sub-MIPs (HighsPrimalHeuristics::
+  // solveSubMip, called by runGuessedCutoffSubMip: the serial tree's worker
+  // or worker 0 of the asynchronous tree, on the solving thread).  Kept out
+  // of total_lp_iterations and heuristic_lp_iterations, so the stock
+  // heuristic budget (moreHeuristicsAllowed) and every other reader of
+  // those counters see the solve they would see without the calls; the
+  // [guessed-cutoff] line and the solving report print it.
+  std::atomic<int64_t> guessed_cutoff_lp_iterations_{0};
+  // Wall seconds of the latest remapSdTemplate (runMipPresolve, solving
+  // thread), for the SD root block's verdict row.
+  double sd_remap_secs = 0.0;
   // The open nodes the asynchronous tree left in its worker queues at a
   // limit stop (the solving report's "Open nodes" line adds them to
   // `nodequeue`; nodes also counts the stacks the workers dropped at the

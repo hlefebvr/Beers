@@ -211,7 +211,7 @@ SeedRun runSeed(HighsProfiling& profiling, bool interrupt) {
   solver.timer_.start();
   solver.runMipPresolve(-1);
   HighsMipSolverData& data = *solver.mipdata_;
-  r.plain_size = data.sd_plain_lp_sol.size();
+  r.plain_size = data.sd_root_.sd_plain_lp_sol.size();
   r.rows_before = lp.num_row_;
   r.rows_after = solver.numRow();
   r.status = solver.modelstatus_;
@@ -272,14 +272,14 @@ void checkRestart(HighsProfiling& profiling) {
   solver.runMipPresolve(-1);
   HighsMipSolverData& data = *solver.mipdata_;
   data.getLp().setProfiling(&profiling);
-  data.sd_plain_lp_sol = {1.0, 1.0};
+  data.sd_root_.sd_plain_lp_sol = {1.0, 1.0};
   options.presolve = "on";
   data.getLp().loadModel();
   data.performRestart();
   check(solver.modelstatus_ == HighsModelStatus::kNotset &&
             solver.numCol() == 2,
         "the restart keeps both columns");
-  check(data.sd_plain_lp_sol.empty(),
+  check(data.sd_root_.sd_plain_lp_sol.empty(),
         "the restart drops the plain LP optimum");
 }
 

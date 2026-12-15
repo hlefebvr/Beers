@@ -194,14 +194,14 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
              !dstat.maxdepth.compare_exchange_weak(m, cur_node_depth_)) {
       }
     }
-    const HighsInt r = ++mipdata.cutuse_rounds_;
-    if (improved) ++mipdata.cutuse_improving_;
-    if (mipdata.cutuse_phase_.load(std::memory_order_relaxed) == 0 &&
+    const HighsInt r = ++mipdata.cut_globalize_.cutuse_rounds_;
+    if (improved) ++mipdata.cut_globalize_.cutuse_improving_;
+    if (mipdata.cut_globalize_.cutuse_phase_.load(std::memory_order_relaxed) == 0 &&
         r >= window) {
       const int decision =
-          mipdata.cutuse_improving_.load() < minfrac * r ? 2 : 1;
+          mipdata.cut_globalize_.cutuse_improving_.load() < minfrac * r ? 2 : 1;
       int expected = 0;
-      mipdata.cutuse_phase_.compare_exchange_strong(expected, decision);
+      mipdata.cut_globalize_.cutuse_phase_.compare_exchange_strong(expected, decision);
     }
   };
 

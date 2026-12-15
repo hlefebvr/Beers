@@ -267,11 +267,11 @@ bool HighsPrimalHeuristics::solveSubMip(
     // The guessed sub-MIP's iterations go to their own counter, outside the
     // solve's LP and heuristic counts (guessed_cutoff_lp_iterations_).
     if (guessed) {
-      mipsolver.mipdata_->guessed_cutoff_lp_iterations_ +=
+      mipsolver.mipdata_->counters_.guessed_cutoff_lp_iterations_ +=
           int64_t(submipsolver.mipdata_->total_lp_iterations);
       adjusted_lp_iterations = 0;
       if (submipsolver.modelstatus_ == HighsModelStatus::kInfeasible)
-        mipsolver.mipdata_->guessed_cutoff_refuted_ =
+        mipsolver.mipdata_->root_primal_.guessed_cutoff_refuted_ =
             guessed_objective_bound + mipsolver.model_->offset_;
     }
     worker.updateHeurStatsLpIters(

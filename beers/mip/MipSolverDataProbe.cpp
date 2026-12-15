@@ -494,7 +494,7 @@ HighsInt HighsMipSolverData::complementarityRootProbe(
   // is inside a re-solve of compl_probe_.lp: a nested pass there would re-solve
   // and checkpoint that LP under the outer one (see
   // compl_probe_.serial_pass_running).
-  if (clns_active_ || compl_probe_.serial_pass_running) return 0;
+  if (root_primal_.clns_active_ || compl_probe_.serial_pass_running) return 0;
   const bool probe_on = mipsolver.options_mip_->bilevel_root_probing;
   const bool det_budget = ::beers::core::det_effort() &&
                          mipsolver.model_->bilevel_.from_bilevel_driver();

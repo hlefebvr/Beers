@@ -33,20 +33,20 @@ void HighsMipSolverData::finalizeRootModel() {
 bool HighsMipSolverData::seedRootLpFromFirstLp() {
   // The SD root block already solved this LP (docs/sd_architecture.md);
   // measured: opm2's first root LP 12.5 s -> 0.09 s (docs/root_lp_racing.md).
-  if (!sd_seed_root_lp || !sd_first_lp_basis.valid) return false;
-  sd_seed_root_lp = false;  // one shot
+  if (!sd_root_.sd_seed_root_lp || !sd_root_.sd_first_lp_basis.valid) return false;
+  sd_root_.sd_seed_root_lp = false;  // one shot
   const HighsInt num_col = mipsolver.numCol();
   const HighsInt num_row = mipsolver.numRow();
-  if ((HighsInt)sd_first_lp_basis.col_status.size() != num_col ||
-      (HighsInt)sd_first_lp_basis.row_status.size() > num_row) {
-    sd_first_lp_basis = HighsBasis();
-    sd_first_lp_iters = 0;
-    sd_first_lp_ticks = 0.0;
+  if ((HighsInt)sd_root_.sd_first_lp_basis.col_status.size() != num_col ||
+      (HighsInt)sd_root_.sd_first_lp_basis.row_status.size() > num_row) {
+    sd_root_.sd_first_lp_basis = HighsBasis();
+    sd_root_.sd_first_lp_iters = 0;
+    sd_root_.sd_first_lp_ticks = 0.0;
     return false;
   }
-  const HighsInt first_rows = (HighsInt)sd_first_lp_basis.row_status.size();
-  HighsBasis basis = sd_first_lp_basis;
-  sd_first_lp_basis = HighsBasis();
+  const HighsInt first_rows = (HighsInt)sd_root_.sd_first_lp_basis.row_status.size();
+  HighsBasis basis = sd_root_.sd_first_lp_basis;
+  sd_root_.sd_first_lp_basis = HighsBasis();
   // Rows appended after the first LP (the aggregated strong-duality row)
   // are basic: the basis stays dual feasible and the dual simplex re-solves
   // across them.
@@ -57,12 +57,12 @@ bool HighsMipSolverData::seedRootLpFromFirstLp() {
   getLp().setBasis(basis);
   getLp().setRootSeedLaterRows(num_row - first_rows);
   // The first LP did this root's cold solve; count it for the root LP.
-  getLp().creditRootWork(sd_first_lp_iters);
-  sd_first_lp_iters = 0;
+  getLp().creditRootWork(sd_root_.sd_first_lp_iters);
+  sd_root_.sd_first_lp_iters = 0;
   // ... and its ticks to firstlp_ticks_, the root primal stack's yardstick
   // for the root LP's cost (issue #46).
-  root_seed_ticks_ += sd_first_lp_ticks;
-  sd_first_lp_ticks = 0.0;
+  sd_root_.root_seed_ticks_ += sd_root_.sd_first_lp_ticks;
+  sd_root_.sd_first_lp_ticks = 0.0;
   if (beers::util::beers_verbose())
     highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
                  "[sd-root-agg] root LP seeded with the first LP's basis "
