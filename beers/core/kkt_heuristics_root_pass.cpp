@@ -978,7 +978,7 @@ namespace beers
         else
           {
             dvs_rootlp_ran_ = true;
-            h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
+            h_.dvs_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
                                "dvs-rootlp");
           }
         // Why the root-LP run ended, read before any further run reuses the
@@ -1002,7 +1002,7 @@ namespace beers
             && wall_left_now() > Real(0))
           {
             const std::size_t nl = cands_.size();
-            h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
+            h_.dvs_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
                                "dvs-rootlp-lift", &lifted_->mip_solution);
             lifted_rootlp_ran = true;
             stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
@@ -1036,7 +1036,7 @@ namespace beers
                 // dvs_nopoint_done_, so an earlier set would claim a spend
                 // that never happened.
                 dvs_rootlp_ran_ = true;
-                h_.dvs_from_rootlp(cands_, data_out_, h_.dvs_nopoint_cap(),
+                h_.dvs_.dvs_from_rootlp(cands_, data_out_, h_.dvs_.dvs_nopoint_cap(),
                                    true, true, "dvs-nopoint");
                 nopoint_ran = true;
               }
@@ -1051,11 +1051,11 @@ namespace beers
         const RealVector* from = &lifted_->mip_solution;
         const std::size_t n1 = cands_.size();
         if (!skip_root_cost && !lifted_rootlp_ran)
-          h_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
+          h_.dvs_.dvs_from_rootlp(cands_, data_out_, dvs_rootlp_time, 0, 0,
                              "dvs-rootlp-lift", from);
         if (nopoint_ran && (cands_.size() == n1 || !cands_.back().found)
             && !have_point() && wall_left_now() > Real(0))
-          h_.dvs_from_rootlp(cands_, data_out_, h_.dvs_nopoint_cap(), true,
+          h_.dvs_.dvs_from_rootlp(cands_, data_out_, h_.dvs_.dvs_nopoint_cap(), true,
                              true, "dvs-nopoint-lift", from);
         stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
       }
@@ -1221,7 +1221,7 @@ namespace beers
               && h_.injector_.candidate_integral(c) && c.obj < chain_src)
             chain_src = c.obj;
         if (!stopped_at_bound_)
-          h_.dvs_root(cands_, data_out_);
+          h_.dvs_.dvs_root(cands_, data_out_);
         // Then the lanes: appended (they compete in inject_best), and when
         // the best of them strictly beats the chain's own DVS source, a
         // second seeded DVS from it -- same cap and parameters, its own row
@@ -1235,7 +1235,7 @@ namespace beers
               cands_.push_back(std::move(c));
             stopped_at_bound_ = stopped_at_bound_ || heur_proves_optimal();
             if (!stopped_at_bound_)
-              h_.dvs_root(cands_, data_out_, first_lane, chain_src,
+              h_.dvs_.dvs_root(cands_, data_out_, first_lane, chain_src,
                           "[dvs-lane]", "dvs-lane");
           }
       }

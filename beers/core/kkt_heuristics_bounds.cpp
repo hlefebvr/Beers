@@ -143,7 +143,7 @@ namespace beers
         // then (ensure_rounding / the DVS construction); an instance built
         // EARLIER is reset or re-pointed here.  Greedy exists since setup,
         // so its LPs are updated in place.
-        if (heur_.dvs.engine) heur_.dvs.engine.reset();
+        dvs_.adopt_effective_bounds();
         greedy_.adopt_effective_bounds(log);
         // NOT the follower_response service's greedy (user_greedy_): see
         // user_follower_response.

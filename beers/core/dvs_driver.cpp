@@ -1,14 +1,14 @@
 // -----------------------------------------------------------------------------
 /// @file
-/// @brief  KktHeuristics bodies of the dual vertex search driver: budget
-///         mode, gap tolerances, and the DVS calls at the root and from the
-///         root LP (see kkt_heuristics.h).
+/// @brief  DvsDriver bodies (see dvs_driver.h): budget mode, the DVS
+///         calls at the root and from the root LP, and the no-point
+///         fallback.
 ///
 /// @author  Thomas Kleinert
 // -----------------------------------------------------------------------------
 
 
-#include <beers/core/kkt_heuristics.h>
+#include <beers/core/dvs_driver.h>
 
 #include <beers/data/aux_lp.h>
 #include <beers/util/log_layout.hpp>
@@ -57,13 +57,13 @@ namespace beers
       // load.  The live wall left before the -t deadline is only the safety
       // net (the same contract heur_budget's wall clamp keeps).
       void
-      KktHeuristics::dvs_budget_mode(DualVertexSearch::Params& P,
+      DvsDriver::dvs_budget_mode(DualVertexSearch::Params& P,
                                      const HighsCallbackOutput* data_out) const
       {
         P.det = det_effort();
         P.ticks_per_sec = det_ticks_per_sec();
         P.wall_cap =
-          double(std::max(Real(0), heur_.budget.wall_left(data_out)));
+          double(std::max(Real(0), budget_.wall_left(data_out)));
         // Hard wall safety clamp relative to the cap (kHeurWallFactor): the
         // work model underestimates huge cold LP solves / presolve / IPM
         // starts (ex9_50_50: a 1 s lane took 4.9 s), so a call may not
@@ -76,18 +76,18 @@ namespace beers
         // DVS applies the same rule on its own copy of the two constants --
         // it must not reach into the model -- so they come from the one
         // place that reads them.
-        P.stop_gap = heur_.options.opt_gap_tol();
-        P.stop_abs_gap = heur_.options.abs_gap_tol();
+        P.stop_gap = options_.opt_gap_tol();
+        P.stop_abs_gap = options_.abs_gap_tol();
       }
 
       // DVS stops once its best point reaches the root dual bound (to 1e-9
       // relative): nothing better exists, the rest of the walk is pure cost.
       double
-      KktHeuristics::dvs_stop_obj() const
+      DvsDriver::dvs_stop_obj() const
       {
-        if (!(std::fabs(heur_.facts.root_dual_bound_) < Real(1e30)))
+        if (!(std::fabs(facts_.root_dual_bound_) < Real(1e30)))
           return -1e300;
-        return double(heur_.facts.root_dual_bound_);
+        return double(facts_.root_dual_bound_);
       }
 
       // One DVS call: clamp the cap to the effort and live wall left
@@ -100,7 +100,7 @@ namespace beers
       // feasibility phase.  Returns false when the budget left was too
       // small to start.
       bool
-      KktHeuristics::dvs_call(std::vector<HeurCandidate>& cands,
+      DvsDriver::dvs_call(std::vector<HeurCandidate>& cands,
                               const HighsCallbackOutput* data_out,
                               DualVertexSearch::Params& P,
                               const RealVector& z, double z_obj,
@@ -108,7 +108,7 @@ namespace beers
                               const char* src_tag)
       {
         const auto t0 = std::chrono::steady_clock::now();
-        P.time_cap = double(heur_.budget.heur_budget(Real(P.time_cap), Real(0),
+        P.time_cap = double(budget_.heur_budget(Real(P.time_cap), Real(0),
                                                  data_out));
         if (!(P.time_cap > 0.05))
           {
@@ -121,7 +121,7 @@ namespace beers
             if (root_primal_log())
               std::fprintf(stderr, "%s result=skip-budget cap=%.3f "
                            "time=0.000\n", tag, P.time_cap);
-            heur_.results.tally_skip(row,   // heuristics report
+            results_.tally_skip(row,   // heuristics report
                                     MipHeuristicTally::kNoAccount);
             return false;
           }
@@ -129,19 +129,19 @@ namespace beers
         // int_row_viol is printed only on the log line below
         P.count_row_viol = root_primal_log();
         dvs_budget_mode(P, data_out);
-        HeuristicResults::HeurRunning live_mark(heur_.results, "DVS");
-        const bool had_point = heur_.facts.point_in_hand(data_out->mip_primal_bound);
+        HeuristicResults::HeurRunning live_mark(results_, "DVS");
+        const bool had_point = facts_.point_in_hand(data_out->mip_primal_bound);
         const bool seeded = z_obj < 1e300;
         bool ok = false;
         auto fut = std::async(std::launch::async, [&] {
-          if (!heur_.dvs.engine)
-            heur_.dvs.engine.reset(new DualVertexSearch(
+          if (!dvs_.engine)
+            dvs_.engine.reset(new DualVertexSearch(
               v_.model, int(v_.first_dual_var_idx),
               int(v_.data.num_ll_duals()),
-              heur_.facts.eff_lb_.empty() ? nullptr : &heur_.facts.eff_lb_,
-              heur_.facts.eff_ub_.empty() ? nullptr : &heur_.facts.eff_ub_));
-          return seeded ? heur_.dvs.engine->run(z, z_obj, P)
-                        : heur_.dvs.engine->run_relax(z, P);
+              facts_.eff_lb_.empty() ? nullptr : &facts_.eff_lb_,
+              facts_.eff_ub_.empty() ? nullptr : &facts_.eff_ub_));
+          return seeded ? dvs_.engine->run(z, z_obj, P)
+                        : dvs_.engine->run_relax(z, P);
         });
         try { ok = fut.get(); }
         catch (const std::exception&) { ok = false; }
@@ -150,16 +150,16 @@ namespace beers
         if (ok)
           {
             dc.found = true;
-            dc.obj = Real(heur_.dvs.engine->best_obj());
-            dc.full = heur_.dvs.engine->best_full();
+            dc.obj = Real(dvs_.engine->best_obj());
+            dc.full = dvs_.engine->best_full();
             injector_.split_kkt_solution(dc.full, dc.xy, dc.duals);
           }
         dc.secs = std::chrono::duration<Real>(
           std::chrono::steady_clock::now() - t0).count();
-        if (heur_.dvs.engine && root_primal_log())
+        if (dvs_.engine && root_primal_log())
           {
             // one line per call with the heuristic's own cost
-            const auto& st = heur_.dvs.engine->stats();
+            const auto& st = dvs_.engine->stats();
             char src[160] = "";
             if (src_tag)
               std::snprintf(src, sizeof(src), " src=%s src_obj=%.10g",
@@ -184,7 +184,7 @@ namespace beers
                       / double(det_ticks_per_sec()), st.max_dry,
                     st.int_fixed, st.int_row_viol);
           }
-        heur_.results.record_heur_result(
+        results_.record_heur_result(
           {row, dc.found, dc.found ? dc.obj : Real(0), dc.secs});
         // Heuristics report: the walk's own work model is its effort; a
         // walk out of time stopped on its per-call cap, or on the wall
@@ -192,15 +192,15 @@ namespace beers
         {
           Real effort = Real(0);
           HeuristicResults::Stop stop = MipHeuristicTally::kOwn;
-          if (heur_.dvs.engine)
+          if (dvs_.engine)
             {
-              const auto& st = heur_.dvs.engine->stats();
+              const auto& st = dvs_.engine->stats();
               effort = Real(st.effort);
               if (std::strncmp(st.result, "time", 4) == 0)
                 stop = st.effort >= P.time_cap ? MipHeuristicTally::kCap
                                                : MipHeuristicTally::kDeadline;
             }
-          heur_.results.tally_run(row, effort, dc.secs, dc.found, stop,
+          results_.tally_run(row, effort, dc.secs, dc.found, stop,
                                   had_point, MipHeuristicTally::kNoAccount);
         }
         cands.push_back(std::move(dc));
@@ -208,13 +208,13 @@ namespace beers
       }
 
       void
-      KktHeuristics::dvs_root(std::vector<HeurCandidate>& cands,
+      DvsDriver::dvs_root(std::vector<HeurCandidate>& cands,
                               const HighsCallbackOutput* data_out,
                               std::size_t first, Real beat,
                               const char* tag, const char* row)
       {
         const RootPrimalConfig& rpc = root_primal_config();
-        if (!heur_.options.features.bilevel_dvs_seeded)
+        if (!options_.features.bilevel_dvs_seeded)
           return;
         // dvs_max_nnz: the seeded walk is DEAD on big models, so do not
         // pay its start LP there.  Measured over rpb-lean-434 and
@@ -252,9 +252,9 @@ namespace beers
           return;
         // Universal early exit: the source (or the tree's incumbent) is
         // already within the solver's gap of the root bound.
-        if (heur_.facts.at_root_bound(double(src->obj), heur_.options)
-            || heur_.facts.at_root_bound(double(data_out->mip_primal_bound),
-                                         heur_.options))
+        if (facts_.at_root_bound(double(src->obj), options_)
+            || facts_.at_root_bound(double(data_out->mip_primal_bound),
+                                         options_))
           {
             if (::beers::core::root_primal_log())
               std::fprintf(stderr, "%s src=%s src_obj=%.10g "
@@ -268,8 +268,8 @@ namespace beers
         // A lane cut off by its cap or a numerically moved vertex
         // (move-infeasible) is still continued.
         if (std::strncmp(src->tag, "[dvs-rootlp", 11) == 0
-            && heur_.dvs.dvs_rootlp_walked_out_
-            && double(src->obj) == heur_.dvs.dvs_rootlp_best_)
+            && dvs_.dvs_rootlp_walked_out_
+            && double(src->obj) == dvs_.dvs_rootlp_best_)
           {
             if (::beers::core::root_primal_log())
               std::fprintf(stderr, "%s src=%s src_obj=%.10g "
@@ -286,12 +286,12 @@ namespace beers
       }
 
       void
-      KktHeuristics::dvs_from_rootlp(std::vector<HeurCandidate>& cands,
+      DvsDriver::dvs_from_rootlp(std::vector<HeurCandidate>& cands,
                                 const HighsCallbackOutput* data_out,
                                 double cap, bool presolve, bool ipm,
                                 const char* row, const RealVector* from)
       {
-        const RealVector& seed = from ? *from : heur_.latches.heur_root_seed_;
+        const RealVector& seed = from ? *from : latches_.heur_root_seed_;
         if (Dimension(seed.size()) != ::beers::util::hgs_num_vars(v_.model))
           return;
         const RootPrimalConfig& rpc = root_primal_config();
@@ -322,18 +322,87 @@ namespace beers
         // A lifted run replaces the primary run's record only when it found
         // a strictly better point: the seeded walk starts from the best
         // point, so the record has to describe the run that produced it.
-        if (rootlp && heur_.dvs.engine
+        if (rootlp && dvs_.engine
             && (!lifted
                 || (cands.back().found
-                    && double(cands.back().obj) < heur_.dvs.dvs_rootlp_best_)))
+                    && double(cands.back().obj) < dvs_.dvs_rootlp_best_)))
           {
             const HeurCandidate& dc = cands.back();
-            const char* res = heur_.dvs.engine->stats().result;
-            heur_.dvs.dvs_rootlp_walked_out_ = dc.found
+            const char* res = dvs_.engine->stats().result;
+            dvs_.dvs_rootlp_walked_out_ = dc.found
               && (std::strcmp(res, "dry") == 0 || std::strcmp(res, "stuck") == 0
                   || std::strcmp(res, "patience") == 0);
-            heur_.dvs.dvs_rootlp_best_ = dc.found ? double(dc.obj) : 1e300;
+            dvs_.dvs_rootlp_best_ = dc.found ? double(dc.obj) : 1e300;
           }
+      }
+
+      double
+      DvsDriver::dvs_nopoint_cap() const
+      {
+        // 30 s keeps every measured hit (5.6-26 s at -t 300) and halves the
+        // burn where the start LP alone costs 40-55 s (ex9/ex10)
+        //
+        // Sized from the NOMINAL -t (#27): bnb_time_limit used to be -t
+        // minus the wall preparation time in every mode, so 0.1 of it moved
+        // with machine load, and a fallback that runs to its cap
+        // (mine-90-10_50_50: result=time-nofeas) stopped its last LP at a
+        // load-dependent iteration under BEERS_DETERMINISTIC.  Deterministic
+        // mode now keeps bnb_time_limit nominal anyway
+        // (set_budget_after_preparation); nominal_time_limit makes this cap
+        // the same in wall mode.  heur_budget still clamps the cap to the
+        // effort and wall actually left.
+        const double t = root_primal_config().dvs_nopoint_time;
+        if (t >= 0.0)
+          return t;
+        return std::min(30.0,
+          0.1 * double(budget_.nominal_time_limit));
+      }
+
+      // bilevel_dvs_no_point (default ON, feature_controls.h): the root is done (this call point is
+      // only reached when the root LP is not infeasible), the whole root
+      // portfolio ran -- both passes -- and there is still NO point: run the
+      // root-LP DVS once more, seeded at the last root point the portfolio
+      // saw, in feasibility mode with the large cap (dvs_nopoint_cap,
+      // clamped to the effort and wall left), start presolve and dual-start
+      // IPM.  Once per solve.
+      void
+      DvsDriver::dvs_nopoint(const HighsCallbackOutput* data_out,
+                                  HighsCallbackInput* data_in,
+                                  bool after_pass)
+      {
+        if (!options_.features.bilevel_dvs_no_point
+            || dvs_.dvs_nopoint_done_)
+          return;
+        dvs_.dvs_nopoint_done_ = true;
+        // data_out is the ENTRY snapshot: a portfolio pass run in this same
+        // callback may have injected a point it does not show yet.
+        if (std::fabs(data_out->mip_primal_bound) < Real(1e30)
+            || (after_pass && latches_.last_pass_found_))
+          return;
+        // the end-of-root bound is at least as tight as the first root
+        // LP's (the fallback stops at it, to the solver's gap)
+        if (std::fabs(data_out->mip_dual_bound) < Real(1e30))
+          facts_.root_dual_bound_ = data_out->mip_dual_bound;
+        std::vector<HeurCandidate> cands;
+        results_.clear_heur_results();
+        // up to 30 s: the Heuristics row is live meanwhile on a terminal,
+        // as in the root portfolio pass (stopped before the injection)
+        ::beers::util::LiveRow live_row(
+          "Heuristics", [this] { return results_.heur_progress_text(); });
+        dvs_from_rootlp(cands, data_out, dvs_nopoint_cap(), true, true,
+                   "dvs-nopoint");
+        live_row.stop();
+        if (results_.heur_results_.empty())
+          return;
+        injector_.inject_best(cands, data_in, data_out->mip_primal_bound);
+        report_.print_heuristics_table();
+        data_in->user_printed_log = true;
+      }
+
+      void
+      DvsDriver::adopt_effective_bounds()
+      {
+        if (dvs_.engine) dvs_.engine.reset();
       }
 
   } // namespace core

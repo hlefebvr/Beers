@@ -159,7 +159,7 @@ namespace beers
             // after the pass, as above
             heur_.latches.heur_root_done_ = true;
             if (heur_.latches.builtin_root_)
-              dvs_nopoint(data_out, data_in, true);
+              dvs_.dvs_nopoint(data_out, data_in, true);
             return;
           }
         if (std::fabs(data_out->mip_primal_bound) < Real(1e30))
@@ -178,70 +178,7 @@ namespace beers
             after_pass = true;
           }
         if (heur_.latches.builtin_root_)
-          dvs_nopoint(data_out, data_in, after_pass);
-      }
-
-      double
-      KktHeuristics::dvs_nopoint_cap() const
-      {
-        // 30 s keeps every measured hit (5.6-26 s at -t 300) and halves the
-        // burn where the start LP alone costs 40-55 s (ex9/ex10)
-        //
-        // Sized from the NOMINAL -t (#27): bnb_time_limit used to be -t
-        // minus the wall preparation time in every mode, so 0.1 of it moved
-        // with machine load, and a fallback that runs to its cap
-        // (mine-90-10_50_50: result=time-nofeas) stopped its last LP at a
-        // load-dependent iteration under BEERS_DETERMINISTIC.  Deterministic
-        // mode now keeps bnb_time_limit nominal anyway
-        // (set_budget_after_preparation); nominal_time_limit makes this cap
-        // the same in wall mode.  heur_budget still clamps the cap to the
-        // effort and wall actually left.
-        const double t = root_primal_config().dvs_nopoint_time;
-        if (t >= 0.0)
-          return t;
-        return std::min(30.0,
-          0.1 * double(heur_.budget.nominal_time_limit));
-      }
-
-      // bilevel_dvs_no_point (default ON, feature_controls.h): the root is done (this call point is
-      // only reached when the root LP is not infeasible), the whole root
-      // portfolio ran -- both passes -- and there is still NO point: run the
-      // root-LP DVS once more, seeded at the last root point the portfolio
-      // saw, in feasibility mode with the large cap (dvs_nopoint_cap,
-      // clamped to the effort and wall left), start presolve and dual-start
-      // IPM.  Once per solve.
-      void
-      KktHeuristics::dvs_nopoint(const HighsCallbackOutput* data_out,
-                                  HighsCallbackInput* data_in,
-                                  bool after_pass)
-      {
-        if (!heur_.options.features.bilevel_dvs_no_point
-            || heur_.dvs.dvs_nopoint_done_)
-          return;
-        heur_.dvs.dvs_nopoint_done_ = true;
-        // data_out is the ENTRY snapshot: a portfolio pass run in this same
-        // callback may have injected a point it does not show yet.
-        if (std::fabs(data_out->mip_primal_bound) < Real(1e30)
-            || (after_pass && heur_.latches.last_pass_found_))
-          return;
-        // the end-of-root bound is at least as tight as the first root
-        // LP's (the fallback stops at it, to the solver's gap)
-        if (std::fabs(data_out->mip_dual_bound) < Real(1e30))
-          heur_.facts.root_dual_bound_ = data_out->mip_dual_bound;
-        std::vector<HeurCandidate> cands;
-        heur_.results.clear_heur_results();
-        // up to 30 s: the Heuristics row is live meanwhile on a terminal,
-        // as in the root portfolio pass (stopped before the injection)
-        ::beers::util::LiveRow live_row(
-          "Heuristics", [this] { return heur_.results.heur_progress_text(); });
-        dvs_from_rootlp(cands, data_out, dvs_nopoint_cap(), true, true,
-                   "dvs-nopoint");
-        live_row.stop();
-        if (heur_.results.heur_results_.empty())
-          return;
-        injector_.inject_best(cands, data_in, data_out->mip_primal_bound);
-        report_.print_heuristics_table();
-        data_in->user_printed_log = true;
+          dvs_.dvs_nopoint(data_out, data_in, after_pass);
       }
 
       void
