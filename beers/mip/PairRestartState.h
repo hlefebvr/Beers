@@ -43,8 +43,8 @@ namespace mip {
 
 // Written and read on the thread that runs the solve (the main thread for
 // the main MIP; a sub-MIP constructs its own HighsMipSolverData and with it
-// a fresh state at the initial values below).  init() resets
-// `incumbent_restarts`; performRestart sets `rebuild_stalled` and drops the
+// a fresh state at the initial values below, `incumbent_restarts`
+// included); performRestart sets `rebuild_stalled` and drops the
 // guessed-cutoff request, and every call of it comes after the tasks of the
 // root or of the tree have finished (taskWait) and before the next tree
 // spawns its workers, so no worker task runs while they are written.  The
@@ -81,7 +81,7 @@ struct PairRestartState {
   bool rebuild_stalled = false;
   // Incumbent-triggered restarts this solve, pure-pair and (under
   // bilevel_mixed_pair_restarts) mixed models alike (pairIncumbentRestartDue
-  // caps them at 2); reset in init(), not per restart.
+  // caps them at 2); not reset per restart.
   HighsInt incumbent_restarts = 0;
 
   // What the last incumbent cutoff check found.  cutoffCheckApplies sets
